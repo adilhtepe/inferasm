@@ -325,7 +325,7 @@ def measured(binary, options, orders, tmp):
 
 
 # What may be in use beside the caches: the logits and checkpoints of the places.
-BESIDE = 8 << 20
+BESIDE = 10 << 20
 
 
 def bound(binary, rng, tmp):

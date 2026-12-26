@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-CTX: a conversation of about 250,000 tokens, near the limit of the build (MAX_CTX).
 
-    ctx_check.py <port> <q4asm> <split 1> <split 2> [server options ...]
+    ctx_check.py <port> <q4asm> <model file> [<second split>] [server options ...]
     CTX_CHARS=<characters> ctx_check.py ...     a shorter text, to try this script
 
 Starts a server of its own (-k build/check-ctx.bin) and sends one request: the project's
@@ -39,7 +39,9 @@ import time
 import urllib.error
 import urllib.request
 
-port, exe, files, more = sys.argv[1], sys.argv[2], sys.argv[3:5], sys.argv[5:]
+port, exe, rest = sys.argv[1], sys.argv[2], sys.argv[3:]
+at = next((i for i, a in enumerate(rest) if a.startswith("-")), len(rest))
+files, more = rest[:at], rest[at:]        # the model's files, one or several, then the server's options
 here = os.path.dirname(os.path.abspath(__file__))
 root = os.path.join(here, "..")
 build = os.path.join(root, "build")
@@ -165,31 +167,32 @@ finally:
 case("the conversation was written", os.path.exists(kept) and os.path.getsize(kept) > n * 20000 > 0,
      "%d bytes" % (os.path.getsize(kept) if os.path.exists(kept) else 0))
 
-server = start(["-s", "0", "-k", kept] + without(more, "-s"))
-try:
-    status, again, n2, cached, took = ask(question, ANSWER)
-    case("the prompt comes from the kept conversation", status == 200 and n2 == n and cached > BACK * SCALE,
-         "%d of %d tokens cached, %.0f s" % (cached, n2, took))
-    case("plain decoding gives the answer of the drafted run", again == first and len(first) > 0,
-         "" if again == first else "%r against %r" % (again[:80], first[:80]))
-    status, *_ = ask("Here are notes:\n\n" + too_long + "\n\nSummarize them.", 20)
-    case("a prompt beyond the limit of the build is refused", status == 400, "status %d" % status)
-    ok = False
+if status:                                  # without an answer the rest would read it all again
+    server = start(["-s", "0", "-k", kept] + without(more, "-s"))
     try:
-        ok = b"ok" in urllib.request.urlopen("http://127.0.0.1:%s/health" % port, timeout=10).read()
-    except OSError:
-        pass
-    case("and the server goes on answering", ok and server.poll() is None)
-    status, short, n3, cached, _ = ask("What is the capital of France?", 20)
-    case("a short question that shares nothing is answered", status == 200 and len(short) > 0 and cached < 100 and n3 < 200,
-         "status %d, %d of %d tokens cached: %r" % (status, cached, n3, short[:60]))
-    status, again, n4, cached, took = ask(question, ANSWER)
-    case("then the long one comes back from the kept places", status == 200 and n4 == n and cached > BACK * SCALE,
-         "%d of %d tokens cached, %.0f s" % (cached, n4, took))
-    case("with the same answer", again == first and len(first) > 0,
-         "" if again == first else "%r against %r" % (again[:80], first[:80]))
-finally:
-    stop(server)
+        status, again, n2, cached, took = ask(question, ANSWER)
+        case("the prompt comes from the kept conversation", status == 200 and n2 == n and cached > BACK * SCALE,
+             "%d of %d tokens cached, %.0f s" % (cached, n2, took))
+        case("plain decoding gives the answer of the drafted run", again == first and len(first) > 0,
+             "" if again == first else "%r against %r" % (again[:80], first[:80]))
+        status, *_ = ask("Here are notes:\n\n" + too_long + "\n\nSummarize them.", 20)
+        case("a prompt beyond the limit of the build is refused", status == 400, "status %d" % status)
+        ok = False
+        try:
+            ok = b"ok" in urllib.request.urlopen("http://127.0.0.1:%s/health" % port, timeout=10).read()
+        except OSError:
+            pass
+        case("and the server goes on answering", ok and server.poll() is None)
+        status, short, n3, cached, _ = ask("What is the capital of France?", 20)
+        case("a short question that shares nothing is answered", status == 200 and len(short) > 0 and cached < 100 and n3 < 200,
+             "status %d, %d of %d tokens cached: %r" % (status, cached, n3, short[:60]))
+        status, again, n4, cached, took = ask(question, ANSWER)
+        case("then the long one comes back from the kept places", status == 200 and n4 == n and cached > BACK * SCALE,
+             "%d of %d tokens cached, %.0f s" % (cached, n4, took))
+        case("with the same answer", again == first and len(first) > 0,
+             "" if again == first else "%r against %r" % (again[:80], first[:80]))
+    finally:
+        stop(server)
 for f in (kept, kept + ".tmp"):
     if os.path.exists(f):
         os.remove(f)
