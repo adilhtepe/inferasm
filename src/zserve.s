@@ -21,24 +21,11 @@
 .equ SV_FORK, 512                   # and a copy of what the other fiber holds
 .equ SV_ST, 4                       # fb_state of a fiber that waits in sv_switch (fiber.s)
 
-.equ RQ_KEY, 0                      # an entry of rq_tab: the buffer of the request (req), 0 = none yet
-.equ RQ_FLAG, 8                     # bits, see below; 0 = the request in that buffer has not begun
-.equ RQ_T0, 16                      # t_start of its first start,
-.equ RQ_MADE, 24                    # created of its first start,
-.equ RQ_CACHED, 32                  # n_cached and
-.equ RQ_SHARED, 40                  # n_shared as they were when it was first matched,
-.equ RQ_SENT, 48                    # now_ms when the last chunk without text was sent (first: RQ_T0)
-.equ RQ_SIZE, 64
-.equ RQB_BEGUN, 0                   # RQ_T0, RQ_MADE and RQ_SENT are set
-.equ RQB_SAVED, 1                   # it was saved for -L, RQ_SHARED is set
-.equ RQB_COUNTED, 2                 # RQ_CACHED is set
-.equ RQB_HEAD, 3                    # the head of its response was sent
-
 .section zvars,"aw",@nobits
 .balign 8
 .globl ka_ms
 ka_ms:      .skip 8                 # not 0: in the place of KA_MS (tests/serve_stub.s)
-rq_tab:     .skip RQ_N*RQ_SIZE      # one entry for every request buffer of http.s
+rq_tab:     .skip RQ_N*RQ_SIZE      # one entry for every request buffer of http.s (defs.inc)
 
 .text
 sv_m1:      .asciz "q4asm: a request that waited was dropped, its client had left ("
@@ -47,7 +34,7 @@ sv_m3:      .asciz "q4asm: went on from "
 sv_m4:      .asciz " tokens that were read for another request, after a wait of "
 sv_m5:      .asciz " ms\n"
 .balign 16
-.globl rq_new, rq_free, rq_start, rq_save, rq_cached, ka_check, ka_head, sv_chat, sv_switch
+.globl rq_ent, rq_new, rq_free, rq_start, rq_save, rq_cached, ka_check, ka_head, sv_chat, sv_switch
 
 # ---- what is remembered of a request ----
 
@@ -108,19 +95,19 @@ rq_start:
 1:  mov [rip+t_start], rcx
     mov rdx, [rax+RQ_MADE]
     mov [rip+created], rdx
-    ret
+    jmp rq_chance                   # its random numbers and its id (zreq.s)
 
-# In chat_complete, in the place of the call of req_save; n_shared has just been set.  A
-# request is saved for -L once, and what it shared with a sequence when it was first
+# In chat_complete, in the place of the call that saved a request; n_shared has just been
+# set.  A request is saved for -L once, and what it shared with a sequence when it was first
 # matched stays its n_shared: later the sequence is what it computed itself.
-# Keeps rbx, r12-r15 (as req_save); clobbers the other registers.
+# Keeps rbx, r12-r15 (as zr_save); clobbers the other registers.
 rq_save:
     call rq_ent
     bts qword ptr [rax+RQ_FLAG], RQB_SAVED
     jc 1f
     mov rcx, [rip+n_shared]
     mov [rax+RQ_SHARED], rcx
-    jmp req_save
+    jmp zr_save
 1:  mov rcx, [rax+RQ_SHARED]
     mov [rip+n_shared], rcx
     ret

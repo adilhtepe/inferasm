@@ -302,12 +302,14 @@ check-ctx: $(Q) need-model
 check-place: q4asm
 	python3 tests/place_check.py q4asm tests/place.txt
 # T-STUB: requests that wait at the server (src/zserve.s, and what http.s, chat.s, gen.s and
-# fiber.s do with several requests), over HTTP on free ports of 127.0.0.1, with
+# fiber.s do with several requests), and what src/zreq.s does, over HTTP on free ports of 127.0.0.1, with
 # tests/serve_stub.s in the place of the model and the tokenizer.  It links the objects of
-# the Linux build, whatever Q is.  About a quarter of a minute; no model needed.
+# the Linux build, whatever Q is; then, for what asks the system for more than the sockets
+# (-L, the random state), those of q4asm-macemu.  About half a minute; no model needed.
 .PHONY: check-serve-stub
-check-serve-stub: q4asm
+check-serve-stub: q4asm q4asm-macemu
 	python3 tests/serve_stub_check.py build
+	python3 tests/serve_stub_check.py build/macemu fast saving chance
 # T-ABS: tests/abs_check.py on the objects of the three builds (its head says what it asks
 # of them; src/macos.s has code in the macOS builds only).  No model needed.
 .PHONY: check-abs

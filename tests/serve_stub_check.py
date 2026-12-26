@@ -9,7 +9,8 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 
 - fast requests, streamed and not, errors, a prompt that goes on from an earlier one: the
   answer byte for byte as this file forms it (the protocol of the server before
-  src/zserve.s, and the hash calculated here), so nothing changes for them;
+  src/zserve.s but for the id, and the hash calculated here), so nothing changes for them;
+  every answer has an id of its own, one in all chunks of a stream;
 - keep-alive: a stream whose prompt is read for longer than the interval gets the head once
   and chunks with an empty delta in time; a request without "stream" gets nothing early;
 - giving way: a long prompt that lets a short one go first has one head and one `created`
@@ -24,16 +25,22 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
   gives way; and no copy where a kept sequence has more;
 - a mix of 120 requests by four clients, some of which leave, and a stop during a wait.
 
-usage: serve_stub_check.py <directory of the objects> [fast]
-       (fast: the first group alone, which a build before src/zserve.s passes too)
+- what src/zreq.s does: calls of tools with long names; tool lists and tool calls that do
+  not fit; what -L saves, with names that are taken and without room; random numbers with a
+  seed and without; settings outside their range.
+
+usage: serve_stub_check.py <directory of the objects> [<name of a group>...]
 """
 import json
 import os
 import random
 import re
+import resource
 import select
+import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -42,9 +49,9 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
-OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zpark")
+OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark")
 MASK = (1 << 64) - 1
-IM_START, IM_END, EOT, THINK, ETHINK = 256, 257, 258, 259, 260
+IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
 HEAD = (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
         b"Connection: close\r\n\r\n")
 PAD = "x" * 66000                       # makes a request one that may give way (65,536 bytes)
@@ -63,10 +70,11 @@ def build(objects, tmp):
         subprocess.run([str(c) for c in command], check=True)
     sh("as", "--64", "-I", HERE.parent / "src", "-o", tmp / "stub.o", HERE / "serve_stub.s")
     parts = []
-    for name in OBJECTS:
+    emulated = ("macos", "darwin_emu") if (objects / "darwin_emu.o").exists() else ()    # build/macemu
+    for name in OBJECTS + emulated:
         source = objects / f"{name}.o"
-        if not source.exists() and name == "zserve":
-            continue                    # a build before it: the group `fast` only
+        if not source.exists() and name in ("zserve", "zreq"):
+            continue                    # a build before it
         change = {"http": ["--redefine-sym", "now_ms=stub_now"], "fiber": ["--globalize-symbol=fb_cur"],
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
@@ -110,13 +118,13 @@ def usage(n_ids, n, cached):
             f'"prompt_tokens_details":{{"cached_tokens":{cached}}}}}')
 
 
-def chunk(made, delta, finish="null"):
-    return (f'data: {{"id":"chatcmpl-q4asm","object":"chat.completion.chunk","created":{made},'
+def chunk(made, delta, finish="null", name=""):
+    return (f'data: {{"id":"{name}","object":"chat.completion.chunk","created":{made},'
             f'"model":"qwen4-35b-a3b","choices":[{{"index":0,"delta":{{{delta}}},"finish_reason":{finish}}}]}}\n\n')
 
 
-def plain(made, text, n_ids, cached):
-    body = (f'{{"id":"chatcmpl-q4asm","object":"chat.completion","created":{made},"model":"qwen4-35b-a3b",'
+def plain(made, text, n_ids, cached, name):
+    body = (f'{{"id":"{name}","object":"chat.completion","created":{made},"model":"qwen4-35b-a3b",'
             f'"choices":[{{"index":0,"message":{{"role":"assistant","content":"{text}"}},'
             f'"finish_reason":"length"}}],{usage(n_ids, len(text), cached)}}}')
     return reply("200 OK", body)
@@ -127,10 +135,12 @@ def reply(status, body):
             f"Connection: close\r\nContent-Length: {len(body)}\r\n\r\n{body}").encode()
 
 
-def streamed(made, text, n_ids, cached, early=0):
-    return HEAD + (chunk(made, "") * early + chunk(made, '"role":"assistant","content":""')
-                   + "".join(chunk(made, f'"content":"{c}"') for c in text) + chunk(made, "", '"length"')
-                   + f'data: {{"id":"chatcmpl-q4asm","object":"chat.completion.chunk","created":{made},'
+def streamed(made, text, n_ids, cached, early, name):
+    def one(delta, finish="null"):
+        return chunk(made, delta, finish, name)
+    return HEAD + (one("") * early + one('"role":"assistant","content":""')
+                   + "".join(one(f'"content":"{c}"') for c in text) + one("", '"length"')
+                   + f'data: {{"id":"{name}","object":"chat.completion.chunk","created":{made},'
                      f'"model":"qwen4-35b-a3b","choices":[],{usage(n_ids, len(text), cached)}}}\n\n'
                      "data: [DONE]\n\n").encode()
 
@@ -140,14 +150,15 @@ def streamed(made, text, n_ids, cached, early=0):
 class Server:
     started = []                                # their processes: none outlives this program
 
-    def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None):
+    def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, script=None, before=()):
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
-            words = [program, self.port, int(delay_ms * 1000), ka_ms, speed] + ([save] if save else [])
-            self.p = subprocess.Popen([str(w) for w in words], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            words = [program, self.port, int(delay_ms * 1000), ka_ms, speed] + ([save or ""] if save or script else []) + ([script] if script else [])
+            self.p = subprocess.Popen([*before, *(str(w) for w in words)], stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, restore_signals=False)     # (SIGXFSZ ignored: saving)
             Server.started.append(self.p)
             first = self.p.stdout.readline()
             if b"listening" in first:
@@ -262,17 +273,29 @@ class Client:
         if not made or not found:
             check(False, what, data)
             return
-        made, found = int(made.group(1)), int(found.group(1))
+        made, found, name = int(made.group(1)), int(found.group(1)), own_id(what, data)
         ok = cached(found) if callable(cached) else found == cached
         check(ok, f"{what}: cached_tokens", found)
         text = answer(self.ids, self.n)
         if self.stream:
-            empty = data.count(chunk(made, "").encode())
+            empty = data.count(chunk(made, "", name=name).encode())
             check(early is None or early(empty), f"{what}: chunks while the prompt was read", empty)
-            want = streamed(made, text, len(self.ids), found, empty)
+            want = streamed(made, text, len(self.ids), found, empty, name)
         else:
-            want = plain(made, text, len(self.ids), found)
+            want = plain(made, text, len(self.ids), found, name)
         check(data == want, f"{what}: the answer", data[:300] + b" ... instead of " + want[:300])
+
+
+names = set()                           # the ids of all answers of this run, of every server
+
+
+def own_id(what, data):
+    """The id of an answer: of the form it has to have, and no other answer's."""
+    found = re.search(rb'"id":"(chatcmpl-[0-9a-f]{16})"', data)
+    name = found.group(1).decode() if found else "none"
+    check(found and name not in names, f"{what}: an id of its own", data[:200])
+    names.add(name)
+    return name
 
 
 def user(text):
@@ -628,12 +651,321 @@ def mixed(program):
     b.end(2)
 
 
+# ---- what src/zreq.s does ----
+
+def ask(s, text="hello", **more):
+    """The document of an answer without stream, its first choice, and what differs in no way
+    from one request to the next: all bytes but the id, the time and the cached tokens."""
+    data = Client(s, None, body=json.dumps({"messages": user(text), **more})).end(60)
+    head, _, body = data.partition(b"\r\n\r\n")
+    check(head.startswith(b"HTTP/1.1 200 OK"), "a request that is answered", data[:200])
+    own_id("a request", body)
+    same = re.sub(rb'"(id|created|cached_tokens)":("[^"]*"|\d+)', b"", body)
+    try:
+        document = json.loads(body.decode(errors="replace"))
+    except ValueError as e:
+        check(False, "an answer is JSON", (e, body[:200]))
+        document = {"choices": [{"message": {}, "finish_reason": None}], "usage": {}}
+    return document, document["choices"][0], same
+
+
+def tool(name, properties=(), required=()):
+    return {"type": "function", "function": {"name": name, "parameters": {
+        "type": "object", "properties": {p: {"type": "string"} for p in properties}, "required": list(required)}}}
+
+
+def scripted(tmp, name, tokens):
+    """A file of the tokens the model of the stub gives in every answer."""
+    path = Path(tmp) / name
+    path.write_bytes(struct.pack(f"<{len(tokens)}I", *tokens))
+    return path
+
+
+def call_of(name, value):
+    return [TC, *f"\n<function={name}>\n<parameter=a>\n".encode(), *value, *b"\n</parameter>\n</function>\n", ETC]
+
+
+def long_names(program):
+    """Calls of tools whose names have up to 509 bytes, the most the table takes (511 as
+    written, with the quotes), under the grammar."""
+    common = "n" * 400
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (name, others) in enumerate((
+                ("s" * 255, []), ("s" * 256, []), (words(200, 300), ["f"]), (words(201, 509), []),
+                (common + "b" * 60, [common + "a" * 60, common + "b" * 59, common]),
+                ("y" + "q" * 299, ["x" + "q" * 299]))):
+            tools = [*(tool(n, "b", "b") for n in others), tool(name, "a", "a")]
+            s = Server(program, 0, script=scripted(tmp, f"{i}", call_of(name, b"some text")))
+            for more in ({}, {"tool_choice": "required"},
+                         {"tool_choice": {"type": "function", "function": {"name": name}}},
+                         {"temperature": 0}):
+                _, choice, _ = ask(s, tools=tools, max_tokens=700, **{"top_k": 1, **more})
+                calls = choice["message"].get("tool_calls") or [{"function": {}}]
+                check(len(calls) == 1 and calls[0]["function"] == {"name": name, "arguments": '{"a":"some text"}'}
+                      and choice["finish_reason"] == "tool_calls",
+                      f"a tool name of {len(name)} bytes, {more}", choice)
+            s.stop("long names")
+        # The model wants another byte in the middle of the name: the grammar holds it to the name.
+        name = words(202, 480)
+        script = call_of(name, b"v")
+        script[1 + len("\n<function=") + 450] = ord("!")
+        s = Server(program, 0, script=scripted(tmp, "held", script))
+        _, choice, _ = ask(s, tools=[tool("f"), tool(name, "a", "a")], temperature=0, max_tokens=700)
+        got = (choice["message"].get("tool_calls") or [{"function": {}}])[0]["function"].get("name")
+        check(got == name, "a long tool name is held to the list behind byte 255", choice)
+        s.stop("long names")
+
+
+def too_many(program):
+    """Tool lists at the limits of the table and beyond them."""
+    line = r"q4asm: the tool list does not fit, .*: (\d+) tools with (\d+) parameters and (\d+) bytes of names fitted, (\d+) tools were left\n"
+    few = [tool(f"tool{i:03}") for i in range(256)]
+    p64 = [f"p{i:02}" for i in range(64)]
+    wide = [tool(f"tool{i:03}", p64) for i in range(32)]
+    big = [tool(f"{i:03}" + "n" * 497) for i in range(131)]     # 65,500 bytes
+    cases = (("256 tools", few, None),
+             ("257 tools", few + [tool("one"), tool("two")], (256, 0, 256 * 7, 2)),
+             ("2048 parameters", wide, None),
+             ("2049 parameters", wide + [tool("more", ["p"])], (32, 2048, 32 * 7 + 2048 * 3 + 4, 1)),
+             ("65 parameters in a tool", [tool("f"), tool("g", p64 + ["q"]), tool("h")], (1, 64, 2 + 64 * 3, 2)),
+             ("names of 65,500 bytes", big, None),
+             ("names of 65,540 bytes", big + [tool("n" * 40)], (131, 0, 65500, 1)),
+             ("a name of 509 bytes", [tool("n" * 509)], None),
+             ("a name of 510 bytes", [tool("n" * 510)], (0, 0, 0, 1)),
+             ("a parameter of 247 bytes", [tool("f", ["n" * 247])], None),
+             ("a parameter of 248 bytes", [tool("f", ["n" * 248])], (0, 0, 1, 1)))
+    s = Server(program, 0)
+    for what, tools, want in cases:
+        n = len(s.err)
+        document, choice, _ = ask(s, what, tools=tools, max_tokens=5, temperature=0)
+        s.wait(lambda: any("q4asm: prompt" in x for x in s.err[n:]), f"{what}: the log line", 5)
+        got = re.findall(line, "".join(s.err[n:]))
+        check(got == ([tuple(str(v) for v in want)] if want else []), f"{what}: the line on stderr", s.err[n:])
+        check(re.fullmatch("[a-z]{5}", choice["message"].get("content") or ""), f"{what}: it is answered", choice)
+    s.stop("too many tools")
+    s = Server(program, 20, 0, 20)                   # one that gives way: one line all the same
+    a = Client(s, None, body=json.dumps({"messages": user(words(210, 3000)), "pad": PAD, "max_tokens": 3,
+                                         "tools": few + [tool("one")]}))
+    s.wait(lambda: len(s.text) > 3, "a list that does not fit: the long request runs")
+    b = Client(s, user(words(211, 14000)), 3, pad=PAD)
+    s.wait(lambda: len({p[0] for p in s.passes()}) == 2, "a list that does not fit: both fibers read")
+    Client(s, user("short"), 3).right("a list that does not fit: a short request", lambda c: c < 60)
+    check(a.t.is_alive(), "a list that does not fit: the long request gave way")
+    a.end(60)
+    b.right("a list that does not fit: the other request", lambda c: c < 60)
+    check(len(re.findall(line, "".join(s.err))) == 1, "a list that does not fit: one line a request", s.err)
+    s.stop("too many tools")
+
+
+def long_call(program):
+    """The text of a tool call at the end of its buffer (1 MiB - 16 bytes, the last free)."""
+    room = (1 << 20) - 17
+    frame = len(call_of("f", b"")) - 2
+    fits = room - frame
+    line = r"q4asm: a tool call was cut after (\d+) bytes, the answer ends there\n"
+
+    def value(n):
+        return ([128 + i % 16 for i in range(n >> 12)] + [144 + i % 16 for i in range((n & 4095) >> 6)]
+                + [ord("z")] * (n & 63))
+    with tempfile.TemporaryDirectory() as tmp:
+        for what, n, more, calls, finish in (
+                ("the longest call", fits, [], 1, "tool_calls"),
+                ("a call one byte too long", fits + 1, [], 1, "length"),
+                ("a call far too long", fits + 300000, [], 1, "length"),
+                ("a second call that is too long", 5, call_of("f", value(fits + 5000)), 2, "length")):
+            s = Server(program, 0, script=scripted(tmp, "script", call_of("f", value(n)) + more))
+            for stream in (False, True):
+                name = f"{what}, {'stream' if stream else 'plain'}"
+                body = {"messages": user(what), "tools": [tool("f", "a", "a")], "stream": stream, "temperature": 0}
+                data = Client(s, None, body=json.dumps(body)).end(60)
+                own_id(name, data)
+                if stream:
+                    parts = [json.loads(x[6:]) for x in data.decode().split("\n\n") if '"choices":[{' in x
+                             for x in [x[x.index("data: "):]]]
+                    got = [c for p in parts for c in p["choices"][0]["delta"].get("tool_calls", [])]
+                    end = [p["choices"][0]["finish_reason"] for p in parts][-1]
+                else:
+                    choice = json.loads(data.partition(b"\r\n\r\n")[2])["choices"][0]
+                    got, end = choice["message"].get("tool_calls", []), choice["finish_reason"]
+                check(len(got) == calls and end == finish, f"{name}: calls and finish_reason", (len(got), end))
+                texts = [json.loads(c["function"]["arguments"])["a"] for c in got]
+                size = n if not more else fits + 5000
+                want = "y" * (size & ~63) + "z" * (size & 63)
+                if finish == "tool_calls":
+                    check(texts == [want], f"{name}: the whole text", [len(t) for t in texts])
+                elif texts:                          # cut: what fits, without a hole in it
+                    check(want.startswith(texts[-1].rstrip("\n</parmetfunciovg>")) and len(texts[-1]) > room - 5000,
+                          f"{name}: the text up to the cut", [len(t) for t in texts])
+                    if more:
+                        check(texts[0] == "z" * 5, f"{name}: the first call is whole", texts[0][:50])
+            s.wait(lambda: len(s.log("q4asm: prompt ")) == 2, f"{what}: the log lines", 5)
+            cuts = [int(x) for x in s.log(line)]
+            check(len(cuts) == (2 if finish == "length" else 0) and all(room - 4096 < x <= room for x in cuts),
+                  f"{what}: the line on stderr", s.err)
+            s.stop("a long call")
+
+
+def saved(directory):
+    """What -L has saved: name -> the document and the ids."""
+    found = {}
+    for path in Path(directory).iterdir():
+        found.setdefault(int(path.stem), {})[path.suffix] = path.read_bytes()
+    return found
+
+
+def saving(program):
+    with tempfile.TemporaryDirectory() as tmp:
+        where = Path(tmp, *("d" * 200 for _ in range(4)))
+        where.mkdir(parents=True)
+
+        def request(s, what, text):
+            m = user(text)
+            Client(s, m, 3).right(f"saving, {what}", lambda c: True)
+            ids = tokens(m)
+            return (json.dumps({"messages": m, "max_tokens": 3, "temperature": 0}).encode(),
+                    struct.pack(f"<{len(ids)}I", *ids))
+
+        def pairs(directory):
+            return sorted((v.get(".json"), v.get(".ids")) for v in saved(directory).values())
+        s = Server(program, 0, save=where)
+        want = [request(s, "a long directory", words(220 + i, 50)) for i in range(20)]
+        check(pairs(where) == sorted(want), "saving: a directory of 800 bytes and more", len(saved(where)))
+        check(all(p.stat().st_mode & 0o777 == 0o600 for p in where.iterdir()), "saving: only the owner may read")
+        for p in where.iterdir():
+            p.unlink()
+        for attempt in range(8):                     # the numbers of the next 900 ms are taken
+            first = int(time.time() * 1000)
+            taken = {where / f"{first + i}{('.json', '.ids')[i % 2]}" for i in range(900)}
+            for p in taken:
+                p.write_bytes(b"mine")
+            pair = request(s, "names that are taken", f"taken {attempt}")
+            free = [p for p in where.iterdir() if p not in taken]
+            check(all(p.read_bytes() == b"mine" for p in taken), "saving: a file that is there stays as it is")
+            check(sorted(p.suffix for p in free) == [".ids", ".json"] and len({p.stem for p in free}) == 1
+                  and tuple(sorted((p.read_bytes() for p in free), key=lambda b: b[:1] != b"{")) == pair,
+                  "saving: the request gets a free name", free)
+            met = {int(p.stem) for p in free} == {first + 900}
+            for p in where.iterdir():
+                p.unlink()
+            if met:
+                break
+        check(met, "saving: a request came while the names were taken")
+        first = int(time.time() * 1000)              # and those of five seconds: none is found
+        for i in range(5000):
+            (where / f"{first + i}.json").write_bytes(b"mine")
+        request(s, "no free name", "no free name")
+        s.wait(lambda: s.log(r"cannot save the request to \S+/\d+\.json \(error 17\)\n"), "saving: no free name is told", 3)
+        check(len(list(where.iterdir())) == 5000, "saving: no free name, no file")
+        for p in where.iterdir():
+            p.unlink()
+        for what, text, suffix in (("the document", words(230, 5000), "json"), ("the ids", words(231, 1200), "ids")):
+            resource.prlimit(s.p.pid, resource.RLIMIT_FSIZE, (3000, resource.RLIM_INFINITY))
+            request(s, f"no room for {what}", text)
+            s.wait(lambda: s.log(rf"q4asm: cannot save the request to {where}/\d+\.{suffix} \(error 27\)\n"),
+                   f"saving: no room for {what} is told", 3)
+            check(not list(where.iterdir()), f"saving: no room for {what}, no half of a pair", list(where.iterdir()))
+            resource.prlimit(s.p.pid, resource.RLIMIT_FSIZE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+        want = request(s, "room again", "room again")
+        check(pairs(where) == [want], "saving: with room again")
+        check(len(s.log("cannot save")) == 3, "saving: a line for each that failed", s.err)
+        s.stop("saving")
+        for what, directory, error in (("no such directory", Path(tmp) / "none", 2), ("a name too long", "/" + "e" * 5000, 36)):
+            s = Server(program, 0, save=directory)
+            request(s, what, what)
+            s.wait(lambda: s.log(rf"q4asm: cannot save the request to /\S+ \(error {error}\)\n"), f"saving: {what} is told", 3)
+            s.stop("saving")
+
+
+# What a build before src/zreq.s answered to user("hello") with 12 tokens, temperature 1 and
+# these settings: a seed draws what it drew then.
+SEEDED = (
+    ({"seed": 1}, "b\x04\n\x07\t\n\x0e\x05\x08\x0es\x0c"),
+    ({"seed": 2, "top_k": 5}, "bd\0o\x01\x03\x03jax\x03\0"),
+    ({"seed": -3, "top_p": 0.5}, "\x01\x07\x02\x08\x02i\x04\x03\x06\x01\x05\x04"),
+    ({"seed": 4, "top_k": 60, "top_p": 1, "temperature": 0.7}, "\x04\x1e\x1e\x13\x01\x0f\x06\x1b!#+6"),
+    ({"seed": 123456789012, "min_p": 0.3, "top_p": 1}, "\x04\x03\x03\x12\x12\x05a\x07\x12p\x0b\x06"),
+    ({"seed": 1e18, "temperature": 0.4}, "\x04\tn\x11p\x0b\t\n\0atn"))
+
+
+def chance(program):
+    """The random numbers of a request, and settings outside their range."""
+    s = Server(program, 0)
+    free = {"max_tokens": 12, "top_k": 256, "top_p": 1}
+    drawn = [ask(s, **free)[2] for _ in range(4)]
+    for settings, want in SEEDED:
+        for _ in range(2):                           # (the second behind other draws)
+            got = ask(s, **{"max_tokens": 12, "temperature": 1, **settings})[1]["message"].get("content")
+            check(got == want, f"chance: the draw of {settings}", (got, want))
+            ask(s, **free)
+    s.stop("chance")
+    s = Server(program, 0)                           # another server
+    drawn += [ask(s, **free)[2] for _ in range(4)]
+    s.stop("chance")
+    for _ in range(2):                               # and two that cannot read /dev/urandom
+        if not shutil.which("strace"):
+            print("T-STUB: no strace: a server without /dev/urandom is not checked")
+            break
+        with tempfile.TemporaryDirectory() as tmp:
+            trace = Path(tmp) / "trace"
+            s = Server(program, 0, before=("strace", "-o", trace, "-e", "trace=open", "-e", "inject=open:error=ENOENT"))
+            drawn += [ask(s, **free)[2] for _ in range(4)]
+            for c in Path(f"/proc/{s.p.pid}/task/{s.p.pid}/children").read_text().split():
+                os.kill(int(c), signal.SIGTERM)      # (strace does not hand on a signal it gets)
+            s.p.wait(10)
+            tried = trace.read_text().count('open("/dev/urandom"')
+            check(tried == 1, "chance: /dev/urandom is asked once", trace.read_text()[:300])
+    check(len(set(drawn)) == len(drawn), "chance: no two requests without a seed draw the same", drawn)
+
+    s = Server(program, 0)
+    ids = tokens(user("hello"))
+    seed = {"max_tokens": 12, "seed": 11}
+    huge, less = "1e999", "-1e999"
+
+    def raw(settings):
+        """The answer to settings written as they are (JSON has no infinity, but 1e999)."""
+        body = json.dumps({"messages": user("hello"), "@": 0}).replace(
+            '"@": 0', ", ".join(f'"{k}": {v}' for k, v in settings.items()))
+        data = Client(s, None, body=body).end(60)
+        check(data.startswith(b"HTTP/1.1 200 OK"), f"range: {settings} is answered", data[:200])
+        return data
+
+    def text(data):
+        return re.search(rb'"content":"((?:[^"\\]|\\.)*)"', data).group(1)
+    best = answer(ids, 12).encode()
+    wide = {"temperature": 1, "top_k": 256, "top_p": 1, "min_p": 0}
+    for name, values, same in (
+            ("temperature", (0, -1, less, "1e-60"), best), ("top_p", (0, -1, less), best), ("min_p", (2, huge), best),
+            ("top_k", (1, 1.9), best),
+            ("top_p", (1, 2, huge), None), ("min_p", (0, -1, less), None),
+            ("top_k", (256, 0, -5, 0.5, 257, "3e9", huge, less), None), ("temperature", ("1e30", huge), None)):
+        got = {str(v): text(raw({**wide, **seed, name: v})) for v in values}
+        want = same or got[str(values[0])]
+        check(all(g == want for g in got.values()), f"range: {name}", (got, want))
+        check(same or want != best, f"range: {name}: a draw", want)
+    for v in (huge, less, "1e300", "-3", "1.5"):
+        a, b = (text(raw({**wide, **seed, "seed": v})) for _ in range(2))
+        check(a == b, f"range: seed {v}", (a, b))
+    s.stop("range")
+    with tempfile.TemporaryDirectory() as tmp:
+        s = Server(program, 0, script=scripted(tmp, "script", b"it ends by itself"))
+        for name in ("max_tokens", "max_completion_tokens"):
+            for v, want, finish in ((0, "it ends by itself", "stop"), (-1, "it ends by itself", "stop"),
+                                    (less, "it ends by itself", "stop"), (huge, "it ends by itself", "stop"),
+                                    ("1e30", "it ends by itself", "stop"), (0.9, "it ends by itself", "stop"),
+                                    (1, "i", "length"), (2.9, "it", "length")):
+                choice = json.loads(raw({name: v, "temperature": 0}).partition(b"\r\n\r\n")[2])["choices"][0]
+                check((choice["message"]["content"], choice["finish_reason"]) == (want, finish), f"range: {name} {v}", choice)
+        s.stop("range")
+
+
 def main():
-    if len(sys.argv) not in (2, 3):
+    if len(sys.argv) < 2:
         sys.exit(__doc__)
     began = time.time()
-    groups = [fast] if sys.argv[2:] == ["fast"] else [fast, alive, gives_way, dropped, twice, cut,
-                                                      short_while_waiting, copy_keeps_own, reader_gives_way, kept_has_more, mixed]
+    groups = [fast, alive, gives_way, dropped, twice, cut, short_while_waiting, copy_keeps_own, reader_gives_way,
+              kept_has_more, mixed, long_names, too_many, long_call, saving, chance]
+    if sys.argv[2:]:
+        groups = [g for g in groups if g.__name__ in sys.argv[2:]]
     with tempfile.TemporaryDirectory() as tmp:
         program = build(Path(sys.argv[1]), Path(tmp))
 

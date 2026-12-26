@@ -86,7 +86,28 @@ tables more, read from the file). Two requests are served at a time
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
 model file, which the engine does not read: a file with other values changes nothing.
-The `model` field of a request is not checked.
+The `model` field of a request is not checked. Every answer has an `id` of its own,
+`chatcmpl-` and 16 hexadecimal digits, the same in all chunks of a stream.
+
+A request with `seed` draws the same tokens each time; one without draws others each time,
+also after a restart of the server (the server's random state is set from `/dev/urandom` at its
+first request). Settings outside their range are not refused. They mean:
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `temperature` | 0 or below | always the most likely token |
+| `temperature` | very large | all tokens that `top_k`, `top_p` and `min_p` leave are equally likely |
+| `top_k` | 1 to 256, a fraction rounded down | that many tokens may be drawn |
+| `top_k` | below 1, or above 256 | 256 |
+| `top_p` | 0 or below | only the most likely token |
+| `top_p` | 1 or above | no cut |
+| `min_p` | 0 or below | no cut |
+| `min_p` | above 1 | only the most likely token |
+| `max_tokens`, `max_completion_tokens` | below 1, or too large for an integer | no limit but the context |
+| `max_tokens`, `max_completion_tokens` | a fraction above 1 | rounded down |
+
+When both are there, `max_tokens` counts. A number too large to be held, such as `1e999`, is
+infinite. A value that is no number (`"0.5"` in quotes) counts as not sent.
 
 Each request prints one line on stderr: prompt tokens, how many came from the cache, the
 times, tokens per second, and the drafts accepted so far; and a line more when it went
@@ -228,7 +249,7 @@ command and every option of this page.
 | `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `q4asm.gain.cal`, its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
-| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. A file that cannot be written is named on stderr and the request goes on | off |
+| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number. When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
 | `-P` | the two lookup tables (token embeddings and the n-gram table, 10.5 GB) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
 | `-G` | the sampler without its short cuts ([D63](decisions.md#d63)): every logit is compared alone and, under a grammar, every token is put to the grammar's reader. The answers are the same; the test suite uses it to check that | off |
 | `--lora <file>` | Load a Qwen4 GGUF LoRA adapter at scale 1. Up to eight adapters, applied in the order in which they are given; other options may stand between them. | off |
@@ -438,6 +459,18 @@ disk or a journal that restarts does not end it.
   sampled under the grammar of the tool list as in llama.cpp, with the types of the
   values checked but not the schema inside them ([D37](decisions.md#d37));
   `parallel_tool_calls: false` allows one call.
+- The grammar holds up to 256 tools, 64 parameters in a tool and 2,048 in all; 65,536 bytes
+  of names together; a tool's name of up to 509 bytes and a parameter's of up to 247, as they
+  are written in the request. With a list beyond one of these the calls are sampled without the
+  grammar: nothing keeps the model from a tool that is not in the list or from leaving out a
+  parameter. Stderr then says `q4asm: the tool list does not fit, the calls of this answer are
+  not held to it`, with how much of the list fitted. When `tool_choice` names a function, only
+  that tool counts, but for the length of the names.
+- The text of a tool call, as the model writes it, is at most 1 MiB less 17 bytes. The
+  answer ends at the first token that does not fit: the call is closed with the text it has, the
+  `finish_reason` is `length` instead of `tool_calls`, and stderr says `q4asm: a tool call was
+  cut after N bytes, the answer ends there`. (A call that `max_tokens` cuts keeps the
+  `finish_reason` `tool_calls`.)
 - `response_format` of type `json_object` makes the answer one JSON object; `json_schema`
   does the same, the schema is not enforced ([D33](decisions.md#d33)).
 - The model reasons before it answers when the request asks for it

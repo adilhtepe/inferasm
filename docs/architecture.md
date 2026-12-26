@@ -14,7 +14,7 @@ in [decisions.md](decisions.md).
 flowchart TB
     subgraph front [Server]
         http["http.s<br/>socket, request, routes"]
-        fib["fiber.s, zserve.s<br/>two requests at a time,<br/>requests that wait"]
+        fib["fiber.s, zserve.s, zreq.s<br/>two requests at a time,<br/>requests that wait"]
         json["json.s<br/>read and write JSON"]
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
         tok["tok.s, ztok.s<br/>tokenizer (BPE)"]
@@ -161,7 +161,7 @@ Points worth knowing:
   also whenever the server was idle that long after a request, in pieces between which
   it looks for a connection ([D30](decisions.md#d30)). With `-L <directory>` every chat
   request is saved there, the document as it came and the token ids of its prompt
-  (`req_save` in `chat.s`), once the prompt is compared with the sequences the server
+  (`zr_save` in `zreq.s`), once the prompt is compared with the sequences the server
   holds; `tools/ids_text.py` shows those ids as text and where two prompts part.
 - **Two requests at a time.** The server looks at new connections between batches and
   tokens: a GET is answered at once, a chat request goes to a queue. Two fibers
@@ -548,6 +548,6 @@ fiber is preempted. Up to seven more yields are allowed, each after at least
 
 A request that waits on the primary fiber for the other's reading yields by the same rules.
 What is known of a request from its first start (`created`, its start time, whether `-L`
-saved it, its cached and shared tokens, whether the head of its stream was sent) lies in a
+saved it, its cached and shared tokens, whether the head of its stream was sent, its id) lies in a
 table with one entry per request buffer (`rq_tab` in `zserve.s`), which is cleared when the
 buffer is freed and when a new request is read into it.
