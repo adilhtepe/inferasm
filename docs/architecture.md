@@ -14,13 +14,13 @@ in [decisions.md](decisions.md).
 flowchart TB
     subgraph front [Server]
         http["http.s<br/>socket, request, routes"]
-        fib["fiber.s<br/>two requests at a time"]
+        fib["fiber.s, zserve.s, zreq.s<br/>two requests at a time,<br/>requests that wait"]
         json["json.s<br/>read and write JSON"]
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
         tok["tok.s, ztok.s<br/>tokenizer (BPE)"]
     end
     subgraph gen [Generation]
-        g["gen.s<br/>token sequence, sampler,<br/>drafts, checkpoints"]
+        g["gen.s, zpark.s<br/>token sequence, sampler,<br/>drafts, checkpoints,<br/>kept conversations"]
     end
     subgraph fwd [Forward pass]
         model["model.s<br/>40 blocks, output layer, draft head,<br/>state sets, weight placement"]
@@ -60,11 +60,13 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
    line begins with `-t`, it puts that number as `-t n` in front of the arguments. Then
    `main.s` reads the options, in any order, and the command; a `-t` further on in the
    line replaces the number put in front. The port of
-   `serve` is checked here, before a file is opened.
+   `serve` and the numbers of the other commands (`znum.s`) are checked here, before a
+   file is opened.
 1. `gguf.s` maps the two split files and fills a table of tensors and metadata. Nothing
    is read yet.
 2. `tok.s` builds the tokenizer from the vocabulary and merge tables in the file. Each
-   of the 256 bytes must be a token, so that no byte of a text is lost.
+   of the 256 bytes must be a token, so that no byte of a text is lost. A file that names
+   another kind of tokenizer is refused (`hp_tok` in `zhparam.s`).
 3. `model.s` first has the numbers the engine is built for compared with the metadata of
    the file (`hp_check` in `zhparam.s`: 38 keys, among them the architecture, the widths,
    the counts of heads, experts and blocks, the constants of rope and of the n-gram
@@ -147,16 +149,22 @@ Points worth knowing:
 - **Several conversations.** A prompt that would overwrite 256 tokens or more of the
   current sequence belongs to another conversation. The current sequence is then kept:
   its tokens, its state, its checkpoints and its part of the attention caches are copied
-  aside, for up to four sequences, the oldest giving way. A prompt that continues a kept
+  aside, for up to four sequences (`-c`: 1 to 16). When every place is taken, the oldest one
+  below 4,096 tokens gives way, and the oldest of all when there is none (`park_keep` in
+  `zpark.s`, [D93](decisions.md#d93)): a short one is read again in less than a minute, a
+  long one in many. A sequence that comes back changes places with the current one
+  (`park_leave`). A prompt that continues a kept
   sequence brings it back by the reverse copy, and the model goes on exactly as if it had
   never left (`park_switch` in `gen.s`, [D25](decisions.md#d25)). An agent framework that
   runs two sessions in turn pays a second or two per change instead of the whole prompt.
   With `-k <file>` the kept sequences are written to a file when the server is told to
-  end and read at the next start (`keep_write`, `keep_read`), and with `-K <seconds>`
+  end and read at the next start (`keep_write`, `keep_read`, which leaves out a sequence
+  whose ids or checkpoint tables are impossible, `park_seq`; not written when no chat
+  request ran since the start or the last writing, `keep_stop`), and with `-K <seconds>`
   also whenever the server was idle that long after a request, in pieces between which
   it looks for a connection ([D30](decisions.md#d30)). With `-L <directory>` every chat
   request is saved there, the document as it came and the token ids of its prompt
-  (`req_save` in `chat.s`), once the prompt is compared with the sequences the server
+  (`zr_save` in `zreq.s`), once the prompt is compared with the sequences the server
   holds; `tools/ids_text.py` shows those ids as text and where two prompts part.
 - **Two requests at a time.** The server looks at new connections between batches and
   tokens: a GET is answered at once, a chat request goes to a queue. Two fibers
@@ -164,6 +172,18 @@ Points worth knowing:
   static memory, take requests from it; where both need a pass of the model, one pass
   carries the tokens of both ([D34](decisions.md#d34), [D35](decisions.md#d35)). A
   client that closes the connection stops its request.
+- **Two requests with the same beginning** (`sv_switch` in `zserve.s`, called in the place
+  of `park_switch`; [D92](decisions.md#d92)). Before anything is saved or loaded, the prompt
+  is compared with the sequence and the prompt of the other fiber. When that one is still
+  reading and will pass a checkpoint inside the common part, 1,024 tokens or more behind all
+  that is there for this prompt, the request waits. After every batch of the reader it looks
+  again, so a reader that is cut, gives way or ends is met by the same rules. When the other
+  fiber's sequence has a checkpoint inside the common part, 512 tokens or more ahead, its
+  ids, its checkpoints up to there and its caches below that position are copied, and
+  `gen_rewind` goes to that checkpoint. The current sequence is kept first, as `park_switch`
+  would. The caches pass through the spare place of `keep_write`, so they are copied twice. A
+  fiber waits only for one that reads, never for one that waits (`fb_state` 4), so the two
+  cannot wait for each other. The wait itself changes no kept sequence.
 - **`stop` and `tool_choice`** are handled in `chat.s`: the end of the content is held
   back while a stop string may begin in it, and a forbidden tool call is a token that
   `sample` may not choose ([D29](decisions.md#d29)).
@@ -182,12 +202,12 @@ Points worth knowing:
   asks the reader only about the rest ([D63](decisions.md#d63),
   [D65](decisions.md#d65)).
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
-  400, 411 or 413 and the server goes on (T-SRV sends about 45 such requests). The model
+  400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked
   against the end of the file and the shapes the engine is built for, a dimension of 0 is
   refused, the metadata is compared with the engine's numbers, and a file that does not
   pass stops the program with a message ([D80](decisions.md#d80),
-  [D90](decisions.md#d90); T-GGUF writes 148 files, 106 of which must be refused).
+  [D90](decisions.md#d90); T-GGUF writes 189 files, 121 of which must be refused for what they state).
 
 ## The forward pass
 
@@ -325,7 +345,7 @@ the history of the n-gram embedding.
 - A conversation that is left is copied whole (ids, sets, checkpoints in use, its part
   of the caches indexed by position) and copied back when a prompt continues it; the
   large copies run on all threads in pieces of 1 MB (`par_copy`,
-  [D58](decisions.md#d58)).
+  [D58](decisions.md#d58)), that of a checkpoint too (`set_copy`).
 - All of this exists twice (`mcx`, `mcx1`): a pass can carry the tokens of two sequences,
   each token with the sets, the position and the caches of its own sequence (`lay_seg`,
   `fwd_batch2`, [D34](decisions.md#d34)).
@@ -430,7 +450,8 @@ applies them without changing a weight of the model:
 
 The size and the modification time of every adapter file and its scale go, in their
 order, into the identity that the file of `-k` carries (`gguf_id`), so conversations
-kept with one set of adapters are not brought back under another.
+kept with one set of adapters are not brought back under another. `-q` enters it too
+(`lossy_id`).
 
 T-LORA checks products, rows of single experts, lookups, the convolution weights and
 adapters that must be refused against NumPy ([testing.md](testing.md)). It does so with
@@ -486,13 +507,27 @@ what is verified and what is not.
 | State sets | 17 sets of about 66 MB | written by the threads that update them |
 | Attention cache | about 22 KB per token of context, half floats | grows with the context, up to 131,072 tokens ([D82](decisions.md#d82)) |
 | Checkpoints | 16 copies of a state set | allocated at start |
-| Kept sequences | up to 4; each its attention caches (22 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used |
+| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (22 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used |
 
 There is no allocator: memory comes from `mmap`, and nearly everything is allocated at
 start and kept while the program runs. One exception comes with a request: a piece of
 text of more than 65,536 bytes without a break gets tables for its length, 9 bytes for
 each of its bytes, which go back to the system when it is tokenized (`tok_long`,
 `tok_short` in `ztok.s`).
+
+Several model files are read into one tensor table, and the first tensor of a name is the
+one used. `tools/q8_convert.py` relies on that: its overlay, given before the model, takes
+the place of single matrices without a second copy of the model. The metadata table works
+the same way, so an overlay holds none of the model's keys but `general.architecture`. The
+entries behind it stay in the table: `model_localize` copies them too, and `env_policy`
+counts them.
+
+`deploy/install` works out the need of a server before it is started: weights that are
+copied, the lookup tables with `-P`, the experts' page cache when they stay in the file, two
+running and the kept conversations at a stated length (110,000 tokens unless `--context`
+says otherwise), and a reserve of 4 GiB. It repeats the engine's rule for copying (memory of
+1.5 times the weights, and the `avx` kernels or two memory nodes); a change of that rule
+must be made there too. Of two tensors of one name both are counted, as both are copied.
 
 ## Errors
 
@@ -515,3 +550,18 @@ request follows it, with its normal token-prefix check on resumption.
 Wire bytes are a scheduling heuristic. Neither generation nor the secondary
 fiber is preempted. Up to seven more yields are allowed, each after at least
 30 s of resumed prefill. See tests/latency_queue.py (fresh server, port argument).
+
+A request that waits on the primary fiber for the other's reading yields by the same rules.
+What is known of a request from its first start (`created`, its start time, whether `-L`
+saved it, its cached and shared tokens, whether the head of its stream was sent, its id) or from its
+arrival in the queue (when that was, where its body lies) lies in a table with one entry per
+request buffer (`rq_tab` in `zserve.s`), which is cleared when the buffer is freed and when a
+new request is read into it.
+
+Streams in the queue are told that the server is at work by the fiber that runs, where it
+looks for new connections (`sv_door`). It writes to a connection only when `poll` finds room
+and never waits for one. Before the head of a request that has not begun is sent, everything
+that `chat_complete` could refuse it for is checked on its body (`sv_known`); the length of
+the prompt by a count that is never below the true one (`sv_fits`), which must grow with what
+`render_prompt` adds to the text. An error that comes after the head all the same goes out as
+an event of the stream (`sv_reply`).

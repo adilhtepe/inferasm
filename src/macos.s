@@ -147,10 +147,10 @@ OS_SAME os_rename, 128
 OS_SAME os_unlink, 10
 OS_SAME os_exit, 1                  # exit ends all threads, as exit_group does
 
-# open: O_CREAT, O_TRUNC and O_CLOEXEC have other bits; the access mode is the same.
+# open: O_CREAT, O_EXCL, O_TRUNC and O_CLOEXEC have other bits; the access mode is the same.
 os_open:
-    mov eax, esi
-    and esi, 3
+    jmp os_open_x                   # behind os_end0: O_EXCL and the access mode
+os_open_1:                          # (eax = the flags as they came)
     test eax, 0x40
     jz 1f
     or esi, 0x200                   # O_CREAT
@@ -201,8 +201,9 @@ os_shutdown:
     mov ebx, edi
     DARWIN 134
     jnc os_zero
-    cmp eax, 57                     # ENOTCONN
-    jne os_zero
+    jmp os_shut_x                   # behind os_end0: the listening socket, or a connection
+    .skip 4, 0xcc                   # (what stood here was 4 bytes longer)
+os_shut_1:
     mov edi, ebx
     DARWIN 6                        # close
     jmp os_zero
@@ -501,6 +502,25 @@ os_sysinfo:
     jmp os_ret_cf
 8:  lea rsp, [rsp+32]
     jmp os_enosys
+
+# The beginning of os_open: the access mode, and O_EXCL.
+os_open_x:
+    mov eax, esi
+    and esi, 3
+    test eax, 0x80
+    jz 1f
+    or esi, 0x800                   # O_EXCL
+1:  jmp os_open_1
+
+# In os_shutdown behind an error: only the listening socket (SHUT_RD) is closed for
+# ENOTCONN.  A connection (SHUT_RDWR, sv_tell in zserve.s) whose client is gone is closed by
+# the one who holds it; closed here too, its number could be another client's by then.
+os_shut_x:
+    cmp eax, 57                     # ENOTCONN
+    jne os_zero
+    test esi, esi
+    jnz os_zero
+    jmp os_shut_1
 
 # The layer lies in the middle of the link: what its code gains moves every file behind
 # it in the two macOS builds (the Linux build has none of it).  So its code ends here, a

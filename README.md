@@ -4,9 +4,9 @@
 written entirely in x86-64 assembly.**
 
 q4asm runs Qwen4-35B-A3B (a 35-billion-parameter mixture-of-experts model, GGUF
-architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 30,600 lines of GNU
+architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 32,400 lines of GNU
 assembler (the port to AArch64 begun under `a64/` is 6,800 more), links to nothing, and
-builds into a static binary of 350 KB. On that server it
+builds into a static binary of 390 KB. On that server it
 generated text 1.4 to 2 times as fast as llama.cpp with the same model file when the two
 were measured back to back (2026-12-07), it has become faster since ([Results](#results)),
 and it produces text of the same quality.
@@ -167,11 +167,13 @@ curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/
 
 The server listens on 127.0.0.1 only and implements `/v1/chat/completions` (streaming,
 tools, reasoning on request, the usual sampling parameters), `/v1/models` and `/health`.
-It keeps the state of the current conversation and of up to four others (with `-k` in a
-file, across restarts), so a request that continues one of them pays only for the new
+It keeps the state of the current conversation and of up to four others (`-c`: up to 16; with
+`-k` in a file, across restarts), so a request that continues one of them pays only for the new
 tokens. LoRA adapters in GGUF form are loaded with `--lora`.
 Commands, options, limits and the provider entry for an agent framework are in
-[docs/usage.md](docs/usage.md); `deploy/q4asm.service` is a systemd unit.
+[docs/usage.md](docs/usage.md). `deploy/install plan --model <file>` shows a systemd user
+service fitted to the machine and the model, each choice with its reason; `apply` installs it
+([D94](docs/decisions.md#d94)).
 
 ## Machines
 
@@ -220,14 +222,14 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 29 assembly files, their shared definitions (`defs.inc`), the kernels for weights as the file holds them (`kfile.inc`) and the character classes of the tokenizer (`unitab.inc`, generated). `zenv.s` finds the machine; three `zk_*.s` files assemble `kfile.inc` for AVX, AVX2 and AVX-VNNI, the fourth, `zk_zen4.s`, has the kernels for AVX-512; `macos.s` is the system-call layer of the macOS build |
+| `src/` | The engine: 34 assembly files, their shared definitions (`defs.inc`), the kernels for weights as the file holds them (`kfile.inc`) and the character classes of the tokenizer (`unitab.inc`, generated). `zenv.s` finds the machine; three `zk_*.s` files assemble `kfile.inc` for AVX, AVX2 and AVX-VNNI, the fourth, `zk_zen4.s`, has the kernels for AVX-512; `macos.s` is the system-call layer of the macOS build |
 | `a64/` | The AArch64 port, as far as it goes: assembly for GNU as, the files named as those of `src/` they follow ([docs/arm64.md](docs/arm64.md)) |
 | `tests/` | The checks, in Python and C++: reference tool for llama.cpp, comparisons, server tests; the benchmarks (`bench_requests.py`, `bench_long.py`, `bench_live.py`); `darwin_emu.s`, a stand-in for the macOS kernel |
 | `data/` | `draft-ids.txt`, the tokens the draft head covers first (`-F`), and the prompts it was made from |
 | `docs/` | Documentation (below) and its figures (`docs/img/`) |
 | `SPEC.md` | The mathematics of the model's forward pass |
-| `tools/` | `membw.c` measures what the memory of a machine delivers, `figures.py` draws the figures, `elf2macho.py` turns the macOS build into a Mach-O file, `draft_ids.py` makes a token list for `-F`, `replay.py` and `ids_text.py` send again and print the requests saved with `-L`, `snap.sh` packs `src/`, the documents and the tests (not `a64/`) before scripted edits |
-| `deploy/` | The systemd unit as a template; `deploy/dl360p/` holds the unit and the `local.mk` of the development server |
+| `tools/` | `membw.c` measures what the memory of a machine delivers, `figures.py` draws the figures, `elf2macho.py` turns the macOS build into a Mach-O file, `q8_convert.py` converts the BF16 matrices of a model to Q8_0, `keep_sim.py` compares rules for kept conversations on saved requests, `draft_ids.py` makes a token list for `-F`, `replay.py` and `ids_text.py` send again and print the requests saved with `-L`, `snap.sh` packs `src/`, the documents and the tests (not `a64/`) before scripted edits |
+| `deploy/` | `install`, the installer of the systemd user service; the unit as a template; `deploy/dl360p/` holds the unit and the `local.mk` of the development server |
 | `gpu/` | `q4g`, a program of its own that runs the forward pass on an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `Makefile`, `local.mk.example` | `make` builds, `make check` runs the test suite with the two paths of `local.mk`; `make q4asm-macos`, `make q4asm-a64` and `make q4g` build the other programs, `make check-a64` checks the port |
 
@@ -261,12 +263,13 @@ tokenizer, for the intermediate vectors of all 40 blocks, and for the logits.
 make check
 ```
 
-runs the suite in two parts. The first, `make check-nomodel`, needs no model: nineteen
-checks of command lines, of 148 damaged or hostile model files, of the reader, the
+runs the suite in two parts. The first, `make check-nomodel`, needs no model: twenty-six
+checks of command lines, of 189 written, damaged or hostile model files, of the reader, the
 dequantizers, the exponential and the functions built on it, the float kernel, the
 integer kernels for rows as the file holds them, LoRA adapters and the tokenizer, each on
 files the tests write; of what happens when output cannot be written; of where the code
-lies; of the Mach-O file; and of the same checks through the macOS layer. The second
+lies; of the Mach-O file; of requests that wait and conversations that are kept, with a
+stub in the place of the model; of the installer and the converter; of the build a program names; and of the same checks through the macOS layer. The second
 needs the model files: every choice of kernels the processor can run, the tokenizer and
 the forward pass for one token and for five against llama.cpp, the chat template and
 tool calls, batches against single tokens, two sequences in one pass, speculative
@@ -287,9 +290,12 @@ build of `main` since the merges of 2026-12-24 ([D87](docs/decisions.md#d87),
 [D89](docs/decisions.md#d89)) was checked on the laptop only, and what was added on
 2026-12-25 without the model: [D90](docs/decisions.md#d90), and the engine the service had
 run since 2026-12-21, which was in no branch until then ([D91](docs/decisions.md#d91)). On
-the server the checks that load no weights pass; the others and a measurement against the
-build the service runs are open, so that the server's speed is what it was is expected,
-not measured. By design it serves one model, two
+the server every check of `make check` has passed with the build of 2026-12-26, which adds
+what is there for requests that wait and for kept conversations
+([D92](docs/decisions.md#d92), [D93](docs/decisions.md#d93)). The service runs it since that
+day; it is as fast as the build before, and its answers are the same. The build with what
+came after it ([D96](docs/decisions.md#d96) to [D99](docs/decisions.md#d99)) has passed the
+same checks there on 2026-12-26 and is not installed yet. By design it serves one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 131,072 tokens. Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built

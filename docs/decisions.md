@@ -3531,9 +3531,298 @@ T-HC, after the two corrections above, and all three once more on 2026-12-26 wit
 that was merged into `main`, whose binary is the same as after the corrections (sha256
 `922e2432...`).
 
-**Not verified.** Nothing has loaded the weights with this build. The service holds 60 GB
-and leaves no room for a second engine, so T-FWD*, T-BATCH, T-TWO, T-SPEC, T-SRV, T-AGAIN
-and the measurement against the installed build wait until it may be stopped.
+**With the weights** (2026-12-26, on request, the service stopped for 61 minutes). The same
+binary passed the checks of `make check` that load the model, against dumps that `make refs`
+wrote anew just before: T-FWD* (the four comparisons with llama.cpp), T-BATCH, T-TWO, T-ISA
+with the model, T-AGAIN (8 cases), T-SPEC (92) and T-SRV (125), none failed. With the run of
+the same day above, every check of `make check` has passed with this build on the server,
+in two runs and not in one. The model was the Heretic file with the downloaded draft block.
+Other programs were at work on the machine, so the 57 minutes the checks took (31 of them
+T-SPEC, 21 T-SRV) are not a measurement.
+
+**Not verified.** The kernels for AVX2 and AVX-VNNI with the model since the merge, which this
+processor cannot run. The speed against the installed build was measured with
+[D92](#d92): no difference.
+
+<a id="d92"></a>**D92 - Requests that wait: signs of life, no second reading, no lost counts (2026-12-26, on request: look for optimizations and build them in).**
+
+**What was found**, in the log of six days on the development server (2,426 requests; numbers
+of tokens and times only). 13.9 million prompt tokens were read; with every token kept that
+had been read once it would have been 8.7 million. 1.2 million of the difference went to
+requests that began like one which was being read at that moment on the other fiber: only a
+finished sequence could be continued. 210 requests ended without an answer, 50 of them after
+290 to 310 s of reading, 39 after 890 to 910 and 20 near 610. That these are limits of
+clients on the time without a byte is an inference.
+
+**What was built** (`src/zserve.s`; the code before it calls it through instructions of the
+same length, and none of it moved, T-PLACE).
+- A stream gets its head and a chunk with an empty `delta` after 10 s of reading and about
+  every 10 s from then on.
+- A request with the same beginning waits for the other's reading when that saves 1,024
+  tokens, and goes on from a copy at a checkpoint.
+- A request whose client left while it was in the queue is not begun.
+- A long prompt that gave way is saved once by `-L`, and its counts and its time are those
+  of its first start; open since [D91](#d91).
+
+**Cost.** The copy passes through the spare place of the kept conversations. Without `-k` that
+memory was never used before; now a copy takes it, about 22 KB a token, and it stays in use.
+Since [D93](#d93) a conversation that comes back while every place is taken takes it too, so
+`deploy/install` counts one conversation more than `-c` says, with `-k` or without.
+
+**Verified** with a stub in the place of the model (T-STUB): the answers byte for byte, with
+either request cut, with a short request during the wait and with every place taken. An
+independent review found no fault in the code, but faults put into it that the check did not
+see; it sees them now.
+
+**With the model** (2026-12-26, on request, the service stopped for 72 minutes; the served
+model file and its options, each server by itself). Two pairs of prompts with a common
+beginning were sent at once at temperature 0, one waiting on the second fiber and one on the
+first. All six answers are, character by character, those of the installed build to the same
+prompts sent alone.
+
+| Request that waited | Tokens from the copy | First text, from its own sending | The same, alone on the installed build |
+|---|---|---|---|
+| 10,241 tokens | 9,984 | 114 s | 111 s |
+| 3,620 tokens | 3,584 | 34 s | 39 s |
+
+The other request of each pair had its first text after 114 and 47 s (116 and 41 s alone). So
+both of the long pair had begun to answer 117 s after the first was sent, where one alone takes
+111 to 116 s. The first chunk came after 10.3
+to 11.7 s and the next ones about every 11 s, where the installed build is silent until the
+end of the reading. The same binary (sha256 `dbb4a034...`) then passed the checks of `make
+check` that load the weights: T-FWD* (4), T-BATCH, T-TWO, T-ISA with the model, T-AGAIN (8)
+and T-SPEC (92), both with the draft block the service serves, and T-SRV (125), none failed.
+With T-TOK, T-CHAT and `make check-nomodel` of the same day that is every check, in several
+runs and not in one.
+
+**Speed** against the installed build (`5c0134e7...`), new, old, old, new, a fresh server
+each, tokens per second by the server's timers:
+
+| | installed | this build |
+|---|---|---|
+| Prompt of 9,301 tokens | 88.1, 92.2 | 91.6, 89.7 |
+| Two prompts of 2,271 and 2,340 tokens | 90.3 and 90.5, 94.5 and 94.7 | 93.8 and 94.4, 92.5 and 91.5 |
+| Generation after 9,301 tokens | 32.1, 32.5 | 32.4, 32.4 |
+| Generation, four short prompts, mean | 46.7, 46.6 | 47.0, 47.0 |
+
+No difference beyond what two runs of one build differ by; the answers and the accepted
+drafts are the same in all four. Other programs were at work on the machine.
+
+**Not verified:** what the chunks do to the clients' limits; that the conversation a copy
+puts aside comes back from the real caches. In the run a conversation of 278 tokens did not:
+its next turn read all 306 tokens again, 3.3 s, where the installed build found 278. The rule
+of [D93](#d93), by which short ones give way first, would do that; the log does not name the
+one that went. T-STUB has the case with a stand-in for the model.
+
+**Installed** on the service on 2026-12-26, after this run
+([the machine's record](machines/dl360p.md#the-served-model-since-2026-12-25)); "the installed
+build" above is the one before it.
+
+<a id="d93"></a>**D93 - Short conversations give way first, and `-c` says how many are kept (2026-12-26, with [D92](#d92)).**
+
+**What was found.** Of the 5.2 million tokens that were read twice in those six days, 3.2
+belonged to conversations that had been pushed out of the four places or had no checkpoint
+left. Requests of a few hundred tokens that come once (a title, a summary) take a place like
+any other: the oldest gave way whatever its length. And when a kept conversation came back while all
+places were taken, the oldest of the others was dropped for the current one, though the one
+that came back left a place.
+
+**What was built** (`src/zpark.s`).
+- The oldest conversation below 4,096 tokens gives way, and the oldest of all only when there
+  is none. One that comes back changes places with the current one.
+- `-c <n>` keeps 1 to 16 conversations, 4 without it.
+- At the end the server does not write the file of `-k` when no chat request ran since it was
+  read or written.
+- `-q` enters the identity of that file: states computed with coarser weights are not those
+  of the model.
+- The large part of a checkpoint is copied on all threads.
+
+**What it gives**, by `tools/keep_sim.py` on 2,247 saved prompts of 121.7 million tokens.
+Tokens read, in millions:
+
+| Rule | 4 places | 5 | 6 | 8 |
+|---|---|---|---|---|
+| before | 12.15 | 10.80 | 10.28 | 9.55 |
+| oldest gives way, places change | 11.21 | 10.46 | 9.90 | 9.53 |
+| short ones first (the engine) | 10.32 | 9.94 | 9.70 | 9.32 |
+| a short current one is not kept either | 10.32 | 9.94 | 9.61 | 9.24 |
+
+15% less with four places, by a model that leaves out the answers, restarts and requests at
+the same time; it compares rules and does not foretell a server. The last row is not built:
+it gains nothing with four places. With the rule in place, eight places instead of four gain
+less than the rule itself did, and the development server has no memory for them beside its
+model.
+
+**Cost.** A long prompt that gives way to a short request ([D91](#d91)) after its first 10 s
+has read less than 4,096 tokens, so it is the first to go when another conversation is kept
+before its next turn; it is then read from the start again. The answers stay right, and what
+is lost is below 4,096 tokens a time.
+
+**Verified** without the model (T-KEEP; a file written by the build before is read) and with
+it by the run of [D92](#d92). **Not verified:** the gain on a server; the time of the
+parallel copy of a checkpoint.
+
+**Found when D92 and D93 were merged.** D92 kept the current conversation with `park_save`,
+which looks through all 16 places, and those beyond `-c` have no memory any more. The two
+branches merged without a conflict there, and each passed its checks alone. Together the
+server ended with a segmentation fault as soon as a fifth conversation was to be kept for a
+copy. D92 calls `park_keep` now, and T-STUB, which links both, fails with the old call.
+
+<a id="d94"></a>**D94 - An installer that fits the service to the machine (2026-12-26, on request).**
+`deploy/install` asks the engine (`env`, `list`, `render`) instead of repeating its rules
+where it can, prints every choice with its number, and changes nothing unless told. The
+memory decides whether the lookup tables are copied and how many conversations are kept; the
+size of the file of `-k` decides how long systemd waits at a stop.
+
+A running service is stopped only with `--restart`. A server that ends is taken back; one
+that is slow is not, since a model may take minutes to load. Every unit that is replaced is
+kept under a name of its own, since `rollback` knows one unit only and one written by hand is
+nowhere else. It refuses while a drop-in file replaces the command line, because a new unit
+would then change nothing.
+
+Left out: uninstalling, and removing old files. `TimeoutStopSec` of the two units in the
+repository went from 120 to 300 s: five conversations of 111,000 tokens are 19 GB, for which
+120 s were computed to be just enough, and five at the limit of 131,072 are 21 GB.
+
+**Verified** with stand-ins for systemd (T-INSTALL), and `plan` on the development server with
+its real model and service. **Not verified:** `apply` and `rollback` against a real systemd.
+
+<a id="d95"></a>**D95 - The conversion of BF16 matrices is an explicit file (2026-12-26).** The
+matrices of the served model were converted by a script outside the repository
+([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)); prompts are read
+18 to 20% faster since. `tools/q8_convert.py` does it for any model file. By default it writes
+an overlay, a small file with the converted matrices alone that is given before the model.
+
+Chosen over a conversion inside the engine at load: the precision that is lost is then in a
+file someone named, and the engine did not have to change. Chosen over a whole file as the
+default: no second copy of 51 GB, and the model file stays as published. Costs: the order of
+the arguments matters and a wrong order is silent; the originals are copied into memory too
+and count in the engine's memory decision. A whole file (`--whole`) has neither.
+
+Not converted: the indexer and the router, because their results choose cells and experts; the
+output layer, because the draft head copies its rows.
+
+**Verified.** T-Q8CONVERT, and a run on the published model file: the 198 matrices of the
+record, byte for byte those of the file that is served. The first run on that file converted
+nothing: it gives every tensor four dimensions, the test's files had two. The tool takes
+trailing dimensions of 1 now and the test writes them. **Not verified:** the model with an
+overlay in place of the whole file.
+
+<a id="d96"></a>**D96 - What a request loses is told, and each has its own chance (2026-12-26).** Seven
+silent losses on the way of a request, found by reading and shown with the stub model:
+
+- A tool whose name has 256 to 509 bytes could be given, but the grammar's reader copied a
+  name into 255 bytes, so its calls came out as text or as another call. The reader keeps
+  the address of the name in the table now.
+- A tool list beyond the grammar's table switched the grammar off without a word. The limits
+  stay; a line on stderr says so, and [usage.md](usage.md#limits) lists them.
+- In a tool call beyond 1 MiB, tokens were left out and later ones added behind the hole, and
+  the answer said `tool_calls`. It ends at the first token that does not fit, with
+  `finish_reason` `length`.
+- `-L` cut long directory names, wrote over a file of the same millisecond and said nothing
+  when a write failed. Now: `O_EXCL` and the next free number, both files or neither, and a
+  line with the system's error.
+- Without `seed`, a server drew the same numbers after every start. Each request has a state
+  of its own, from `/dev/urandom`, the clocks and the process id. With `seed` the draws are
+  those of the builds before.
+- Every answer had the id `chatcmpl-q4asm`. It has 16 digits of its own, the same in all
+  chunks of a stream, also when the request gives way and starts again.
+
+Settings out of their range are not refused: none did harm, a refusal would end requests that
+are answered today, and what each value means is a table in usage.md.
+
+**Cost.** Answers without `seed` no longer repeat after a restart. A full disk gives a line a
+request. **Verified** without the model (T-STUB: `long_names`, `too_many`, `long_call`,
+`saving`, `chance`; 26 single faults, each found) and with it: different answers without
+`seed`, the same with it, a call of a tool whose name has 300 bytes, ids of their own, saved
+requests (the run recorded under [D99](#d99)). **Not verified:** a disk
+that is really full (a limit on the file's size stood for it); a real macOS.
+
+<a id="d97"></a>**D97 - A stream hears of its request while it waits in the queue (2026-12-26).** Since
+[D92](#d92) a stream gets an empty chunk about every 10 s while its prompt is read. One that
+waited for both places got nothing, and a client with a time limit left before its turn. The
+request that runs looks at the queue anyway, so it sends those chunks too (`sv_door` in
+[`src/zserve.s`](../src/zserve.s)).
+
+With the first chunk the status 200 is spent, so none may go to a request that will be
+refused. JSON and `messages` can be looked at in the queue. Whether the prompt fits is known
+only by rendering it, in buffers the running request uses; instead its tokens are bounded
+from above by a count over the document (`sv_fits`). About 100 KB of prose or 60 to 80 KB of
+program text pass; a larger one waits in silence as before. A promise that fails all the same
+ends as an event of the stream, not as a second head.
+
+With it: a header without an end is answered with 431, not left to the end of the buffer; an
+`accept` that keeps failing waits 100 ms and says so once, where it took a processor for
+itself; and the checks reach the full queue, five stop strings, the routes without `/v1`,
+SIGINT and a closed or full standard output. **Verified** without the model (T-STUB, twelve
+groups; the faults put into copies were found) and with it: a stream in the queue was told
+after 10.1, 20.1, 30.1 and 40.2 s, and the answers are those the requests get alone
+(the run recorded under [D99](#d99)). **Not verified:** whether the
+clients of the service leave less often.
+
+<a id="d98"></a>**D98 - A program says which build it is, and takes no number it cannot read
+(2026-12-26).** `q4asm version`, `env`, the server's second line and the bytes of the file
+name the build: the beginning of a SHA-256 over the sources in the order of the link and the
+link's options. Not the commit: a tree copied to the server has no git, and a changed tree
+has the commit of the unchanged one. Not the checksum of the program: it cannot stand in it.
+`make build-id` gives the same for a checkout, so a service can be traced to its sources. The
+versions of `as` and `ld` are not in it, and the order of the link follows the locale.
+
+Every object depends on the identity. When only `src/zver.s` did, a source replaced by an
+older copy left its old code in a program that named the new sources, since make goes by
+times. The cost is that a change of any source assembles all of them, half a second on the development server.
+
+The commands that take numbers read up to the first strange character and let large ones
+wrap; `bench-mv <tensor> 0` counted down from 0. Whole numbers only now, by the rule of the
+options ([D90](#d90)). The metadata is compared by whole names, where a hash of 32 bits
+refused a foreign key that shared it, and `tokenizer.ggml.model` and `.pre` must be `gpt2`
+and `qwen4` where a file has them.
+
+**Cost.** A file of this model whose converter wrote another `tokenizer.ggml.pre` is refused.
+**Verified** without the model (T-VERSION, T-HPARAM, T-ARGS, T-GGUF, T-INSTALL) and against
+the metadata of the two files that were served, and with the model (the run recorded under [D99](#d99)).
+**Not verified:** the
+AArch64 port has none of this.
+
+<a id="d99"></a>**D99 - A kept conversation is looked at before it is used (2026-12-26).** Of the file
+of `-k` the header, the lengths and the n-gram tokens were checked; the ids and the
+checkpoints were taken as read, and positions index the restore of a state. `park_seq`
+([`src/zpark.s`](../src/zpark.s)) asks of each conversation what the engine itself keeps to:
+ids of the vocabulary, positions inside the conversation, and ages in the order of the
+positions. One that fails is left out with a line on stderr, the others stay. The form of the
+file is the same, and the builds before and after read each other's.
+
+States and caches are not checked: they are gigabytes, and a checksum would change the form.
+
+Not built: a mark for what a new long prompt had read when it gave way ([D93](#d93)). It is
+below 4,096 tokens, and the mark would push out a conversation of more than that.
+
+**Verified** without the model (T-KEEP, T-STUB; 21 broken variants, each found; 105 sequences
+of 21 servers in a row, none left out), and with a file of the service: four conversations and
+171,659 n-gram tokens read, the file left as it was.
+
+**D96 to D99 with the model (2026-12-26).** On the development server, the service stopped and
+other work on the machine (load 16 to 27). Every check of `make check` that loads the model
+passes with the model of `local.mk`, T-SPEC and T-AGAIN also with the draft block the service
+serves. Against the build the service runs, with its model and options, in the order old, new,
+new, old: the texts and the drafts accepted are the same in all four runs; a prompt of 9,301
+tokens 91.9 and 88.7 tokens/s against 92.7 and 91.7, two of about 2,000 tokens 92.6 to 95.1
+against 94.2 to 95.5, generation behind the long prompt 32.3 and 31.7 against 32.2 and 32.2.
+The two runs of the new build differ by more than the two builds do; a loss of up to 2% in
+reading is not excluded. The service was started again with the build it had.
+
+**Found when D96 to D99 were merged.** The number of a request's id and the document of a
+queued request had been given the same place in the table of requests, and three of its flag
+bits two meanings each. A chunk to a stream in the queue would have carried the id of the
+request that ran. Git showed neither, and each branch passed its checks alone. The table
+stands in one file now ([`src/defs.inc`](../src/defs.inc)), and T-STUB fails when the queue's
+chunks name another request.
+
+A review of the merged tree found nothing more in the server. It found that a source which
+changes while `make` runs left a program with the identity of the one before: the sources
+are compared again before every link now. And by reading, that the macOS layer closed every
+socket it could not shut down, where only the listening one is meant; a connection would
+have been closed a second time, by then perhaps another client's.
 
 <a id="d100"></a>**D100 - Kernels for AVX-512 with VNNI (2026-12-26, on request: optimize for the server's processor, a Ryzen 9 7950X).** Zen 4 has `vpdpbusd` in the EVEX form only.
 The program looked for AVX-VNNI and gave this processor the AVX2 kernels. `src/zenv.s`
@@ -3621,3 +3910,12 @@ for byte. With 80 and 130 million cycles a token in place of 105, the first set 
 
 Reviewed before the commit by agents that had not made the merge: every way of an activation to a
 kernel, and both parents against the result. They found nothing in the code.
+
+**Merged a second time on 2026-12-27,** when `main` had gone on to [D99](#d99). This is the state that
+went into `main`; D100 to D102 had been D92 to D94 on the branch. Git found conflicts in documents
+only, but two checks needed the other side: T-STUB did not link, because its stand-in for the
+model lacked `env_isa` and `zk_tr8`, which `hc_order` asks for; T-ARGS read the new line `build` as
+cpus, and looked for "not pinned" in the output of `version`, which had come between. No source
+of the engine was changed for the merge, and `tests/place.txt` is that of the first one. What ran is
+in [machines/ryzen7950x.md](machines/ryzen7950x.md#checks). **Not verified:** the merged build on the
+development server, which takes the AVX kernels.

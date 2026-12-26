@@ -154,6 +154,10 @@ def_top_k:  .long 20
 
 .text
 .globl chat_render, chat_toolcall
+.globl ids, n_ids, f_stream, n_cached, n_shared, t_start, t_prompt, created     # zserve.s
+.globl sse_begin, sse_end, lit33, log_request     # zserve.s
+.globl lit23, lit24, lit27, k_stream, k_messages            # zserve.s
+.globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
 # Milliseconds of the monotonic clock -> rax.  Clobbers rcx, rdx, rsi, rdi, r11.
@@ -970,7 +974,7 @@ prompt_tokens:
 # Start of a stream chunk, up to the opening of "delta".
 sse_begin:
     lea rsi, [rip+lit21]
-    call rb_cstr
+    call rb_id                      # with the id of the request (zreq.s)
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit22]
@@ -1184,7 +1188,8 @@ ty_of_schema:
 # types ty_of_schema gives and whether "required" names them.  With tool_choice naming a
 # function only that tool.  Nothing when response_format asks for JSON (llama.cpp's
 # grammar is then that of the JSON), with tool_choice "none", or when the table does not
-# fit (then the calls are sampled freely, as before).  Clobbers all caller-saved registers.
+# fit (then the calls are sampled freely, and tg_nofit of zreq.s says so).  Clobbers all
+# caller-saved registers.
 tg_build:
     mov qword ptr [rip+tg_on], 0
     cmp qword ptr [rip+jc_on], 0
@@ -1246,7 +1251,7 @@ tg_build:
     call str_end
     sub rax, r13                    # the name as written, with its quotes
     cmp rax, 512
-    jae 90f
+    jae tg_nofit                    # (zreq.s: a line, then as from 90)
     test rbp, rbp
     jz 5f
     xor ecx, ecx                    # the tool tool_choice names?
@@ -1258,11 +1263,11 @@ tg_build:
     jb 4b
 5:  mov r14, [rip+tg_nt]
     cmp r14, TG_TMAX
-    jae 90f
+    jae tg_nofit
     mov rdi, [rip+tg_nn]
     add rdi, rax
     cmp rdi, TG_NMAX
-    ja 90f
+    ja tg_nofit
     shl r14, 5
     add r14, r15                    # r14 = its entry
     mov rax, [rip+tg_nn]
@@ -1297,19 +1302,19 @@ tg_build:
     jz 30f
     mov [rsp+8], rax                # a key
     cmp qword ptr [rip+tg_np], TG_PMAX
-    jae 90f
+    jae tg_nofit
     cmp dword ptr [r14+12], 64
-    jae 90f
+    jae tg_nofit
     mov r13, rax
     mov rsi, rax
     call str_end
     sub rax, r13
     cmp rax, 250
-    jae 90f
+    jae tg_nofit
     mov rdi, [rip+tg_nn]
     add rdi, rax
     cmp rdi, TG_NMAX
-    ja 90f
+    ja tg_nofit
     lea rdi, [rip+keybuf]           # the key as written, for js_is_str
     lea rsi, [r13+1]
     lea rcx, [rax-2]
@@ -1690,13 +1695,13 @@ take_token:
     cmp qword ptr [rip+in_tool], 0
     je 3f
     mov rdi, [rip+cap_p]
-    mov rax, rdi
-    sub rax, [rip+cap]
-    add rax, rcx
-    cmp rax, BUF_SMALL-16
-    jae 9f
+    lea eax, [rdi+rcx]              # (32 bits are enough for the difference, and make room
+    sub eax, [rip+cap]              # for the longer jump)
+    cmp eax, BUF_SMALL-16
+    jae tc_full                     # the answer ends here (zreq.s)
     rep movsb
     mov [rip+cap_p], rdi
+    nop
     ret
 3:  cmp qword ptr [rip+n_tc], 0     # white space between tool calls is not content
     je 5f
@@ -2415,7 +2420,8 @@ chat_complete:
     mov eax, 201                    # time
     xor edi, edi
     syscall
-    mov [rip+created], rax
+    call rq_start                   # mov [rip+created], rax; a request that gave way keeps the first (zserve.s)
+    .byte 0x66, 0x90
     xor eax, eax
     mov [rip+in_tool], rax
     mov [rip+n_tc], rax
@@ -2562,8 +2568,8 @@ chat_complete:
     jmp 10b
 101:mov rsi, [rip+ids]              # a prompt of another conversation: the current sequence
     mov rdx, [rip+n_ids]            # is kept, and a kept one that the prompt continues comes
-    mov rcx, rbx                    # back (park_switch in gen.s)
-    call park_switch
+    mov rcx, rbx                    # back (park_switch in gen.s),
+    call sv_switch                  # ... or that of the other fiber, after a wait (zserve.s)
     test rax, rax
     jz 11f
     mov rax, [rip+park_resumed]
@@ -2571,7 +2577,7 @@ chat_complete:
     # park_load restored any available prompt-end logits.
     jmp 100b
 11: mov [rip+n_shared], rbx
-    call req_save
+    call rq_save                    # for -L, once a request (zserve.s)
     mov rdi, [rip+ids]              # the draft head takes up the prompt's tokens (D57)
     mov rsi, [rip+n_ids]
     call mtp_follow
@@ -2604,7 +2610,8 @@ chat_complete:
     jne 13f
     mov rax, [rip+pe_logits]
     mov [rip+cur_logits], rax
-13: mov [rip+n_cached], rbx
+13: call rq_cached                  # mov [rip+n_cached], rbx; without a request's own work (zserve.s)
+    .byte 0x66, 0x90
     mov qword ptr [rip+pe_pos], 0   # the kept logits belong to the sequence as it was
     test r12, r12
     jnz .Lpin_found
@@ -2667,7 +2674,7 @@ chat_complete:
     cmp qword ptr [rip+f_stream], 0
     je 15f
     lea rsi, [rip+lit33]
-    call rb_cstr
+    call ka_head                    # rb_cstr, unless the head was sent before (zserve.s)
     call sse_begin
     lea rsi, [rip+lit34]
     call rb_cstr
@@ -2716,7 +2723,8 @@ chat_complete:
     lea rax, [rip+fr_tool_calls]
     mov [rip+finish], rax
 21: call gen_done                   # stop_hold 0; no content when the answer ended in its reasoning (D83)
-    .skip 6, 0x90
+    call rq_end                     # "length" when a tool call was cut (zreq.s)
+    nop
     cmp qword ptr [rip+f_stream], 0
     je 30f
     call flush_content
@@ -2726,7 +2734,7 @@ chat_complete:
     cmp qword ptr [rip+f_usage], 0
     je 22f
     lea rsi, [rip+lit35]
-    call rb_cstr
+    call rb_id
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit36]
@@ -2739,7 +2747,7 @@ chat_complete:
     call rb_send
     jmp .Ldone
 30: lea rsi, [rip+lit39]
-    call rb_cstr
+    call rb_id
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit40]
@@ -2841,116 +2849,19 @@ rb_usage:
     call rb_cstr
     ret
 
-# One line per request on stderr: token counts and times.
-# -L: the request document and the token ids of its prompt go to two files of the
-# directory req_dir, named by the wall clock in ms: <ms>.json as it came, and <ms>.ids,
-# a u32 (little-endian) for each token.  Nothing happens without -L.  Keeps rbx, r12-r15;
-# clobbers the other registers.
+# -L: the code that stood here is zr_save of zreq.s.  The filling keeps what follows in its
+# place; it held one system call and then six, of SYSC bytes each.
+.ifdef MACOS
+.equ SYSC, 5
+.else
+.equ SYSC, 2
+.endif
 req_save:
-    cmp qword ptr [rip+req_dir], 0
-    je 9f
-    push rbx
-    push r12
-    sub rsp, 528                    # timespec at rsp, path at rsp+16
-    mov eax, 228                    # clock_gettime
-    xor edi, edi                    # CLOCK_REALTIME
-    mov rsi, rsp
-    syscall
-    lea rdi, [rsp+16]
-    lea rbx, [rsp+16+400]
-    mov rsi, [rip+req_dir]
-1:  mov al, [rsi]                   # the directory, if it is not too long for the buffer
-    test al, al
-    jz 2f
-    cmp rdi, rbx
-    jae 8f
-    mov [rdi], al
-    inc rsi
-    inc rdi
-    jmp 1b
-2:  mov byte ptr [rdi], '/'
-    inc rdi
-    imul rbx, [rsp], 1000
-    mov rax, [rsp+8]
-    xor edx, edx
-    mov ecx, 1000000
-    div rcx
-    add rax, rbx
-    call fmt_u64
-    mov r12, rdi                    # where the name ends
-    mov dword ptr [rdi], 0x6f736a2e # ".json"
-    mov word ptr [rdi+4], 0x006e
-    mov rsi, [rip+body]
-    call cstr_len
-    lea rdi, [rsp+16]
-    call req_file
-    mov dword ptr [r12], 0x7364692e # ".ids"
-    mov byte ptr [r12+4], 0
-    lea rdi, [rsp+16]
-    mov rsi, [rip+ids]
-    mov rdx, [rip+n_ids]
-    shl rdx, 2
-    call req_file
-8:  add rsp, 528
-    pop r12
-    pop rbx
-9:  ret
-
-# Write rdx bytes at rsi to the new file named at rdi (mode 0600); a file that cannot be
-# opened is named on stderr.  Clobbers rax, rcx, rdx, rsi, rdi, r8-r11.
+    .skip 202+SYSC, 0xcc
 req_file:
-    push rbx
-    push r12
-    push r13
-    mov r12, rsi
-    mov r13, rdx
-    mov rbx, rdi
-    mov eax, SYS_open
-    mov esi, 0x80241                # O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC
-    mov edx, 0x180
-    syscall
-    test rax, rax
-    js 7f
-    mov rdi, rbx
-    mov rbx, rax
-1:  test r13, r13
-    jz 2f
-    mov eax, SYS_write
-    mov rdi, rbx
-    mov rsi, r12
-    mov rdx, r13
-    syscall
-    test rax, rax
-    jle 2f
-    add r12, rax
-    sub r13, rax
-    jmp 1b
-2:  mov eax, 3                      # close
-    mov rdi, rbx
-    syscall
-    jmp 9f
-7:  mov eax, SYS_write
-    mov edi, 2
-    lea rsi, [rip+e_reqsave]
-    mov edx, offset e_reqsave_n     # "offset": the name is defined behind this line, where
-    .byte 0x66, 0x90                # the bare name is a load from address 34 (tests/abs_check.py).
-    syscall                         # That load stood here, two bytes longer: hence the no-op
-    mov rsi, rbx
-    call cstr_len
-    mov eax, SYS_write
-    mov edi, 2
-    mov rsi, rbx
-    syscall
-    mov eax, SYS_write
-    mov edi, 2
-    lea rsi, [rip+lg_nl]
-    mov edx, 1
-    syscall
-9:  pop r13
-    pop r12
-    pop rbx
-    ret
+    .skip 155+6*SYSC, 0xcc
 
+# One line per request on stderr: token counts and times.
 log_request:
     call now_ms
     mov r8, rax
@@ -3142,7 +3053,8 @@ lit17: .asciz "\n</parameter>\n"
 lit18: .asciz "</function>\n"
 lit19: .asciz "\n"
 lit20: .asciz "assistant\n"
-lit21: .asciz "data: {\"id\":\"chatcmpl-q4asm\",\"object\":\"chat.completion.chunk\",\"created\":"
+lit21: .asciz "data: {\"id\":\"chatcmpl-", "\",\"object\":\"chat.completion.chunk\",\"created\":"
+    .skip 4                         # (the id is not in the text any more: rb_id, zreq.s)
 lit22: .asciz ",\"model\":\"qwen4-35b-a3b\",\"choices\":[{\"index\":0,\"delta\":{"
 lit23: .asciz "},\"finish_reason\":"
 lit24: .asciz "null"
@@ -3156,11 +3068,13 @@ lit31: .asciz ","
 lit32: .asciz "}]"
 lit33: .asciz "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
 lit34: .asciz "\"role\":\"assistant\",\"content\":\"\""
-lit35: .asciz "data: {\"id\":\"chatcmpl-q4asm\",\"object\":\"chat.completion.chunk\",\"created\":"
+lit35: .asciz "data: {\"id\":\"chatcmpl-", "\",\"object\":\"chat.completion.chunk\",\"created\":"
+    .skip 4
 lit36: .asciz ",\"model\":\"qwen4-35b-a3b\",\"choices\":[],"
 lit37: .asciz "}\n\n"
 lit38: .asciz "data: [DONE]\n\n"
-lit39: .asciz "{\"id\":\"chatcmpl-q4asm\",\"object\":\"chat.completion\",\"created\":"
+lit39: .asciz "{\"id\":\"chatcmpl-", "\",\"object\":\"chat.completion\",\"created\":"
+    .skip 4
 lit40: .asciz ",\"model\":\"qwen4-35b-a3b\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":"
 lit41: .asciz "null"
 lit42: .asciz "\""
@@ -3189,7 +3103,7 @@ lg_tokens: .asciz " tokens\n"
 lit61: .asciz "."
 lit62: .asciz " tokens/s\n"
 .text
-e_reqsave: .ascii "q4asm: cannot save the request to "   # here, not in .rodata: see below
+e_reqsave: .ascii "q4asm: cannot save the request to "   # (zr_save, zreq.s)
 .equ e_reqsave_n, . - e_reqsave
 
 # ---- Reasoning (D83) ---------------------------------------------------------------------

@@ -17,7 +17,7 @@ Start with the [README](../README.md) of the repository. From there:
 | Document | What it holds |
 |---|---|
 | [usage.md](usage.md) | Building, the server and its routes, options, commands, limits |
-| [../deploy/q4asm.service](../deploy/q4asm.service) | A systemd user unit |
+| [../deploy/install](../deploy/install) | The installer of the systemd user service ([usage.md](usage.md#as-a-service)); [../deploy/q4asm.service](../deploy/q4asm.service) is such a unit as an example |
 | [machines/](machines/) | The machines the engine has run on, one record each: [dl360p.md](machines/dl360p.md) (the development server), [laptop.md](machines/laptop.md), [mbp2019.md](machines/mbp2019.md) (the macOS build), [ryzen7950x.md](machines/ryzen7950x.md) (AVX-512) |
 
 ## The record

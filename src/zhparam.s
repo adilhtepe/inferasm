@@ -13,17 +13,19 @@
 # limit of its own, MAX_CTX, below the model's), general.sampling.* and
 # ple.image_token_id (not used for text, SPEC.md 13).
 #
-# The table is a second copy of the numbers: only N_BLK and the three tables of the PLE
-# hash are the ones the forward pass uses.  A constant that is changed in model.s has to
-# be changed here too; that the forward pass has the right ones, T-FWD shows.
+# The table is a second copy of the numbers: only the three tables of the PLE hash are
+# the ones the forward pass uses.  A constant that is changed in model.s has to
+# be changed here too: T-HPARAM compares the two.  That the forward pass has the right
+# ones, T-FWD shows.
 #
-# The table holds of every key the FNV-1a hash of its bytes (32 bits) and not its text:
-# the text is in the file, and what lies behind the code of the program is kept short,
-# since the constants and variables of every file move by a page when that code reaches
-# the next one (this file, ztok.s and zzio.s together did, D90).  A key of
-# the file is one of the table when the hashes are equal (another key has the hash of
-# one of the 38 with a chance of 1 in 10^8, and the program then stops with a message
-# that names it); the macros below compute the hash from the key as it is written here.
+# The table names the keys, "qwen4exp." shortened to ".", and a key of the file is one of
+# them when the whole name is the same.  What lies behind the code of the program is kept
+# short, since the constants and variables of every file move by a page when that code
+# reaches the next one (this file, ztok.s and zzio.s together did, D90).
+#
+# The tokenizer has two such keys, and a table of its own (hp_ttab) that tok_init has
+# compared before it reads the vocabulary (hp_tok): a file of another tokenizer would load,
+# and texts would become other tokens than the model was trained on.
 #
 # The code and its constants lie in a section of their own, which the linker puts behind
 # .text: the name of this file sorts before zk_*.s, and in .text it would move their
@@ -39,28 +41,11 @@
 .equ HPK_A8, 5
 .equ HPK_A64, 6
 
-# The codes of the characters a key is written with, for the hash.
-.set .Lhp_n, 'a'
-.irpc c, abcdefghijklmnopqrstuvwxyz
-    .set .Lhp_c_\c, .Lhp_n
-    .set .Lhp_n, .Lhp_n + 1
-.endr
-.set .Lhp_n, '0'
-.irpc c, 0123456789
-    .set .Lhp_c_\c, .Lhp_n
-    .set .Lhp_n, .Lhp_n + 1
-.endr
-.set .Lhp_c_., '.'
-.set .Lhp_c__, '_'
-
-# An entry of hp_tab (8 bytes): the hash of the key, the kind, three bytes of the kind.
+# An entry of hp_tab: the kind, three bytes of the kind, the name of the key, 0.  A name
+# that begins with "." stands for "qwen4exp" and that name.  A 0 ends the table.
 .macro HP_ENT kind, key, b0, b1=0, b2=0
-    .set .Lhp_h, 2166136261
-    .irpc c, \key
-        .set .Lhp_h, ((.Lhp_h ^ .Lhp_c_\c) * 16777619) & 0xffffffff
-    .endr
-    .long .Lhp_h
     .byte \kind, \b0, \b1, \b2
+    .asciz "\key"
 .endm
 # A whole number below 2^24.
 .macro HP_INT key, want
@@ -103,6 +88,8 @@ hp_eps:     .float 1.0e-6                       # f_eps of model.s
 hp_base:    .float 1.0e7                        # f_theta of model.s is powf(1e7, -2/64)
 hp_sect:    .byte 4, 11, 11, 10, 0              # SPEC.md 10
 hp_lay:     .byte 1, 1                          # the PLE is in block 1
+hp_tmod:    .asciz "gpt2"                       # byte-level BPE (tok.s)
+hp_tpre:    .asciz "qwen4"                      # the expression of tok.s, whole words first
 hp_mul:     .byte 3
             .long ple_mul - .
 hp_off:     .byte 16
@@ -112,59 +99,85 @@ hp_voc:     .byte 16
 
 hp_tab:
     HP_AT  HPK_STR, "general.architecture", hp_arch
-    HP_INT "qwen4exp.block_count", N_BLK
-    HP_INT "qwen4exp.nextn_predict_layers", 1   # the draft block is the last block
-    HP_INT "qwen4exp.embedding_length", 2048    # D
-    HP_INT "qwen4exp.embedding_length_per_layer_input", 128
-    HP_INT "qwen4exp.full_attention_interval", 4
-    HP_INT "qwen4exp.expert_count", 256
-    HP_INT "qwen4exp.expert_used_count", 8
-    HP_INT "qwen4exp.expert_feed_forward_length", 512
-    HP_INT "qwen4exp.expert_shared_feed_forward_length", 512
-    HP_INT "qwen4exp.attention.head_count", 16
-    HP_INT "qwen4exp.attention.head_count_kv", 2
-    HP_INT "qwen4exp.attention.key_length", 256
-    HP_INT "qwen4exp.attention.value_length", 256
-    HP_AT  HPK_F32, "qwen4exp.attention.layer_norm_rms_epsilon", hp_eps
-    HP_BLK "qwen4exp.attention.recurrent_layers", 1, 0
-    HP_BLK "qwen4exp.attention.compress_ratios", 0, 4
-    HP_INT "qwen4exp.attention.indexer.head_count", 4
-    HP_INT "qwen4exp.attention.indexer.key_length", 128
-    HP_INT "qwen4exp.attention.indexer.top_k", 2048
-    HP_INT "qwen4exp.rope.dimension_count", 64
-    HP_AT  HPK_A8, "qwen4exp.rope.dimension_sections", hp_sect
-    HP_AT  HPK_F32, "qwen4exp.rope.freq_base", hp_base
-    HP_INT "qwen4exp.ssm.conv_kernel", 4
-    HP_INT "qwen4exp.ssm.state_size", 128
-    HP_INT "qwen4exp.ssm.group_count", 16
-    HP_INT "qwen4exp.ssm.time_step_rank", 32
-    HP_INT "qwen4exp.ssm.inner_size", 4096
-    HP_INT "qwen4exp.hyper_connection.count", 4
-    HP_INT "qwen4exp.hyper_connection.low_rank", 256
-    HP_AT  HPK_A8, "qwen4exp.ple.layers", hp_lay
-    HP_INT "qwen4exp.ple.ngram_size", 3
-    HP_INT "qwen4exp.ple.heads_per_ngram", 8
-    HP_INT "qwen4exp.ple.conv_kernel", 4
-    HP_INT "qwen4exp.ple.eos_token_id", 248044  # PLE_EOS
-    HP_AT  HPK_A64, "qwen4exp.ple.layer_multipliers", hp_mul
-    HP_AT  HPK_A64, "qwen4exp.ple.head_offsets", hp_off
-    HP_AT  HPK_A64, "qwen4exp.ple.head_vocab_sizes", hp_voc
-hp_end:
+    HP_INT ".block_count", N_BLK
+    HP_INT ".nextn_predict_layers", 1   # the draft block is the last block
+    HP_INT ".embedding_length", 2048    # D
+    HP_INT ".embedding_length_per_layer_input", 128
+    HP_INT ".full_attention_interval", 4
+    HP_INT ".expert_count", 256
+    HP_INT ".expert_used_count", 8
+    HP_INT ".expert_feed_forward_length", 512
+    HP_INT ".expert_shared_feed_forward_length", 512
+    HP_INT ".attention.head_count", 16
+    HP_INT ".attention.head_count_kv", 2
+    HP_INT ".attention.key_length", 256
+    HP_INT ".attention.value_length", 256
+    HP_AT  HPK_F32, ".attention.layer_norm_rms_epsilon", hp_eps
+    HP_BLK ".attention.recurrent_layers", 1, 0
+    HP_BLK ".attention.compress_ratios", 0, 4
+    HP_INT ".attention.indexer.head_count", 4
+    HP_INT ".attention.indexer.key_length", 128
+    HP_INT ".attention.indexer.top_k", 2048
+    HP_INT ".rope.dimension_count", 64
+    HP_AT  HPK_A8, ".rope.dimension_sections", hp_sect
+    HP_AT  HPK_F32, ".rope.freq_base", hp_base
+    HP_INT ".ssm.conv_kernel", 4
+    HP_INT ".ssm.state_size", 128
+    HP_INT ".ssm.group_count", 16
+    HP_INT ".ssm.time_step_rank", 32
+    HP_INT ".ssm.inner_size", 4096
+    HP_INT ".hyper_connection.count", 4
+    HP_INT ".hyper_connection.low_rank", 256
+    HP_AT  HPK_A8, ".ple.layers", hp_lay
+    HP_INT ".ple.ngram_size", 3
+    HP_INT ".ple.heads_per_ngram", 8
+    HP_INT ".ple.conv_kernel", 4
+    HP_INT ".ple.eos_token_id", 248044  # PLE_EOS
+    HP_AT  HPK_A64, ".ple.layer_multipliers", hp_mul
+    HP_AT  HPK_A64, ".ple.head_offsets", hp_off
+    HP_AT  HPK_A64, ".ple.head_vocab_sizes", hp_voc
+    .byte 0
+hp_ttab:
+    HP_AT  HPK_STR, "tokenizer.ggml.model", hp_tmod
+    HP_AT  HPK_STR, "tokenizer.ggml.pre", hp_tpre
+    .byte 0
 
-.globl hp_check
+.globl hp_check, hp_tok
 
 # From model_init (model.s), in the place of its "push rbx", "push r12", "push r13".
-# Takes the metadata table of the loaded files (kvs, n_kvs of gguf.s): compares the value
-# of every key in it that is in hp_tab with the engine's and ends the program through
-# die at the first that differs, or goes on at model_init_go with the three registers
-# pushed.  Keeps the callee-saved registers; clobbers the others, as model_init does.
+# Compares the metadata with hp_tab, then goes on at model_init_go with the three
+# registers pushed.  Keeps the callee-saved registers; clobbers the others, as model_init
+# does.
 hp_check:
+    push rbx                            # what the jump of model_init took the place of
+    push r12
+    push r13
+    lea rsi, [rip+hp_tab]
+    call hp_cmp
+    call lossy_id                       # (zpark.s) -q enters the id of the weights
+    jmp model_init_go
+
+# From tok_init (tok.s), in the place of its first call of find_kv, whose input rsi is:
+# compares the metadata with hp_ttab, then goes on as find_kv.
+hp_tok:
+    push rsi
+    lea rsi, [rip+hp_ttab]
+    call hp_cmp
+    pop rsi
+    jmp find_kv
+
+# rsi = hp_tab or hp_ttab.  Takes the metadata table of the loaded files (kvs, n_kvs of
+# gguf.s): compares the value of every key in it that is in the table with the engine's
+# and ends the program through die at the first that differs.  Keeps the callee-saved
+# registers.
+hp_cmp:
     push rbx
     push rbp
     push r12
     push r13
     push r14
     push r15
+    push rsi                            # [rsp+256] = the table
     sub rsp, 256                        # the message: under 200 bytes
     lea rbx, [rip+kvs-(1<<K_SHIFT)]     # rbx = an entry of the metadata table
     mov r15, [rip+n_kvs]
@@ -173,27 +186,44 @@ hp_check:
     add rbx, 1 << K_SHIFT
     dec r15
     jz .Lpass
-    mov rcx, [rbx+K_KLEN]
-    lea rax, [rcx-1]
-    cmp rax, 62                         # the keys of the table have 1 to 63 bytes
-    ja .Lnext
+    mov rcx, [rbx+K_KLEN]               # rsi, rcx = the key
     mov rsi, [rbx+K_KEY]
-    mov edx, 2166136261                 # the hash of the key
-1:  movzx eax, byte ptr [rsi]
-    inc rsi
-    xor edx, eax
-    imul edx, edx, 16777619
-    dec ecx
-    jnz 1b
-    lea rax, [rip+hp_tab]
-    mov ecx, (hp_end-hp_tab)/8
-2:  cmp edx, [rax]
+    cmp rcx, 9
+    jb 1f
+    mov rax, [rip+hp_arch]              # its first 8 bytes against "qwen4exp"
+    cmp rax, [rsi]
+    jne 1f
+    cmp byte ptr [rsi+8], '.'
+    jne 1f
+    add rsi, 8                          # from the "." on, as the table has it
+    sub rcx, 8
+    jmp 2f
+1:  test rcx, rcx
+    jz .Lnext
+    cmp byte ptr [rsi], '.'             # (no key of the table)
+    je .Lnext
+2:  mov rax, [rsp+256]                  # rax = an entry of the table
+3:  cmp byte ptr [rax], 0
+    je .Lnext                           # a key the engine has no number for
+    lea r8, [rax+4]                     # its name
+    xor edx, edx
+4:  cmp rdx, rcx
+    je 5f
+    mov r9b, [rsi+rdx]
+    test r9b, r9b                       # (a 0 in the key is not the end of the name)
+    jz 6f
+    cmp r9b, [r8+rdx]
+    jne 6f
+    inc rdx
+    jmp 4b
+5:  cmp byte ptr [r8+rdx], 0            # the key ends: does the name?
     je 3f
-    add rax, 8
-    dec ecx
-    jnz 2b
-    jmp .Lnext                          # a key the engine has no number for
-3:  mov r12d, [rax+4]
+6:  cmp byte ptr [r8+rdx], 0            # to the next entry
+    lea rdx, [rdx+1]
+    jne 6b
+    lea rax, [r8+rdx]
+    jmp 3b
+3:  mov r12d, [rax]
     movzx ebp, r12b                     # ebp = the kind
     shr r12d, 8                         # r12 = the engine's number, or where its value is
     cmp ebp, HPK_F32
@@ -351,17 +381,14 @@ hp_check:
     jmp .Ldie
 
 .Lpass:
-    add rsp, 256
+    add rsp, 256+8
     pop r15
     pop r14
     pop r13
     pop r12
     pop rbp
     pop rbx
-    push rbx                            # what the jump of model_init took the place of
-    push r12
-    push r13
-    jmp model_init_go
+    ret
 
 # Append at rdi the zero-terminated text rsi, for hp_say the text of this file that
 # begins al bytes behind hp_head.  -> rdi = at the 0 it wrote, rsi = behind the 0 of the

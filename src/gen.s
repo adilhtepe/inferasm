@@ -3,7 +3,6 @@
 
 .equ TOPK_MAX, 256
 .equ N_CK, 16                       # state checkpoints kept
-.equ N_PARK, 4                      # sequences kept besides the current one
 .equ PARK_MIN, 256                  # a sequence is kept when a prompt would overwrite this many
                                     # of its tokens or more (keeping costs a second or two, as
                                     # much as processing 100 tokens)
@@ -17,6 +16,7 @@
 .equ CK_KEEPEND, 6                  # and the ends of the most recent prompts (ck_end)
 .equ CK_PIN, 62                     # bit of a checkpoint's age: pinned, it does not give way (ck_pin)
 .equ CK_END, 61                     # bit of a checkpoint's age: taken at the end of a prompt
+.equ CK_MARKS, (1 << CK_PIN) | (1 << CK_END)
 .equ PIN_NEAR, 1024                 # a pin this close before a new one serves both
 .equ POL_SIZE, 24                   # bytes of a profile of policy_auto
 
@@ -157,9 +157,9 @@ pending_pair: .space 4
 .lcomm sp_drafts, 8                 # drafts made, drafts accepted (since the program started)
 .lcomm sp_accepts, 8
 .lcomm ck_clock, 8
-.lcomm park_n, N_PARK*8+8           # length of every kept sequence, 0 = none; the place after
-.lcomm park_age, N_PARK*8+8         # ck_clock when it was kept      the last is the copy of the
-.lcomm park_mem, N_PARK*8+8         #                                current sequence for the file
+.lcomm park_was1, 5*8               # (the tables of the kept sequences lay here; they are in
+.lcomm park_was2, 5*8               # zpark.s since there can be N_PARK of them, and these bytes
+.lcomm park_was3, 5*8               # keep the variables behind them in their place)
 .lcomm pk_ck, 8                     # offsets in a kept sequence, see PK_STATE
 .lcomm pk_ctx, 8
 .globl park_resumed, keep_path, keep_secs, keep_dirty, keep_idle, keep_ok, keep_poll
@@ -187,13 +187,16 @@ pending_pair: .space 4
 .text
 .globl gen_reset, gen_feed, sample, gen_init, ck_take, ck_pin, ck_end, gen_rewind, gen_begin, gen_next, park_switch
 .globl keep_write, keep_read, gen_init2, gen_park
+.globl park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
+.globl pk_ctx, ck_pos, ck_age, ck_mem, N_CK, PARK_MIN     # zserve.s
 
 # Allocate the checkpoint memory.  Call once, after model_init.
-# In-memory prompt logits per parking slot, never serialized.
-.lcomm parked_pos, N_PARK*8
+# In-memory prompt logits per parking slot, never serialized (their positions: parked_pos
+# in zpark.s; one slot more than N_PARK for park_leave).
+.lcomm park_was4, 4*8
 .lcomm parked_logits, 8
 gen_init:
-    imul rdi, [rip+n_vocab], N_PARK*4
+    imul rdi, [rip+n_vocab], N_PARK*4+4
     call alloc
     mov [rip+parked_logits], rax
     mov rdi, [rip+state_size]
@@ -217,7 +220,7 @@ gen_init:
     xor ebx, ebx
 1:  mov rdi, [rip+pk_ctx]
     add rdi, [rip+ctx_size]
-    call alloc
+    call park_alloc                 # (zpark.s) alloc for the places that -c allows
     lea rcx, [rip+park_mem]
     mov [rcx+rbx*8], rax
     inc ebx
@@ -240,7 +243,7 @@ gen_park:
     cmp qword ptr [rip+seq_n], PARK_MIN
     jb 1f
     mov rdi, -1
-    call park_save
+    call park_keep                  # (zpark.s)
 1:  jmp gen_reset
 
 # Forget the sequence and its checkpoints.  Clobbers rax, rcx, rdi.
@@ -258,7 +261,7 @@ gen_reset:
 
 # Save the committed state as a checkpoint at the current position: in the slot of this
 # position (which keeps its pin), else a free one, else the one chosen by ck_victim.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8.
+# Clobbers all caller-saved registers (state_save).
 ck_take:
     lea rsi, [rip+ck_pos]
     lea rdi, [rip+ck_age]
@@ -472,17 +475,18 @@ gen_rewind:
 # ---- kept sequences ----
 # A server that talks to several conversations in turn would process each prompt from the
 # start again, because a prompt that does not continue the current sequence overwrites it.
-# So up to N_PARK sequences are kept besides the current one, each with its ids, its
-# committed state, its checkpoints and its part of the caches indexed by position: a copy
-# of everything, and going back to it is a copy back, so the model computes exactly what
-# it would have computed had the sequence never been left.
+# So up to n_park sequences (-c, zpark.s) are kept besides the current one, each with its
+# ids, its committed state, its checkpoints and its part of the caches indexed by position:
+# a copy of everything, and going back to it is a copy back, so the model computes exactly
+# what it would have computed had the sequence never been left.
 
 # Before a prompt is matched against the current sequence.  rsi = its ids, rdx = their
 # number, rcx = the length of the part it shares with the current sequence.  If a kept
 # sequence shares more, that one becomes the current sequence: -> rax = 1, and the caller
 # matches again.  The current sequence is kept first when the prompt (or the sequence
-# coming back) would overwrite PARK_MIN of its tokens or more; the oldest kept one gives
-# way.  -> rax = 0: the current sequence stays.  Clobbers all caller-saved registers.
+# coming back) would overwrite PARK_MIN of its tokens or more; which kept one gives way,
+# park_keep in zpark.s says.  -> rax = 0: the current sequence stays.  Clobbers all
+# caller-saved registers.
 park_switch:
     push rbx
     push r12
@@ -546,7 +550,7 @@ park_switch:
     cmp rax, PARK_MIN
     jb 5f
     mov rdi, rbx
-    call park_save
+    call park_leave                 # (zpark.s) may change rbx: the sequence coming back moves
 5:  xor eax, eax
     cmp rbx, -1
     je 6f
@@ -558,8 +562,9 @@ park_switch:
     pop rbx
     ret
 
-# Keep the current sequence: in a free place, else in the oldest one; never in place rdi.
-# Clobbers all caller-saved registers.
+# Not called any more: the choice of the place is made by park_keep in zpark.s, which goes
+# on in park_fill.  The instructions up to .Lpark_fill stay so that those behind them do.
+# (They kept the current sequence in a free place, else in the oldest one, never in place rdi.)
 park_save:
     push rbx
     push r12
@@ -658,7 +663,8 @@ park_fill:
     jmp .Lpark_fill
 
 # The kept sequence in place rdi becomes the current one; its place is free afterwards.
-# The logits of its end are not kept.  Clobbers all caller-saved registers.
+# The logits of its end come back when they were kept with it (parked_pos).
+# Clobbers all caller-saved registers.
 park_load:
     push rbx
     push r12
@@ -803,7 +809,7 @@ keep_head:
     mov qword ptr [rdi+56], 0       # number of sequences
     ret
 
-# The pieces of the kept sequence in place rbx (r13 = its memory, r12 = its length) through
+# The pieces of a kept sequence (r13 = its memory, r12 = its length) through
 # keep_io with r10.  -> rax = 0 or -1.  Clobbers rcx, rdx, rsi, rdi, r11, r14.
 keep_seq:
     lea rsi, [r13+PK_IDS]
@@ -859,8 +865,8 @@ keep_write:
     push r14
     push r15
     sub rsp, 64
-    lea rax, [rip+park_n]
-    mov qword ptr [rax+N_PARK*8], 0
+    lea rax, [rip+park_n+8]
+    mov qword ptr [rax+N_PARK*8-8], 0   # (with +8 above, as long as it was)
     cmp qword ptr [rip+seq_n], PARK_MIN
     jb 1f
     mov edi, N_PARK                 # the current sequence is one of them
@@ -986,8 +992,9 @@ keep_write:
 9:  ret
 
 # Read the file of -k, if there is one, into the places of the kept sequences.  A file that
-# does not fit, or ends early, leaves none.  The file has the oldest sequence first and may
-# have one more than there are places: the last one then takes the place of the first.
+# does not fit, or ends early, leaves none.  The file has the oldest sequence first; of one
+# with more sequences than -c allows places, park_head (zpark.s) passes over the oldest.
+# One whose ids or checkpoint tables no sequence has is left out by itself (park_seq there).
 # Call after gen_init.
 # Clobbers all caller-saved registers.
 keep_read:
@@ -1014,7 +1021,7 @@ keep_read:
     test rax, rax
     jnz 6f
     lea rdi, [rsp+64]
-    call keep_head
+    call park_head                  # keep_head; afterwards the file goes on with n_park sequences at most
     xor ecx, ecx
 1:  mov rax, [rsp+rcx*8]
     cmp rax, [rsp+64+rcx*8]
@@ -1048,7 +1055,7 @@ keep_read:
     lea rax, [rip+park_n]           # not valid while it is read
     mov qword ptr [rax+rcx*8], 0
     xor r10d, r10d
-    call keep_seq
+    call park_seq                   # (zpark.s) keep_seq; r12 = 0 when its tables are none
     test rax, rax
     jnz 6f
     mov r14, rbx
@@ -1083,7 +1090,7 @@ keep_read:
 52: lea rsi, [rip+keep_m3]
     call out_cstr
     mov rax, r15
-    call out_u64
+    call park_count                 # (zpark.s) out_u64, of the places that are taken
     lea rsi, [rip+keep_m4]
     call out_cstr
     call out_flush
@@ -2538,11 +2545,12 @@ tg_byte:
     mov qword ptr [r8+TS_LN], TG_ARGS
     mov qword ptr [r8+TS_ST], TG_LIT
     jmp .Lg_good
-.Lg_append:                         # the byte to the name so far
-    mov rcx, [r8+TS_NLEN]
-    cmp rcx, 255
+.Lg_append:                         # the byte to the name so far: rsi = the name in the
+    mov rcx, [r8+TS_NLEN]           # table that begins with both (tg_cmp)
+    cmp rcx, 511                    # (none is as long, see tg_build)
     jae .Lg_bad
-    mov [r8+TS_NBUF+rcx], r11b
+    mov [r8+TS_NBUF], rsi
+    nop
     inc qword ptr [r8+TS_NLEN]
     jmp .Lg_good
 .Lg_args:
@@ -2764,7 +2772,7 @@ tg_tool_ent:
     ret
 
 # The first tool whose name matches the name so far (TS_NBUF) -> rax, or -1: r11 = -1,
-# a name equal to it; else a name that goes on with the byte r11.
+# a name equal to it; else a name that goes on with the byte r11.  rsi = that name.
 # Clobbers rcx, rdx, rsi, rdi, r10.
 tg_tool_scan:
     push rbx
@@ -2844,7 +2852,7 @@ tg_cmp:
     jbe 8f
     cmp r11b, [rsi+rcx]
     jne 9f
-2:  lea rdi, [r8+TS_NBUF]
+2:  mov rdi, [r8+TS_NBUF]
 3:  test rcx, rcx
     jz 7f
     dec rcx

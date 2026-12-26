@@ -9,6 +9,12 @@ INC := $(wildcard src/*.inc)
 # after them under C.  The two orders give programs that differ in where the code of
 # those four files lies and, by 16 bytes, where 110 constants lie; no other code moves.
 LDFLAGS := -static -e env_start
+# Which build it is (src/zver.s): the beginning of a SHA-256 over the contents and names of
+# the sources in the order in which they are linked and over LDFLAGS.  Nothing of git, of
+# the time or of the path is in it, so a copy of the tree without .git gives the same.
+# `make build-id` prints it for the tree as it is, under the locale of the shell (see
+# above), and builds nothing.
+BUILD_ID = { sha256sum $(SRC) $(sort $(INC)); echo "$(LDFLAGS)"; } | sha256sum | cut -c1-16
 # src/main.s lies in the middle of the link: its code and its constants are padded so
 # that each grew by a whole page, and what lies behind it keeps its place within a page (D89).  A change
 # of their size stops the build here; the two .skip of src/main.s are what to change.
@@ -20,10 +26,27 @@ MAIN_SIZES := 9321 5195
 q4asm: $(OBJ)
 	@set -- $$(size -A build/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES)" || { echo "q4asm: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES): change its two .skip so that each grows by whole pages, then MAIN_SIZES (docs/agent-engineering.md, Code placement)"; exit 1; }
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $(OBJ)
-build/%.o: src/%.s $(INC)
+build/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build
 	as --64 -I src -o $@ $<
+# Looked at in every run of make and written only when it says something else.  Every object
+# depends on it, not that of src/zver.s alone: make goes by times, and a source replaced by
+# an older copy (tar, cp -p) would leave its old code in a program that names the new ones.
+ID_OK = test "$$(echo $$id | wc -c)" -eq 17 || { echo "no build identity: is sha256sum there?" >&2; exit 1; }
+# Before every link: are the sources still those of the identity?  One that changed while make
+# ran would else be in a program that names the ones before.  The identity goes then, so that
+# the next make assembles all of them.
+ID_SAME = id=$$($(BUILD_ID)); grep -qs "\"$$id\"" build/build-id.inc || { rm -f build/build-id.inc; echo "$@: a source changed while make ran: run make again" >&2; exit 1; }
+build/build-id.inc: FORCE
+	@mkdir -p build
+	@id=$$($(BUILD_ID)); $(ID_OK); line="    .ascii \"$$id\""; \
+	 test "$$line" = "$$(cat $@ 2>/dev/null)" || { echo "$$line" > $@.$$$$ && mv $@.$$$$ $@; }
+.PHONY: build-id FORCE
+build-id:
+	@id=$$($(BUILD_ID)); $(ID_OK); echo $$id
+FORCE:
 # The macOS build (docs/machines/mbp2019.md): the same sources with MACOS (every system
 # call goes through src/macos.s), linked as usual and turned into a static Mach-O
 # executable for macOS 10.14.  Built here, on Linux; copy q4asm-macos to the Mac.
@@ -35,15 +58,17 @@ MAIN_SIZES_MAC := 9330 5195
 build/mac/q4asm.elf: $(SRC:src/%.s=build/mac/%.o)
 	@set -- $$(size -A build/mac/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES_MAC)" || { echo "q4asm-macos: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES_MAC): change its .skip under MACOS (docs/agent-engineering.md, Code placement)"; exit 1; }
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
-build/mac/%.o: src/%.s $(INC)
+build/mac/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/mac
 	as --64 -I src $(MACDEF) -o $@ $<
 # The same build with tests/darwin_emu.s in the place of the macOS kernel: a Linux program
 # that runs the macOS layer.  `make check-... Q=./q4asm-macemu` runs a check through it.
 q4asm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
-build/macemu/%.o: src/%.s $(INC)
+build/macemu/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/macemu
 	as --64 -I src $(MACDEF) --defsym DARWIN_EMU=1 -o $@ $<
 build/macemu/darwin_emu.o: tests/darwin_emu.s
@@ -214,6 +239,17 @@ check-two: $(Q) need-model
 # the one named here, and removes it.
 check-gguf: $(Q)
 	python3 tests/gguf_check.py $(Q) build/gguf-tmp$(patsubst q4asm%,%,$(notdir $(Q)))
+# T-HPARAM: the numbers of src/zhparam.s, which a model file is compared with, are those of
+# src/model.s (its object: constants, tables of shapes).  Of the Linux build, whatever Q
+# is.  No model needed.
+.PHONY: check-hparam
+check-hparam: q4asm
+	python3 tests/hparam_check.py q4asm build/model.o src
+# T-VERSION: the build that the three programs name, against the sources, and a copy of the
+# sources that is built, changed and built again.  No model needed.
+.PHONY: check-version
+check-version: q4asm q4asm-macemu q4asm-macos
+	python3 tests/version_check.py q4asm q4asm-macemu q4asm-macos
 # T-ARGS: command lines without a command or without the value of an option end with the
 # usage text, never with a signal (no model needed).
 .PHONY: check-args
@@ -254,6 +290,12 @@ check-isa-file: $(Q)
 .PHONY: check-hc
 check-hc: $(Q)
 	python3 tests/hc_check.py build $(Q)
+# T-KEEP: which kept conversation gives way (src/zpark.s, option -c), and the file of -k
+# written, read and damaged, in a program of its own with stand-ins for the model; no model
+# needed.  It writes some hundred MB below the directory for temporary files (TMPDIR).
+.PHONY: check-keep
+check-keep: q4asm
+	python3 tests/keep_check.py build
 # T-LORA: synthetic GGUF adapter checked against NumPy.
 .PHONY: check-lora
 check-lora: $(Q)
@@ -273,6 +315,12 @@ check-kfile: $(Q)
 .PHONY: check-tokfile
 check-tokfile: $(Q)
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(Q)
+# T-Q8CONVERT: tools/q8_convert.py on files the test writes: the rule against exact
+# fractions, the overlay and the whole file against each other in the engine, damaged
+# files.  No model needed.
+.PHONY: check-q8convert
+check-q8convert: $(Q)
+	python3 tests/q8convert_check.py $(Q)
 # T-CTX: a conversation beyond 98,304 tokens, the limit before D82.  About 25 minutes, so
 # not part of `make check`.  Starts its own server.
 check-ctx: $(Q) need-model
@@ -289,6 +337,15 @@ check-ctx: $(Q) need-model
 .PHONY: check-place
 check-place: q4asm
 	python3 tests/place_check.py q4asm tests/place.txt
+# T-STUB: requests that wait at the server (src/zserve.s, and what http.s, chat.s, gen.s and
+# fiber.s do with several requests), and what src/zreq.s does, over HTTP on free ports of 127.0.0.1, with
+# tests/serve_stub.s in the place of the model and the tokenizer.  It links the objects of
+# the Linux build, whatever Q is; then, for what asks the system for more than the sockets
+# (-L, the random state), those of q4asm-macemu.  About half a minute; no model needed.
+.PHONY: check-serve-stub
+check-serve-stub: q4asm q4asm-macemu
+	python3 tests/serve_stub_check.py build
+	python3 tests/serve_stub_check.py build/macemu fast saving chance
 # T-ABS: tests/abs_check.py on the objects of the three builds (its head says what it asks
 # of them; src/macos.s has code in the macOS builds only).  No model needed.
 .PHONY: check-abs
@@ -308,11 +365,14 @@ check-macho: q4asm-macos
 # T-MACEMU, the part that needs no model: the checks below through the macOS build's
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
-# T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-MACHO reads
-# q4asm-macos, T-MACENV starts both builds itself, and T-MAKE is about this file.
+# T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
+# about src/model.s, T-VERSION starts q4asm-macemu itself, T-HC, T-KEEP and T-STUB link
+# the objects of the Linux build with drivers of their own, T-MACHO reads
+# q4asm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
+# Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./q4asm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-isa-file check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-io
 .PHONY: check-macemu
 check-macemu: q4asm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./q4asm-macemu
@@ -321,6 +381,12 @@ check-macemu: q4asm-macemu
 .PHONY: check-macenv
 check-macenv: q4asm q4asm-macemu
 	python3 tests/macenv_check.py ./q4asm ./q4asm-macemu
+# T-INSTALL: deploy/install, the installer of the systemd user service, with stand-ins for
+# systemctl, loginctl, journalctl and the engine, and model files that are headers only;
+# what it says to the engine is also tried on the program itself.  No model, no systemd.
+.PHONY: check-install
+check-install: $(Q)
+	python3 tests/install_check.py $(Q)
 # T-MAKE: the targets of this file against themselves: every check is in `check` or named
 # as left out, those without a model are all in check-nomodel and, where they are given
 # the program, in check-macemu; `check` asks for the model and the dumps before a check
@@ -332,7 +398,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-live check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-isa-file check-hc check-io check-abs check-macho check-macemu check-macenv check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

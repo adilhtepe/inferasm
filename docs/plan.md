@@ -341,30 +341,43 @@ Engine code:
   out of the mean. Where every pass takes that long, the starting values stay for the whole
   request and the weighing is wrong there. Speed only; found by reading
   ([D91](decisions.md#d91)).
-- A long prompt that has given way is accounted wrongly when it goes on: with `-L` the same
-  request is saved again each time, and what it had computed itself is reported to the
-  client as cached tokens ([D91](decisions.md#d91)).
-- Nothing deletes the requests the service saves with `-L`, about 100 MB a day at the
+- The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
+  the spare place. A direct copy between the caches of the two fibers would need neither the
+  second pass nor that memory; the stub model of T-STUB cannot check it.
+- A stream in the queue whose body is larger than about 100 KB (60 to 80 KB when it holds
+  program text) gets no sign of life before its turn, because its prompt might be too long,
+  which only rendering it tells (`sv_fits` in
+  [`src/zserve.s`](../src/zserve.s)). A request that waits on the second fiber does not give
+  way to short ones ([D92](decisions.md#d92)).
+- Kernels, each worth at most 1 to 2% by its share of the time, found by reading
+  (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the
+  indexer, the routers and the indexer's projections in shorter types; fewer candidates
+  before the choice of the pool.
+- Nothing deletes the requests the service saves with `-L`, nor old releases or unused files
+  of `-k` (`deploy/install plan` names the last); the requests are about 100 MB a day at the
   traffic of 2026-12-10
   ([machines/dl360p.md](machines/dl360p.md#rules-for-working-on-this-machine)).
 
 Checks:
 
-- `make check` with the build of `main`. On the server the build of
-  [D91](decisions.md#d91) has passed what loads no weights: `make check-nomodel`, T-TOK and
-  T-CHAT. What loads them needs the service stopped and has not run with it: T-ISA with
-  the model, T-FWD*, T-BATCH, T-TWO, T-SPEC, T-SRV and T-AGAIN.
-- The changes that came with [D91](decisions.md#d91) have no checks of their own in
-  `make check`: a long prompt that gives way (`tests/latency_queue.py`) and the reuse of a
-  system prompt (`tests/prefix_latency.py`) are run by hand, and nothing checks the n-gram
-  tokens in the file of kept conversations.
+- The first real `deploy/install apply` (T-INSTALL uses stand-ins for systemd). On the
+  development server four drop-ins replace the unit's command line and must be moved away
+  first, by a decision of the owner; then `apply`, `status`, `rollback --restart` and a
+  server made to fail, with the times and the memory of the process beside the numbers
+  `plan` printed. The speeds behind its two timeouts (75 MB/s written, 200 MB/s read) are
+  guesses ([D94](decisions.md#d94)).
+- `gen` with an overlay of `tools/q8_convert.py` against the converted whole file (same ids
+  and state checksum), and a perplexity comparison as in [D14](decisions.md#d14) before the
+  conversion is recommended for other models ([D95](decisions.md#d95)).
+- With the real model the changes that came with [D91](decisions.md#d91) are checked by hand
+  only: a long prompt that gives way (`tests/latency_queue.py`; with a stub model T-STUB) and
+  the reuse of a system prompt (`tests/prefix_latency.py`).
 - `make check` on the server runs the `-M` cases of T-SPEC and T-AGAIN with the
-  downloaded draft block, the `MTP` of its `local.mk`. With the block the service serves
-  they have run twice on record: alone before it was installed on 2026-12-18 (100 lines,
-  [D85](decisions.md#d85)) and in the whole of `make check` with the build of
-  [D86](decisions.md#d86) (2026-12-20, 341 lines); not with the build of `main`
-  ([machines/dl360p.md](machines/dl360p.md#where-things-are), and its rules for the
-  run).
+  downloaded draft block, the `MTP` of its `local.mk`. With the block the service serves they
+  are run by naming it (`make check-spec check-again MTP=<file>`), last on 2026-12-26
+  ([D92](decisions.md#d92)).
+- `make check` has not run with the served model, a Mako file: its references are those of
+  the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
 - T-CTX is outside `make check` and has no run on record since
   [D82](decisions.md#d82), 2026-12-14 ([testing.md](testing.md#the-suite)).
 - T-PPL is run by hand: no make target, no threshold that passes or fails, and the token
@@ -389,11 +402,13 @@ Checks:
 
 Measurements:
 
-- The build of `main` against the build the service runs (`5c0134e7`, [D91](decisions.md#d91)),
-  with its options, and against the build of `74a29ad`, in turn: what `d279755`, D87, D89
-  and D90 (which moved the constants and variables by a page) cost or gain together, and
-  whether the padding behind `src/main.s` is worth keeping ([D89](decisions.md#d89),
-  [D90](decisions.md#d90)).
+- What the empty chunks do to the requests that end without an answer
+  ([D92](decisions.md#d92)): before, 210 of 2,426 in six days.
+- The build of `main` against that of `74a29ad`: whether the padding behind `src/main.s` is
+  worth keeping ([D89](decisions.md#d89), [D90](decisions.md#d90)). Against the build the
+  service ran until 2026-12-26 (`5c0134e7`) there is no difference ([D92](decisions.md#d92)).
+- The gain of [D93](decisions.md#d93) on the service, which has it since 2026-12-26, and the
+  time of the parallel copy of a checkpoint.
 - The measurement of [D86](decisions.md#d86) again, on a quiet machine: it was adopted
   on the best round of each prompt of a disturbed night.
 - D86, copies and requests asked again: with the old kernels the two-stage head was 2 to
@@ -425,12 +440,6 @@ Documents:
 - The table and the chart of [performance.md](performance.md#where-it-stands) are of
   2026-12-14, before `-s gain`, D85 and D86; new numbers for them need the repeat of
   D86 above.
-- The size of what the server copies and holds: [usage.md](usage.md#server) and
-  [machines/dl360p.md](machines/dl360p.md#services) say 10.5 GB of weights copied and
-  about 11 GB held, where the private copy is 22.7 GiB and the service's own memory was
-  11.46 and 11.39 GiB on the two nodes
-  ([machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine)). Which
-  figure is behind has to be read there.
 
 ### Needs the MacBook
 
@@ -498,10 +507,6 @@ Defects:
   check computes anything with `-q` ([D14](decisions.md#d14)).
 - The jobs of the draft block are booked to the timer section "rest", so "section minus
   jobs" is not serial time there ([D26](decisions.md#d26)).
-- By reading: a tool name of 256 to 511 bytes is taken into the table of the tool
-  grammar, but the reader's buffer for a name holds 255 bytes, so a call of such a tool
-  cannot be written (`tg_build` in [`src/chat.s`](../src/chat.s), `tg_feed` in
-  [`src/gen.s`](../src/gen.s)).
 - By reading: `q4g -k` writes a file of kept conversations whose header says 8
   checkpoints; the `serve -k` of this build asks for 16. Not tried since the merge
   ([machines/laptop.md](machines/laptop.md#not-done), `write_keep` in
@@ -511,31 +516,27 @@ Robustness:
 
 - A slow client holds its connection for up to 30 s per read (second review, L7;
   [D15](decisions.md#d15)).
-- By reading: a header that does not end within 16 MiB closes the connection without a
-  status, and an error of `accept` that lasts sends the loop back to `accept` at once
-  ([`src/http.s`](../src/http.s)).
-- By reading: `temperature`, `top_p`, `min_p` and `top_k` are taken as they are sent,
-  with no status 400 for a value that makes no sense, and `max_tokens` of 0 or less
-  means no limit ([`src/chat.s`](../src/chat.s)).
-- By reading: a tool list that does not fit the table of the tool grammar (256 tools,
-  2,048 parameters) switches the grammar off, and nothing tells the client;
-  [usage.md](usage.md#limits) does not state these limits (`tg_build` in
-  [`src/chat.s`](../src/chat.s)).
-- By reading: the text of a tool call beyond 1 MiB is left out without a word, and the
-  call is cut inside (`take_token` in [`src/chat.s`](../src/chat.s)).
+- By reading: a header is searched for its end from the start after every read, so the
+  work for a long one that comes in small pieces grows with the square of its length
+  (`handle` in [`src/http.s`](../src/http.s)).
+- A client that sends a body beyond the limit whole often sees the status 413 without its
+  document: the server closes with bytes unread, and the connection is reset. Sending head
+  and document at once, or reading on for a moment, would help ([`src/http.s`](../src/http.s)).
+- By reading: a server started with standard input, output and error closed gives their
+  numbers to connections, and its log lines go to a client. Under systemd they are open.
+- A tool list that does not fit the table of the tool grammar switches the grammar off. A
+  line on stderr says so, nothing tells the client ([usage.md](usage.md#limits)).
 - By reading: a request nested deeper than 64 levels is answered as "not a valid JSON
   object"; the limit is not in [usage.md](usage.md#limits) (`js_valid` in
   [`src/json.s`](../src/json.s)).
-- By reading: with `-L` a directory name of 400 bytes or more saves nothing and says
-  nothing, and two requests of the same millisecond get one name (`req_save` in
-  [`src/chat.s`](../src/chat.s)).
-- By reading: a write of a `-L` file that fails ends the file where it is, without a
-  message (`req_file` in [`src/chat.s`](../src/chat.s), [D90](decisions.md#d90)).
 - The file of kept conversations takes its name without a sync: after a power cut the
   system decides how much of the last writing exists ([D30](decisions.md#d30)).
-- By reading: of a file of kept conversations the header, the count and the lengths are
-  checked; the ids, the checkpoint tables and the states are taken as they are
-  (`keep_read` in [`src/gen.s`](../src/gen.s)).
+- The states and the caches in a file of kept conversations are taken as they are: they are
+  gigabytes, and a checksum would change the form of the file. By reading, the choice of
+  the pools and of the experts stays inside its tables also when they hold a NaN
+  (`score_job`, `qsa_sel` and `ffn` in [`src/model.s`](../src/model.s)); the rest of the
+  pass, such as eight times the same expert, was not followed, and no check runs one
+  (`park_seq` in [`src/zpark.s`](../src/zpark.s)).
 - A NaN in activations, state or logits is not reported (M4 review, F7,
   [the record below](#reviews-and-deviations-the-record)); what the engine should do
   with one is not decided.
@@ -561,11 +562,10 @@ Engine code:
   ([D11](decisions.md#d11)).
 - By reading: a message whose role is not `user`, `assistant` or `tool` is written as
   `system`, wherever it stands; D11 does not name it ([`src/chat.s`](../src/chat.s)).
-- By reading: a request without `seed` draws from a random state that starts from the
-  same constant at every start of the server, in both fibers, so sampled answers repeat
-  after a restart (`rng` in [`src/gen.s`](../src/gen.s)).
-- By reading: every completion has the id `chatcmpl-q4asm`, and `/v1/models` gives
-  `created` 0 ([`src/chat.s`](../src/chat.s), [`src/http.s`](../src/http.s)).
+- By reading: `/v1/models` gives `created` 0 ([`src/http.s`](../src/http.s)).
+- Inside a tool call `tool_expect` looks through the whole text of the call for every token,
+  so a very long call gets slower as it grows. Seen with the stub model of T-STUB; not
+  measured with the model ([`src/chat.s`](../src/chat.s)).
 - The list of earlier answers that copy drafts are taken from is not written to the
   file of `-k`: a server that starts has none ([D32](decisions.md#d32)).
 - The first new session after a start has no pinned checkpoint yet
@@ -577,7 +577,8 @@ Engine code:
   2026-12-10. T-KFILE checks the bits without the model; the gain has to be measured
   ([hardware.md](hardware.md#running-it-on-another-machine),
   [machines/laptop.md](machines/laptop.md#not-done)).
-- Checkpoints, kept conversations and kept prompt ends are fixed numbers (16, 4 and 6):
+- Checkpoints and kept prompt ends are fixed numbers (16 and 6), kept conversations a choice
+  since `-c` ([D93](decisions.md#d93)):
   a machine with little memory keeps more state than it would choose
   ([D87](decisions.md#d87), [hardware.md](hardware.md#running-it-on-another-machine)).
 - A prompt batch is 128 tokens on every machine. The laptop's branch ran 256, and a
@@ -587,13 +588,17 @@ Engine code:
 
 Checks:
 
-- The build of [D90](decisions.md#d90) has not run with the model. The run that would
-  close this on the laptop: the logits of 48 tokens and the state of `gen` against the
+- The build of [D90](decisions.md#d90), and those of [D91](decisions.md#d91) to
+  [D99](decisions.md#d99) which passed with the model on the server, have not run with it on the laptop. The run that would
+  close this: the logits of 48 tokens and the state of `gen` against the
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
-- No check starts a server whose standard output is closed or full, nor one with `-L` and
-  a directory that cannot be written; both paths were changed in
-  [D90](decisions.md#d90).
+- The build with [D96](decisions.md#d96) to [D99](decisions.md#d99) passes `make check` with
+  the model on the server (2026-12-26) and is not installed there: the service runs the build
+  before them.
+- The build with the AVX-512 kernels ([D102](decisions.md#d102)) has run on the Ryzen only
+  ([machines/ryzen7950x.md](machines/ryzen7950x.md#checks)): not on the server, whose AVX kernels
+  it leaves as they were, and not against llama.cpp.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So
   `make check` as a whole has not passed there
@@ -618,22 +623,11 @@ Checks:
 - A character split across two stream chunks is not made by construction; T-SRV
   compares a stream with one document for Turkish text and for an answer in which the
   model breaks a character ([D31](decisions.md#d31)).
-- Not sent over HTTP by any check: more than four stop strings, or one of 256 bytes. Of
-  an error only the status is compared, not the body
-  ([`tests/serve_check.py`](../tests/serve_check.py)).
-- `top_p`, `min_p` and `max_completion_tokens` are sent by no check, `top_k` by one
-  ([`tests/serve_check.py`](../tests/serve_check.py)).
-- The routes without `/v1`, `GET /models` and `POST /chat/completions`, are in no check
-  and not in [usage.md](usage.md#server).
+- `top_p`, `min_p` and `max_completion_tokens` are sent with the stub model only (T-STUB).
 - Two requests at a time are tested with plain text only: none carries tools,
   `response_format`, reasoning or stop strings
   ([`tests/serve_check.py`](../tests/serve_check.py)).
-- No check fills the queue of eight waiting requests ([usage.md](usage.md#limits),
-  `PQ_N` in [`src/http.s`](../src/http.s)).
-- No check gives `-k`, `-M` or `-F` a file that does not fit, or a damaged file of kept
-  conversations ([usage.md](usage.md#options-before-the-command-in-this-order)).
-- SIGINT is in no saved check; the checks end the server with SIGTERM. It was tried by
-  hand ([machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
+- No check gives `-M` or `-F` a file that does not fit ([usage.md](usage.md#options-before-the-command-in-this-order)).
 - T-SRV judges some cases by what the model answers, so another model file can fail
   them ([testing.md](testing.md#what-is-not-covered)).
 - A key `q4asm.gain.cal` in the main model files has no test: it would need a copy of
@@ -642,6 +636,9 @@ Checks:
 
 Measurements:
 
+- With AVX-512, `-s gain` against the default of `-s`: `deploy/install` chooses it by itself on the
+  `avx` kernels only, so there it has to be asked for (`--spec gain`). And the thresholds of
+  [D101](decisions.md#d101) on another processor with AVX-512.
 - The regular build has no timer for generation outside the passes (the draft steps,
   the sampler, `mtp_fill`: 13% of it); what was measured there needed a build of its own
   ([D62](decisions.md#d62), [D63](decisions.md#d63)).
@@ -709,8 +706,9 @@ Engine code:
   [`src/http.s`](../src/http.s)).
 - The sampler takes at most 256 candidates: `top_k` of 0, which switches the limit off
   in llama.cpp, means 256 (`smp_top_k` in [`src/gen.s`](../src/gen.s)).
-- The file of kept conversations is written whole every time, 2 to 4 GB
-  ([D30](decisions.md#d30)).
+- The file of kept conversations is written whole whenever a chat request ran since the last
+  writing: about 24 KB a token and up to 1.1 GB for each conversation, 21 GB for five at the
+  limit ([D30](decisions.md#d30), [D93](decisions.md#d93)).
 - More than two memory nodes: the nodes after the first share the second half of the
   threads and of every matrix ([hardware.md](hardware.md#running-it-on-another-machine)).
 - 512-bit versions of the float kernel and the vector functions: the integer kernels have
@@ -758,23 +756,14 @@ Robustness:
   and 123 s where it took 18 and 32. It also maps 9 bytes for each of its bytes, and when
   the system refuses them the program ends, the server too. A faster merge or a limit on
   such a piece is not chosen.
-- The numbers that commands take (`gen <n>`, `dequant <max>`, `test-lookup <row>` and
-  others) are still read up to the first character that is no digit. By reading:
-  `bench-mv <tensor> 0` does not end ([`src/main.s`](../src/main.s)).
-- `tokenizer.ggml.model` and `tokenizer.ggml.pre` are not compared with what
-  [`src/tok.s`](../src/tok.s) assumes ([D90](decisions.md#d90)).
-- `hp_check` knows a key by a hash of 32 bits. A foreign key with the hash of one of the 38
-  is taken for it, and the file is refused with a message that names the foreign key;
-  `general.note_ff9v7y` is such a key ([`src/zhparam.s`](../src/zhparam.s)).
 - By reading: the GGUF reader of the GPU program moves through the file without a look
   at its end, and the results of its writes are not read
   ([`gpu/q4g.c`](../gpu/q4g.c)).
 
 Engine code:
 
-- The binary cannot say which build it is: no version or commit in its output. The
-  records name builds by commit, and [D87](decisions.md#d87) could not tell which link
-  order the server's builds had.
+- The build a program names ([`src/zver.s`](../src/zver.s)) does not cover the versions of
+  `as` and `ld`, and the AArch64 port names none.
 
 Checks:
 
@@ -796,9 +785,9 @@ Checks:
   ([`tests/io_check.py`](../tests/io_check.py), [`src/zzio.s`](../src/zzio.s)).
 - T-ABS does not find a constant of the same file in code that follows data with no
   named label between ([`tests/abs_check.py`](../tests/abs_check.py)).
-- 35 of the 38 values of `hp_check` are written a second time in
-  [`src/zhparam.s`](../src/zhparam.s); a change of [`src/model.s`](../src/model.s) alone is
-  seen by no check without the model.
+- T-HPARAM compares the numbers of [`src/zhparam.s`](../src/zhparam.s) with the constants
+  and tables of [`src/model.s`](../src/model.s). A width that stands only in an instruction
+  of the forward pass is seen by no check without the model.
 - `tokenize` takes its text as an argument, at most 131,071 bytes. So no saved check
   reaches two long pieces in one text, a mapping that is refused or not given back, or a
   piece of 4 GiB ([D90](decisions.md#d90)).
@@ -891,8 +880,8 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
   them the comparison of placed Q8_0 rows with the x86 engine and the split of a whole
   matrix between the two halves of the threads, which the port's test commands do not
   make. It needs `model_localize` (A6).
-- A6: the forward pass, `model.s`, with `hp_check` and the 107 files of T-GGUF that need
-  `fwd`: two of tensor shapes and 105 of metadata ([D90](decisions.md#d90)).
+- A6: the forward pass, `model.s`, with `hp_check` and the 127 files of T-GGUF that need
+  `fwd`: two of tensor shapes and 125 of metadata ([D90](decisions.md#d90)).
   Its checks need the model and llama.cpp's dumps: the server, under emulation.
 - A7: generation, drafts, two requests at a time.
 - A8: JSON, chat, the server, and the options and commands of `src/main.s` the port
@@ -900,6 +889,9 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
 - The port reads `-t` and `-b` in that order only and takes a number up to its first
   character that is no digit; the x86 engine does neither since [D90](decisions.md#d90)
   ([`a64/main.s`](../a64/main.s)).
+- The port does not compare `tokenizer.ggml.model` and `tokenizer.ggml.pre` with what its
+  tokenizer assumes, as the x86 engine does (`hp_tok` in
+  [`src/zhparam.s`](../src/zhparam.s)).
 - Choices that are open: how many threads and how they are pinned, what
   `model_localize` copies, the timers. `src/zenv.s` has no counterpart in the port, and
   no milestone names it.

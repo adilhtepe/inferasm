@@ -27,6 +27,7 @@ be the first word. On a laptop with a Core Ultra 5
     nodes:     1
     threads:   12
     cpus:      0 1 2 3 4 5 6 7 8 9 10 11 12 13
+    build:     0123456789abcdef
 
 The development server has AVX, two nodes and 128 GB. There it prints:
 
@@ -37,6 +38,7 @@ The development server has AVX, two nodes and 128 GB. There it prints:
     nodes:     2
     threads:   24
     cpus:      0 1 2 3 4 5 6 7 8 9 10 11 24 25 26 27 28 29 30 31 32 33 34 35 | 12 13 14 15 16 17 18 19 20 21 22 23 36 37 38 39 40 41 42 43 44 45 46 47
+    build:     0123456789abcdef
 
 which is the order that was fixed in the source before.
 
@@ -48,6 +50,7 @@ which is the order that was fixed in the source before.
 | `nodes` | 1, or 2 when the cpus lie on more than one memory node. With 2, the first half of the threads and of every matrix belongs to the first node |
 | `threads` | The default of `-t`: the cores, without the second hardware thread of a core and without low-power cores (the cores of a Core Ultra that have no third-level cache), 48 at most |
 | `cpus` | Thread i runs on the i-th cpu of this list; after a bar, the cpus of the second half of the threads (the second node, or the second chiplet of a Ryzen that has two). Only cpus the process may run on are used (`taskset`, control groups). On macOS threads are not pinned |
+| `build` | Which build the program is ([below](#which-build-it-is)) |
 
 What the program does not adjust to, and does not announce: with two groups each takes half
 the threads whatever its size, so a mask that leaves two cpus of one node and twelve of
@@ -57,6 +60,24 @@ the cpus are not found: threads are not pinned and their number is the cores of 
 package. On a processor without CPUID leaf 0xB every hardware thread counts as a core.
 Where the system does not tell the memory, it counts as short. `q4asm env` shows each of
 these.
+
+### Which build it is
+
+    ./q4asm version
+    q4asm build 0123456789abcdef
+
+The 16 digits are the beginning of a SHA-256 over the source files, in the order in which
+they are linked, and the options of the link. The same sources give the same digits, on any
+machine and in a copy without git; a change of one byte in `src/`, a comment too, gives
+others. `make build-id` prints them for a checkout without building it, so
+`git checkout <commit>` and `make build-id` tell whether a program is of that commit. The
+order of the link follows the locale of the shell that builds, and so do the digits: give
+`make build-id` the same one (`LC_ALL=en_US.UTF-8` or `LC_ALL=C`). The versions of `as` and
+`ld` are not in them. The two macOS programs print the digits of the Linux build of the
+same sources and then `(macOS)`.
+
+`version` takes no options, as `env`, whose last line says the same. The server writes the
+line `q4asm: build <digits>` behind the one that says where it listens.
 
 Three variables of the environment are for tests and measurements:
 
@@ -72,21 +93,44 @@ Three variables of the environment are for tests and measurements:
 
 `<port>` is a number from 1 to 65535. Anything else ends with `q4asm: the port of serve
 must be a number from 1 to 65535`, before a file is opened. The server listens on
-127.0.0.1 only. Start-up takes about 5 s (it copies 10.5 GB of weights into
-memory placed for the two processor sockets), with `-P` 15 to 35 s (10.5 GB of lookup
-tables more, read from the file). Two requests are served at a time
+127.0.0.1 only. At the start it copies the weights into private memory: 22.7 GiB of the
+Heretic model where every matrix is copied, as on the development server, half for each of
+its two processor sockets; 2.3 GiB where the experts stay in the file ([above](#the-machine)).
+On that server this takes about 5 s when the file is in the page cache, and 15 to 35 s with
+`-P`, which copies the two lookup tables too, 11.0 GiB more. Two requests are served at a time
 ([D35](decisions.md#d35)); others wait in a queue.
 
 | Route | Answer |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
-| `GET /v1/models` | the one model, id `qwen4-35b-a3b` |
-| `POST /v1/chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
+| `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
+| `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
 model file, which the engine does not read: a file with other values changes nothing.
-The `model` field of a request is not checked.
+The `model` field of a request is not checked. Every answer has an `id` of its own,
+`chatcmpl-` and 16 hexadecimal digits, the same in all chunks of a stream.
+
+A request with `seed` draws the same tokens each time; one without draws others each time,
+also after a restart of the server (the server's random state is set from `/dev/urandom` at its
+first request). Settings outside their range are not refused. They mean:
+
+| Setting | Value | Meaning |
+|---|---|---|
+| `temperature` | 0 or below | always the most likely token |
+| `temperature` | very large | all tokens that `top_k`, `top_p` and `min_p` leave are equally likely |
+| `top_k` | 1 to 256, a fraction rounded down | that many tokens may be drawn |
+| `top_k` | below 1, or above 256 | 256 |
+| `top_p` | 0 or below | only the most likely token |
+| `top_p` | 1 or above | no cut |
+| `min_p` | 0 or below | no cut |
+| `min_p` | above 1 | only the most likely token |
+| `max_tokens`, `max_completion_tokens` | below 1, or too large for an integer | no limit but the context |
+| `max_tokens`, `max_completion_tokens` | a fraction above 1 | rounded down |
+
+When both are there, `max_tokens` counts. A number too large to be held, such as `1e999`, is
+infinite. A value that is no number (`"0.5"` in quotes) counts as not sent.
 
 Each request prints one line on stderr: prompt tokens, how many came from the cache, the
 times, tokens per second, and the drafts accepted so far; and a line more when it went
@@ -121,14 +165,96 @@ five minutes in that trial; since [D75](decisions.md#d75) a prompt of 17327 toke
 174 s on the development server (99.5 tokens/s), so about two minutes are to be expected for
 OpenClaw's (OpenClaw itself was not run again for this measurement).
 
-As a service: `deploy/q4asm.service` is a systemd user unit for port 8189; put the paths
-of the binary and of the model files into it, copy it to `~/.config/systemd/user/` and
-enable it (`systemctl --user enable --now q4asm`; state: `systemctl --user status q4asm`,
-log: `journalctl --user -u q4asm`; `systemctl --user disable --now q4asm` removes it). On
-the development server it runs this way since 2026-12-07. The server
-holds about 11 GB of memory while it runs (22 GB with `-P`) and uses no processor time between requests.
-Two q4asm servers at once do not fit the memory of the first processor socket and both
-get slower.
+**Requests that wait** ([D92](decisions.md#d92)). While the prompt of a request with
+`"stream": true` is read, the server sends the head of the response and a chunk with an
+empty `delta` after about 10 s, and another about every 10 s (it looks before every batch
+of the prompt), so that a client that waits a limited time for the next byte does not give
+up. These chunks carry the `id`, `created` and `model` of the later ones. A request without
+`stream` gets nothing before its answer is complete.
+
+A stream hears of its request in the queue too: about 10 s after it came and every 10 s from
+then on, also while it lies there again because it let a short request go first. The first
+of these chunks promises status 200. So a request that has not begun gets none when it will
+be refused, and none when it is so long that its prompt might not fit the context, which is
+known only when its turn comes. The bound is a count of the body in which escapes and list
+elements weigh more: about 100 KB of prose, 60 to 80 KB of program text, never more than
+126 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
+does not fit, and gets its first chunk with the first batches of its prompt otherwise. A
+client that does not read what it is sent holds nothing up. A ninth request that waits is
+not read before there is room, so it gets nothing until then.
+
+A request that begins like the one that is being read at that moment waits for it when that
+saves 1,024 tokens or more of reading, and then goes on from a copy. The log says so:
+`q4asm: went on from P tokens that were read for another request, after a wait of W ms`.
+Those P tokens are in its `cached_tokens`.
+
+A request whose client left while it was in the queue is not begun: `q4asm: a request that
+waited was dropped, its client had left (N bytes)`. This is also the only line of a long
+request that let a short one go first and whose client left before its next turn. The log
+line of a long request that let short ones go first counts the time of its prompt from its
+first start, with the pauses; its cached and shared tokens are those it found then.
+
+### As a service
+
+`deploy/install` installs q4asm as a systemd user service fitted to the machine (Python 3.9
+or later, nothing else; [D94](decisions.md#d94)). It has run with stand-ins for systemd and,
+as `plan`, on the development server; `apply` has not yet met a real systemd.
+
+```bash
+make
+./deploy/install plan  --model /path/to/model.gguf    # shows everything, changes nothing
+./deploy/install apply --model /path/to/model.gguf
+./deploy/install status
+./deploy/install rollback --restart
+```
+
+`plan` asks the binary what the machine has (`q4asm env`) and what the model holds
+(`q4asm list`) and prints every choice with its reason: whether the lookup tables fit into
+memory (`-P`), how many conversations are kept (`-c`), the file of `-k`, the two timeouts,
+the unit's text and what would change. Most choices have a flag
+(`deploy/install --help`); the time for a stop follows from the size of the file of `-k`. Of
+a split model one file is enough, also behind a file of converted matrices. `-s gain` is
+chosen only with `--draft-block` and a draft list on the `avx` kernels, where it was
+measured; `-s code` and `-s hermes` only when they are named. Requests are not saved unless
+`--save-requests` is given. The line `build` names the build of the program to install and
+of the installed one, and `status` that of the service ([above](#which-build-it-is)); a
+program from before there was such a name is said not to have one.
+
+`apply` does what `plan` shows. It refuses when another q4asm runs, when the port is taken,
+when a drop-in file replaces the unit's command line (also one that systemd has not loaded
+yet), when the unit is masked, when the weights and the work memory do not fit into memory
+(`--force-memory` overrides this), and when the disk cannot hold the file of even one
+conversation twice. When only the planned conversations do not fit it warns and goes on. It has the engine read the files (`render`) before it touches the
+unit, writes binary and draft list to `~/.local/lib/q4asm/releases/<hash>/`, keeps the unit
+before, and waits for the server. A server that ends, or is not the new one, is taken back
+by itself. One that is still loading when the time runs out is reported and left alone. A
+service that runs is stopped only with `--restart`; without it `apply` writes the release
+and prints the command to give. `rollback` puts the unit before back, byte for byte; a
+second one returns. Every unit that is replaced also stays as
+`~/.local/lib/q4asm/previous/<hash>.service`, so one written by hand is not lost after
+several installations.
+
+Each set of model, draft block and adapters gets a file of kept conversations of its own,
+since the engine reads such a file only with the files it was written with. The installer
+does not take over an older file (`plan` names the one in use; `--kept-file` goes on with
+it) and deletes neither such files nor old releases. There is no command that uninstalls:
+`systemctl --user disable --now q4asm` ends the service. Its state is `systemctl --user
+status q4asm`, its log `journalctl --user -u q4asm`. It runs without a login only with
+`loginctl enable-linger`, which `plan` tells when it is off.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | done |
+| 1 | `apply`, `rollback`: the new server failed and the unit before is back; `status`: no answer |
+| 2 | wrong usage |
+| 3 | refused, nothing changed but for the installer's lock file (`plan`: `apply` would refuse) |
+| 4 | the engine does not take the files, a file could not be written, or it was interrupted; service and unit untouched |
+| 5 | no answer in time, the process lives; nothing was undone |
+| 6 | the way back failed, or a change of the unit was cut off (`status` shows what is in place) |
+
+`deploy/q4asm.service` is an example of such a unit, to be filled in by hand. The server
+uses no processor time between requests. Two q4asm servers at once do not fit the memory of
+the first processor socket of the development server and both get slower.
 
 <a id="options-before-the-command-in-this-order"></a>
 
@@ -152,12 +278,13 @@ command and every option of this page.
 | `-s hermes` | Same drafting policy as `-s code`. For a chat request with explicit top-level `reasoning_effort` set to `"none"` and thinking disabled, an omitted numeric temperature defaults to 0. Explicit numeric temperatures and requests with other efforts retain normal sampling. | off |
 | `-q <6, 5 or 4>` | experimental and lossy: store the Q8_0 tensors with that many bits | off |
 | `-l` | dump files hold the logits only | off |
-| `-k <file>` | `serve`: when the server is told to end (SIGTERM, SIGINT) it writes the conversations it keeps to this file, and reads them at the next start | off |
+| `-k <file>` | `serve`: when the server is told to end (SIGTERM, SIGINT) it writes the conversations it keeps to this file, and reads them at the next start. When no chat request ran since the start, or since `-K` wrote the file, it is not written again and the log says so | off |
 | `-K <seconds>` | `serve`, with `-k`: also write the file when no connection came for that long after a request, so that a server that is killed or crashes loses only what came after. At most 2,147,483 (the server waits in milliseconds, in 31 bits) | off |
+| `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `q4asm.gain.cal`, its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
-| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. A file that cannot be written is named on stderr and the request goes on | off |
-| `-P` | the two lookup tables (token embeddings and the n-gram table, 10.5 GB) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
+| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number (after 1,000 that are taken it is not saved: error 17). When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
+| `-P` | the two lookup tables (token embeddings and the n-gram table, 11.0 GiB in the Heretic model) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
 | `-G` | the sampler without its short cuts ([D63](decisions.md#d63)): every logit is compared alone and, under a grammar, every token is put to the grammar's reader. The answers are the same; the test suite uses it to check that | off |
 | `--lora <file>` | Load a Qwen4 GGUF LoRA adapter at scale 1. Up to eight adapters, applied in the order in which they are given; other options may stand between them. | off |
 | `--lora-scaled <file> <scale>` | Load a Qwen4 GGUF LoRA with an explicit finite multiplier (including negative or zero). Repeat alongside `--lora`. | off |
@@ -229,10 +356,44 @@ words of a conversation can be drafted in its answers ([D57](decisions.md#d57)).
 kept conversations stays valid. Another list can be made from other texts with
 `python3 tools/draft_ids.py ./q4asm <model files> -- <text files> > ids.txt`.
 
+## Converting BF16 matrices to Q8_0
+
+Some model files hold the matrices of the hyper-connections and of the state-space part in
+BF16. The engine multiplies BF16 with its float kernel; Q8_0 rows whose length is a multiple
+of 256 go through the faster integer kernel. `tools/q8_convert.py` (Python with NumPy)
+converts them ([D95](decisions.md#d95)):
+
+```bash
+python3 tools/q8_convert.py plan MODEL...              # what would change, sizes, errors; writes nothing
+python3 tools/q8_convert.py write OVERLAY MODEL...     # a small file with the converted matrices alone
+./q4asm serve 8189 OVERLAY MODEL...                    # the overlay goes BEFORE the model
+python3 tools/q8_convert.py verify OVERLAY MODEL...
+```
+
+The engine takes the first tensor of a name, so an overlay behind the model changes no
+result, and no message says so. MODEL... are all files of a split model, in their order.
+`--whole` writes a complete model instead (of a split model every file, as
+`OUT-00001-of-0000N.gguf`); `--floats` converts F16 and F32 matrices too; `write
+--max-error P` refuses a matrix with a relative error above P per cent (2). The tool replaces
+no file, writes to `NAME.part` and compares the result before it gets its name. A file with
+a key or a tensor that is there twice is refused.
+
+With an overlay the original matrices are still copied into memory when the model is loaded,
+though no product reads them, and they count when the engine decides whether the memory is
+enough for a copy of the experts; a whole file avoids both. With `-M` the draft block comes
+from the file of `-M`, whatever the overlay holds. `-q` stores Q8_0 matrices in fewer bits,
+the converted ones too. Another overlay, or one written again, makes the server read kept
+conversations anew, as another model file does.
+
+The conversion loses precision. What was measured and tested is in
+[machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25), for one model
+and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
+
 ## Other commands
 
 | Command | Use |
 |---|---|
+| `env`, `version` | the machine and the build ([The machine](#the-machine)); without options and files |
 | `tokenize <text> <files>` | token ids of a text |
 | `gen2 <n> <text A> <text B> <files>` | n greedy tokens after each of two prompts, both sequences in one pass; `gen2s` the same with a pass for each (tests) |
 | `gen <n> <text> <files>` | n greedy tokens after a raw prompt (no chat template), then draft counts, a checksum of the state, and timers |
@@ -246,9 +407,12 @@ kept conversations stays valid. Another list can be made from other texts with
 | `test-linear-at <tensor> <first> <count> <files>` | deterministic product for a partial row range in one matrix/expert, including LoRA |
 | `test-lookup <tensor> <row> <files>` | a dequantized embedding row, including LoRA |
 
-The numbers behind a command (`gen <n>`, `dequant <tensor> <max>`) are read less strictly
-than those of the options: up to the first character that is no digit. The port of `serve`
-is the exception.
+The numbers behind a command (`gen <n>`, `dequant <tensor> <max>`) are whole numbers in
+decimal, as those of the options: with anything else in the word, or beyond 64 bits, the
+program ends with the usage text and exit status 1 before it opens a file. So it does for 0
+rounds of `bench-mv` and 0 rows of `test-linear-at`. The ids of `fwd` and `fwd-route` are
+such numbers below 2^32 with single commas between them; one comma may follow the last. The
+port of `serve` has limits and a message of its own.
 
 ## What the program refuses
 
@@ -262,6 +426,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `q4asm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2` or `tokenizer.ggml.pre` is not `qwen4`. Compared by the commands that read the vocabulary | `q4asm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `q4asm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `q4asm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `q4asm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
@@ -283,7 +448,13 @@ disk or a journal that restarts does not end it.
   it).
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).
   Errors: 400 (not a valid JSON object, no `messages` array, prompt too long), 411 (POST
-  without `Content-Length`), 413 (too large), 404.
+  without `Content-Length`), 413 (too large), 431 (a header that does not end within
+  16 MiB), 404 (another route). Each has a JSON body with `error.message`; a client that goes on
+  sending a body that is too long may see the status of a 413 alone.
+- When the server cannot take a connection (no file descriptor or no memory is left) it
+  says so once on stderr, `q4asm: cannot take a connection (error N of accept); trying
+  again until it can`, and tries again every 100 ms. While a request runs it tries too, but
+  says nothing.
 - A piece of text without any break is tokenized as one whatever its length, which takes
   time: one piece of 1 MiB of random lower-case letters 3.2 s, one of 4 MiB 17 s (one
   thread, measured on the laptop on 2026-12-25 with a file that holds only the model's
@@ -294,18 +465,29 @@ disk or a journal that restarts does not end it.
 - A prompt that does not continue the previous one goes back to the last state checkpoint
   inside the common part (one every 256 tokens of a prompt and one at its end, the 16 most
   recent are kept), else to the start. The same prompt again costs nothing.
-- Up to four conversations besides the current one are kept with all they have in the
+- Up to four conversations besides the current one (`-c`: 1 to 16) are kept with all they have in the
   model ([D25](decisions.md#d25)): a prompt that continues one of them brings it back and
   processes only what is new. A kept conversation of 48,000 tokens holds about 2.2 GB;
   leaving one of 65,000 tokens for another of that size takes less than half a second
-  ([D58](decisions.md#d58)).
+  ([D58](decisions.md#d58)). When every place is taken, the oldest one below 4,096 tokens
+  gives way, and the oldest of all when there is none. One that comes back changes places
+  with the current one ([D93](decisions.md#d93)).
   With `-k <file>` they outlive the server: it writes them to the file when it gets
   SIGTERM or SIGINT (a request that is running ends as if its client had left) and reads
   them at the next start. A file written for other model files or by a build with another
-  state layout is not used. With `-K <seconds>` it also writes the file whenever it has
-  been idle that long after a request ([D30](decisions.md#d30)); then a server that was
-  killed or crashed starts with the conversations of that moment. Without `-K` it
-  starts with those of its last orderly end, without `-k` empty.
+  state layout is not used, nor one written with another value of `-q`. Of a file with more
+  conversations than `-c` allows the newest are read; a build from before `-c` refuses a
+  file with more than five. A conversation in it that has a token id beyond the vocabulary,
+  or checkpoints that none can have, is left out, with a line on stderr, and the others are
+  read. The states and caches, nearly all of the file, are not checked.
+  With `-K <seconds>` it also writes the file whenever it has been idle that long after a
+  request ([D30](decisions.md#d30)); then a server that was killed or crashed starts with the
+  conversations of that moment. Without `-K` it starts with those of its last orderly end,
+  without `-k` empty.
+  Beside the places of `-c` there is a spare one. `-k` writes the current conversation from
+  it, a copy from a request that is being read ([D92](decisions.md#d92)) goes through it,
+  and it takes a kept conversation that comes back while every place is taken. So without
+  `-k` too one conversation more than `-c` says can hold memory.
   The snapshot also stores up to 1,048,576 generated token IDs across requests
   for n-gram proposals. These IDs can reveal response content. Restrict access
   to the file and use separate servers for different trust domains. On startup
@@ -318,13 +500,27 @@ disk or a journal that restarts does not end it.
 - When the client closes the connection, the request stops (llama.cpp does the same).
 - Two requests are computed at a time, their tokens in one pass when both generate
   ([D35](decisions.md#d35)); each gets the text it gets alone, at about 60% of the speed
-  it has alone. `/health` and `/v1/models` are always answered, and up to eight further
-  chat requests wait in the server.
-- `stop` takes up to four strings of less than 256 bytes; `tool_choice` takes `auto`,
-  `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
+  it has alone. Up to eight further chat requests wait in the server, and while fewer do,
+  `/health` and `/v1/models` are answered at once; with eight waiting no connection is
+  taken until there is room, so a check of the health gets no answer then.
+- `stop` takes up to four strings of at most 253 bytes each, counted as they are written in
+  the request, with their escapes; longer ones and further ones are ignored;
+  `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
   sampled under the grammar of the tool list as in llama.cpp, with the types of the
   values checked but not the schema inside them ([D37](decisions.md#d37));
   `parallel_tool_calls: false` allows one call.
+- The grammar holds up to 256 tools, 64 parameters in a tool and 2,048 in all; 65,536 bytes
+  of names together; a tool's name of up to 509 bytes and a parameter's of up to 247, as they
+  are written in the request. With a list beyond one of these the calls are sampled without the
+  grammar: nothing keeps the model from a tool that is not in the list or from leaving out a
+  parameter. Stderr then says `q4asm: the tool list does not fit, the calls of this answer are
+  not held to it`, with the numbers at the place where it was full. When `tool_choice` names a function, only
+  that tool counts, but for the length of the names.
+- The text of a tool call, as the model writes it, is at most 1 MiB less 17 bytes. The
+  answer ends at the first token that does not fit: the call is closed with the text it has, the
+  `finish_reason` is `length` instead of `tool_calls`, and stderr says `q4asm: a tool call was
+  cut after N bytes, the answer ends there`. (A call that `max_tokens` cuts keeps the
+  `finish_reason` `tool_calls`.)
 - `response_format` of type `json_object` makes the answer one JSON object; `json_schema`
   does the same, the schema is not enforced ([D33](decisions.md#d33)).
 - The model reasons before it answers when the request asks for it

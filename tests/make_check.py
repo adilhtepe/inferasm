@@ -51,8 +51,10 @@ LEFT_OUT = {
 }
 NOT_MACEMU = {
     "check-hc": "links the objects of the Linux build with a driver of its own",
+    "check-keep": "links the objects of the Linux build with a driver of its own",
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts q4asm-macemu itself, beside the Linux build",
+    "check-install": "the installer is for Linux with systemd",
 }
 NOT_RUN = {
     "nll_check.py": "T-PPL, by hand: it writes a dump of 2.6 GB",

@@ -128,7 +128,7 @@ r_nopin:    .asciz "threads are not pinned"
 .balign 16
 .globl env_isa
 .globl env_start, env_mv_fix, env_act, env_loc_type, env_loc_pick, env_q8copy, env_pin, env_ffn
-.globl env_find_tensor, env_tab_local
+.globl env_find_tensor, env_tab_local, env_eq
 .globl env_tstr                     # _start knows the -t that env_start put in front by this address
 
 # The entry point.  rsp = argc, argv, 0, the environment, 0.
@@ -289,7 +289,7 @@ env_start:
     jb .Lgo                         # no command: _start prints the usage
     mov rsi, [r15+16]
     lea rdi, [rip+s_env]
-    call env_eq
+    call ver_word                   # env_eq, but "version" ends there (zver.s)
     je env_report
     mov rsi, [r15+16]
     lea rdi, [rip+s_opt_t]
@@ -830,7 +830,7 @@ env_report:
     jmp 7b
 6:  mov al, 10
     call out_char
-    jmp exit_ok
+    jmp ver_env                     # the build, then exit_ok (zver.s)
 
 # In the place of pin_self (thread.s): the calling thread to the cpu of thread index rdi.
 # The first half of the threads takes the cpus of the first group in their order, the
