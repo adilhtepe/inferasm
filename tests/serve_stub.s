@@ -2,10 +2,11 @@
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
 # fiber.o, zserve.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed>
+#   serve_stub <port> <delay> <ka> <speed> [<directory of -L, - = none> [<most>]]
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   http.s sees a clock that runs so many times as fast (its time slices)
+#       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -90,10 +91,22 @@ _start:
 1:  mov rsi, [rbp+32]
     call parse_u64
     mov [rip+speed], rax
-    cmp qword ptr [rbp+40], 0       # a fifth word: the directory of -L
-    je 2f
-    mov rax, [rbp+40]
-    mov [rip+req_dir], rax
+    mov qword ptr [rip+out_serves], 1   # as main.s for the command serve
+    mov rsi, [rbp+40]               # a fifth word: the directory of -L
+    test rsi, rsi
+    jz 2f
+    cmp byte ptr [rsi], '-'
+    je 21f
+    mov [rip+req_dir], rsi
+21: mov rsi, [rbp+48]               # a sixth
+    test rsi, rsi
+    jz 2f
+    call parse_u64
+    .weak sv_most                   # (as ka_ms)
+    mov rcx, offset sv_most
+    test rcx, rcx
+    jz 2f
+    mov [rcx], rax
 2:  call now_ms
     mov [rip+t0], rax
     xor ecx, ecx

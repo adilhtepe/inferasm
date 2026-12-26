@@ -80,8 +80,8 @@ tables more, read from the file). Two requests are served at a time
 | Route | Answer |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
-| `GET /v1/models` | the one model, id `qwen4-35b-a3b` |
-| `POST /v1/chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
+| `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
+| `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
@@ -126,9 +126,18 @@ OpenClaw's (OpenClaw itself was not run again for this measurement).
 empty `delta` after about 10 s, and another about every 10 s (it looks before every batch
 of the prompt), so that a client that waits a limited time for the next byte does not give
 up. These chunks carry the `id`, `created` and `model` of the later ones. A request without
-`stream` gets nothing before its answer is complete. A request that waits in the queue gets
-nothing either, nor does a stream while it lies there again because it let a short request
-go first.
+`stream` gets nothing before its answer is complete.
+
+A stream hears of its request in the queue too: about 10 s after it came and every 10 s from
+then on, also while it lies there again because it let a short request go first. The first
+of these chunks promises status 200. So a request that has not begun gets none when it will
+be refused, and none when it is so long that its prompt might not fit the context, which is
+known only when its turn comes. The bound is a count of the body in which escapes and list
+elements weigh more: about 100 KB of prose, 60 to 80 KB of program text, never more than
+126 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
+does not fit, and gets its first chunk with the first batches of its prompt otherwise. A
+client that does not read what it is sent holds nothing up. A ninth request that waits is
+not read before there is room, so it gets nothing until then.
 
 A request that begins like the one that is being read at that moment waits for it when that
 saves 1,024 tokens or more of reading, and then goes on from a copy. The log says so:
@@ -388,7 +397,11 @@ disk or a journal that restarts does not end it.
   it).
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).
   Errors: 400 (not a valid JSON object, no `messages` array, prompt too long), 411 (POST
-  without `Content-Length`), 413 (too large), 404.
+  without `Content-Length`), 413 (too large), 431 (a header that does not end within
+  16 MiB), 404 (another route). Each has a JSON body with `error.message`.
+- When the server cannot take a connection (no file descriptor or no memory is left) it
+  says so once on stderr, `q4asm: cannot take a connection (error N of accept); trying
+  again until it can`, and tries again every 100 ms.
 - A piece of text without any break is tokenized as one whatever its length, which takes
   time: one piece of 1 MiB of random lower-case letters 3.2 s, one of 4 MiB 17 s (one
   thread, measured on the laptop on 2026-12-25 with a file that holds only the model's
@@ -433,8 +446,9 @@ disk or a journal that restarts does not end it.
   ([D35](decisions.md#d35)); each gets the text it gets alone, at about 60% of the speed
   it has alone. `/health` and `/v1/models` are always answered, and up to eight further
   chat requests wait in the server.
-- `stop` takes up to four strings of less than 256 bytes; `tool_choice` takes `auto`,
-  `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
+- `stop` takes up to four strings of at most 253 bytes each, counted as they are written in
+  the request, with their escapes; longer ones and further ones are ignored;
+  `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
   sampled under the grammar of the tool list as in llama.cpp, with the types of the
   values checked but not the schema inside them ([D37](decisions.md#d37));
   `parallel_tool_calls: false` allows one call.

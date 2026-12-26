@@ -49,6 +49,7 @@ yielded: .space 8                   # not 0: the request stopped to let another 
 .lcomm bf_n, 8
 .globl yielded, pq_n
 .globl req, h_mode, h_len, quit      # zserve.s
+.globl pq_fd, pq_buf, bf_n, hbuf, side_door     # zserve.s
 .if PQ_N+3 - RQ_N
 .error "RQ_N of defs.inc must be the number of request buffers, PQ_N + 3"
 .endif
@@ -105,7 +106,7 @@ sock_send:
 # or an error)?  Then it is marked as gone.  -> rax = client_gone.
 # Clobbers rcx, rdx, rsi, rdi, r8, r9, r10, r11.
 client_check:
-    call side_door
+    call sv_door                    # side_door, then the streams that wait hear of it (zserve.s)
     cmp qword ptr [rip+quit], 0     # the server is to end: the request ends like one whose
     je 0f                           # client left
     mov qword ptr [rip+client_gone], 1
@@ -144,7 +145,8 @@ client_check:
 http_reply:
     push rbx
     mov rbx, rdi
-    lea rdi, [rip+hbuf]
+    call sv_reply                   # lea rdi, [rip+hbuf]; no second head for a stream (zserve.s)
+    .byte 0x66, 0x90
     lea rsi, [rip+h_http]
     call 9f
     mov rsi, rbx
@@ -374,7 +376,8 @@ serve:
     syscall
     test rax, rax
     jns 31f
-    mov rax, [rip+bf_n]             # nothing came (a signal): the buffer back, look again
+    call sv_noconn                  # mov rax, [rip+bf_n]; an error that lasts: a pause (zserve.s)
+    .byte 0x66, 0x90                # nothing came: the buffer back, look again
     lea rcx, [rip+bf]
     mov rdx, [rip+req]
     mov [rcx+rax*8], rdx
@@ -558,7 +561,7 @@ handle:
     jmp 10f
 1:  mov rdx, REQ_MAX-1
     sub rdx, rbx
-    jz 9f
+    jz sv_431                       # a header without an end: refused (zserve.s), then as 9f
     xor eax, eax                    # read
     mov rdi, [rip+cfd]
     call rq_new                     # mov rsi, [rip+req]; nothing is known of the request (zserve.s)
@@ -673,7 +676,8 @@ handle:
 6:  mov [rip+h_len], rbx
     cmp qword ptr [rip+h_mode], 1
     jne 61f
-    mov r14d, 1                     # side door: the request waits for its turn
+    call rq_queued                  # mov r14d, 1: side door, the request waits for its turn;
+    nop                             # since when, and where its body is (zserve.s)
     jmp 9f
 61: mov byte ptr [r12+r13], 0        # the body ends where Content-Length says
     mov rsi, r12                    # the body must be one valid JSON object: what follows

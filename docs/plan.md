@@ -342,9 +342,10 @@ Engine code:
 - What a long prompt had read when it gave way is dropped when another conversation is kept
   before its next turn, since it is short ([D93](decisions.md#d93)): below 4,096 tokens are
   read again. A mark that ranks it by its age would keep it.
-- A request in the queue gets no sign of life, nor does a stream while it has given way. A
-  request that waits on the second fiber does not give way to short ones
-  ([D92](decisions.md#d92)).
+- A stream in the queue whose body is larger than about 100 KB (60 to 80 KB when it holds
+  program text) gets no sign of life before its turn, because its prompt might be too long,
+  which only rendering it tells (`sv_fits` in [`src/zserve.s`](../src/zserve.s)). A request that waits on the second fiber does not give
+  way to short ones ([D92](decisions.md#d92)).
 - Kernels, each worth at most 1 to 2% by its share of the time, found by reading
   (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the
   indexer, the routers and the indexer's projections in shorter types; fewer candidates
@@ -525,9 +526,11 @@ Robustness:
 
 - A slow client holds its connection for up to 30 s per read (second review, L7;
   [D15](decisions.md#d15)).
-- By reading: a header that does not end within 16 MiB closes the connection without a
-  status, and an error of `accept` that lasts sends the loop back to `accept` at once
-  ([`src/http.s`](../src/http.s)).
+- By reading: a header is searched for its end from the start after every read, so the
+  work for a long one that comes in small pieces grows with the square of its length
+  (`handle` in [`src/http.s`](../src/http.s)).
+- By reading: a server started with standard input, output and error closed gives their
+  numbers to connections, and its log lines go to a client. Under systemd they are open.
 - By reading: `temperature`, `top_p`, `min_p` and `top_k` are taken as they are sent,
   with no status 400 for a value that makes no sense, and `max_tokens` of 0 or less
   means no limit ([`src/chat.s`](../src/chat.s)).
