@@ -588,9 +588,9 @@ Checks:
   close this: the logits of 48 tokens and the state of `gen` against the
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
-- No check starts a server whose standard output is closed or full, nor one with `-L` and
-  a directory that cannot be written; both paths were changed in
-  [D90](decisions.md#d90).
+- What [D96](decisions.md#d96) to [D99](decisions.md#d99) changed has run without the model
+  only (T-STUB, T-KEEP and the rest of `make check-nomodel`): the second part of `make check`
+  comes before it goes to the service.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So
   `make check` as a whole has not passed there
@@ -615,8 +615,7 @@ Checks:
 - A character split across two stream chunks is not made by construction; T-SRV
   compares a stream with one document for Turkish text and for an answer in which the
   model breaks a character ([D31](decisions.md#d31)).
-- `top_p`, `min_p` and `max_completion_tokens` are sent by no check, `top_k` by one
-  ([`tests/serve_check.py`](../tests/serve_check.py)).
+- `top_p`, `min_p` and `max_completion_tokens` are sent with the stub model only (T-STUB).
 - Two requests at a time are tested with plain text only: none carries tools,
   `response_format`, reasoning or stop strings
   ([`tests/serve_check.py`](../tests/serve_check.py)).
