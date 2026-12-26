@@ -868,8 +868,8 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
   them the comparison of placed Q8_0 rows with the x86 engine and the split of a whole
   matrix between the two halves of the threads, which the port's test commands do not
   make. It needs `model_localize` (A6).
-- A6: the forward pass, `model.s`, with `hp_check` and the 126 files of T-GGUF that need
-  `fwd`: two of tensor shapes and 124 of metadata ([D90](decisions.md#d90)).
+- A6: the forward pass, `model.s`, with `hp_check` and the 127 files of T-GGUF that need
+  `fwd`: two of tensor shapes and 125 of metadata ([D90](decisions.md#d90)).
   Its checks need the model and llama.cpp's dumps: the server, under emulation.
 - A7: generation, drafts, two requests at a time.
 - A8: JSON, chat, the server, and the options and commands of `src/main.s` the port

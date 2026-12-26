@@ -202,12 +202,12 @@ Points worth knowing:
   asks the reader only about the rest ([D63](decisions.md#d63),
   [D65](decisions.md#d65)).
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
-  400, 411 or 413 and the server goes on (T-SRV sends about 45 such requests). The model
+  400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked
   against the end of the file and the shapes the engine is built for, a dimension of 0 is
   refused, the metadata is compared with the engine's numbers, and a file that does not
   pass stops the program with a message ([D80](decisions.md#d80),
-  [D90](decisions.md#d90); T-GGUF writes 187 files, 126 of which must be refused).
+  [D90](decisions.md#d90); T-GGUF writes 189 files, 121 of which must be refused for what they state).
 
 ## The forward pass
 

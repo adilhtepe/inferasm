@@ -13,7 +13,8 @@ sha256sum prints for the sources, in the order in which they were linked, and fo
   second make assembles and links nothing; a comment changed, a file added and one taken
   away each give another identity, in the three programs and from `make build-id`; so does a
   file replaced by another one of an older time, whose code is then in the program; the old
-  sources again, the old program; without sha256sum there is no program.
+  sources again, the old program; without sha256sum, or when a source changes while make
+  runs, there is no program.
 
 What it does not show: the versions of as and ld are not in the identity.  No model needed.
 
@@ -149,6 +150,21 @@ def main():
         os.remove(d + "/src/zzz.s")
         step("the file gone")
         expect("and the old program", same())
+        # an assembler that changes src/util.s while make runs, before it is read
+        os.mkdir(d + "/as")
+        with open(d + "/as/as", "w") as f:
+            f.write(f'#!/bin/sh\ncase "$*" in *src/chat.s) echo "# changed" >> src/util.s;; esac\nexec {shutil.which("as")} "$@"\n')
+        os.chmod(d + "/as/as", 0o755)
+        put("zzz.s", "")
+        env["PATH"], path = d + "/as:" + env["PATH"], env["PATH"]
+        text = make("-j1", "q4asm")
+        env["PATH"] = path
+        expect("a source that changes while make runs: no program, and it is said",
+               text.startswith("make: status") and "a source changed while make ran" in text and same(), text)
+        os.remove(d + "/src/zzz.s")
+        put("util.s", util)
+        make("-j4", "q4asm")
+        expect("then make again: the old program", same())
         os.mkdir(d + "/bin")
         for tool in ("sh", "cut", "cat", "echo", "mv", "mkdir", "wc", "as", "ld", "test", "size", "awk"):
             if shutil.which(tool):

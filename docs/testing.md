@@ -157,7 +157,8 @@ Run by hand, not part of `make check`:
 - GNU binutils, which the build needs anyway: T-PLACE, T-ABS and T-MACHO read objects and
   programs with `nm`, `objdump` and `readelf`.
 - `strace`, where it is installed, for the four cases of T-IO with interrupted writes;
-  without it the check says so and runs the other 21.
+  without it the check says so and runs the other 21. T-STUB leaves out the servers that
+  cannot read `/dev/urandom`, and says so too.
 - `llvm-objdump` (LLVM) for T-MACHO, and so for `make check` and `make check-nomodel`.
   `LLVM_OBJDUMP` names it where it has another name.
 - Python 3 with NumPy (T-FWD*, T-LORA, T-ISA, T-HC, T-KEEP, T-Q8CONVERT, T-EXP, T-MATH, T-LINEAR, T-KFILE, T-DEQUANT) and gguf-py

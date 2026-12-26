@@ -26,6 +26,7 @@ MAIN_SIZES := 9321 5195
 q4asm: $(OBJ)
 	@set -- $$(size -A build/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES)" || { echo "q4asm: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES): change its two .skip so that each grows by whole pages, then MAIN_SIZES (docs/agent-engineering.md, Code placement)"; exit 1; }
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $(OBJ)
 build/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build
@@ -34,6 +35,10 @@ build/%.o: src/%.s $(INC) build/build-id.inc
 # depends on it, not that of src/zver.s alone: make goes by times, and a source replaced by
 # an older copy (tar, cp -p) would leave its old code in a program that names the new ones.
 ID_OK = test "$$(echo $$id | wc -c)" -eq 17 || { echo "no build identity: is sha256sum there?" >&2; exit 1; }
+# Before every link: are the sources still those of the identity?  One that changed while make
+# ran would else be in a program that names the ones before.  The identity goes then, so that
+# the next make assembles all of them.
+ID_SAME = id=$$($(BUILD_ID)); grep -qs "\"$$id\"" build/build-id.inc || { rm -f build/build-id.inc; echo "$@: a source changed while make ran: run make again" >&2; exit 1; }
 build/build-id.inc: FORCE
 	@mkdir -p build
 	@id=$$($(BUILD_ID)); $(ID_OK); line="    .ascii \"$$id\""; \
@@ -53,6 +58,7 @@ MAIN_SIZES_MAC := 9330 5195
 build/mac/q4asm.elf: $(SRC:src/%.s=build/mac/%.o)
 	@set -- $$(size -A build/mac/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES_MAC)" || { echo "q4asm-macos: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES_MAC): change its .skip under MACOS (docs/agent-engineering.md, Code placement)"; exit 1; }
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
 build/mac/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/mac
@@ -60,6 +66,7 @@ build/mac/%.o: src/%.s $(INC) build/build-id.inc
 # The same build with tests/darwin_emu.s in the place of the macOS kernel: a Linux program
 # that runs the macOS layer.  `make check-... Q=./q4asm-macemu` runs a check through it.
 q4asm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
+	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
 build/macemu/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/macemu

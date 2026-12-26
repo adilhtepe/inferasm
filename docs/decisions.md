@@ -3801,3 +3801,9 @@ bits two meanings each. A chunk to a stream in the queue would have carried the 
 request that ran. Git showed neither, and each branch passed its checks alone. The table
 stands in one file now ([`src/defs.inc`](../src/defs.inc)), and T-STUB fails when the queue's
 chunks name another request.
+
+A review of the merged tree found nothing more in the server. It found that a source which
+changes while `make` runs left a program with the identity of the one before: the sources
+are compared again before every link now. And by reading, that the macOS layer closed every
+socket it could not shut down, where only the listening one is meant; a connection would
+have been closed a second time, by then perhaps another client's.

@@ -41,8 +41,7 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 - standard output closed, full, or a pipe nobody reads; SIGINT; no file descriptor left.
 
 usage: serve_stub_check.py <directory of the objects> [<group> ...]
-       (the groups are the functions named in main; without one, all.  A build before
-       src/zserve.s passes `fast`)
+       (the groups are the functions named in main; without one, all)
 """
 import json
 import os
@@ -87,8 +86,6 @@ def build(objects, tmp):
     emulated = ("macos", "darwin_emu") if (objects / "darwin_emu.o").exists() else ()    # build/macemu
     for name in OBJECTS + emulated:
         source = objects / f"{name}.o"
-        if not source.exists() and name in ("zserve", "zreq"):
-            continue                    # a build before it
         change = {"http": ["--redefine-sym", "now_ms=stub_now"], "fiber": ["--globalize-symbol=fb_cur"],
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
@@ -201,14 +198,19 @@ class Server:
                     break
                 self.p.wait()
                 continue
+            late = threading.Timer(20, self.p.kill)     # a line that never comes ends the program
+            late.start()
             first = self.p.stdout.readline()
             while first and b"listening" not in first:
                 self.text.append(first.decode())        # what it says of the file of -k
                 first = self.p.stdout.readline()
             if b"listening" in first:
                 self.build = self.p.stdout.readline()   # the line behind it, before any request
+            late.cancel()
+            if b"listening" in first and self.build:
                 break
-            self.p.wait()
+            if self.p.wait() == -signal.SIGKILL:
+                raise RuntimeError(f"the program does not say within 20 s where it listens and its build: {first}")
         else:
             # (not sys.exit: in the thread of a group that would end the thread and nothing else)
             raise RuntimeError("the program does not listen: " + self.p.stderr.read().decode())
@@ -467,8 +469,9 @@ def gives_way(program):
             check(int(cached) < 60 and int(shared) < 60 and int(ms) > began * 1000 - 300,
                   "giving way: the log line has the counts of the first start and the whole time",
                   (cached, shared, ms, began))
-        starts = [p for p in s.passes() if p[2] > 16 and p[1] > 0]
-        check(any(x[0] != y[0] or x[1] > y[1] for x, y in zip(starts, starts[1:])), "giving way: it happened")
+        # on one fiber: far in a long prompt, then a short request, then far in a long prompt
+        where = ["".join("L" if p[1] >= 100 else "s" for p in s.passes() if p[0] == fiber) for fiber in (0, 1)]
+        check(any(re.search("Ls+L", w) for w in where), "giving way: it happened", where)
         for i in range(12):                          # every buffer is used again
             Client(s, user(words(20 + i, 40)), 3, i % 2).right(f"giving way: request {i} after it",
                                                                lambda c: c < 60, lambda e: e == 0)

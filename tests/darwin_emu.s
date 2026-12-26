@@ -170,10 +170,15 @@ EMU_SAME e_listen, 50
 EMU_SAME e_accept, 43
 EMU_SAME e_madvise, 28              # MADV_WILLNEED 3 and MADV_DONTNEED 4 on both
 
-# shutdown: every socket the engine shuts down is its listening socket, which macOS
-# refuses (ENOTCONN) and leaves as it was.
+# shutdown: the engine shuts down its listening socket (SHUT_RD), which macOS refuses
+# (ENOTCONN) and leaves as it was, and connections (SHUT_RDWR).
 e_shutdown:
-    mov eax, 57
+    test esi, esi
+    jz 1f
+    LINUX 48
+    cmp rax, -107                   # ENOTCONN on Linux
+    jne emu_lin
+1:  mov eax, 57
     jmp emu_err
 
 # open(path, flags, mode): O_CREAT 0x200, O_TRUNC 0x400, O_CLOEXEC 0x1000000.

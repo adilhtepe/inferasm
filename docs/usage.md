@@ -500,8 +500,9 @@ disk or a journal that restarts does not end it.
 - When the client closes the connection, the request stops (llama.cpp does the same).
 - Two requests are computed at a time, their tokens in one pass when both generate
   ([D35](decisions.md#d35)); each gets the text it gets alone, at about 60% of the speed
-  it has alone. `/health` and `/v1/models` are always answered, and up to eight further
-  chat requests wait in the server.
+  it has alone. Up to eight further chat requests wait in the server, and while fewer do,
+  `/health` and `/v1/models` are answered at once; with eight waiting no connection is
+  taken until there is room, so a check of the health gets no answer then.
 - `stop` takes up to four strings of at most 253 bytes each, counted as they are written in
   the request, with their escapes; longer ones and further ones are ignored;
   `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
