@@ -380,7 +380,8 @@ Checks:
   the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
 - T-CTX is outside `make check`: about 50 minutes with the service stopped. Its last run is of
   2026-12-27, 252,147 tokens ([D100](decisions.md#d100)). Open after it: two requests near the
-  limit at once, the window the clients are told, and the installed unit's time to stop.
+  limit at once, and the window the clients are told: the service holds 262,144 tokens since
+  2026-12-27, the framework's entry still names 131,072.
 - T-PPL is run by hand: no make target, no threshold that passes or fails, and the token
   ids of its text are not in the repository ([testing.md](testing.md#the-suite)).
 - Beyond 2,051 tokens the block-sparse selection is compared with llama.cpp on one text
@@ -596,8 +597,7 @@ Checks:
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
 - The build with [D96](decisions.md#d96) to [D100](decisions.md#d100) passes `make check` with
-  the model on the server (2026-12-27) and is not installed there: the service runs the build
-  before them.
+  the model on the server (2026-12-27), and the service runs it since that day.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So
   `make check` as a whole has not passed there
