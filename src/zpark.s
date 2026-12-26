@@ -5,6 +5,7 @@
 #   park_keep    the place for the current sequence, by the rule below
 #   park_leave   the same when a kept sequence is about to come back
 #   park_head    of a file with more sequences than places the oldest are passed over
+#   park_seq     a sequence of the file whose tables no sequence has is left out
 #   keep_stop    at the end of the server: the file is written only when it is not current
 #   lossy_id     -q in the id that the file of kept sequences carries
 #   set_copy     the large part of state_save and state_restore, on all threads
@@ -21,6 +22,11 @@
 # oldest of all only when there is none.  tools/keep_sim.py plays saved requests through such
 # rules: of 2,247 prompts of six days this one, its "short", reads 10.3 million tokens where
 # the engine before it read 12.1 (D93).
+#
+# What a long prompt had read when it gave way (feed_check in http.s) is a short one too, and
+# there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
+# when the others are long.  A mark would push out a long one then, 4,096 tokens to 131,072
+# that may be asked for again, to save less than 4,096.
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               # tokens: a kept sequence below this gives way first
@@ -41,9 +47,11 @@ parked_pos: .skip N_PARK*8+8        # the prompt end its logits belong to, 0 = n
 
 .text
 s_current:  .asciz "q4asm: no chat request since the start or the last writing: the file of kept conversations is not written\n"
+s_tables:   .ascii "q4asm: a conversation in the file of kept conversations has ids or checkpoints that none can have: it is left out\n"
+.equ s_tables_n, . - s_tables
 
 .balign 16
-.globl park_alloc, park_keep, park_leave, park_head, keep_stop, lossy_id, set_copy
+.globl park_alloc, park_keep, park_leave, park_head, park_seq, park_count, keep_stop, lossy_id, set_copy
 
 # From gen_init, in the place of its call of alloc: the memory of place rbx (0 .. N_PARK),
 # rdi bytes -> rax, or 0 for a place that -c leaves out.  It is address space until a
@@ -179,6 +187,95 @@ park_head:
     pop r12
     pop rbx
     ret
+
+# From keep_read (gen.s), in the place of its call of keep_seq: keep_seq, and then a look at
+# what was read into the place (r13 = its memory, r12 = the length): every id is one of the
+# vocabulary; a checkpoint in use lies at 1 .. length, no two at the same position, their
+# ages are numbers a clock of checkpoints reaches, and a later position has a later age, as
+# ck_take and gen_rewind leave them.  Where that does not hold the place stays empty: r12 = 0,
+# no checkpoint (so that keep_read takes no age from them), and a line on stderr; the
+# sequences after it are read as always.  The states and the caches are not looked at: they
+# are gigabytes of floats, and the two ids at the end of a state only go into a hash whose
+# remainder is a row (ple_gather in model.s).  The form of the file is the same as before.
+# -> rax = 0 or -1, as keep_seq.  Clobbers all caller-saved registers and r14, as keep_seq.
+.equ CLOCK_BITS, 48
+park_seq:
+    call keep_seq
+    test rax, rax
+    jnz 9f
+    mov rdx, [rip+n_vocab]
+    xor ecx, ecx
+1:  mov eax, [r13+rcx*4]            # (the ids come first: PK_IDS = 0)
+    cmp rax, rdx
+    jae 7f
+    inc rcx
+    cmp rcx, r12
+    jb 1b
+    mov esi, offset PK_CKPOS        # rsi = the positions, rdi = the ages behind them
+    add rsi, r13
+    mov edi, offset N_CK
+    lea rdi, [rsi+rdi*8]
+    movabs r11, offset CK_MARKS     # an age without its two marks
+    not r11
+    xor ecx, ecx
+2:  mov rax, [rsi+rcx*8]
+    cmp rax, -1
+    je 5f
+    lea rdx, [rax-1]
+    cmp rdx, r12
+    jae 7f
+    mov r9, [rdi+rcx*8]
+    and r9, r11
+    mov rdx, r9
+    shr rdx, CLOCK_BITS
+    jnz 7f
+    xor edx, edx                    # against those before it in the table
+3:  cmp rdx, rcx
+    jae 5f
+    mov r10, [rsi+rdx*8]
+    cmp r10, -1
+    je 4f
+    mov r8, [rdi+rdx*8]
+    and r8, r11
+    sub r10, rax
+    jz 7f
+    sub r8, r9
+    jz 7f
+    xor r10, r8                     # the two differences have the same sign
+    js 7f
+4:  inc rdx
+    jmp 3b
+5:  inc rcx
+    cmp rcx, offset N_CK
+    jb 2b
+6:  xor eax, eax
+9:  ret
+7:  mov edi, offset PK_CKPOS
+    add rdi, r13
+    mov rax, -1
+    mov ecx, offset N_CK
+    rep stosq
+    xor r12d, r12d
+    mov eax, SYS_write
+    mov edi, 2
+    lea rsi, [rip+s_tables]
+    mov edx, s_tables_n
+    syscall
+    jmp 6b
+
+# From keep_read, in the place of its call of out_u64: the number of sequences that are kept
+# now, without those that park_seq left out.  Clobbers as out_u64.
+park_count:
+    lea rdx, [rip+park_n]
+    xor eax, eax
+    xor ecx, ecx
+1:  cmp qword ptr [rdx+rcx*8], 1    # CF: none in this place
+    cmc
+    adc rax, 0
+    inc ecx
+    cmp ecx, N_PARK
+    jb 1b
+    jmp out_u64
 
 # From http.s when the server ends: keep_write, but not when no chat request ran since the
 # start or, by -K, since the file was written (keep_dirty = 0): the server then has nothing

@@ -339,9 +339,6 @@ Engine code:
 - The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
   the spare place. A direct copy between the caches of the two fibers would need neither the
   second pass nor that memory; the stub model of T-STUB cannot check it.
-- What a long prompt had read when it gave way is dropped when another conversation is kept
-  before its next turn, since it is short ([D93](decisions.md#d93)): below 4,096 tokens are
-  read again. A mark that ranks it by its age would keep it.
 - A request in the queue gets no sign of life, nor does a stream while it has given way. A
   request that waits on the second fiber does not give way to short ones
   ([D92](decisions.md#d92)).
@@ -367,10 +364,7 @@ Checks:
   conversion is recommended for other models ([D95](decisions.md#d95)).
 - With the real model the changes that came with [D91](decisions.md#d91) are checked by hand
   only: a long prompt that gives way (`tests/latency_queue.py`; with a stub model T-STUB) and
-  the reuse of a system prompt (`tests/prefix_latency.py`). Nothing checks the n-gram tokens
-  in the file of kept conversations.
-- T-SRV has no case for a stop after an idle write, when the file must keep its time
-  ([D93](decisions.md#d93)).
+  the reuse of a system prompt (`tests/prefix_latency.py`).
 - `make check` on the server runs the `-M` cases of T-SPEC and T-AGAIN with the
   downloaded draft block, the `MTP` of its `local.mk`. With the block the service serves they
   are run by naming it (`make check-spec check-again MTP=<file>`), last on 2026-12-26
@@ -439,12 +433,6 @@ Documents:
 - The table and the chart of [performance.md](performance.md#where-it-stands) are of
   2026-12-14, before `-s gain`, D85 and D86; new numbers for them need the repeat of
   D86 above.
-- The size of what the server copies and holds: [usage.md](usage.md#server) and
-  [machines/dl360p.md](machines/dl360p.md#services) say 10.5 GB of weights copied and
-  about 11 GB held, where the private copy is 22.7 GiB and the service's own memory was
-  11.46 and 11.39 GiB on the two nodes
-  ([machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine)). Which
-  figure is behind has to be read there.
 
 ### Needs the MacBook
 
@@ -547,9 +535,12 @@ Robustness:
   message (`req_file` in [`src/chat.s`](../src/chat.s), [D90](decisions.md#d90)).
 - The file of kept conversations takes its name without a sync: after a power cut the
   system decides how much of the last writing exists ([D30](decisions.md#d30)).
-- By reading: of a file of kept conversations the header, the count and the lengths are
-  checked; the ids, the checkpoint tables and the states are taken as they are
-  (`keep_read` in [`src/gen.s`](../src/gen.s)).
+- The states and the caches in a file of kept conversations are taken as they are: they are
+  gigabytes, and a checksum would change the form of the file. By reading, the choice of
+  the pools and of the experts stays inside its tables also when they hold a NaN
+  (`score_job`, `qsa_sel` and `ffn` in [`src/model.s`](../src/model.s)); the rest of the
+  pass, such as eight times the same expert, was not followed, and no check runs one
+  (`park_seq` in [`src/zpark.s`](../src/zpark.s)).
 - A NaN in activations, state or logits is not reported (M4 review, F7,
   [the record below](#reviews-and-deviations-the-record)); what the engine should do
   with one is not decided.
@@ -580,8 +571,6 @@ Engine code:
   after a restart (`rng` in [`src/gen.s`](../src/gen.s)).
 - By reading: every completion has the id `chatcmpl-q4asm`, and `/v1/models` gives
   `created` 0 ([`src/chat.s`](../src/chat.s), [`src/http.s`](../src/http.s)).
-- The list of earlier answers that copy drafts are taken from is not written to the
-  file of `-k`: a server that starts has none ([D32](decisions.md#d32)).
 - The first new session after a start has no pinned checkpoint yet
   ([D50](decisions.md#d50)).
 - The rows of the lookup tables for the next token, read while the pass still runs: not

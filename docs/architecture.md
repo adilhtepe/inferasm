@@ -156,7 +156,8 @@ Points worth knowing:
   never left (`park_switch` in `gen.s`, [D25](decisions.md#d25)). An agent framework that
   runs two sessions in turn pays a second or two per change instead of the whole prompt.
   With `-k <file>` the kept sequences are written to a file when the server is told to
-  end and read at the next start (`keep_write`, `keep_read`; not written when no chat
+  end and read at the next start (`keep_write`, `keep_read`, which leaves out a sequence
+  whose ids or checkpoint tables are impossible, `park_seq`; not written when no chat
   request ran since the start or the last writing, `keep_stop`), and with `-K <seconds>`
   also whenever the server was idle that long after a request, in pieces between which
   it looks for a connection ([D30](decisions.md#d30)). With `-L <directory>` every chat

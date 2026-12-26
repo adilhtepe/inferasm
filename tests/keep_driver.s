@@ -20,10 +20,13 @@
 #                        every byte
 #   10                   writes the first id in the memory of place 0 and of place N_PARK,
 #                        whether a sequence is there or not
+#   11 n ids..           corp_add with n ids: the n-gram tokens
+#   12                   writes their number (corp_n), the ids and the table of their places
+#                        (corp_tab, 1 << 20 numbers of 4 bytes)
 .include "defs.inc"
 .equ N_CK, 16
 .equ STATE, 4096                    # state_size here
-.equ VOCAB, 64                      # n_vocab here
+.equ VOCAB, 320000                  # n_vocab here
 .bss
 .lcomm k_in, 8
 .lcomm k_end, 8
@@ -90,6 +93,10 @@ next:
     je copies
     cmp rax, 10
     je touched
+    cmp rax, 11
+    je grams
+    cmp rax, 12
+    je gramdump
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -157,6 +164,27 @@ ident:
     call lossy_id
     lea rsi, [rip+gguf_id]
     mov edx, 8
+    call put
+    jmp next
+
+grams:
+    mov rcx, [rbx]
+    lea rsi, [rbx+8]
+    lea rax, [rcx+1]
+    shr rax, 1
+    lea rbx, [rsi+rax*8]
+    call corp_add
+    jmp next
+gramdump:
+    lea rsi, [rip+corp_n]
+    mov edx, 8
+    call put
+    mov rsi, [rip+corp]
+    mov rdx, [rip+corp_n]
+    shl rdx, 2
+    call put
+    mov rsi, [rip+corp_tab]
+    mov edx, 4 << 20
     call put
     jmp next
 

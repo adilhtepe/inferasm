@@ -22,7 +22,10 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
   request that comes while the second waits (on the first fiber, whose current sequence is
   another one, and with four kept sequences, all untouched by the wait), and when the first
   gives way; and no copy where a kept sequence has more;
-- a mix of 120 requests by four clients, some of which leave, and a stop during a wait.
+- a mix of 120 requests by four clients, some of which leave, and a stop during a wait;
+- the file of -k: written when the server was idle for the time of -K, and then not again at
+  the stop unless a request ran since; read by the next server, which goes on from it; and
+  what the server leaves in it after a mix of requests passes the look at its tables.
 
 usage: serve_stub_check.py <directory of the objects> [fast]
        (fast: the first group alone, which a build before src/zserve.s passes too)
@@ -140,17 +143,21 @@ def streamed(made, text, n_ids, cached, early=0):
 class Server:
     started = []                                # their processes: none outlives this program
 
-    def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None):
+    def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, kept=None, seconds=0):
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
-            words = [program, self.port, int(delay_ms * 1000), ka_ms, speed] + ([save] if save else [])
+            words = [program, self.port, int(delay_ms * 1000), ka_ms, speed] + ([save or "-"] if save or kept else [])
+            words += [kept, seconds] if kept else []
             self.p = subprocess.Popen([str(w) for w in words], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             Server.started.append(self.p)
             first = self.p.stdout.readline()
-            if b"listening" in first:
+            while first and b"listening" not in first:
+                self.text.append(first.decode())        # what it says of the file of -k
+                first = self.p.stdout.readline()
+            if first:
                 break
             self.p.wait()
         else:
@@ -169,6 +176,8 @@ class Server:
         """(fiber, position, tokens, (kept lengths), (their ages)) of every pass."""
         found = []
         for line in self.text[since:]:
+            if line[0] not in "PJ":
+                continue
             v = [int(x) for x in line.split()[1:]]
             k = (len(v) - 3) // 2
             found.append((v[0], v[1], v[2], tuple(v[3:3 + k]), tuple(v[3 + k:])))
@@ -628,12 +637,89 @@ def mixed(program):
     b.end(2)
 
 
+def kept_file(program):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "kept.bin"
+        said = "the file of kept conversations is not written"
+
+        def state():
+            f = path.stat()
+            return f.st_ino, f.st_mtime_ns, f.st_size
+
+        def lines(s, text):
+            return sum(text in line for line in s.text)
+
+        # An idle second: the file is written, and the stop leaves it as it is.
+        s = Server(program, 0, kept=path, seconds=1)
+        first = user(words(130, 700))
+        Client(s, first, 6).right("the file: the first conversation", 0)
+        s.wait(lambda: lines(s, "q4asm: kept 1 conversations"), "the file: written after an idle second", 10)
+        before = state()
+        s.stop("the file, idle")
+        check(state() == before and lines(s, said) == 1 and lines(s, "q4asm: kept ") == 1,
+              "the file: a stop after an idle writing leaves it as it is", (before, state(), s.text[-4:]))
+        # The next server goes on from it.  A stop without a request leaves it too, ...
+        s = Server(program, 0, kept=path, seconds=1)
+        check(lines(s, "q4asm: read 1 kept conversations") == 1, "the file: read at the start", s.text)
+        time.sleep(1.3)
+        s.stop("the file, no request")
+        check(state() == before and lines(s, said) == 1, "the file: a server without a request leaves it as it is", s.text[-4:])
+        # ... and one that comes before the idle second is over writes it, also after a writing.
+        s = Server(program, 0, kept=path, seconds=1)
+        talk = first + [{"role": "assistant", "content": answer(tokens(first), 6)}] + user("go on")
+        Client(s, talk, 4).right("the file: the conversation goes on", lambda c: c >= len(tokens(first)))
+        s.wait(lambda: lines(s, "q4asm: kept 1 conversations"), "the file: written after the next idle second", 10)
+        idle = state()
+        check(idle != before, "the file: the idle writing makes it anew", idle)
+        talk += [{"role": "assistant", "content": answer(tokens(talk), 4)}] + user("and on")
+        Client(s, talk, 4).right("the file: a request after the writing", lambda c: c > 700)
+        s.stop("the file, a request after the writing")
+        check(state() != idle and lines(s, said) == 0 and lines(s, "q4asm: kept 1 conversations") == 2,
+              "the file: a stop after a request writes it", (idle, state(), s.text[-4:]))
+        check(os.listdir(tmp) == ["kept.bin"], "the file: no other file is left", os.listdir(tmp))
+        path.unlink()
+
+        # What both fibers leave after requests that share beginnings, part, are cut and come
+        # back: every sequence of the file has tables that park_seq (zpark.s) lets pass.
+        s = Server(program, 2, 60, 100, kept=path)
+        bases = [words(140 + i, 1400) for i in range(3)]
+
+        def client(seed):
+            r = random.Random(seed)
+            for i in range(25):
+                base = bases[r.randrange(3)]
+                m = user(base[:r.choice((300, 900, 1400, 1400))] + r.choice(("", "a", "b", "c" * 300)))
+                if r.random() < 0.4:
+                    m += [{"role": "assistant", "content": answer(tokens(m), 5)}] + user(f"turn {r.randrange(3)}")
+                c = Client(s, m, 5, False, r.choice(("", PAD)))
+                if r.random() < 0.2:
+                    time.sleep(r.random() * 0.05)
+                    c.leave()
+                else:
+                    c.right(f"the file: request {i} of client {seed}", lambda n: 0 <= n <= len(c.ids))
+        clients = [threading.Thread(target=client, args=(200 + i,)) for i in range(4)]
+        for t in clients:
+            t.start()
+        for t in clients:
+            t.join()
+        s.stop("the file, a mix")
+        n = [int(x) for x in re.findall(r"q4asm: kept (\d+) conversations", "".join(s.text))]
+        check(len(n) == 1 and n[0] >= 4, "the file: a mix leaves conversations", s.text[-4:])
+        s = Server(program, 0, kept=path)
+        check(lines(s, f"q4asm: read {min(n[0], 4)} kept conversations") == 1 and not s.log("left out"),
+              "the file: what the engine writes is let pass", (s.text, s.err))
+        for i, b in enumerate(bases):
+            Client(s, user(b + "z"), 5).right(f"the file: beginning {i} after the start", lambda c: 0 <= c <= 1500)
+        s.stop("the file, read")
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         sys.exit(__doc__)
     began = time.time()
     groups = [fast] if sys.argv[2:] == ["fast"] else [fast, alive, gives_way, dropped, twice, cut,
-                                                      short_while_waiting, copy_keeps_own, reader_gives_way, kept_has_more, mixed]
+                                                      short_while_waiting, copy_keeps_own, reader_gives_way, kept_has_more, mixed,
+                                                      kept_file]
     with tempfile.TemporaryDirectory() as tmp:
         program = build(Path(sys.argv[1]), Path(tmp))
 

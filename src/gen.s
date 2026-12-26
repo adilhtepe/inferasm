@@ -16,6 +16,7 @@
 .equ CK_KEEPEND, 6                  # and the ends of the most recent prompts (ck_end)
 .equ CK_PIN, 62                     # bit of a checkpoint's age: pinned, it does not give way (ck_pin)
 .equ CK_END, 61                     # bit of a checkpoint's age: taken at the end of a prompt
+.equ CK_MARKS, (1 << CK_PIN) | (1 << CK_END)
 .equ PIN_NEAR, 1024                 # a pin this close before a new one serves both
 .equ POL_SIZE, 24                   # bytes of a profile of policy_auto
 
@@ -186,7 +187,7 @@ pending_pair: .space 4
 .text
 .globl gen_reset, gen_feed, sample, gen_init, ck_take, ck_pin, ck_end, gen_rewind, gen_begin, gen_next, park_switch
 .globl keep_write, keep_read, gen_init2, gen_park
-.globl park_fill, keep_head, keep_io, keep_seq, parked_logits    # zpark.s
+.globl park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
 .globl pk_ctx, ck_pos, ck_age, ck_mem, N_CK, PARK_MIN     # zserve.s
 
 # Allocate the checkpoint memory.  Call once, after model_init.
@@ -993,6 +994,7 @@ keep_write:
 # Read the file of -k, if there is one, into the places of the kept sequences.  A file that
 # does not fit, or ends early, leaves none.  The file has the oldest sequence first; of one
 # with more sequences than -c allows places, park_head (zpark.s) passes over the oldest.
+# One whose ids or checkpoint tables no sequence has is left out by itself (park_seq there).
 # Call after gen_init.
 # Clobbers all caller-saved registers.
 keep_read:
@@ -1053,7 +1055,7 @@ keep_read:
     lea rax, [rip+park_n]           # not valid while it is read
     mov qword ptr [rax+rcx*8], 0
     xor r10d, r10d
-    call keep_seq
+    call park_seq                   # (zpark.s) keep_seq; r12 = 0 when its tables are none
     test rax, rax
     jnz 6f
     mov r14, rbx
@@ -1088,7 +1090,7 @@ keep_read:
 52: lea rsi, [rip+keep_m3]
     call out_cstr
     mov rax, r15
-    call out_u64
+    call park_count                 # (zpark.s) out_u64, of the places that are taken
     lea rsi, [rip+keep_m4]
     call out_cstr
     call out_flush

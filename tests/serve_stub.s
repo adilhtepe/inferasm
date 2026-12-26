@@ -2,10 +2,11 @@
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
 # fiber.o, zserve.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed>
+#   serve_stub <port> <delay> <ka> <speed> [<directory> [<file> <seconds>]]
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   http.s sees a clock that runs so many times as fast (its time slices)
+#       directory, file, seconds   as the options -L, -k and -K; directory - = without -L
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -31,7 +32,8 @@ n_vocab:    .quad VOC
 state_size: .quad ST_N
 ws_size:    .quad WS
 o_logits:   .quad O_LOG
-ctx_size:   .quad MAX_CTX*8
+ctx_size:   .quad 11*(2*MAX_CTX*1024 + (MAX_CTX/4)*512)  # as in model.s: gen.s writes so many bytes a
+                                    # position to the file of -k (used are MAX_CTX*8 of them)
 mtp_rows:   .quad 0
 mtp_ids:    .quad 0
 .globl n_past, ws_base
@@ -90,10 +92,19 @@ _start:
 1:  mov rsi, [rbp+32]
     call parse_u64
     mov [rip+speed], rax
-    cmp qword ptr [rbp+40], 0       # a fifth word: the directory of -L
-    je 2f
-    mov rax, [rbp+40]
+    mov rax, [rbp+40]               # a fifth word: the directory of -L
+    test rax, rax
+    jz 2f
+    cmp byte ptr [rax], '-'
+    je 11f
     mov [rip+req_dir], rax
+11: mov rax, [rbp+48]               # a sixth and a seventh: the file of -k, the seconds of -K
+    test rax, rax
+    jz 2f
+    mov [rip+keep_path], rax
+    mov rsi, [rbp+56]
+    call parse_u64
+    mov [rip+keep_secs], rax
 2:  call now_ms
     mov [rip+t0], rax
     xor ecx, ecx
@@ -108,6 +119,7 @@ _start:
     call model_swap
     call chat_init
     call gen_init
+    call keep_read
     mov rsi, [rbp+8]
     call parse_u64
     mov rdi, rax

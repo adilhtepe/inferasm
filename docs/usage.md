@@ -72,9 +72,11 @@ Three variables of the environment are for tests and measurements:
 
 `<port>` is a number from 1 to 65535. Anything else ends with `q4asm: the port of serve
 must be a number from 1 to 65535`, before a file is opened. The server listens on
-127.0.0.1 only. Start-up takes about 5 s (it copies 10.5 GB of weights into
-memory placed for the two processor sockets), with `-P` 15 to 35 s (10.5 GB of lookup
-tables more, read from the file). Two requests are served at a time
+127.0.0.1 only. At the start it copies the weights into private memory: 22.7 GiB of the
+Heretic model where every matrix is copied, as on the development server, half for each of
+its two processor sockets; 2.3 GiB where the experts stay in the file ([above](#the-machine)).
+On that server this takes about 5 s when the file is in the page cache, and 15 to 35 s with
+`-P`, which copies the two lookup tables too, 11.0 GiB more. Two requests are served at a time
 ([D35](decisions.md#d35)); others wait in a queue.
 
 | Route | Answer |
@@ -229,7 +231,7 @@ command and every option of this page.
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `q4asm.gain.cal`, its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
 | `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. A file that cannot be written is named on stderr and the request goes on | off |
-| `-P` | the two lookup tables (token embeddings and the n-gram table, 10.5 GB) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
+| `-P` | the two lookup tables (token embeddings and the n-gram table, 11.0 GiB in the Heretic model) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
 | `-G` | the sampler without its short cuts ([D63](decisions.md#d63)): every logit is compared alone and, under a grammar, every token is put to the grammar's reader. The answers are the same; the test suite uses it to check that | off |
 | `--lora <file>` | Load a Qwen4 GGUF LoRA adapter at scale 1. Up to eight adapters, applied in the order in which they are given; other options may stand between them. | off |
 | `--lora-scaled <file> <scale>` | Load a Qwen4 GGUF LoRA with an explicit finite multiplier (including negative or zero). Repeat alongside `--lora`. | off |
@@ -411,10 +413,13 @@ disk or a journal that restarts does not end it.
   them at the next start. A file written for other model files or by a build with another
   state layout is not used, nor one written with another value of `-q`. Of a file with more
   conversations than `-c` allows the newest are read; a build from before `-c` refuses a
-  file with more than five. With `-K <seconds>` it also writes the file whenever it has
-  been idle that long after a request ([D30](decisions.md#d30)); then a server that was
-  killed or crashed starts with the conversations of that moment. Without `-K` it
-  starts with those of its last orderly end, without `-k` empty.
+  file with more than five. A conversation in it that has a token id beyond the vocabulary,
+  or checkpoints that none can have, is left out, with a line on stderr, and the others are
+  read. The states and caches, nearly all of the file, are not checked.
+  With `-K <seconds>` it also writes the file whenever it has been idle that long after a
+  request ([D30](decisions.md#d30)); then a server that was killed or crashed starts with the
+  conversations of that moment. Without `-K` it starts with those of its last orderly end,
+  without `-k` empty.
   Beside the places of `-c` there is a spare one. `-k` writes the current conversation from
   it, a copy from a request that is being read ([D92](decisions.md#d92)) goes through it,
   and it takes a kept conversation that comes back while every place is taken. So without
