@@ -10,6 +10,7 @@
 #                                             taken from a file (tests/fwd_route.py)
 #   q4asm test-exp                            write exp(x) as raw f32 for x = -90, -89.99, .. 90
 #   q4asm test-math <file>                    the functions of math2.s and vec.s on the floats of a file
+# `env` and `version` are zenv.s and zver.s; the numbers of the commands are looked at in znum.s first.
 .include "defs.inc"
 
 .section .rodata
@@ -82,6 +83,7 @@ s_nomulti:  .ascii "q4asm: these rows have no kernel for several activations\n"
 # test-math, which stays its last.  Every command and every option of docs/usage.md is
 # named (tests/args_check.py compares).
 s_usage_2:  .ascii "       q4asm env (without options)\n"
+            .ascii "       q4asm version (without options)\n"
             .ascii "       q4asm serve <port> <model.gguf> [<second split file>]\n"
             .ascii "       q4asm tokenize <text> <model.gguf> [<second split file>]\n"
             .ascii "       q4asm gen <new tokens> <text> <model.gguf> [<second split file>]\n"
@@ -133,7 +135,7 @@ opt_tab:
     option "-P", OK_FLAG, 0, 0, tab_mem             # the lookup tables in private memory too
     option "-G", OK_FLAG, 0, 0, smp_plain           # the sampler without its short cuts (tests)
 .equ O_N, (. - opt_tab) / O_SIZE
-.skip 2432, 0
+.skip 2393, 0
 
 .bss
 .lcomm batch_ids, TMAX*4
@@ -306,6 +308,8 @@ _start:
     je .Lcmd_texp
     cmp rbx, 3
     jb .Lusage
+    call cmd_nums                   # the numbers of the commands (znum.s): the usage text for
+    jc .Lusage                      # a word that is none; they are read again below
     mov rsi, [rbp+8]
     lea rdi, [rip+s_list]
     call str_eq
@@ -385,6 +389,7 @@ _start:
 # rsi = a word -> rax = the number it is, in decimal, and the carry flag clear; the carry
 # flag set when the word is empty, has a character that is no digit, or is a number that
 # does not fit in 64 bits.  Clobbers rcx, rdx, rsi.
+.globl opt_num                      # (znum.s)
 opt_num:
     xor eax, eax
     cmp byte ptr [rsi], 1           # (carry: the word is empty)
@@ -1689,7 +1694,7 @@ mtp_is40:
 # the macOS builds a system call takes 5 bytes and not 2, and this file has one less than
 # it had then, so there the padding is 3 bytes longer.
 .ifdef MACOS
-.skip 3286, 0xcc
+.skip 3275, 0xcc
 .else
-.skip 3283, 0xcc
+.skip 3272, 0xcc
 .endif

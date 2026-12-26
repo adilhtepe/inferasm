@@ -45,7 +45,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).parent
-OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zpark")
+OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zpark",
+           "zver")
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK = 256, 257, 258, 259, 260
 HEAD = (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
@@ -157,7 +158,8 @@ class Server:
             while first and b"listening" not in first:
                 self.text.append(first.decode())        # what it says of the file of -k
                 first = self.p.stdout.readline()
-            if first:
+            if b"listening" in first:
+                self.build = self.p.stdout.readline()   # the line behind it, before any request
                 break
             self.p.wait()
         else:
@@ -166,6 +168,8 @@ class Server:
                         for a in ((self.p.stdout, self.text), (self.p.stderr, self.err))]
         for r in self.readers:
             r.start()
+        check(re.fullmatch(rb"q4asm: build [0-9a-f]{16}\n", self.build), "the build stands behind the line about the port",
+              self.build)
 
     @staticmethod
     def follow(pipe, lines):

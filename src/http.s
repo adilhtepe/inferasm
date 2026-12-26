@@ -290,7 +290,7 @@ serve:
     call out_u64
     mov al, 10
     call out_char
-    call out_flush
+    call ver_serve                  # the build on a line of its own, then out_flush (zver.s)
 1:  cmp qword ptr [rip+quit], 0
     jne .Lquit
     cmp qword ptr [rip+pq_n], 0

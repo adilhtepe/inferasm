@@ -27,6 +27,7 @@ be the first word. On a laptop with a Core Ultra 5
     nodes:     1
     threads:   12
     cpus:      0 1 2 3 4 5 6 7 8 9 10 11 12 13
+    build:     0123456789abcdef
 
 The development server has AVX, two nodes and 128 GB. There it prints:
 
@@ -37,6 +38,7 @@ The development server has AVX, two nodes and 128 GB. There it prints:
     nodes:     2
     threads:   24
     cpus:      0 1 2 3 4 5 6 7 8 9 10 11 24 25 26 27 28 29 30 31 32 33 34 35 | 12 13 14 15 16 17 18 19 20 21 22 23 36 37 38 39 40 41 42 43 44 45 46 47
+    build:     0123456789abcdef
 
 which is the order that was fixed in the source before.
 
@@ -48,6 +50,7 @@ which is the order that was fixed in the source before.
 | `nodes` | 1, or 2 when the cpus lie on more than one memory node. With 2, the first half of the threads and of every matrix belongs to the first node |
 | `threads` | The default of `-t`: the cores, without the second hardware thread of a core and without low-power cores (the cores of a Core Ultra that have no third-level cache), 48 at most |
 | `cpus` | Thread i runs on the i-th cpu of this list; after a bar, the cpus of the second half of the threads. Only cpus the process may run on are used (`taskset`, control groups). On macOS threads are not pinned |
+| `build` | Which build the program is ([below](#which-build-it-is)) |
 
 What the program does not adjust to, and does not announce: with two groups each takes half
 the threads whatever its size, so a mask that leaves two cpus of one node and twelve of
@@ -57,6 +60,24 @@ the cpus are not found: threads are not pinned and their number is the cores of 
 package. On a processor without CPUID leaf 0xB every hardware thread counts as a core.
 Where the system does not tell the memory, it counts as short. `q4asm env` shows each of
 these.
+
+### Which build it is
+
+    ./q4asm version
+    q4asm build 0123456789abcdef
+
+The 16 digits are the beginning of a SHA-256 over the source files, in the order in which
+they are linked, and the options of the link. The same sources give the same digits, on any
+machine and in a copy without git; a change of one byte in `src/`, a comment too, gives
+others. `make build-id` prints them for a checkout without building it, so
+`git checkout <commit>` and `make build-id` tell whether a program is of that commit. The
+order of the link follows the locale of the shell that builds, and so do the digits: give
+`make build-id` the same one (`LC_ALL=en_US.UTF-8` or `LC_ALL=C`). The versions of `as` and
+`ld` are not in them. The two macOS programs print the digits of the Linux build of the
+same sources and then `(macOS)`.
+
+`version` takes no options, as `env`, whose last line says the same. The server writes the
+line `q4asm: build <digits>` behind the one that says where it listens.
 
 Three variables of the environment are for tests and measurements:
 
@@ -165,7 +186,9 @@ the unit's text and what would change. Most choices have a flag
 a split model one file is enough, also behind a file of converted matrices. `-s gain` is
 chosen only with `--draft-block` and a draft list on the `avx` kernels, where it was
 measured; `-s code` and `-s hermes` only when they are named. Requests are not saved unless
-`--save-requests` is given.
+`--save-requests` is given. The line `build` names the build of the program to install and
+of the installed one, and `status` that of the service ([above](#which-build-it-is)); a
+program from before there was such a name is said not to have one.
 
 `apply` does what `plan` shows. It refuses when another q4asm runs, when the port is taken,
 when a drop-in file replaces the unit's command line (also one that systemd has not loaded
@@ -340,6 +363,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 
 | Command | Use |
 |---|---|
+| `env`, `version` | the machine and the build ([The machine](#the-machine)); without options and files |
 | `tokenize <text> <files>` | token ids of a text |
 | `gen2 <n> <text A> <text B> <files>` | n greedy tokens after each of two prompts, both sequences in one pass; `gen2s` the same with a pass for each (tests) |
 | `gen <n> <text> <files>` | n greedy tokens after a raw prompt (no chat template), then draft counts, a checksum of the state, and timers |
@@ -353,9 +377,12 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `test-linear-at <tensor> <first> <count> <files>` | deterministic product for a partial row range in one matrix/expert, including LoRA |
 | `test-lookup <tensor> <row> <files>` | a dequantized embedding row, including LoRA |
 
-The numbers behind a command (`gen <n>`, `dequant <tensor> <max>`) are read less strictly
-than those of the options: up to the first character that is no digit. The port of `serve`
-is the exception.
+The numbers behind a command (`gen <n>`, `dequant <tensor> <max>`) are whole numbers in
+decimal, as those of the options: with anything else in the word, or beyond 64 bits, the
+program ends with the usage text and exit status 1 before it opens a file. So it does for 0
+rounds of `bench-mv` and 0 rows of `test-linear-at`. The ids of `fwd` and `fwd-route` are
+such numbers below 2^32 with single commas between them; one comma may follow the last. The
+port of `serve` has limits and a message of its own.
 
 ## What the program refuses
 
@@ -369,6 +396,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `q4asm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2` or `tokenizer.ggml.pre` is not `qwen4`. Compared by the commands that read the vocabulary | `q4asm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `q4asm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `q4asm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `q4asm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |

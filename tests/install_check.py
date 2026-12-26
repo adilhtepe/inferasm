@@ -18,6 +18,7 @@ fails again, and refuses the fifth start until `reset-failed`.  Asked is:
   another program or names another model, commands that fail, units written by hand (a %h,
   a program started through another), output that nobody reads, two runs at once, and an
   installer that is gone before, at or after any of its renames, on the way back too;
+- which build `plan` and `status` name, of programs that say it and that do not;
 - the line of options and the listing with the real program, which must take them, and
   must refuse the model file, which has no metadata.
 
@@ -842,6 +843,35 @@ def first():
         expect("output that nobody reads", p.wait() == 0 and w.bytes() is not None and w.service()["pid"], f"{p.returncode}: {said}")
 
 
+def builds():
+    """Which build the program is and which one is installed: read from the files, and words
+    for a program that does not name it or cannot be read."""
+    one, two = "0123456789abcdef", "fedcba9876543210"
+
+    def shown(text):
+        return re.findall(r"^\s*build +(.*)$", w.out, re.M) == [text]
+    with World() as w:
+        unnamed = "not known (the program does not name it)"
+        expect("the builds: a program from before", w.run("plan") == 0 and shown(unnamed + "; none is installed"), w.out)
+        expect("status without a service names no build", w.run("status") == 1 and "build" not in w.out, w.out)
+        expect("installed", w.run("apply") == 0, w.out)
+        expect("status: a program from before", w.run("status") == 0 and shown(unnamed), w.out)
+        w.engine("serves", f"q4asm build {one}")
+        w.run("plan")
+        expect("plan: the new build and the installed one", shown(f"{one}; installed now: {unnamed}"), w.out)
+        expect("installed over it", w.run("apply", "--restart") == 0 and w.run("status") == 0 and shown(one), w.out)
+        w.engine("serves", f"q4asm build {two}")
+        w.run("plan")
+        expect("plan: two builds", shown(f"{two}; installed now: {one}"), w.out)
+        expect("status: the program that runs, not the new one", w.run("status") == 0 and shown(one), w.out)
+        w.systemctl("stop", "q4asm.service")
+        w.run("plan")
+        expect("plan: the build of a service that does not run", shown(f"{two}; installed now: {one}"), w.out)
+        w.put("home/.config/systemd/user/q4asm.service", "[Service]\nExecStart=%h/none serve 1 m\n")
+        w.run("status")
+        expect("status: a program that cannot be read", shown("not known (the program cannot be read)"), w.out)
+
+
 def cut_off():
     """An installer that ends half-way."""
     # A rename that fails, or before or after which the installer is gone (a crash, a power
@@ -901,6 +931,10 @@ def real(binary):
                       ["--spec", "hermes", "--no-draft-ids", "--lora", adapter, "--lora-scaled", adapter, "-0.25"],
                       ["--spec", "code", "--no-keep", "--tables", "file"], ["--spec", "auto"], ["--spec", "0"]):
             expect(f"q4asm takes what `plan {' '.join(words)[:40]}` chose", w.run("plan", *words, binary=binary) == 0, w.out)
+            expect("the installer reads the build that q4asm version prints",
+                   re.search(r"^\s*build +([0-9a-f]{16}); none is installed$", w.out, re.M) and
+                   subprocess.run([binary, "version"], capture_output=True, text=True).stdout ==
+                   "q4asm build " + re.search(r"^\s*build +(\w+)", w.out, re.M)[1] + "\n", w.out)
             expect("q4asm list gives the weights", "20.0 GiB of them experts; lookup tables 11.0 GiB" in w.out, w.out)
         before = tree(w.home)
         got = w.run("apply", binary=binary)
@@ -926,7 +960,7 @@ def main():
     start = time.monotonic()
     choices(load(INSTALLER))
     with ThreadPoolExecutor(4) as pool:         # each has machines of its own
-        for part in [pool.submit(f) for f in (life, cut_off, refusals, plans, first, cut_off_back)] + [pool.submit(real, sys.argv[1])]:
+        for part in [pool.submit(f) for f in (life, builds, cut_off, refusals, plans, first, cut_off_back)] + [pool.submit(real, sys.argv[1])]:
             part.result()
     got = subprocess.run([INSTALLER, "--help"], capture_output=True, text=True)
     expect("deploy/install --help tells the exit status", got.returncode == 0 and "Exit status:" in got.stdout, got.stderr)
