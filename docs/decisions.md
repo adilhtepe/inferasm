@@ -3707,3 +3707,97 @@ record, byte for byte those of the file that is served. The first run on that fi
 nothing: it gives every tensor four dimensions, the test's files had two. The tool takes
 trailing dimensions of 1 now and the test writes them. **Not verified:** the model with an
 overlay in place of the whole file.
+
+<a id="d96"></a>**D96 - What a request loses is told, and each has its own chance (2026-12-26).** Seven
+silent losses on the way of a request, found by reading and shown with the stub model:
+
+- A tool whose name has 256 to 509 bytes could be given, but the grammar's reader copied a
+  name into 255 bytes, so its calls came out as text or as another call. The reader keeps
+  the address of the name in the table now.
+- A tool list beyond the grammar's table switched the grammar off without a word. The limits
+  stay; a line on stderr says so, and [usage.md](usage.md#limits) lists them.
+- In a tool call beyond 1 MiB, tokens were left out and later ones added behind the hole, and
+  the answer said `tool_calls`. It ends at the first token that does not fit, with
+  `finish_reason` `length`.
+- `-L` cut long directory names, wrote over a file of the same millisecond and said nothing
+  when a write failed. Now: `O_EXCL` and the next free number, both files or neither, and a
+  line with the system's error.
+- Without `seed`, a server drew the same numbers after every start. Each request has a state
+  of its own, from `/dev/urandom`, the clocks and the process id. With `seed` the draws are
+  those of the builds before.
+- Every answer had the id `chatcmpl-q4asm`. It has 16 digits of its own, the same in all
+  chunks of a stream, also when the request gives way and starts again.
+
+Settings out of their range are not refused: none did harm, a refusal would end requests that
+are answered today, and what each value means is a table in usage.md.
+
+**Cost.** Answers without `seed` no longer repeat after a restart. A full disk gives a line a
+request. **Verified** without the model (T-STUB: `long_names`, `too_many`, `long_call`,
+`saving`, `chance`; 26 single faults, each found). **Not verified:** with the model; a disk
+that is really full (a limit on the file's size stood for it); a real macOS.
+
+<a id="d97"></a>**D97 - A stream hears of its request while it waits in the queue (2026-12-26).** Since
+[D92](#d92) a stream gets an empty chunk about every 10 s while its prompt is read. One that
+waited for both places got nothing, and a client with a time limit left before its turn. The
+request that runs looks at the queue anyway, so it sends those chunks too (`sv_door` in
+[`src/zserve.s`](../src/zserve.s)).
+
+With the first chunk the status 200 is spent, so none may go to a request that will be
+refused. JSON and `messages` can be looked at in the queue. Whether the prompt fits is known
+only by rendering it, in buffers the running request uses; instead its tokens are bounded
+from above by a count over the document (`sv_fits`). About 100 KB of prose or 60 to 80 KB of
+program text pass; a larger one waits in silence as before. A promise that fails all the same
+ends as an event of the stream, not as a second head.
+
+With it: a header without an end is answered with 431, not left to the end of the buffer; an
+`accept` that keeps failing waits 100 ms and says so once, where it took a processor for
+itself; and the checks reach the full queue, five stop strings, the routes without `/v1`,
+SIGINT and a closed or full standard output. **Verified** without the model (T-STUB, twelve
+groups; the faults put into copies were found). **Not verified:** with the model; whether the
+clients of the service leave less often.
+
+<a id="d98"></a>**D98 - A program says which build it is, and takes no number it cannot read
+(2026-12-26).** `q4asm version`, `env`, the server's second line and the bytes of the file
+name the build: the beginning of a SHA-256 over the sources in the order of the link and the
+link's options. Not the commit: a tree copied to the server has no git, and a changed tree
+has the commit of the unchanged one. Not the checksum of the program: it cannot stand in it.
+`make build-id` gives the same for a checkout, so a service can be traced to its sources. The
+versions of `as` and `ld` are not in it, and the order of the link follows the locale.
+
+Every object depends on the identity. When only `src/zver.s` did, a source replaced by an
+older copy left its old code in a program that named the new sources, since make goes by
+times. The cost is that a change of any source assembles all of them, half a second on the development server.
+
+The commands that take numbers read up to the first strange character and let large ones
+wrap; `bench-mv <tensor> 0` counted down from 0. Whole numbers only now, by the rule of the
+options ([D90](#d90)). The metadata is compared by whole names, where a hash of 32 bits
+refused a foreign key that shared it, and `tokenizer.ggml.model` and `.pre` must be `gpt2`
+and `qwen4` where a file has them.
+
+**Cost.** A file of this model whose converter wrote another `tokenizer.ggml.pre` is refused.
+**Verified** without the model (T-VERSION, T-HPARAM, T-ARGS, T-GGUF, T-INSTALL) and against
+the metadata of the two files that were served. **Not verified:** with the model; the
+AArch64 port has none of this.
+
+<a id="d99"></a>**D99 - A kept conversation is looked at before it is used (2026-12-26).** Of the file
+of `-k` the header, the lengths and the n-gram tokens were checked; the ids and the
+checkpoints were taken as read, and positions index the restore of a state. `park_seq`
+([`src/zpark.s`](../src/zpark.s)) asks of each conversation what the engine itself keeps to:
+ids of the vocabulary, positions inside the conversation, and ages in the order of the
+positions. One that fails is left out with a line on stderr, the others stay. The form of the
+file is the same, and the builds before and after read each other's.
+
+States and caches are not checked: they are gigabytes, and a checksum would change the form.
+
+Not built: a mark for what a new long prompt had read when it gave way ([D93](#d93)). It is
+below 4,096 tokens, and the mark would push out a conversation of more than that.
+
+**Verified** without the model (T-KEEP, T-STUB; 21 broken variants, each found; 105 sequences
+of 21 servers in a row, none left out). **Not verified:** a file of the service.
+
+**Found when D96 to D99 were merged.** The number of a request's id and the document of a
+queued request had been given the same place in the table of requests, and three of its flag
+bits two meanings each. A chunk to a stream in the queue would have carried the id of the
+request that ran. Git showed neither, and each branch passed its checks alone. The table
+stands in one file now ([`src/defs.inc`](../src/defs.inc)), and T-STUB fails when the queue's
+chunks name another request.

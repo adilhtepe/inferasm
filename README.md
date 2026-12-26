@@ -4,9 +4,9 @@
 written entirely in x86-64 assembly.**
 
 q4asm runs Qwen4-35B-A3B (a 35-billion-parameter mixture-of-experts model, GGUF
-architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 30,700 lines of GNU
+architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 31,800 lines of GNU
 assembler (the port to AArch64 begun under `a64/` is 6,800 more), links to nothing, and
-builds into a static binary of 340 KB. On that server it
+builds into a static binary of 370 KB. On that server it
 generated text 1.4 to 2 times as fast as llama.cpp with the same model file when the two
 were measured back to back (2026-12-07), it has become faster since ([Results](#results)),
 and it produces text of the same quality.
@@ -243,7 +243,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 | [docs/testing.md](docs/testing.md) | How correctness is established against llama.cpp |
 | [docs/usage.md](docs/usage.md) | Commands, options, routes, limits |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D95) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D99) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones A1 to A8 and what is checked |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
@@ -261,13 +261,13 @@ tokenizer, for the intermediate vectors of all 40 blocks, and for the logits.
 make check
 ```
 
-runs the suite in two parts. The first, `make check-nomodel`, needs no model: twenty-four
-checks of command lines, of 148 damaged or hostile model files, of the reader, the
+runs the suite in two parts. The first, `make check-nomodel`, needs no model: twenty-six
+checks of command lines, of 189 written, damaged or hostile model files, of the reader, the
 dequantizers, the exponential and the functions built on it, the float kernel, the
 integer kernels for rows as the file holds them, LoRA adapters and the tokenizer, each on
 files the tests write; of what happens when output cannot be written; of where the code
 lies; of the Mach-O file; of requests that wait and conversations that are kept, with a
-stub in the place of the model; of the installer and the converter; and of the same checks through the macOS layer. The second
+stub in the place of the model; of the installer and the converter; of the build a program names; and of the same checks through the macOS layer. The second
 needs the model files: every choice of kernels the processor can run, the tokenizer and
 the forward pass for one token and for five against llama.cpp, the chat template and
 tool calls, batches against single tokens, two sequences in one pass, speculative
