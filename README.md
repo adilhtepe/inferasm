@@ -291,7 +291,9 @@ run since 2026-12-21, which was in no branch until then ([D91](docs/decisions.md
 the server every check of `make check` has passed with the build of 2026-12-26, which adds
 what is there for requests that wait and for kept conversations
 ([D92](docs/decisions.md#d92), [D93](docs/decisions.md#d93)). The service runs it since that
-day; it is as fast as the build before, and its answers are the same. By design it serves one model, two
+day; it is as fast as the build before, and its answers are the same. The build with what
+came after it ([D96](docs/decisions.md#d96) to [D99](docs/decisions.md#d99)) has passed the
+same checks there on 2026-12-26 and is not installed yet. By design it serves one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 131,072 tokens. Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built

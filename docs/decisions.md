@@ -3733,7 +3733,9 @@ are answered today, and what each value means is a table in usage.md.
 
 **Cost.** Answers without `seed` no longer repeat after a restart. A full disk gives a line a
 request. **Verified** without the model (T-STUB: `long_names`, `too_many`, `long_call`,
-`saving`, `chance`; 26 single faults, each found). **Not verified:** with the model; a disk
+`saving`, `chance`; 26 single faults, each found) and with it: different answers without
+`seed`, the same with it, a call of a tool whose name has 300 bytes, ids of their own, saved
+requests (the run recorded under [D99](#d99)). **Not verified:** a disk
 that is really full (a limit on the file's size stood for it); a real macOS.
 
 <a id="d97"></a>**D97 - A stream hears of its request while it waits in the queue (2026-12-26).** Since
@@ -3753,7 +3755,9 @@ With it: a header without an end is answered with 431, not left to the end of th
 `accept` that keeps failing waits 100 ms and says so once, where it took a processor for
 itself; and the checks reach the full queue, five stop strings, the routes without `/v1`,
 SIGINT and a closed or full standard output. **Verified** without the model (T-STUB, twelve
-groups; the faults put into copies were found). **Not verified:** with the model; whether the
+groups; the faults put into copies were found) and with it: a stream in the queue was told
+after 10.1, 20.1, 30.1 and 40.2 s, and the answers are those the requests get alone
+(the run recorded under [D99](#d99)). **Not verified:** whether the
 clients of the service leave less often.
 
 <a id="d98"></a>**D98 - A program says which build it is, and takes no number it cannot read
@@ -3776,7 +3780,8 @@ and `qwen4` where a file has them.
 
 **Cost.** A file of this model whose converter wrote another `tokenizer.ggml.pre` is refused.
 **Verified** without the model (T-VERSION, T-HPARAM, T-ARGS, T-GGUF, T-INSTALL) and against
-the metadata of the two files that were served. **Not verified:** with the model; the
+the metadata of the two files that were served, and with the model (the run recorded under [D99](#d99)).
+**Not verified:** the
 AArch64 port has none of this.
 
 <a id="d99"></a>**D99 - A kept conversation is looked at before it is used (2026-12-26).** Of the file
@@ -3793,7 +3798,18 @@ Not built: a mark for what a new long prompt had read when it gave way ([D93](#d
 below 4,096 tokens, and the mark would push out a conversation of more than that.
 
 **Verified** without the model (T-KEEP, T-STUB; 21 broken variants, each found; 105 sequences
-of 21 servers in a row, none left out). **Not verified:** a file of the service.
+of 21 servers in a row, none left out), and with a file of the service: four conversations and
+171,659 n-gram tokens read, the file left as it was.
+
+**D96 to D99 with the model (2026-12-26).** On the development server, the service stopped and
+other work on the machine (load 16 to 27). Every check of `make check` that loads the model
+passes with the model of `local.mk`, T-SPEC and T-AGAIN also with the draft block the service
+serves. Against the build the service runs, with its model and options, in the order old, new,
+new, old: the texts and the drafts accepted are the same in all four runs; a prompt of 9,301
+tokens 91.9 and 88.7 tokens/s against 92.7 and 91.7, two of about 2,000 tokens 92.6 to 95.1
+against 94.2 to 95.5, generation behind the long prompt 32.3 and 31.7 against 32.2 and 32.2.
+The two runs of the new build differ by more than the two builds do; a loss of up to 2% in
+reading is not excluded. The service was started again with the build it had.
 
 **Found when D96 to D99 were merged.** The number of a request's id and the document of a
 queued request had been given the same place in the table of requests, and three of its flag

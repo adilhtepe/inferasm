@@ -584,13 +584,13 @@ Engine code:
 Checks:
 
 - The build of [D90](decisions.md#d90), and those of [D91](decisions.md#d91) to
-  [D93](decisions.md#d93) which passed with the model on the server, have not run with it on the laptop. The run that would
+  [D99](decisions.md#d99) which passed with the model on the server, have not run with it on the laptop. The run that would
   close this: the logits of 48 tokens and the state of `gen` against the
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
-- What [D96](decisions.md#d96) to [D99](decisions.md#d99) changed has run without the model
-  only (T-STUB, T-KEEP and the rest of `make check-nomodel`): the second part of `make check`
-  comes before it goes to the service.
+- The build with [D96](decisions.md#d96) to [D99](decisions.md#d99) passes `make check` with
+  the model on the server (2026-12-26) and is not installed there: the service runs the build
+  before them.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So
   `make check` as a whole has not passed there
