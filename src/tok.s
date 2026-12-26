@@ -127,8 +127,9 @@ unmap:
 9:  ret
 
 # Build the tables from the metadata of the loaded model.  Call once.  Stops the program
-# when the file has no usable tokens or merges, an empty array of them, more than the
-# tables hold, or no token for one of the 256 bytes (tok_ready in ztok.s).
+# when the file names another kind of tokenizer (hp_tok in zhparam.s), has no usable tokens
+# or merges, an empty array of them, more than the tables hold, or no token for one of the
+# 256 bytes (tok_ready in ztok.s).
 # Clobbers all caller-saved registers.
 tok_init:
     push rbx
@@ -138,7 +139,7 @@ tok_init:
     push r14
     push r15
     lea rsi, [rip+k_tokens]
-    call find_kv
+    call hp_tok                     # the kind of tokenizer (zhparam.s), then find_kv
     test rax, rax
     jz .Lmeta
     cmp qword ptr [rax+K_TYPE], 9

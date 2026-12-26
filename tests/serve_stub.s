@@ -447,8 +447,9 @@ trace:
     jmp fmt_u64
 
 # ---- what is never reached, or has nothing to do ----
-.globl mtp_follow, mtp_fill, mtp_commit, mtp_draft_end, transpose_q8r
+.globl mtp_follow, mtp_fill, mtp_commit, mtp_draft_end, transpose_q8r, env_eq
 transpose_q8r:
+env_eq:                             # (zver.s: ver_word, which only env_start calls)
     ud2
 mtp_follow:
 mtp_fill:

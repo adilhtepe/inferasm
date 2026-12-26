@@ -5,18 +5,20 @@ Refused with the whole usage text on standard error and exit status 1, never wit
 signal (an option that is the last word of the line has nothing after it to read):
 a line that names no command or one that does not exist, an option without its value or
 without a command after it, an option given twice, a value that is not what the option
-takes (no number, a number with something behind it, one outside the limits), and every
-command without its arguments or with one too few.
+takes (no number, a number with something behind it, one outside the limits), every
+command without its arguments or with one too few, and a number of a command that is no
+whole number or one the command cannot use (0 rounds of bench-mv, 0 rows of
+test-linear-at), before a file is opened.
 Refused with a message of their own and exit status 1: a count of threads outside 1 to
 48, a port of `serve` that is not a number from 1 to 65535 (before a file is opened), a
 ninth adapter, and every command with its arguments and a model file that does not
-exist, which shows that the engine knows the command.
+exist, which shows that the engine knows the command and takes its numbers.
 The usage text names the commands and the options of docs/usage.md, no more and no
 fewer: it is compared with the two lists below, which are written from that page by hand
 (the page itself is not read).
 Lines that are complete must run their command (`test-exp`: exit status 0 and the size
 of its output), with the options in the order of docs/usage.md and in others; `env`
-prints its seven lines.  What an option does is not checked here, but for `-t` and `-b`
+prints its eight lines, and `version` the build that the last of them names.  What an option does is not checked here, but for `-t` and `-b`
 behind other options, whose limits still hold there.  No model needed.
 
 Usage: args_check.py <q4asm>
@@ -38,7 +40,7 @@ SCALED = ["--lora-scaled", "f", "1.5"]
 OPTIONS = ["-t", "-b", "-s", "-q", "-l", "-k", "-K", "-c", "-M", "-F", "-L", "-G", "-P", "--lora",
            "--lora-scaled"]
 COMMANDS = {
-    "env": None, "serve": ["8197"], "tokenize": ["text"], "gen2": ["1", "a", "b"],
+    "env": None, "version": None, "serve": ["8197"], "tokenize": ["text"], "gen2": ["1", "a", "b"],
     "gen2s": ["1", "a", "b"], "gen": ["1", "text"], "fwd": ["-", "1,2"],
     "fwd-route": ["-", "1,2", "experts"], "render": ["request"], "toolcall": ["request", "text"],
     "bench-mv": ["tensor", "1"], "list": [], "dequant": ["tensor", "256"],
@@ -119,12 +121,25 @@ usage += [["-G", "-b", "129"] + EXP, ["-P", "-q", "7"] + EXP, ["-l", "-t", "2x"]
           ["-tx", "2"] + EXP, ["-lP"] + EXP, ["--lorax", "f"] + EXP, ["-"] + EXP, ["--"] + EXP]
 # Every command alone and with one word too few.
 for command, words in COMMANDS.items():
-    if command in ("env", "test-exp"):
+    if command in ("env", "version", "test-exp"):
         continue
     usage.append([command])
     if words:
         usage.append([command] + words)                 # no model file
         usage.append([command] + words[:-1] + ["m"])    # a word too few before it
+usage += [["-l", "env"], ["-l", "version"]]             # (without options)
+# The numbers of a command, wherever they stand; the files are not opened.
+NO_NUMBER = ["x", "1x", "", "-1", "+1", " 1", "1.5", "0x10", "18446744073709551616"]
+IDS = ["x", "1x", "", "-1", ",", ",1", "1,,2", "1,x", "1,2x", "1, 2", "1,2,,", "4294967296", "1,4294967296"]
+for command, before, values, behind in [
+        ("gen", [], NO_NUMBER, ["text"]), ("gen2", [], NO_NUMBER, ["a", "b"]),
+        ("gen2s", [], NO_NUMBER, ["a", "b"]), ("dequant", ["tensor"], NO_NUMBER, []),
+        ("bench-mv", ["tensor"], NO_NUMBER + ["0", "00"], []), ("test-lookup", ["tensor"], NO_NUMBER, []),
+        ("test-linear-at", ["tensor"], NO_NUMBER, ["1"]),
+        ("test-linear-at", ["tensor", "0"], NO_NUMBER + ["0"], []),
+        ("fwd", ["-"], IDS, []), ("fwd-route", ["-"], IDS, ["experts"])]:
+    usage += [[command] + before + [value] + behind + ["m"] for value in values]
+usage += [["-t", "2", "-l", "gen", "1x", "text", "m"], ["-P", "bench-mv", "tensor", "0", "m"]]
 for line in usage:
     got = run(line)
     total += 1
@@ -147,6 +162,13 @@ with tempfile.TemporaryDirectory() as empty:
             messages.append(([command] + words[:-1] + [missing, missing], E_FILE))
         elif words is not None:
             messages.append(([command] + words + [missing], E_MODEL))
+    # Numbers that are taken: the ends of what a command takes, zeros in front, one id, and
+    # a comma behind the last.
+    for line in [["gen", "0", "text"], ["gen", "18446744073709551615", "text"], ["gen2", "007", "a", "b"],
+                 ["dequant", "tensor", "0"], ["bench-mv", "tensor", "18446744073709551615"],
+                 ["test-lookup", "tensor", "255"], ["test-linear-at", "tensor", "3", "01"],
+                 ["fwd", "-", "0"], ["fwd", "-", "4294967295"], ["fwd", "-", "1,002,3,"]]:
+        messages.append((line + [missing], E_MODEL))
     messages += [(["test-math", missing], E_FILE),
                  (["-G", "-b", "2", "-t", "2", "list", missing], E_MODEL)]
     for line, message in messages:
@@ -181,15 +203,21 @@ for line in complete:
     if got.returncode != 0 or len(got.stdout) != EXP_BYTES:
         fail(line, got, f"status 0 and {EXP_BYTES} bytes")
 
-# env: the seven lines, and a count of threads that -t takes.
+# env: the eight lines, and a count of threads that -t takes; the last is the build, which
+# `version` names too (T-VERSION asks whether it is the right one).
 got = run(["env"])
 total += 1
 labels = [line.split(b":")[0] for line in got.stdout.splitlines()]
 threads = re.search(rb"^threads: +(\d+)$", got.stdout, re.M)
 if (got.returncode != 0 or got.stderr
-        or labels != [b"processor", b"kernels", b"memory", b"weights", b"nodes", b"threads", b"cpus"]
+        or labels != [b"processor", b"kernels", b"memory", b"weights", b"nodes", b"threads", b"cpus", b"build"]
         or not threads or not 1 <= int(threads.group(1)) <= 48):
-    fail(["env"], got, "status 0 and the seven lines")
+    fail(["env"], got, "status 0 and the eight lines")
+build = re.search(rb"^build: +([0-9a-f]{16}.*)$", got.stdout, re.M)
+got = run(["version"])
+total += 1
+if got.returncode != 0 or got.stderr or not build or got.stdout != b"q4asm build " + build.group(1) + b"\n":
+    fail(["version"], got, "status 0 and the build that env names")
 
 print(f"T-ARGS: {total - failures}/{total} command lines handled as expected")
 sys.exit(1 if failures else 0)

@@ -344,6 +344,25 @@ def served(words):
     return s
 
 
+def build_of(path):
+    """Which build a program is, as `q4asm version` says it, read from the file without
+    starting it (src/zver.s): 16 digits, or words for a program from before there was one."""
+    try:
+        with open(path, "rb") as f:
+            found = re.search(rb"q4asm build ([0-9a-f]{16})", f.read())
+    except OSError:
+        return "not known (the program cannot be read)"
+    return found.group(1).decode() if found else "not known (the program does not name it)"
+
+
+def installed_build(u, unit):
+    """The same of the service's program: the one that runs, else the one the unit's text
+    names; None without either."""
+    words = exec_words(unit)
+    path = f"{PROC}/{u.pid}/exe" if u.running else words[0] if words else None
+    return build_of(path) if path else None
+
+
 # ---- the machine ----
 
 def run(words, timeout=60, **kw):
@@ -564,6 +583,8 @@ def make_plan(o):
     capped = limit is not None and limit < available
     if capped:
         available = limit
+    now = installed_build(u, (p.old or b"").decode(errors="replace"))
+    fact("build", build_of(o.binary) + (f"; installed now: {now}" if now else "; none is installed"))
     fact("processor", f"{env.processor}; kernels {env.kernels}")
     fact("cpus", f"{env.threads} threads, " + (f"{env.nodes} memory node" + "s" * (env.nodes > 1) if env.pinned
                                                else "not pinned"))
@@ -1202,6 +1223,7 @@ def status(o):
     print(f"state     {u.active}/{u.sub}{more}")
     if words:
         print("command   " + shlex.join(words))
+        print("build     " + installed_build(u, unit))
     if u.running:
         text = f"memory    {gib(unit_memory(u))} private"
         for name, word in (("memory.current", "with page cache now"), ("memory.peak", "at its peak")):

@@ -774,23 +774,14 @@ Robustness:
   and 123 s where it took 18 and 32. It also maps 9 bytes for each of its bytes, and when
   the system refuses them the program ends, the server too. A faster merge or a limit on
   such a piece is not chosen.
-- The numbers that commands take (`gen <n>`, `dequant <max>`, `test-lookup <row>` and
-  others) are still read up to the first character that is no digit. By reading:
-  `bench-mv <tensor> 0` does not end ([`src/main.s`](../src/main.s)).
-- `tokenizer.ggml.model` and `tokenizer.ggml.pre` are not compared with what
-  [`src/tok.s`](../src/tok.s) assumes ([D90](decisions.md#d90)).
-- `hp_check` knows a key by a hash of 32 bits. A foreign key with the hash of one of the 38
-  is taken for it, and the file is refused with a message that names the foreign key;
-  `general.note_ff9v7y` is such a key ([`src/zhparam.s`](../src/zhparam.s)).
 - By reading: the GGUF reader of the GPU program moves through the file without a look
   at its end, and the results of its writes are not read
   ([`gpu/q4g.c`](../gpu/q4g.c)).
 
 Engine code:
 
-- The binary cannot say which build it is: no version or commit in its output. The
-  records name builds by commit, and [D87](decisions.md#d87) could not tell which link
-  order the server's builds had.
+- The build a program names ([`src/zver.s`](../src/zver.s)) does not cover the versions of
+  `as` and `ld`, and the AArch64 port names none.
 
 Checks:
 
@@ -812,9 +803,9 @@ Checks:
   ([`tests/io_check.py`](../tests/io_check.py), [`src/zzio.s`](../src/zzio.s)).
 - T-ABS does not find a constant of the same file in code that follows data with no
   named label between ([`tests/abs_check.py`](../tests/abs_check.py)).
-- 35 of the 38 values of `hp_check` are written a second time in
-  [`src/zhparam.s`](../src/zhparam.s); a change of [`src/model.s`](../src/model.s) alone is
-  seen by no check without the model.
+- T-HPARAM compares the numbers of [`src/zhparam.s`](../src/zhparam.s) with the constants
+  and tables of [`src/model.s`](../src/model.s). A width that stands only in an instruction
+  of the forward pass is seen by no check without the model.
 - `tokenize` takes its text as an argument, at most 131,071 bytes. So no saved check
   reaches two long pieces in one text, a mapping that is refused or not given back, or a
   piece of 4 GiB ([D90](decisions.md#d90)).
@@ -906,8 +897,8 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
   them the comparison of placed Q8_0 rows with the x86 engine and the split of a whole
   matrix between the two halves of the threads, which the port's test commands do not
   make. It needs `model_localize` (A6).
-- A6: the forward pass, `model.s`, with `hp_check` and the 107 files of T-GGUF that need
-  `fwd`: two of tensor shapes and 105 of metadata ([D90](decisions.md#d90)).
+- A6: the forward pass, `model.s`, with `hp_check` and the 126 files of T-GGUF that need
+  `fwd`: two of tensor shapes and 124 of metadata ([D90](decisions.md#d90)).
   Its checks need the model and llama.cpp's dumps: the server, under emulation.
 - A7: generation, drafts, two requests at a time.
 - A8: JSON, chat, the server, and the options and commands of `src/main.s` the port
@@ -915,6 +906,9 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
 - The port reads `-t` and `-b` in that order only and takes a number up to its first
   character that is no digit; the x86 engine does neither since [D90](decisions.md#d90)
   ([`a64/main.s`](../a64/main.s)).
+- The port does not compare `tokenizer.ggml.model` and `tokenizer.ggml.pre` with what its
+  tokenizer assumes, as the x86 engine does (`hp_tok` in
+  [`src/zhparam.s`](../src/zhparam.s)).
 - Choices that are open: how many threads and how they are pinned, what
   `model_localize` copies, the timers. `src/zenv.s` has no counterpart in the port, and
   no milestone names it.

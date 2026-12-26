@@ -9,6 +9,12 @@ INC := $(wildcard src/*.inc)
 # after them under C.  The two orders give programs that differ in where the code of
 # those four files lies and, by 16 bytes, where 110 constants lie; no other code moves.
 LDFLAGS := -static -e env_start
+# Which build it is (src/zver.s): the beginning of a SHA-256 over the contents and names of
+# the sources in the order in which they are linked and over LDFLAGS.  Nothing of git, of
+# the time or of the path is in it, so a copy of the tree without .git gives the same.
+# `make build-id` prints it for the tree as it is, under the locale of the shell (see
+# above), and builds nothing.
+BUILD_ID = { sha256sum $(SRC) $(sort $(INC)); echo "$(LDFLAGS)"; } | sha256sum | cut -c1-16
 # src/main.s lies in the middle of the link: its code and its constants are padded so
 # that each grew by a whole page, and what lies behind it keeps its place within a page (D89).  A change
 # of their size stops the build here; the two .skip of src/main.s are what to change.
@@ -24,6 +30,17 @@ q4asm: $(OBJ)
 build/%.o: src/%.s $(INC)
 	@mkdir -p build
 	as --64 -I src -o $@ $<
+# Looked at in every run of make and written only when it says something else: src/zver.s
+# is assembled, and the program linked, again only then.
+build/build-id.inc: FORCE
+	@mkdir -p build
+	@id=$$($(BUILD_ID)) && line="    .ascii \"$$id\"" && \
+	 { test "$$line" = "$$(cat $@ 2>/dev/null)" || { echo "$$line" > $@.new && mv $@.new $@; }; }
+build/zver.o build/mac/zver.o build/macemu/zver.o: build/build-id.inc
+.PHONY: build-id FORCE
+build-id:
+	@$(BUILD_ID)
+FORCE:
 # The macOS build (docs/machines/mbp2019.md): the same sources with MACOS (every system
 # call goes through src/macos.s), linked as usual and turned into a static Mach-O
 # executable for macOS 10.14.  Built here, on Linux; copy q4asm-macos to the Mac.
@@ -214,6 +231,17 @@ check-two: $(Q) need-model
 # the one named here, and removes it.
 check-gguf: $(Q)
 	python3 tests/gguf_check.py $(Q) build/gguf-tmp$(patsubst q4asm%,%,$(notdir $(Q)))
+# T-HPARAM: the numbers of src/zhparam.s, which a model file is compared with, are those of
+# src/model.s (its object: constants, tables of shapes).  Of the Linux build, whatever Q
+# is.  No model needed.
+.PHONY: check-hparam
+check-hparam: q4asm
+	python3 tests/hparam_check.py q4asm build/model.o src
+# T-VERSION: the build that the three programs name, against the sources, and a copy of the
+# sources that is built, changed and built again.  No model needed.
+.PHONY: check-version
+check-version: q4asm q4asm-macemu q4asm-macos
+	python3 tests/version_check.py q4asm q4asm-macemu q4asm-macos
 # T-ARGS: command lines without a command or without the value of an option end with the
 # usage text, never with a signal (no model needed).
 .PHONY: check-args
@@ -327,7 +355,8 @@ check-macho: q4asm-macos
 # T-MACEMU, the part that needs no model: the checks below through the macOS build's
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
-# T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HC, T-KEEP and T-STUB link
+# T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
+# about src/model.s, T-VERSION starts q4asm-macemu itself, T-HC, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
 # q4asm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
@@ -359,7 +388,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-live check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

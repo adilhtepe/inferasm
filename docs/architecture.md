@@ -60,11 +60,13 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
    line begins with `-t`, it puts that number as `-t n` in front of the arguments. Then
    `main.s` reads the options, in any order, and the command; a `-t` further on in the
    line replaces the number put in front. The port of
-   `serve` is checked here, before a file is opened.
+   `serve` and the numbers of the other commands (`znum.s`) are checked here, before a
+   file is opened.
 1. `gguf.s` maps the two split files and fills a table of tensors and metadata. Nothing
    is read yet.
 2. `tok.s` builds the tokenizer from the vocabulary and merge tables in the file. Each
-   of the 256 bytes must be a token, so that no byte of a text is lost.
+   of the 256 bytes must be a token, so that no byte of a text is lost. A file that names
+   another kind of tokenizer is refused (`hp_tok` in `zhparam.s`).
 3. `model.s` first has the numbers the engine is built for compared with the metadata of
    the file (`hp_check` in `zhparam.s`: 38 keys, among them the architecture, the widths,
    the counts of heads, experts and blocks, the constants of rope and of the n-gram
@@ -204,7 +206,7 @@ Points worth knowing:
   against the end of the file and the shapes the engine is built for, a dimension of 0 is
   refused, the metadata is compared with the engine's numbers, and a file that does not
   pass stops the program with a message ([D80](decisions.md#d80),
-  [D90](decisions.md#d90); T-GGUF writes 148 files, 106 of which must be refused).
+  [D90](decisions.md#d90); T-GGUF writes 187 files, 126 of which must be refused).
 
 ## The forward pass
 

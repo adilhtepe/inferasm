@@ -4,7 +4,8 @@ into a scratch directory and expects q4asm to stop on each with its message and 
 status 1, never with a signal. Usage: gguf_check.py <q4asm> <scratch dir> [commands]
 With a third argument (commands, comma-separated, e.g. "list") only the files read with
 those commands are tried: for a build that does not have the others yet (the AArch64
-port); the others are counted as not run."""
+port); the others are counted as not run, and so are the files that another kind of
+tokenizer wrote, which the port does not know."""
 import atexit
 import os
 import shutil
@@ -57,11 +58,11 @@ SHAPE = "does not have the shape this engine is built for"
 NDIM = "more than 4 dimensions"
 
 F32_1 = tinfo("a", [8], 0, 0)
-cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None)
+cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None, for the port)
 
 
-def case(name, cmd, f, want):
-    cases.append((name, cmd, f, want))
+def case(name, cmd, f, want, port=True):
+    cases.append((name, cmd, f, want, port))
 
 
 LIST = ["list"]
@@ -291,9 +292,34 @@ case("an empty architecture", FWD, meta(G, STR, ""), has(G, "", "qwen4exp"))
 case("an architecture of 60 bytes, some not printable", FWD,
      meta(G, STR, b"q\0\x1b[2J\xff" + b"x" * 53), has(G, "q??[2J?" + "x" * 41, "qwen4exp"))
 
+# Keys that are not the engine's but look like one of them: with the hash of
+# qwen4exp.embedding_length (FNV-1a, 32 bits: the engine knew its keys by that hash alone
+# until 2026-12-26), a name that begins like one, goes on behind one, or
+# has only a part of one.  Their values are not looked at.
+for key in ["general.note_ff9v7y", B[:-1], B + "s", B + ".x", B + "\0", B + "\0x", "block_count", ".block_count",
+            "qwen4exp" + "block_count", "Qwen4exp.block_count", A + G, "qwen4exp" + G, G + "s", G[:-1], G[8:],
+            A, "qwen4exp", ".", ""]:
+    case(f"a foreign key {key!r}", FWD, meta(more=[(key, U32, 7)]), NOTENSOR)
+# The kind of the tokenizer: two keys that `tokenize` compares before it reads the tokens.
+# A file without them goes on (all the cases of TOK above).
+M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
+EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
+for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
+                           (Q, "qwen4", ["qwen2", "qwen35", "default", "qwen", "qwen4x", ""])]:
+    for other in others:
+        case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=False)
+    case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=False)
+    case(f"{key} a second time", TOK, gguf([kv(key, STR, s(built)), EMPTY, kv(key, STR, s("other"))]),
+         has(key, "other", built), port=False)
+    case(f"the {key} of the model alone", TOK, gguf([kv(key, STR, s(built)), EMPTY]), "tokens of the model file is empty")
+    case(f"a key that goes on behind {key}", TOK, gguf([kv(key + "x", STR, s("other")), EMPTY]),
+         "tokens of the model file is empty")
+case("both tokenizer keys of the model", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen4")), EMPTY]),
+     "tokens of the model file is empty")
+
 fails = skipped = 0
-for i, (name, cmd, (body, size), want) in enumerate(cases):
-    if ONLY is not None and cmd[0] not in ONLY:
+for i, (name, cmd, (body, size), want, port) in enumerate(cases):
+    if ONLY is not None and (cmd[0] not in ONLY or not port):
         skipped += 1
         continue
     path = os.path.join(TMP, f"g{i}.gguf")
@@ -318,5 +344,5 @@ tried = len(cases) - skipped
 if not tried:
     sys.exit(f"T-GGUF: no file is read with {sorted(ONLY)}: nothing was tried")
 print(f"T-GGUF: {tried - fails}/{tried} files handled as expected"
-      + (f"; {skipped} not run (commands other than {', '.join(sorted(ONLY))})" if skipped else ""))
+      + (f"; {skipped} not run (commands other than {', '.join(sorted(ONLY))}, other tokenizers)" if skipped else ""))
 sys.exit(1 if fails else 0)
