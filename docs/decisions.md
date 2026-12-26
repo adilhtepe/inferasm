@@ -3824,7 +3824,7 @@ are compared again before every link now. And by reading, that the macOS layer c
 socket it could not shut down, where only the listening one is meant; a connection would
 have been closed a second time, by then perhaps another client's.
 
-<a id="d100"></a>**D100 - Kernels for AVX-512 with VNNI (2026-12-26, on request: optimize for the server's processor, a Ryzen 9 7950X).** Zen 4 has `vpdpbusd` in the EVEX form only.
+<a id="d101"></a>**D101 - Kernels for AVX-512 with VNNI (2026-12-26, on request: optimize for the server's processor, a Ryzen 9 7950X).** Zen 4 has `vpdpbusd` in the EVEX form only.
 The program looked for AVX-VNNI and gave this processor the AVX2 kernels. `src/zenv.s`
 now knows a fourth level, `avx512` (F, DQ, BW, VL, VNNI and a system that keeps the zmm
 registers), and `src/zk_zen4.s` holds its kernels:
@@ -3847,7 +3847,7 @@ the `zk_*.s` files behind `src/zenv.s` moved by one page, filled on purpose; `te
 was renewed for that and nothing else. **Not done:** the float kernel, the vector functions
 and the quantization of the activations stay with AVX.
 
-<a id="d101"></a>**D101 - Threads on both chiplets, and drafts by the costs of this machine (2026-12-26, on request, the second part of [D100](#d100)).** D100 left generation as it was, because the memory is its
+<a id="d102"></a>**D102 - Threads on both chiplets, and drafts by the costs of this machine (2026-12-26, on request, the second part of [D101](#d101)).** D101 left generation as it was, because the memory is its
 limit. Two things were in the way of the memory's speed on the Ryzen 9 7950X.
 
 *The threads.* The processor is two chiplets, each with its own third-level cache and its own
@@ -3885,8 +3885,8 @@ not known there. T-ARGS asks the system and not the program for the shape of the
 T-ISA asks that a level the processor lacks is refused, and T-PLACE follows `zk_zen4.s`
 (its lines are new in `tests/place.txt`; no other place changed).
 
-<a id="d102"></a>**D102 - The AVX-512 kernels beside the engine of the development server (2026-12-26, on request).**
-The branch of [D100](#d100) and [D101](#d101) began before [D91](#d91) was in `main`; `main` is merged
+<a id="d103"></a>**D103 - The AVX-512 kernels beside the engine of the development server (2026-12-26, on request).**
+The branch of [D101](#d101) and [D102](#d102) began before [D91](#d91) was in `main`; `main` is merged
 into it.
 
 One defect that neither side had alone: `hc_mix` quantizes its activation itself since D91 and
@@ -3900,11 +3900,11 @@ hyper-connection product was wrong, by up to 0.96 of the largest value. `hc_orde
 the costs `-s hermes` begins with (`ct_prior`; `-s code` does not use them) stay those of the server;
 neither has been measured with AVX-512.
 
-The kernels for AVX2, AVX and AVX-VNNI lie one page further on than in `main`, as D100 has it, and
+The kernels for AVX2, AVX and AVX-VNNI lie one page further on than in `main`, as D101 has it, and
 `zk_zen4.s` is new in `tests/place.txt`; nothing else lies elsewhere than in `main`.
 
-On the Ryzen 9 7950X, `-t 8 -s gain`, the two sets of nine requests of D101: 38.6 tokens a second
-with the build of D101 and 40.1 with this one, 42.1 and 42.7; the answers are those of D101, byte
+On the Ryzen 9 7950X, `-t 8 -s gain`, the two sets of nine requests of D102: 38.6 tokens a second
+with the build of D102 and 40.1 with this one, 42.1 and 42.7; the answers are those of D102, byte
 for byte. With 80 and 130 million cycles a token in place of 105, the first set gives 39.0 and
 38.7, so the thresholds stay.
 
@@ -3912,7 +3912,7 @@ Reviewed before the commit by agents that had not made the merge: every way of a
 kernel, and both parents against the result. They found nothing in the code.
 
 **Merged a second time on 2026-12-27,** when `main` had gone on to [D99](#d99). This is the state that
-went into `main`; D100 to D102 had been D92 to D94 on the branch. Git found conflicts in documents
+went into `main`; D101 to D103 had been D92 to D94 on the branch. Git found conflicts in documents
 only, but two checks needed the other side: T-STUB did not link, because its stand-in for the
 model lacked `env_isa` and `zk_tr8`, which `hc_order` asks for; T-ARGS read the new line `build` as
 cpus, and looked for "not pinned" in the output of `version`, which had come between. No source

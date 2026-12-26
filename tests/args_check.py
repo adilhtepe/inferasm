@@ -222,7 +222,7 @@ total += 1
 if got.returncode != 0 or got.stderr or not build or got.stdout != b"q4asm build " + build.group(1) + b"\n":
     fail(["version"], got, "status 0 and the build that env names")
 
-# On an AMD processor with one memory node and two third-level caches (D101) the halves of the
+# On an AMD processor with one memory node and two third-level caches (D102) the halves of the
 # threads take a cache each; where the caches have unlike numbers of cpus or of cores, the
 # order is one list, the second hardware threads last.  The shape is asked of the system.
 allowed, caches, first = os.sched_getaffinity(0), {}, set()

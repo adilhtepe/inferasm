@@ -16,7 +16,7 @@ Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 
 Goal: [D7](decisions.md#d7).
 
-The Ryzen 9 7950X ([D100](decisions.md#d100), [D101](decisions.md#d101), 2026-12-26): a prompt 1.51 times
+The Ryzen 9 7950X ([D101](decisions.md#d101), [D102](decisions.md#d102), 2026-12-26): a prompt 1.51 times
 as fast with the AVX-512 kernels, generation 19 to 21% faster with threads on both chiplets
 and drafts by that machine's costs; numbers and the checks that ran in
 [machines/ryzen7950x.md](machines/ryzen7950x.md).
@@ -596,7 +596,7 @@ Checks:
 - The build with [D96](decisions.md#d96) to [D99](decisions.md#d99) passes `make check` with
   the model on the server (2026-12-26) and is not installed there: the service runs the build
   before them.
-- The build with the AVX-512 kernels ([D102](decisions.md#d102)) has run on the Ryzen only
+- The build with the AVX-512 kernels ([D103](decisions.md#d103)) has run on the Ryzen only
   ([machines/ryzen7950x.md](machines/ryzen7950x.md#checks)): not on the server, whose AVX kernels
   it leaves as they were, and not against llama.cpp.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
@@ -638,7 +638,7 @@ Measurements:
 
 - With AVX-512, `-s gain` against the default of `-s`: `deploy/install` chooses it by itself on the
   `avx` kernels only, so there it has to be asked for (`--spec gain`). And the thresholds of
-  [D101](decisions.md#d101) on another processor with AVX-512.
+  [D102](decisions.md#d102) on another processor with AVX-512.
 - The regular build has no timer for generation outside the passes (the draft steps,
   the sampler, `mtp_fill`: 13% of it); what was measured there needed a build of its own
   ([D62](decisions.md#d62), [D63](decisions.md#d63)).
@@ -712,7 +712,7 @@ Engine code:
 - More than two memory nodes: the nodes after the first share the second half of the
   threads and of every matrix ([hardware.md](hardware.md#running-it-on-another-machine)).
 - 512-bit versions of the float kernel and the vector functions: the integer kernels have
-  them ([D100](decisions.md#d100)), these do not.
+  them ([D101](decisions.md#d101)), these do not.
 - The GPU program: the engine neither starts `q4g` nor chooses it
   ([machines/laptop.md](machines/laptop.md#the-gpu-program), [D87](decisions.md#d87)).
 - The GPU program processes prompts only (one token a pass runs at 5 tokens/s) and has
