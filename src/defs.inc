@@ -30,6 +30,22 @@
 .equ TMAX, 128           # tokens per batch
 .equ N_PARK, 16          # the most kept conversations -c allows (zpark.s)
 .equ RQ_N, 11            # request buffers of the server: PQ_N + 3 of http.s
+.equ RQ_KEY, 0           # an entry of rq_tab (zserve.s): the buffer of the request (req), 0 = none yet
+.equ RQ_FLAG, 8          # bits, see below; 0 = the request in that buffer has not begun
+.equ RQ_T0, 16           # t_start of its first start,
+.equ RQ_MADE, 24         # created of its first start,
+.equ RQ_CACHED, 32       # n_cached and
+.equ RQ_SHARED, 40       # n_shared as they were when it was first matched,
+.equ RQ_SENT, 48         # now_ms when the last chunk without text was sent (first: RQ_T0)
+.equ RQ_ID, 56           # the number of its id (zreq.s)
+.equ RQ_SIZE, 64
+.equ RQB_BEGUN, 0        # RQ_T0, RQ_MADE and RQ_SENT are set
+.equ RQB_SAVED, 1        # it was saved for -L, RQ_SHARED is set
+.equ RQB_COUNTED, 2      # RQ_CACHED is set
+.equ RQB_HEAD, 3         # the head of its response was sent
+.equ RQB_NAMED, 4        # RQ_ID is set
+.equ RQB_NOFIT, 5        # the line about its tool list was written
+.equ RQB_CUT, 6          # a tool call of its answer was cut
 .equ N_SLOT, 8*TMAX+64   # activation slots of a product: the experts take token * 8 + rank
 .equ MAX_SEG, 1280       # segments of a product: {first row ptr, rows, pairs, first pair ptr}
 .equ MAX_PAIR, 2560      # activation / result pairs of a product: {y, q, d, bs}
@@ -120,5 +136,5 @@
 .equ TS_MASK, 72                    # JSON types the value may have,
 .equ TS_NLEN, 80                    # the name being written: its length,
 .equ TS_JS, 88                      # a reader of JSON for the value (56 bytes, see jc_step),
-.equ TS_NBUF, 144                   # and the name
-.equ TS_SIZE, 400
+.equ TS_NBUF, 144                   # and the address of a name of the table that begins so
+.equ TS_SIZE, 400                   # (256 bytes from TS_NBUF on: the name itself lay there)

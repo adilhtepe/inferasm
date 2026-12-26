@@ -1,12 +1,14 @@
 # The part of T-STUB in assembly (tests/serve_stub_check.py builds it into a program of its
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
-# fiber.o, zserve.o and the small files they need.  Not a part of the engine.
+# fiber.o, zserve.o, zreq.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed> [<directory> [<file> <seconds>]]
+#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most>
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   http.s sees a clock that runs so many times as fast (its time slices)
-#       directory, file, seconds   as the options -L, -k and -K; directory - = without -L
+#       directory, file, seconds   as the options -L, -k and -K; - = without -L, without -k
+#       script  a file of tokens (a u32 each): every answer is these, then <|im_end|>; - = none
+#       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -15,6 +17,11 @@
 # every id before it, and that state and cache belong together.  A pass checks its state
 # (its length, and that all of it was copied); where it finds a fault, or where logits are
 # read that were not asked for (head_last), the answer has a '!'.
+# With a script, the state is instead the number of tokens since the last </think>, which ends
+# every prompt here, and the maximum is the script's token of that number.  The tokens 128 to
+# 143, which no text of a check has, are then 4096 times 'y' each, and 144 to 159 64 times:
+# an answer of a megabyte in some hundred tokens (each looks through the whole text of the
+# call so far, tool_expect).
 # Every pass writes a line to stdout:
 #   P <fiber> <n_past> <tokens> <the lengths and then the ages of the kept sequences>
 #   J ... the same for each of the two sequences of a pass for both
@@ -34,8 +41,8 @@ ws_size:    .quad WS
 o_logits:   .quad O_LOG
 ctx_size:   .quad 11*(2*MAX_CTX*1024 + (MAX_CTX/4)*512)  # as in model.s: gen.s writes so many bytes a
                                     # position to the file of -k (used are MAX_CTX*8 of them)
-mtp_rows:   .quad 0
-mtp_ids:    .quad 0
+mtp_rows:   .quad VOC               # where a draft is drawn and not the most likely one: from the
+mtp_ids:    .quad rows              # logits of the last pass, a row of the head being its token
 .globl n_past, ws_base
 .balign 64
 mx:                                 # what a sequence has in the model; model_swap: with mx1
@@ -64,6 +71,10 @@ mx1:        .fill MX_N, 8, 0
 .lcomm t0, 8
 .lcomm line, 512
 .lcomm bytes, 256
+.lcomm rows, VOC*4
+.lcomm script, 8                    # the tokens of the script, 0 = none
+.lcomm script_n, 8
+.lcomm big, 4096
 
 .section .rodata
 specials:   .asciz "<|im_start|>"
@@ -92,19 +103,36 @@ _start:
 1:  mov rsi, [rbp+32]
     call parse_u64
     mov [rip+speed], rax
-    mov rax, [rbp+40]               # a fifth word: the directory of -L
-    test rax, rax
-    jz 2f
+    mov qword ptr [rip+out_serves], 1   # as main.s for the command serve
+    mov rax, [rbp+40]               # the directory of -L
     cmp byte ptr [rax], '-'
     je 11f
     mov [rip+req_dir], rax
-11: mov rax, [rbp+48]               # a sixth and a seventh: the file of -k, the seconds of -K
-    test rax, rax
-    jz 2f
+11: mov rax, [rbp+48]               # the file of -k, the seconds of -K
+    cmp byte ptr [rax], '-'
+    je 12f
     mov [rip+keep_path], rax
-    mov rsi, [rbp+56]
+12: mov rsi, [rbp+56]
     call parse_u64
     mov [rip+keep_secs], rax
+    mov rdi, [rbp+64]               # the script
+    cmp byte ptr [rdi], '-'
+    je 13f
+    call map_file
+    mov [rip+script], rax
+    shr rdx, 2
+    mov [rip+script_n], rdx
+    lea rdi, [rip+big]
+    mov ecx, 4096
+    mov al, 'y'
+    rep stosb
+13: mov rsi, [rbp+72]
+    call parse_u64
+    .weak sv_most                   # (as ka_ms)
+    mov rcx, offset sv_most
+    test rcx, rcx
+    jz 2f
+    mov [rcx], rax
 2:  call now_ms
     mov [rip+t0], rax
     xor ecx, ecx
@@ -113,6 +141,12 @@ _start:
     inc ecx
     cmp ecx, 256
     jb 3b
+    xor ecx, ecx
+    lea rdi, [rip+rows]
+31: mov [rdi+rcx*4], ecx
+    inc ecx
+    cmp ecx, offset VOC
+    jb 31b
     call mx_new
     call model_swap
     call mx_new
@@ -177,6 +211,18 @@ tok_find:                           # only the control tokens are asked for
 tok_piece:
     cmp rdi, 256
     jae 1f
+    cmp qword ptr [rip+script], 0
+    je 2f
+    lea rax, [rdi-128]
+    cmp rax, 32
+    jae 2f
+    mov edx, 4096
+    mov ecx, 64
+    cmp rax, 16
+    cmovae edx, ecx
+    lea rax, [rip+big]
+    ret
+2:
     lea rax, [rip+bytes]
     add rax, rdi
     mov edx, 1
@@ -328,11 +374,18 @@ pass:
     jmp 3b
 4:  xor ebx, ebx
 5:  mov eax, [r12+rbx*4]
-    rol r14, 7
+    cmp qword ptr [rip+script], 0
+    je 52f
+    inc r14                         # the tokens since </think>
+    cmp eax, 260
+    jne 53f
+    xor r14d, r14d
+    jmp 53f
+52: rol r14, 7
     xor r14, rax
     mov rax, 0x9e3779b97f4a7c15
     imul r14, rax
-    mov rcx, [rip+n_past]
+53: mov rcx, [rip+n_past]
     add rcx, rbx
     mov rdi, [rip+s_cache]
     mov [rdi+rcx*8], r14
@@ -351,7 +404,15 @@ pass:
     lea rcx, [rbx+1]
     cmp rcx, r13
     jne 6f
-51: mov rax, r14
+51: mov rcx, [rip+script]
+    test rcx, rcx
+    jz 54f
+    mov r8d, 257                    # <|im_end|>
+    cmp r14, [rip+script_n]
+    jae 6f
+    mov r8d, [rcx+r14*4]
+    jmp 6f
+54: mov rax, r14
     xor rax, r15
     shr rax, 40
     xor edx, edx

@@ -178,7 +178,7 @@ e_shutdown:
 
 # open(path, flags, mode): O_CREAT 0x200, O_TRUNC 0x400, O_CLOEXEC 0x1000000.
 e_open:
-    test esi, 0xfefff9fc            # any other bit: not a flag macos.s may pass
+    test esi, 0xfefff1fc            # any other bit: not a flag macos.s may pass
     jnz emu_einval
     mov eax, esi
     and esi, 3
@@ -188,6 +188,9 @@ e_open:
 1:  test eax, 0x400
     jz 1f
     or esi, 0x200
+1:  test eax, 0x800
+    jz 1f
+    or esi, 0x80
 1:  test eax, 0x1000000
     jz 1f
     or esi, 0x80000

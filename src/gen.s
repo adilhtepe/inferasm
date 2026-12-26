@@ -2545,11 +2545,12 @@ tg_byte:
     mov qword ptr [r8+TS_LN], TG_ARGS
     mov qword ptr [r8+TS_ST], TG_LIT
     jmp .Lg_good
-.Lg_append:                         # the byte to the name so far
-    mov rcx, [r8+TS_NLEN]
-    cmp rcx, 255
+.Lg_append:                         # the byte to the name so far: rsi = the name in the
+    mov rcx, [r8+TS_NLEN]           # table that begins with both (tg_cmp)
+    cmp rcx, 511                    # (none is as long, see tg_build)
     jae .Lg_bad
-    mov [r8+TS_NBUF+rcx], r11b
+    mov [r8+TS_NBUF], rsi
+    nop
     inc qword ptr [r8+TS_NLEN]
     jmp .Lg_good
 .Lg_args:
@@ -2771,7 +2772,7 @@ tg_tool_ent:
     ret
 
 # The first tool whose name matches the name so far (TS_NBUF) -> rax, or -1: r11 = -1,
-# a name equal to it; else a name that goes on with the byte r11.
+# a name equal to it; else a name that goes on with the byte r11.  rsi = that name.
 # Clobbers rcx, rdx, rsi, rdi, r10.
 tg_tool_scan:
     push rbx
@@ -2851,7 +2852,7 @@ tg_cmp:
     jbe 8f
     cmp r11b, [rsi+rcx]
     jne 9f
-2:  lea rdi, [r8+TS_NBUF]
+2:  mov rdi, [r8+TS_NBUF]
 3:  test rcx, rcx
     jz 7f
     dec rcx

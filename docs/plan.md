@@ -500,10 +500,6 @@ Defects:
   check computes anything with `-q` ([D14](decisions.md#d14)).
 - The jobs of the draft block are booked to the timer section "rest", so "section minus
   jobs" is not serial time there ([D26](decisions.md#d26)).
-- By reading: a tool name of 256 to 511 bytes is taken into the table of the tool
-  grammar, but the reader's buffer for a name holds 255 bytes, so a call of such a tool
-  cannot be written (`tg_build` in [`src/chat.s`](../src/chat.s), `tg_feed` in
-  [`src/gen.s`](../src/gen.s)).
 - By reading: `q4g -k` writes a file of kept conversations whose header says 8
   checkpoints; the `serve -k` of this build asks for 16. Not tried since the merge
   ([machines/laptop.md](machines/laptop.md#not-done), `write_keep` in
@@ -516,23 +512,11 @@ Robustness:
 - By reading: a header that does not end within 16 MiB closes the connection without a
   status, and an error of `accept` that lasts sends the loop back to `accept` at once
   ([`src/http.s`](../src/http.s)).
-- By reading: `temperature`, `top_p`, `min_p` and `top_k` are taken as they are sent,
-  with no status 400 for a value that makes no sense, and `max_tokens` of 0 or less
-  means no limit ([`src/chat.s`](../src/chat.s)).
-- By reading: a tool list that does not fit the table of the tool grammar (256 tools,
-  2,048 parameters) switches the grammar off, and nothing tells the client;
-  [usage.md](usage.md#limits) does not state these limits (`tg_build` in
-  [`src/chat.s`](../src/chat.s)).
-- By reading: the text of a tool call beyond 1 MiB is left out without a word, and the
-  call is cut inside (`take_token` in [`src/chat.s`](../src/chat.s)).
+- A tool list that does not fit the table of the tool grammar switches the grammar off. A
+  line on stderr says so, nothing tells the client ([usage.md](usage.md#limits)).
 - By reading: a request nested deeper than 64 levels is answered as "not a valid JSON
   object"; the limit is not in [usage.md](usage.md#limits) (`js_valid` in
   [`src/json.s`](../src/json.s)).
-- By reading: with `-L` a directory name of 400 bytes or more saves nothing and says
-  nothing, and two requests of the same millisecond get one name (`req_save` in
-  [`src/chat.s`](../src/chat.s)).
-- By reading: a write of a `-L` file that fails ends the file where it is, without a
-  message (`req_file` in [`src/chat.s`](../src/chat.s), [D90](decisions.md#d90)).
 - The file of kept conversations takes its name without a sync: after a power cut the
   system decides how much of the last writing exists ([D30](decisions.md#d30)).
 - The states and the caches in a file of kept conversations are taken as they are: they are
@@ -566,11 +550,10 @@ Engine code:
   ([D11](decisions.md#d11)).
 - By reading: a message whose role is not `user`, `assistant` or `tool` is written as
   `system`, wherever it stands; D11 does not name it ([`src/chat.s`](../src/chat.s)).
-- By reading: a request without `seed` draws from a random state that starts from the
-  same constant at every start of the server, in both fibers, so sampled answers repeat
-  after a restart (`rng` in [`src/gen.s`](../src/gen.s)).
-- By reading: every completion has the id `chatcmpl-q4asm`, and `/v1/models` gives
-  `created` 0 ([`src/chat.s`](../src/chat.s), [`src/http.s`](../src/http.s)).
+- By reading: `/v1/models` gives `created` 0 ([`src/http.s`](../src/http.s)).
+- Inside a tool call `tool_expect` looks through the whole text of the call for every token,
+  so a very long call gets slower as it grows. Seen with the stub model of T-STUB; not
+  measured with the model ([`src/chat.s`](../src/chat.s)).
 - The first new session after a start has no pinned checkpoint yet
   ([D50](decisions.md#d50)).
 - The rows of the lookup tables for the next token, read while the pass still runs: not
