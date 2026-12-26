@@ -11,7 +11,7 @@ Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 | M5 | Tokenizer, sampler, generation, chat endpoint | Text in, text out over HTTP | Done: T-TOK, T-CHAT and T-SRV pass; `q4asm serve` answers chat requests, streams, calls tools, reuses the cached prefix. Independent review 2026-12-07, findings handled or listed below |
 | M6 | Same quality as llama.cpp | Agreement with llama.cpp is as good as llama.cpp's agreement with itself | Measured on 2600 tokens, see below |
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
-| M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked without the model (T-QSA) |
+| M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
 
 Goal: [D7](decisions.md#d7).
@@ -378,16 +378,15 @@ Checks:
   ([D92](decisions.md#d92)).
 - `make check` has not run with the served model, a Mako file: its references are those of
   the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
-- T-CTX goes to about 250,000 tokens since [D100](decisions.md#d100) and has not run so: about
-  an hour with the service stopped. Its last run on record is of 2026-12-14, 111,252 tokens
-  ([D82](decisions.md#d82)). After it: the window the clients are told and the installed unit's
-  time to stop.
+- T-CTX is outside `make check`: about 50 minutes with the service stopped. Its last run is of
+  2026-12-27, 252,147 tokens ([D100](decisions.md#d100)). Open after it: two requests near the
+  limit at once, the window the clients are told, and the installed unit's time to stop.
 - T-PPL is run by hand: no make target, no threshold that passes or fails, and the token
   ids of its text are not in the repository ([testing.md](testing.md#the-suite)).
 - Beyond 2,051 tokens the block-sparse selection is compared with llama.cpp on one text
   of 2,600 tokens. Beyond that the evidence is T-QSA, which compares the choice with NumPy up
-  to 262,143 on made-up keys, and T-CTX to 111,252, in which the model names two code words
-  (M8 above, [D82](decisions.md#d82)).
+  to 262,143 on made-up keys, and T-CTX to 252,147, in which the model names four code words
+  ([D100](decisions.md#d100)).
 - The 17-token run that covers the PLE history (M4 review, F2) is not a make target:
   `make refs` writes the dumps of one token and of five
   ([the record below](#reviews-and-deviations-the-record)).
@@ -596,8 +595,8 @@ Checks:
   close this: the logits of 48 tokens and the state of `gen` against the
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
-- The build with [D96](decisions.md#d96) to [D99](decisions.md#d99) passes `make check` with
-  the model on the server (2026-12-26) and is not installed there: the service runs the build
+- The build with [D96](decisions.md#d96) to [D100](decisions.md#d100) passes `make check` with
+  the model on the server (2026-12-27) and is not installed there: the service runs the build
   before them.
 - T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So

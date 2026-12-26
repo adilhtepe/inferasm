@@ -3851,8 +3851,7 @@ change places; the one that leaves is then not kept, and a line on stderr says s
 **What it does not solve.** Two requests that both run near the limit hold 12.5 GB beside the
 kept ones, and by the sum `deploy/install` makes (with its reserve of 4 GiB) that is more than
 the development server has. One does fit. Reading 250,000 tokens
-takes most of an hour the first time: 46 to 55 minutes, extrapolated from 9,301 and 111,252
-tokens. A long prompt gives way to short ones for about 220 s in all ([D92](#d92)), then they
+takes most of an hour the first time (49 minutes, below). A long prompt gives way to short ones for about 220 s in all ([D92](#d92)), then they
 wait.
 
 **Going back.** The form of the file of `-k` is unchanged. A build from before refuses the
@@ -3867,5 +3866,15 @@ services of a user together 120 s, whatever the unit says.
 **Verified** without the model: T-QSA (20 faults put into the engine, each found), T-KEEP with
 random orders against a model of the bound and the memory in use (14 broken variants, each
 found; the first form of the test passed three of them, because it counted the memory of the
-Python that started it), T-STUB, T-INSTALL, T-MATH at the new angles. **Not verified:** anything with the model
-beyond 111,252 tokens: T-CTX now goes to about 250,000 and has not run.
+Python that started it), T-STUB, T-INSTALL, T-MATH at the new angles.
+
+**With the model** (2026-12-27, the development server with other work on it, load about 20; the
+served model, draft block and list, `-s hermes -P`): T-CTX passes with a prompt of 252,147
+tokens. It was read in 2,934 s, 85.9 tokens/s, and the answer names all four code words, in
+the first lines and at about the positions 113,000, 156,000 and 245,800, at 39.5 tokens/s with
+drafts. After a restart 251,904 tokens came from the file (7.2 GB), the answer began 4 s after
+the request, and without drafts it was the same, at 18.6 tokens/s; it was the same again when the conversation came back after another one. The process
+had 83.5 GiB in use at the most, lookup tables included, and at least 23 GiB of the machine
+were available. Every check of `make check` that loads the model passes with this build.
+**Not verified:** two requests near the limit at once; how well the model answers questions
+that need more than finding a word in so long a text.

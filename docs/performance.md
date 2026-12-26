@@ -20,7 +20,9 @@ files own the numbers.
 | The next answer in a conversation of 65,000 to 72,000 tokens ([D56](decisions.md#d56)) | | 43.1 (39.4 with the framework's sampling) | 43.7 (41.5) |
 | Prompt processing | 32 to 46 | 72 to 104 | |
 | A prompt of 17,327 tokens ([D61](decisions.md#d61), [D66](decisions.md#d66), [D68](decisions.md#d68) to [D75](decisions.md#d75)) | | 173 s (100 tokens/s) | |
+| A prompt of 252,147 tokens, with another model file and other work on the machine (2026-12-27, [D100](decisions.md#d100)) | | 2,934 s (86 tokens/s) | |
 | Plain decoding, no drafts | | 22 passes/s | |
+| The same behind 252,147 tokens ([D100](decisions.md#d100)) | | 18.6 tokens/s | |
 
 The q4asm columns are the server's own timers, all tokens of an answer over the time
 from the end of the prompt, measured on 2026-12-14 with another session's tests on one

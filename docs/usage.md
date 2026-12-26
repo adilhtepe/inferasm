@@ -149,8 +149,8 @@ this provider under `models.providers` of `openclaw.json` and name
     }
 
 The window is a little less than the engine's 262,144 tokens, so that an answer fits behind
-a full prompt. Reading 250,000 tokens the first time takes most of an hour on the development
-server (by extrapolation, [D100](decisions.md#d100)), hence the timeout.
+a full prompt. Reading 250,000 tokens the first time takes 49 minutes on the development
+server ([D100](decisions.md#d100)), hence the timeout.
 
 The development server's entry says `"reasoning": true` since 2026-12-16, with
 `agents.defaults.thinkingDefault` set to `"low"` in the same file: the framework's
