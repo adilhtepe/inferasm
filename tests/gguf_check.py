@@ -317,6 +317,11 @@ for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
 case("both tokenizer keys of the model", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen4")), EMPTY]),
      "tokens of the model file is empty")
 
+# A 0 byte in a key, behind the last name of each table of the engine (which a 0 ends).
+case("the last key of the numbers with a 0 behind it", FWD, meta(more=[("qwen4exp.ple.head_vocab_sizes\0", U32, 7)]), NOTENSOR)
+case("the last key of the tokenizer with a 0 behind it", TOK, gguf([kv(Q + "\0", STR, s("other")), EMPTY]),
+     "tokens of the model file is empty")
+
 fails = skipped = 0
 for i, (name, cmd, (body, size), want, port) in enumerate(cases):
     if ONLY is not None and (cmd[0] not in ONLY or not port):

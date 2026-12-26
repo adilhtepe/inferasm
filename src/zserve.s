@@ -5,9 +5,12 @@
 #               it lies in the queue again because it gave way to a short one (feed_check)
 #   ka_*        a stream gets its head and empty chunks while its prompt is read, so that a
 #               client that waits a limited time for the next byte does not give up
+#   sv_door     the same for the streams that lie in the queue
+#   sv_reply    a stream that has its head is not given a second one, nor a status
 #   sv_chat     a request whose client left while it was in the queue is not begun
 #   sv_switch   a request that begins like the one the other fiber reads waits for that
 #               reading and goes on from a copy of it (the fork)
+#   sv_431, sv_noconn       a header without an end; an accept that goes on failing
 #
 # The file is linked behind the kernels (its name sorts behind zk_vnni.s), so that no code
 # before it moves (docs/agent-engineering.md, Code placement).  The other files reach it
@@ -16,6 +19,10 @@
 .include "defs.inc"
 
 .equ KA_MS, 10000                   # a chunk every so many milliseconds while a prompt is read
+                                    # or waits
+.equ SV_MOST, MAX_CTX - 1024        # sv_fits: tokens a prompt may have at the most, for a promise
+.equ AC_WAIT, 100                   # ms before accept is called again after an error,
+.equ AC_NEW, 60000                  # and without an error before the next one is named again
 .equ CK_STEP, 256                   # as in gen.s: gen_feed takes a checkpoint at its multiples
 .equ SV_WAIT, 1024                  # tokens of reading a wait must save,
 .equ SV_FORK, 512                   # and a copy of what the other fiber holds
@@ -26,6 +33,9 @@
 .globl ka_ms
 ka_ms:      .skip 8                 # not 0: in the place of KA_MS (tests/serve_stub.s)
 rq_tab:     .skip RQ_N*RQ_SIZE      # one entry for every request buffer of http.s (defs.inc)
+.globl sv_most
+sv_most:    .skip 8                 # not 0: in the place of SV_MOST (tests/serve_stub.s)
+ac_last:    .skip 8                 # now_ms of the last error of accept, 0 = none yet
 
 .text
 sv_m1:      .asciz "q4asm: a request that waited was dropped, its client had left ("
@@ -33,16 +43,24 @@ sv_m2:      .asciz " bytes)\n"
 sv_m3:      .asciz "q4asm: went on from "
 sv_m4:      .asciz " tokens that were read for another request, after a wait of "
 sv_m5:      .asciz " ms\n"
+sv_m6:      .asciz "q4asm: cannot take a connection (error "
+sv_m7:      .asciz " of accept); trying again until it can\n"
+sv_data:    .asciz "data: "
+sv_done:    .asciz "\n\ndata: [DONE]\n\n"
+st_431:     .asciz "431 Request Header Fields Too Large"
+j_431:      .asciz "{\"error\":{\"message\":\"the header of the request does not end within 16 MiB\",\"type\":\"invalid_request_error\"}}"
 .balign 16
+.globl rq_queued, sv_door, sv_reply, sv_431, sv_noconn
 .globl rq_ent, rq_new, rq_free, rq_start, rq_save, rq_cached, ka_check, ka_head, sv_chat, sv_switch
 
 # ---- what is remembered of a request ----
 
-# -> rax = the entry of the request in the buffer req.  The buffers are made once (serve in
-# http.s, PQ_N + 3 of them, which http.s compares with RQ_N), so every one has an entry
-# from its first use on.  Clobbers rcx.
+# -> rax = the entry of the request in the buffer req (rq_find: in the buffer rcx).  The
+# buffers are made once (serve in http.s, PQ_N + 3 of them, which http.s compares with
+# RQ_N), so every one has an entry from its first use on.  Clobbers rcx.
 rq_ent:
     mov rcx, [rip+req]
+rq_find:
     lea rax, [rip+rq_tab]
 1:  cmp [rax+RQ_KEY], rcx
     je 3f
@@ -80,8 +98,10 @@ rq_free:
 # In chat_complete, in the place of the store of created: rax = the wall clock in seconds.
 # A request that begins again keeps created and t_start of its first start: the chunks of
 # one stream name one time, and the log line counts from there (so the time of its prompt
-# has the pauses in it).  Clobbers rax, rcx, rdx (nothing is held in a register there but
-# rdi, which is saved in body, and the callee-saved ones).
+# has the pauses in it).  One that comes out of the queue for the first time keeps the time
+# of its last chunk, or of its arrival, so that the next comes in time; and `created`, when
+# a chunk that was sent there has named it.  Clobbers rax, rcx, rdx (nothing is held in a
+# register there but rdi, which is saved in body, and the callee-saved ones).
 rq_start:
     mov rdx, rax
     call rq_ent
@@ -90,8 +110,12 @@ rq_start:
     jc 1f
     mov rcx, [rip+t_start]
     mov [rax+RQ_T0], rcx
-    mov [rax+RQ_SENT], rcx
+    bt qword ptr [rax+RQ_FLAG], RQB_HEAD
+    jc 1f
     mov [rax+RQ_MADE], rdx
+    bt qword ptr [rax+RQ_FLAG], RQB_QUEUED
+    jc 1f
+    mov [rax+RQ_SENT], rcx
 1:  mov [rip+t_start], rcx
     mov rdx, [rax+RQ_MADE]
     mov [rip+created], rdx
@@ -144,11 +168,10 @@ ka_check:
     call now_ms
     mov rdx, rax
     call rq_ent
-    mov rcx, [rip+ka_ms]
-    test rcx, rcx
-    jnz 1f
-    mov ecx, KA_MS
-1:  mov r8, rdx
+    or qword ptr [rax+RQ_FLAG], 1 << RQB_STREAM     # (for sv_door, should it give way)
+    btr qword ptr [rax+RQ_FLAG], RQB_MUTE
+    call ka_every
+    mov r8, rdx
     sub r8, [rax+RQ_SENT]
     cmp r8, rcx
     jb 8f
@@ -163,6 +186,14 @@ ka_check:
 8:  mov rax, [rip+client_gone]
 9:  ret
 
+# -> rcx = the milliseconds between two chunks.  Clobbers nothing else.
+ka_every:
+    mov rcx, [rip+ka_ms]
+    test rcx, rcx
+    jnz 1f
+    mov ecx, KA_MS
+1:  ret
+
 # In chat_complete, in the place of the call of rb_cstr that writes the head of a stream
 # (rsi = lit33): nothing when the head was sent while the prompt was read.
 # Clobbers rax, rcx, rsi, rdi (sse_begin follows, which takes nothing in a register).
@@ -170,6 +201,330 @@ ka_head:
     call rq_ent
     bt qword ptr [rax+RQ_FLAG], RQB_HEAD
     jnc rb_cstr
+    ret
+
+# ---- a stream in the queue ----
+
+# In handle (http.s), in the place of the store of 1 in r14 (the request is a chat request
+# and goes into the queue): r12 = its body, r13 = the length.  The zero that handle puts
+# behind the body when the request runs is put there now, so that sv_known reads the same
+# text.  -> r14 = 1.  Clobbers all caller-saved registers.
+rq_queued:
+    mov byte ptr [r12+r13], 0
+    call now_ms
+    mov rdx, rax
+    call rq_ent
+    mov [rax+RQ_SENT], rdx
+    mov [rax+RQ_BODY], r12
+    or qword ptr [rax+RQ_FLAG], 1 << RQB_QUEUED
+    mov r14d, 1
+    ret
+
+# In client_check (http.s), in the place of its call of side_door, so before every batch of
+# a prompt, after every token of an answer and in every round of a wait: side_door, and
+# then what ka_check does, for the streams in the queue: those that have not begun and
+# those that gave way.  A request that has not begun is looked at when its first chunk is
+# due (sv_known), once: what may still be refused gets nothing, and its status later.
+# The sequences, the settings and the connection of the request that runs are not touched;
+# its response buffer is used and is empty before and after, as for side_door.
+# Clobbers all caller-saved registers.
+sv_door:
+    call side_door
+    cmp qword ptr [rip+pq_n], 0
+    je 9f
+    push rbx
+    push rbp
+    push r12
+    push r13
+    call now_ms
+    mov r12, rax
+    xor ebx, ebx                    # its place in the queue
+1:  lea rcx, [rip+pq_buf]
+    mov rcx, [rcx+rbx*8]
+    call rq_find
+    mov rbp, rax
+    bt qword ptr [rbp+RQ_FLAG], RQB_MUTE
+    jc 5f
+    call ka_every
+    mov rax, r12
+    sub rax, [rbp+RQ_SENT]
+    cmp rax, rcx
+    jb 5f
+    bt qword ptr [rbp+RQ_FLAG], RQB_STREAM
+    jc 3f
+    bt qword ptr [rbp+RQ_FLAG], RQB_BEGUN
+    jc 4f                           # it gave way and is none: ka_check would have said so
+    call sv_known
+    test eax, eax
+    jz 4f
+    bts qword ptr [rbp+RQ_FLAG], RQB_STREAM
+3:  lea rcx, [rip+pq_fd]
+    mov r13, [rcx+rbx*8]
+    call sv_tell
+    jmp 5f
+4:  bts qword ptr [rbp+RQ_FLAG], RQB_MUTE
+5:  inc rbx
+    cmp rbx, [rip+pq_n]
+    jb 1b
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+9:  ret
+
+# A chunk with an empty delta, the first behind the head, to the connection r13 of the
+# request with the entry rbp; r12 = now_ms.  It must not wait for the client: only a
+# connection that poll finds writable is written to (that is, with a third of its buffer
+# free or more; the text has some 350 bytes), and without waiting.  A full one gets its
+# chunk at a later look.  Should a part of the text be taken all the same, the rest could
+# only follow by waiting: the connection is shut down, and its request dropped at its turn
+# like one whose client left.  Any other failure is found then too.
+# Clobbers all caller-saved registers.
+sv_tell:
+    sub rsp, 8
+    mov [rsp], r13d
+    mov dword ptr [rsp+4], 4        # POLLOUT
+    mov eax, 7                      # poll, no wait
+    mov rdi, rsp
+    mov esi, 1
+    xor edx, edx
+    syscall
+    mov ecx, [rsp+4]
+    add rsp, 8
+    cmp rax, 1
+    jne 9f
+    test ecx, 0x00040000            # revents: POLLOUT
+    jz 9f
+    test qword ptr [rbp+RQ_FLAG], (1 << RQB_BEGUN) | (1 << RQB_HEAD)
+    jnz 1f
+    mov eax, 201                    # time: rq_start keeps it
+    xor edi, edi
+    syscall
+    mov [rbp+RQ_MADE], rax
+1:  mov rdx, rbp
+    call rq_name                    # its id, which rq_start keeps too
+    push qword ptr [rip+created]    # the running request's time and buffer: sse_begin takes
+    push qword ptr [rip+req]        # the time and the id of the request it writes for from them
+    mov rax, [rbp+RQ_MADE]
+    mov [rip+created], rax
+    mov rax, [rbp+RQ_KEY]
+    mov [rip+req], rax
+    call rb_reset
+    bt qword ptr [rbp+RQ_FLAG], RQB_HEAD
+    jc 2f
+    lea rsi, [rip+lit33]
+    call rb_cstr
+2:  call sse_begin                  # as sse_begin and sse_end write it, without sending
+    lea rsi, [rip+lit23]
+    call rb_cstr
+    lea rsi, [rip+lit24]
+    call rb_cstr
+    lea rsi, [rip+lit27]
+    call rb_cstr
+    pop qword ptr [rip+req]
+    pop qword ptr [rip+created]
+    mov eax, 44                     # sendto
+    mov rdi, r13
+    mov rsi, [rip+rbuf]
+    mov rdx, [rip+rb_p]
+    sub rdx, rsi
+    mov r10d, 0x4040                # MSG_NOSIGNAL | MSG_DONTWAIT
+    xor r8d, r8d
+    xor r9d, r9d
+    syscall
+    cmp rax, rdx
+    jne 3f
+    bts qword ptr [rbp+RQ_FLAG], RQB_HEAD
+    mov [rbp+RQ_SENT], r12
+    jmp rb_reset
+3:  cmp rax, -11                    # EAGAIN: not now
+    je rb_reset
+    bts qword ptr [rbp+RQ_FLAG], RQB_MUTE
+    test rax, rax
+    js rb_reset
+    mov eax, 48                     # shutdown, SHUT_RDWR
+    mov rdi, r13
+    mov esi, 2
+    syscall
+    jmp rb_reset
+9:  ret
+
+# Is the request with the entry rbp, which has not begun, a stream that chat_complete will
+# answer with one?  Its errors with a status, in the order in which it finds them: no valid
+# JSON object (handle), no array "messages", a prompt that is too long.
+# -> eax = 1 yes, 0 no or not known.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+sv_known:
+    mov rsi, [rbp+RQ_BODY]
+    call sv_fits                    # (first: it looks at no more than SV_MOST bytes)
+    test eax, eax
+    jz 9f
+    mov rsi, [rbp+RQ_BODY]
+    call js_valid
+    cmp eax, 1
+    jne 8f
+    mov rsi, [rbp+RQ_BODY]
+    call js_ws
+    push rsi
+    lea rdi, [rip+k_stream]
+    call js_get
+    pop rsi
+    test rax, rax
+    jz 8f
+    cmp byte ptr [rax], 't'
+    jne 8f
+    lea rdi, [rip+k_messages]
+    call js_get
+    test rax, rax
+    jz 8f
+    cmp byte ptr [rax], '['
+    jne 8f
+    mov eax, 1
+9:  ret
+8:  xor eax, eax
+    ret
+
+# Can the prompt of the document rsi not be too long, whatever is in it?  Its tokens are
+# known only when it is rendered, and the buffers for that are the running request's.  But
+# there are never more than what is counted here: a token has at least one byte, no byte
+# of the document gives more than one of the prompt, and what the template adds (chat.s,
+# render_prompt) is
+# - up to 1,024 bytes once: the tools' text, the system line, a forced call;
+# - behind every ',' and ':' that js_copy writes, a blank;
+# - at most 31 bytes for an element of an array (a message, a tool call) or a parameter of
+#   a call: each has a ',' or an opening bracket of its own before it, outside strings;
+# - 35 bytes for a tool, which has such a character before it and its own '{': 64 are counted;
+# - 27 bytes for a parameter of a call whose arguments came as a string: the two quotes
+#   of its name each have a backslash before them there.
+# So bodies of about 100 KB of prose pass, or of 60 to 80 KB of program text, which has more
+# escapes.  -> eax = 1 it fits, 0 not known.  Clobbers rcx, rdx, rsi, rdi, r8.
+sv_fits:
+    mov r8, [rip+sv_most]
+    test r8, r8
+    jnz 1f
+    mov r8d, SV_MOST
+1:  mov edx, 1024
+    xor edi, edi                    # 1: inside a string
+2:  cmp rdx, r8
+    ja 8f
+    movzx eax, byte ptr [rsi]
+    test al, al
+    jz 9f
+    inc rsi
+    inc rdx
+    cmp al, '\\'
+    je 5f
+    cmp al, '"'
+    je 6f
+    cmp al, ':'
+    je 4f
+    cmp al, ','
+    je 3f
+    cmp al, '['
+    je 3f
+    cmp al, '{'
+    jne 2b
+3:  test edi, edi
+    jnz 4f
+    add rdx, 31
+4:  inc rdx
+    jmp 2b
+5:  add rdx, 14                     # an escape: the character behind it is no quote or end
+    cmp byte ptr [rsi], 0
+    je 9f
+    inc rsi
+    inc rdx
+    jmp 2b
+6:  xor edi, 1
+    jmp 2b
+8:  xor eax, eax
+    ret
+9:  mov eax, 1
+    ret
+
+# In http_reply (http.s), in the place of the load of rdi: -> rdi = hbuf.  A request that
+# has had the head of a stream cannot be given a status any more: what the response buffer
+# holds, an error, goes out as an event of the stream, and the stream ends.  sv_known and
+# the order of chat_complete are there so that this does not happen; it keeps the protocol
+# if they ever miss a case.  Then it does not return to http_reply but to its caller.
+# Clobbers all other caller-saved registers.
+sv_reply:
+    call rq_ent
+    lea rdi, [rip+hbuf]
+    bt qword ptr [rax+RQ_FLAG], RQB_HEAD
+    jc 1f
+    ret
+1:  lea rsi, [rip+sv_data]
+    mov edx, 6
+    call sock_send
+    mov rsi, [rip+rbuf]
+    mov rdx, [rip+rb_p]
+    sub rdx, rsi
+    call sock_send
+    call rb_reset
+    lea rsi, [rip+sv_done]
+    mov edx, 16
+    call sock_send
+    add rsp, 8                      # out of http_reply, which has saved rbx
+    pop rbx
+    ret
+
+# ---- a header without an end, an accept that fails ----
+
+# In handle (http.s), where its jump to the end was, when the buffer is full and the header
+# has not ended: status 431, and the end of handle with the result 0.
+sv_431:
+    call rb_reset
+    lea rsi, [rip+j_431]
+    call rb_cstr
+    lea rdi, [rip+st_431]
+    call http_reply
+    xor eax, eax
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# In serve (http.s), in the place of the load of bf_n, when accept gave no connection: rax =
+# its error.  -> rax = bf_n.  A signal, or a client that left before it was taken, passes.
+# Any other error can last (no file descriptor or no memory is left) and is there again at
+# once, with the connection still waiting: a pause, so that the loop does not take a
+# processor for itself, and one line for all errors that follow each other.
+# Clobbers all other caller-saved registers.
+sv_noconn:
+    cmp qword ptr [rip+quit], 0
+    jne 9f
+    cmp rax, -4                     # EINTR
+    je 9f
+    cmp rax, -103                   # ECONNABORTED (53 on macOS, a number accept never gives
+    je 9f                           # on Linux)
+    cmp rax, -53
+    je 9f
+    push rax
+    call now_ms
+    pop rdx
+    mov rcx, [rip+ac_last]
+    mov [rip+ac_last], rax
+    test rcx, rcx
+    jz 1f
+    sub rax, rcx
+    cmp rax, AC_NEW
+    jb 2f
+1:  push rdx
+    call rb_reset
+    lea rsi, [rip+sv_m6]
+    call rb_cstr
+    pop rax
+    neg rax
+    call rb_u64
+    lea rsi, [rip+sv_m7]
+    call sv_log
+2:  mov eax, 7                      # poll with nothing to look at: a pause, which a signal ends
+    xor edi, edi
+    xor esi, esi
+    mov edx, AC_WAIT
+    syscall
+9:  mov rax, [rip+bf_n]
     ret
 
 # ---- a request whose client has left ----

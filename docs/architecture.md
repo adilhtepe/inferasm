@@ -551,6 +551,15 @@ fiber is preempted. Up to seven more yields are allowed, each after at least
 
 A request that waits on the primary fiber for the other's reading yields by the same rules.
 What is known of a request from its first start (`created`, its start time, whether `-L`
-saved it, its cached and shared tokens, whether the head of its stream was sent, its id) lies in a
-table with one entry per request buffer (`rq_tab` in `zserve.s`), which is cleared when the
-buffer is freed and when a new request is read into it.
+saved it, its cached and shared tokens, whether the head of its stream was sent, its id) or from its
+arrival in the queue (when that was, where its body lies) lies in a table with one entry per
+request buffer (`rq_tab` in `zserve.s`), which is cleared when the buffer is freed and when a
+new request is read into it.
+
+Streams in the queue are told that the server is at work by the fiber that runs, where it
+looks for new connections (`sv_door`). It writes to a connection only when `poll` finds room
+and never waits for one. Before the head of a request that has not begun is sent, everything
+that `chat_complete` could refuse it for is checked on its body (`sv_known`); the length of
+the prompt by a count that is never below the true one (`sv_fits`), which must grow with what
+`render_prompt` adds to the text. An error that comes after the head all the same goes out as
+an event of the stream (`sv_reply`).

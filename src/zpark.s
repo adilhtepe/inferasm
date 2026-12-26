@@ -23,8 +23,8 @@
 # rules: of 2,247 prompts of six days this one, its "short", reads 10.3 million tokens where
 # the engine before it read 12.1 (D93).
 #
-# What a long prompt had read when it gave way (feed_check in http.s) is a short one too, and
-# there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
+# What a new long prompt had read when it first gave way (feed_check in http.s) is most often
+# a short one too, and there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
 # when the others are long.  A mark would push out a long one then, 4,096 tokens to 131,072
 # that may be asked for again, to save less than 4,096.
 .include "defs.inc"

@@ -36,16 +36,21 @@
 .equ RQ_MADE, 24         # created of its first start,
 .equ RQ_CACHED, 32       # n_cached and
 .equ RQ_SHARED, 40       # n_shared as they were when it was first matched,
-.equ RQ_SENT, 48         # now_ms when the last chunk without text was sent (first: RQ_T0)
+.equ RQ_SENT, 48         # now_ms when the last chunk without text was sent (first: when it
+                         # went into the queue, or RQ_T0 for one that did not)
 .equ RQ_ID, 56           # the number of its id (zreq.s)
-.equ RQ_SIZE, 64
+.equ RQ_BODY, 64         # its document, of one that went into the queue
+.equ RQ_SIZE, 72
 .equ RQB_BEGUN, 0        # RQ_T0, RQ_MADE and RQ_SENT are set
 .equ RQB_SAVED, 1        # it was saved for -L, RQ_SHARED is set
 .equ RQB_COUNTED, 2      # RQ_CACHED is set
-.equ RQB_HEAD, 3         # the head of its response was sent
+.equ RQB_HEAD, 3         # the head of its response was sent (then RQ_MADE is set)
 .equ RQB_NAMED, 4        # RQ_ID is set
 .equ RQB_NOFIT, 5        # the line about its tool list was written
 .equ RQB_CUT, 6          # a tool call of its answer was cut
+.equ RQB_QUEUED, 7       # it went into the queue: RQ_BODY is set, and RQ_SENT
+.equ RQB_STREAM, 8       # it is a stream that will get no error with a status
+.equ RQB_MUTE, 9         # it was looked at in the queue: nothing is sent to it there
 .equ N_SLOT, 8*TMAX+64   # activation slots of a product: the experts take token * 8 + rank
 .equ MAX_SEG, 1280       # segments of a product: {first row ptr, rows, pairs, first pair ptr}
 .equ MAX_PAIR, 2560      # activation / result pairs of a product: {y, q, d, bs}

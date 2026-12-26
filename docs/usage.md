@@ -103,8 +103,8 @@ On that server this takes about 5 s when the file is in the page cache, and 15 t
 | Route | Answer |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
-| `GET /v1/models` | the one model, id `qwen4-35b-a3b` |
-| `POST /v1/chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
+| `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
+| `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
@@ -170,9 +170,18 @@ OpenClaw's (OpenClaw itself was not run again for this measurement).
 empty `delta` after about 10 s, and another about every 10 s (it looks before every batch
 of the prompt), so that a client that waits a limited time for the next byte does not give
 up. These chunks carry the `id`, `created` and `model` of the later ones. A request without
-`stream` gets nothing before its answer is complete. A request that waits in the queue gets
-nothing either, nor does a stream while it lies there again because it let a short request
-go first.
+`stream` gets nothing before its answer is complete.
+
+A stream hears of its request in the queue too: about 10 s after it came and every 10 s from
+then on, also while it lies there again because it let a short request go first. The first
+of these chunks promises status 200. So a request that has not begun gets none when it will
+be refused, and none when it is so long that its prompt might not fit the context, which is
+known only when its turn comes. The bound is a count of the body in which escapes and list
+elements weigh more: about 100 KB of prose, 60 to 80 KB of program text, never more than
+126 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
+does not fit, and gets its first chunk with the first batches of its prompt otherwise. A
+client that does not read what it is sent holds nothing up. A ninth request that waits is
+not read before there is room, so it gets nothing until then.
 
 A request that begins like the one that is being read at that moment waits for it when that
 saves 1,024 tokens or more of reading, and then goes on from a copy. The log says so:
@@ -274,7 +283,7 @@ command and every option of this page.
 | `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `q4asm.gain.cal`, its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
-| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number. When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
+| `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number (after 1,000 that are taken it is not saved: error 17). When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
 | `-P` | the two lookup tables (token embeddings and the n-gram table, 11.0 GiB in the Heretic model) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
 | `-G` | the sampler without its short cuts ([D63](decisions.md#d63)): every logit is compared alone and, under a grammar, every token is put to the grammar's reader. The answers are the same; the test suite uses it to check that | off |
 | `--lora <file>` | Load a Qwen4 GGUF LoRA adapter at scale 1. Up to eight adapters, applied in the order in which they are given; other options may stand between them. | off |
@@ -439,7 +448,13 @@ disk or a journal that restarts does not end it.
   it).
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).
   Errors: 400 (not a valid JSON object, no `messages` array, prompt too long), 411 (POST
-  without `Content-Length`), 413 (too large), 404.
+  without `Content-Length`), 413 (too large), 431 (a header that does not end within
+  16 MiB), 404 (another route). Each has a JSON body with `error.message`; a client that goes on
+  sending a body that is too long may see the status of a 413 alone.
+- When the server cannot take a connection (no file descriptor or no memory is left) it
+  says so once on stderr, `q4asm: cannot take a connection (error N of accept); trying
+  again until it can`, and tries again every 100 ms. While a request runs it tries too, but
+  says nothing.
 - A piece of text without any break is tokenized as one whatever its length, which takes
   time: one piece of 1 MiB of random lower-case letters 3.2 s, one of 4 MiB 17 s (one
   thread, measured on the laptop on 2026-12-25 with a file that holds only the model's
@@ -487,8 +502,9 @@ disk or a journal that restarts does not end it.
   ([D35](decisions.md#d35)); each gets the text it gets alone, at about 60% of the speed
   it has alone. `/health` and `/v1/models` are always answered, and up to eight further
   chat requests wait in the server.
-- `stop` takes up to four strings of less than 256 bytes; `tool_choice` takes `auto`,
-  `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
+- `stop` takes up to four strings of at most 253 bytes each, counted as they are written in
+  the request, with their escapes; longer ones and further ones are ignored;
+  `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
   sampled under the grammar of the tool list as in llama.cpp, with the types of the
   values checked but not the schema inside them ([D37](decisions.md#d37));
   `parallel_tool_calls: false` allows one call.
@@ -497,7 +513,7 @@ disk or a journal that restarts does not end it.
   are written in the request. With a list beyond one of these the calls are sampled without the
   grammar: nothing keeps the model from a tool that is not in the list or from leaving out a
   parameter. Stderr then says `q4asm: the tool list does not fit, the calls of this answer are
-  not held to it`, with how much of the list fitted. When `tool_choice` names a function, only
+  not held to it`, with the numbers at the place where it was full. When `tool_choice` names a function, only
   that tool counts, but for the length of the names.
 - The text of a tool call, as the model writes it, is at most 1 MiB less 17 bytes. The
   answer ends at the first token that does not fit: the call is closed with the text it has, the

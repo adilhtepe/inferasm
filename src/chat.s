@@ -156,6 +156,7 @@ def_top_k:  .long 20
 .globl chat_render, chat_toolcall
 .globl ids, n_ids, f_stream, n_cached, n_shared, t_start, t_prompt, created     # zserve.s
 .globl sse_begin, sse_end, lit33, log_request     # zserve.s
+.globl lit23, lit24, lit27, k_stream, k_messages            # zserve.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 

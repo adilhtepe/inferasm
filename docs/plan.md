@@ -339,9 +339,11 @@ Engine code:
 - The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
   the spare place. A direct copy between the caches of the two fibers would need neither the
   second pass nor that memory; the stub model of T-STUB cannot check it.
-- A request in the queue gets no sign of life, nor does a stream while it has given way. A
-  request that waits on the second fiber does not give way to short ones
-  ([D92](decisions.md#d92)).
+- A stream in the queue whose body is larger than about 100 KB (60 to 80 KB when it holds
+  program text) gets no sign of life before its turn, because its prompt might be too long,
+  which only rendering it tells (`sv_fits` in
+  [`src/zserve.s`](../src/zserve.s)). A request that waits on the second fiber does not give
+  way to short ones ([D92](decisions.md#d92)).
 - Kernels, each worth at most 1 to 2% by its share of the time, found by reading
   (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the
   indexer, the routers and the indexer's projections in shorter types; fewer candidates
@@ -509,9 +511,14 @@ Robustness:
 
 - A slow client holds its connection for up to 30 s per read (second review, L7;
   [D15](decisions.md#d15)).
-- By reading: a header that does not end within 16 MiB closes the connection without a
-  status, and an error of `accept` that lasts sends the loop back to `accept` at once
-  ([`src/http.s`](../src/http.s)).
+- By reading: a header is searched for its end from the start after every read, so the
+  work for a long one that comes in small pieces grows with the square of its length
+  (`handle` in [`src/http.s`](../src/http.s)).
+- A client that sends a body beyond the limit whole often sees the status 413 without its
+  document: the server closes with bytes unread, and the connection is reset. Sending head
+  and document at once, or reading on for a moment, would help ([`src/http.s`](../src/http.s)).
+- By reading: a server started with standard input, output and error closed gives their
+  numbers to connections, and its log lines go to a client. Under systemd they are open.
 - A tool list that does not fit the table of the tool grammar switches the grammar off. A
   line on stderr says so, nothing tells the client ([usage.md](usage.md#limits)).
 - By reading: a request nested deeper than 64 levels is answered as "not a valid JSON
@@ -554,6 +561,8 @@ Engine code:
 - Inside a tool call `tool_expect` looks through the whole text of the call for every token,
   so a very long call gets slower as it grows. Seen with the stub model of T-STUB; not
   measured with the model ([`src/chat.s`](../src/chat.s)).
+- The list of earlier answers that copy drafts are taken from is not written to the
+  file of `-k`: a server that starts has none ([D32](decisions.md#d32)).
 - The first new session after a start has no pinned checkpoint yet
   ([D50](decisions.md#d50)).
 - The rows of the lookup tables for the next token, read while the pass still runs: not
@@ -606,21 +615,12 @@ Checks:
 - A character split across two stream chunks is not made by construction; T-SRV
   compares a stream with one document for Turkish text and for an answer in which the
   model breaks a character ([D31](decisions.md#d31)).
-- Not sent over HTTP by any check: more than four stop strings, or one of 256 bytes. Of
-  an error only the status is compared, not the body
-  ([`tests/serve_check.py`](../tests/serve_check.py)).
 - `top_p`, `min_p` and `max_completion_tokens` are sent by no check, `top_k` by one
   ([`tests/serve_check.py`](../tests/serve_check.py)).
-- The routes without `/v1`, `GET /models` and `POST /chat/completions`, are in no check
-  and not in [usage.md](usage.md#server).
 - Two requests at a time are tested with plain text only: none carries tools,
   `response_format`, reasoning or stop strings
   ([`tests/serve_check.py`](../tests/serve_check.py)).
-- No check fills the queue of eight waiting requests ([usage.md](usage.md#limits),
-  `PQ_N` in [`src/http.s`](../src/http.s)).
 - No check gives `-M` or `-F` a file that does not fit ([usage.md](usage.md#options-before-the-command-in-this-order)).
-- SIGINT is in no saved check; the checks end the server with SIGTERM. It was tried by
-  hand ([machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
 - T-SRV judges some cases by what the model answers, so another model file can fail
   them ([testing.md](testing.md#what-is-not-covered)).
 - A key `q4asm.gain.cal` in the main model files has no test: it would need a copy of

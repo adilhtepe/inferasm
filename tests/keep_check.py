@@ -371,6 +371,7 @@ def damaged_tables(binary, rng, tmp):
         ("marks that hide an older age", [100, 200], [5 | 3 << 61, 4 | 1 << 61], False),
         ("the highest age", [100], [top - 1], True),
         ("an age beyond it", [100], [top], False),
+        ("an age beyond it in the last slot", list(range(1, 17)), list(range(1, 16)) + [top], False),
         ("an age with its highest bit", [100], [5 | 1 << 63], False),
         ("a position behind the end", [n + 1], [1], False),
         ("a position far behind the end", [100, 2 ** 40], [1, 2], False),

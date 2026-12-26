@@ -11,8 +11,9 @@ sha256sum prints for the sources, in the order in which they were linked, and fo
 - in a copy of the sources in another directory, without git: the same program byte for
   byte, also with make -j; `make build-id` prints the identity and builds nothing; a
   second make assembles and links nothing; a comment changed, a file added and one taken
-  away each give another identity, in the program and from `make build-id`, and assemble
-  the changed file and src/zver.s only; the old sources again, the old program.
+  away each give another identity, in the three programs and from `make build-id`; so does a
+  file replaced by another one of an older time, whose code is then in the program; the old
+  sources again, the old program; without sha256sum there is no program.
 
 What it does not show: the versions of as and ld are not in the identity.  No model needed.
 
@@ -87,28 +88,31 @@ def main():
         d = os.path.realpath(d)
         shutil.copytree(os.path.join(HERE, "..", "src"), d + "/src")
         shutil.copy(os.path.join(HERE, "..", "Makefile"), d)
+        os.mkdir(d + "/tests")
+        os.mkdir(d + "/tools")
+        shutil.copy(os.path.join(HERE, "darwin_emu.s"), d + "/tests")
+        shutil.copy(os.path.join(HERE, "..", "tools", "elf2macho.py"), d + "/tools")
         program = d + "/q4asm"
 
         def make(*words):
             got = subprocess.run(["make", *words], cwd=d, capture_output=True, text=True, env=env)
             return got.stdout if got.returncode == 0 else f"make: status {got.returncode}: {got.stdout}{got.stderr}"
 
-        def assembled(text):
-            return sorted(re.findall(r"^as .* src/(\w+)\.s$", text, re.M))
-
         def put(name, text):
             with open(f"{d}/src/{name}", "w") as f:
                 f.write(text)
 
-        def step(what, files):
-            """Builds, and asks for another identity and for the files that were assembled."""
+        def step(what):
+            """Builds the three programs, and asks for another identity in each."""
             old = said(program, "version")
             now = make("-s", "build-id")
-            text = make("-j4", "q4asm")
+            text = make("-j4", "q4asm", "q4asm-macemu", "q4asm-macos")
             expect(f"{what}: another identity", said(program, "version") == f"q4asm build {identity(d, program)}\n" != old,
                    said(program, "version") + text)
             expect(f"{what}: from make build-id, before the build", now == identity(d, program) + "\n", now)
-            expect(f"{what}: assembles what changed", assembled(text) == files, text)
+            for name, more in (("q4asm-macemu", " (macOS, on the stand-in for its kernel)"), ("q4asm-macos", " (macOS)")):
+                expect(f"{what}: {name}", in_bytes(f"{d}/{name}") == [now.strip().encode() + more.encode()],
+                       in_bytes(f"{d}/{name}"))
 
         expect("make build-id in a copy", make("-s", "build-id") == make("-s", "build-id") and not os.path.exists(d + "/build"),
                make("-s", "build-id"))
@@ -131,15 +135,29 @@ def main():
         with open(d + "/src/util.s") as f:
             util = f.read()
         put("util.s", util + "# a comment\n")
-        step("a comment", ["util", "zver"])
+        step("a comment")
+        put("util.s", util + "\n.section .rodata\n.ascii \"T-VERSION was here\"\n")
+        os.utime(d + "/src/util.s", (1, 1))              # older than its object
+        step("a file with an older time")
+        with open(program, "rb") as f:
+            expect("a file with an older time: its code is in the program", b"T-VERSION was here" in f.read())
         put("util.s", util)
         make("-j4", "q4asm")
         expect("the old sources again: the old program", same())
         put("zzz.s", "")
-        step("a file more", ["zver", "zzz"])
+        step("a file more")
         os.remove(d + "/src/zzz.s")
-        step("the file gone", ["zver"])
+        step("the file gone")
         expect("and the old program", same())
+        os.mkdir(d + "/bin")
+        for tool in ("sh", "cut", "cat", "echo", "mv", "mkdir", "wc", "as", "ld", "test", "size", "awk"):
+            if shutil.which(tool):
+                os.symlink(shutil.which(tool), f"{d}/bin/{tool}")
+        env["PATH"], path = d + "/bin", env["PATH"]
+        got = subprocess.run([shutil.which("make"), "build-id"], cwd=d, capture_output=True, text=True, env=env)
+        expect("without sha256sum: no identity and an error", got.returncode != 0 and "no build identity" in got.stderr,
+               got)
+        env["PATH"] = path
     if faults:
         print(f"T-VERSION: {faults} of {checks} checks failed")
         sys.exit(1)

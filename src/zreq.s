@@ -28,16 +28,16 @@ zr_ready:   .skip 8                 # 1: it is set
 .text
 zr_dev:     .asciz "/dev/urandom"
 zr_m1:      .asciz "q4asm: the tool list does not fit, the calls of this answer are not held to it: "
-zr_m2:      .asciz " tools with "
+zr_m2:      .asciz " whole tools, "
 zr_m3:      .asciz " parameters and "
-zr_m4:      .asciz " bytes of names fitted, "
+zr_m4:      .asciz " bytes of names were in when it was full, "
 zr_m5:      .asciz " tools were left\n"
 zr_m6:      .asciz "q4asm: a tool call was cut after "
 zr_m7:      .asciz " bytes, the answer ends there\n"
 zr_m8:      .asciz " (error "
 zr_m9:      .asciz ")\n"
 .balign 16
-.globl rq_chance, rb_id, tg_nofit, tc_full, rq_end, zr_save
+.globl rq_chance, rq_name, rb_id, tg_nofit, tc_full, rq_end, zr_save
 
 # ---- random numbers and ids ----
 
@@ -129,6 +129,10 @@ rq_chance:
     mov [rip+rng], rax
     call rq_ent
     mov rdx, rax
+
+# The request with the entry rdx has an id from here on: a stream that hears of its request
+# in the queue (sv_tell, zserve.s) gets it before the start.  Clobbers rax, rcx.
+rq_name:
     bts qword ptr [rdx+RQ_FLAG], RQB_NAMED
     jc 1f
     call zr_rand

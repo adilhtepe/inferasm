@@ -27,19 +27,20 @@ q4asm: $(OBJ)
 	@set -- $$(size -A build/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES)" || { echo "q4asm: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES): change its two .skip so that each grows by whole pages, then MAIN_SIZES (docs/agent-engineering.md, Code placement)"; exit 1; }
 	ld $(LDFLAGS) -o $@ $(OBJ)
-build/%.o: src/%.s $(INC)
+build/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build
 	as --64 -I src -o $@ $<
-# Looked at in every run of make and written only when it says something else: src/zver.s
-# is assembled, and the program linked, again only then.
+# Looked at in every run of make and written only when it says something else.  Every object
+# depends on it, not that of src/zver.s alone: make goes by times, and a source replaced by
+# an older copy (tar, cp -p) would leave its old code in a program that names the new ones.
+ID_OK = test "$$(echo $$id | wc -c)" -eq 17 || { echo "no build identity: is sha256sum there?" >&2; exit 1; }
 build/build-id.inc: FORCE
 	@mkdir -p build
-	@id=$$($(BUILD_ID)) && line="    .ascii \"$$id\"" && \
-	 { test "$$line" = "$$(cat $@ 2>/dev/null)" || { echo "$$line" > $@.new && mv $@.new $@; }; }
-build/zver.o build/mac/zver.o build/macemu/zver.o: build/build-id.inc
+	@id=$$($(BUILD_ID)); $(ID_OK); line="    .ascii \"$$id\""; \
+	 test "$$line" = "$$(cat $@ 2>/dev/null)" || { echo "$$line" > $@.$$$$ && mv $@.$$$$ $@; }
 .PHONY: build-id FORCE
 build-id:
-	@$(BUILD_ID)
+	@id=$$($(BUILD_ID)); $(ID_OK); echo $$id
 FORCE:
 # The macOS build (docs/machines/mbp2019.md): the same sources with MACOS (every system
 # call goes through src/macos.s), linked as usual and turned into a static Mach-O
@@ -53,14 +54,14 @@ build/mac/q4asm.elf: $(SRC:src/%.s=build/mac/%.o)
 	@set -- $$(size -A build/mac/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
 	 test "$$1 $$2" = "$(MAIN_SIZES_MAC)" || { echo "q4asm-macos: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES_MAC): change its .skip under MACOS (docs/agent-engineering.md, Code placement)"; exit 1; }
 	ld $(LDFLAGS) -o $@ $^
-build/mac/%.o: src/%.s $(INC)
+build/mac/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/mac
 	as --64 -I src $(MACDEF) -o $@ $<
 # The same build with tests/darwin_emu.s in the place of the macOS kernel: a Linux program
 # that runs the macOS layer.  `make check-... Q=./q4asm-macemu` runs a check through it.
 q4asm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
 	ld $(LDFLAGS) -o $@ $^
-build/macemu/%.o: src/%.s $(INC)
+build/macemu/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/macemu
 	as --64 -I src $(MACDEF) --defsym DARWIN_EMU=1 -o $@ $<
 build/macemu/darwin_emu.o: tests/darwin_emu.s

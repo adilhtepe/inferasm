@@ -26,13 +26,23 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 - a mix of 120 requests by four clients, some of which leave, and a stop during a wait;
 - the file of -k: written when the server was idle for the time of -K, and then not again at
   the stop unless a request ran since; read by the next server, which goes on from it; and
-  what the server leaves in it after a mix of requests passes the look at its tables.
-
+  what the server leaves in it after a mix of requests passes the look at its tables;
 - what src/zreq.s does: calls of tools with long names; tool lists and tool calls that do
   not fit; what -L saves, with names that are taken and without room; random numbers with a
-  seed and without; settings outside their range.
+  seed and without; settings outside their range;
+- signs of life in the queue: a stream that has not begun and one that gave way get their
+  head, once, and their chunks in time; a request without "stream" gets nothing, nor does
+  one that is refused later, whose status and body come as ever; a client that does not
+  read holds nothing up; and a stream that is refused after its head gets an event;
+- the full queue: the ninth request is not read before there is room, then answered;
+- the routes with and without /v1, the bodies of the errors, a header without an end;
+- five stop strings, and the longest one that is used;
+- a client that sends its request in pieces, to an idle server and to a busy one;
+- standard output closed, full, or a pipe nobody reads; SIGINT; no file descriptor left.
 
-usage: serve_stub_check.py <directory of the objects> [<name of a group>...]
+usage: serve_stub_check.py <directory of the objects> [<group> ...]
+       (the groups are the functions named in main; without one, all.  A build before
+       src/zserve.s passes `fast`)
 """
 import json
 import os
@@ -127,16 +137,32 @@ def chunk(made, delta, finish="null", name=""):
             f'"model":"qwen4-35b-a3b","choices":[{{"index":0,"delta":{{{delta}}},"finish_reason":{finish}}}]}}\n\n')
 
 
-def plain(made, text, n_ids, cached, name):
+def plain(made, text, n_ids, cached, name, finish="length", n=None):
     body = (f'{{"id":"{name}","object":"chat.completion","created":{made},"model":"qwen4-35b-a3b",'
             f'"choices":[{{"index":0,"message":{{"role":"assistant","content":"{text}"}},'
-            f'"finish_reason":"length"}}],{usage(n_ids, len(text), cached)}}}')
+            f'"finish_reason":"{finish}"}}],{usage(n_ids, len(text) if n is None else n, cached)}}}')
     return reply("200 OK", body)
 
 
 def reply(status, body):
     return (f"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\n"
             f"Connection: close\r\nContent-Length: {len(body)}\r\n\r\n{body}").encode()
+
+
+def refusal(status, message, more=""):
+    return reply(status, error(message, more))
+
+
+def error(message, more=""):
+    return f'{{"error":{{"message":"{message}","type":"invalid_request_error"{more}}}}}'
+
+
+INVALID = "the request body is not a valid JSON object"
+NO_MESSAGES = "the request has no messages array"
+TOO_LONG = "the prompt does not fit the context of this engine", ',"code":"context_length_exceeded"'
+HEALTH = reply("200 OK", '{"status":"ok"}')
+MODELS = reply("200 OK", '{"object":"list","data":[{"id":"qwen4-35b-a3b","object":"model","created":0,'
+                         '"owned_by":"q4asm"}]}')
 
 
 def streamed(made, text, n_ids, cached, early, name):
@@ -155,7 +181,8 @@ class Server:
     started = []                                # their processes: none outlives this program
 
     def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, kept=None, seconds=0, script=None, before=(),
-                 most=0):
+                 most=0, out=None):
+        """out: a shell redirection of standard output, which is then not read (no passes)."""
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
@@ -163,9 +190,17 @@ class Server:
                 self.port = s.getsockname()[1]
             words = [program, self.port, int(delay_ms * 1000), ka_ms, speed, save or "-", kept or "-", seconds,
                      script or "-", most]
-            self.p = subprocess.Popen([*before, *(str(w) for w in words)], stdout=subprocess.PIPE,
-                                      stderr=subprocess.PIPE, restore_signals=False)     # (SIGXFSZ ignored: saving)
+            if out:
+                words = ["sh", "-c", 'exec "$0" "$@" ' + out] + words
+            self.p = subprocess.Popen([*before, *(str(w) for w in words)], stderr=subprocess.PIPE,
+                                      stdout=subprocess.DEVNULL if out else subprocess.PIPE,
+                                      restore_signals=False)     # (SIGXFSZ ignored: saving)
             Server.started.append(self.p)
+            if out:
+                if self.listens():
+                    break
+                self.p.wait()
+                continue
             first = self.p.stdout.readline()
             while first and b"listening" not in first:
                 self.text.append(first.decode())        # what it says of the file of -k
@@ -175,13 +210,25 @@ class Server:
                 break
             self.p.wait()
         else:
-            sys.exit("T-STUB: the program does not listen: " + self.p.stderr.read().decode())
+            # (not sys.exit: in the thread of a group that would end the thread and nothing else)
+            raise RuntimeError("the program does not listen: " + self.p.stderr.read().decode())
         self.readers = [threading.Thread(target=self.follow, args=a, daemon=True)
-                        for a in ((self.p.stdout, self.text), (self.p.stderr, self.err))]
+                        for a in ((self.p.stdout, self.text), (self.p.stderr, self.err)) if a[0]]
         for r in self.readers:
             r.start()
-        check(re.fullmatch(rb"q4asm: build [0-9a-f]{16}\n", self.build), "the build stands behind the line about the port",
-              self.build)
+        check(out or re.fullmatch(rb"q4asm: build [0-9a-f]{16}( \(macOS[^)]*\))?\n", self.build), "the build stands behind the line about the port",
+              None if out else self.build)
+
+    def listens(self):
+        for _ in range(500):
+            if self.p.poll() is not None:
+                return False
+            try:
+                socket.create_connection(("127.0.0.1", self.port)).close()
+                return True
+            except OSError:
+                time.sleep(0.01)
+        return False
 
     @staticmethod
     def follow(pipe, lines):
@@ -215,9 +262,9 @@ class Server:
     def log(self, pattern):
         return re.findall(pattern, "".join(self.err))
 
-    def stop(self, what):
+    def stop(self, what, told=signal.SIGTERM):
         alive = self.p.poll() is None
-        self.p.send_signal(signal.SIGTERM)
+        self.p.send_signal(told)
         try:
             status = self.p.wait(10)
         except subprocess.TimeoutExpired:
@@ -231,7 +278,10 @@ class Server:
 class Client:
     """One request; a thread notes every piece that arrives and when."""
 
-    def __init__(self, server, messages, n=8, stream=False, pad="", body=None, **more):
+    def __init__(self, server, messages, n=8, stream=False, pad="", body=None, route="/v1/chat/completions",
+                 pieces=1, reads=True, tail=b"", **more):
+        """pieces: the request is sent in so many, 50 ms apart; reads: False = nothing is read
+        before the attribute is set, and the socket takes little; tail: bytes behind the body."""
         self.ids = tokens(messages) if messages else []
         self.n, self.stream = n, stream
         if body is None:
@@ -242,16 +292,26 @@ class Client:
                 document["pad"] = pad
             body = json.dumps(document)
         body = body.encode()
-        self.s = socket.create_connection(("127.0.0.1", server.port))
+        self.s = socket.socket()
+        if not reads:
+            self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        self.s.connect(("127.0.0.1", server.port))
         self.s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.t0 = time.time()
-        self.s.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
-        self.pieces, self.left = [], False
+        whole = b"POST %s HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % (route.encode(), len(body)) + body + tail
+        size = -(-len(whole) // pieces)
+        for at in range(0, len(whole), size):
+            time.sleep(0.05 if at else 0)
+            self.s.sendall(whole[at:at + size])
+        self.pieces, self.left, self.reads = [], False, reads
         self.t = threading.Thread(target=self.follow, daemon=True)
         self.t.start()
 
     def follow(self):
         while not self.left:
+            if not self.reads:
+                time.sleep(0.01)
+                continue
             if not select.select([self.s], [], [], 0.05)[0]:
                 continue
             try:
@@ -278,6 +338,10 @@ class Client:
         self.s.close()
         return self.got()
 
+    def beats(self):
+        """When the chunks without text came, of a stream."""
+        return [t for t, p in self.pieces for _ in range(p.count(b'"delta":{},"finish_reason":null'))]
+
     def right(self, what, cached, early=None):
         """The whole answer is, byte for byte, the one this file forms.  cached: a number, or a
         test of one; early: chunks before the role's, None = any number."""
@@ -298,6 +362,11 @@ class Client:
         else:
             want = plain(made, text, len(self.ids), found, name)
         check(data == want, f"{what}: the answer", data[:300] + b" ... instead of " + want[:300])
+
+
+    def right_is(self, want, what):
+        got = self.end()
+        check(got == want, what, got)
 
 
 names = set()                           # the ids of all answers of this run, of every server
@@ -339,13 +408,10 @@ def fast(program):
             m = m + [{"role": "assistant", "content": answer(ids, 12)}] + user("go on")
             Client(s, m, 3, stream).right(what + ", next turn", lambda c: len(ids) <= c <= len(ids) + 12,
                                           lambda e: e == 0)
-    bad = '{"error":{"message":"%s","type":"invalid_request_error"%s}}'
     for body, want in (
-            ("[1]", reply("400 Bad Request", bad % ("the request body is not a valid JSON object", ""))),
-            ('{"stream":true}', reply("400 Bad Request", bad % ("the request has no messages array", ""))),
-            (json.dumps({"stream": True, "messages": user("y" * 140000)}),
-             reply("400 Bad Request", bad % ("the prompt does not fit the context of this engine",
-                                             ',"code":"context_length_exceeded"')))):
+            ("[1]", refusal("400 Bad Request", INVALID)),
+            ('{"stream":true}', refusal("400 Bad Request", NO_MESSAGES)),
+            (json.dumps({"stream": True, "messages": user("y" * 140000)}), refusal("400 Bad Request", *TOO_LONG))):
         got = Client(s, None, body=body).end()
         check(got == want, f"fast, the refusal of {body[:20]}", got)
     s.stop("fast")
@@ -693,7 +759,7 @@ def kept_file(program):
         s.stop("the file, no request")
         check(state() == before and lines(s, said) == 1, "the file: a server without a request leaves it as it is", s.text[-4:])
         # ... and one that comes before the idle second is over writes it, also after a writing.
-        s = Server(program, 0, kept=path, seconds=1)
+        s = Server(program, 0, kept=path, seconds=3)
         talk = first + [{"role": "assistant", "content": answer(tokens(first), 6)}] + user("go on")
         Client(s, talk, 4).right("the file: the conversation goes on", lambda c: c >= len(tokens(first)))
         s.wait(lambda: lines(s, "q4asm: kept 1 conversations"), "the file: written after the next idle second", 10)
@@ -808,7 +874,7 @@ def long_names(program):
 
 def too_many(program):
     """Tool lists at the limits of the table and beyond them."""
-    line = r"q4asm: the tool list does not fit, .*: (\d+) tools with (\d+) parameters and (\d+) bytes of names fitted, (\d+) tools were left\n"
+    line = r"q4asm: the tool list does not fit, .*: (\d+) whole tools, (\d+) parameters and (\d+) bytes of names were in when it was full, (\d+) tools were left\n"
     few = [tool(f"tool{i:03}") for i in range(256)]
     p64 = [f"p{i:02}" for i in range(64)]
     wide = [tool(f"tool{i:03}", p64) for i in range(32)]
@@ -892,6 +958,13 @@ def long_call(program):
             cuts = [int(x) for x in s.log(line)]
             check(len(cuts) == (2 if finish == "length" else 0) and all(room - 4096 < x <= room for x in cuts),
                   f"{what}: the line on stderr", s.err)
+            for i in range(3 if finish == "length" else 0):     # nothing of the cut is left for the next
+                body = {"messages": user(f"{what}, then {i}"), "tools": [tool("f", "a", "a")], "temperature": 0,
+                        "max_tokens": 40}
+                data = Client(s, None, body=json.dumps(body)).end(60)
+                own_id(what, data)
+                end = json.loads(data.partition(b"\r\n\r\n")[2])["choices"][0]["finish_reason"]
+                check(end == "tool_calls", f"{what}: the requests behind it", end)
             s.stop("a long call")
 
 
@@ -923,6 +996,8 @@ def saving(program):
         check(all(p.stat().st_mode & 0o777 == 0o600 for p in where.iterdir()), "saving: only the owner may read")
         for p in where.iterdir():
             p.unlink()
+        files = Path(f"/proc/{s.p.pid}/fd")
+        s.wait(lambda: len(list(files.iterdir())) == 4, "saving: 0, 1, 2 and the listening socket", 5)
         for attempt in range(8):                     # the numbers of the next 900 ms are taken
             first = int(time.time() * 1000)
             taken = {where / f"{first + i}{('.json', '.ids')[i % 2]}" for i in range(900)}
@@ -955,6 +1030,7 @@ def saving(program):
                    f"saving: no room for {what} is told", 3)
             check(not list(where.iterdir()), f"saving: no room for {what}, no half of a pair", list(where.iterdir()))
             resource.prlimit(s.p.pid, resource.RLIMIT_FSIZE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
+        s.wait(lambda: len(list(files.iterdir())) == 4, "saving: no file stays open", 5)
         want = request(s, "room again", "room again")
         check(pairs(where) == [want], "saving: with room again")
         check(len(s.log("cannot save")) == 3, "saving: a line for each that failed", s.err)
@@ -1048,13 +1124,384 @@ def chance(program):
         s.stop("range")
 
 
+def busy(s, what):
+    """Two requests that generate until their clients leave, one on each fiber."""
+    n = len(s.text)
+    both = [Client(s, user(f"busy {i}"), 100000) for i in range(2)]
+    s.wait(lambda: any(line[0] == "J" for line in s.text[n:]), f"{what}: both fibers generate")
+    return both
+
+
+def leave(clients):
+    for c in clients:
+        c.leave()
+
+
+def queue_signs(program):
+    """Seven requests wait while two generate; chunks are due every 200 ms, a pass takes 20 ms."""
+    s = Server(program, 20, 200)
+    both = busy(s, "queue")
+    said = json.dumps(user("hello"))
+    a = Client(s, user(words(130, 6000)), 6, True)
+    b = Client(s, user("short"), 6, True, tail=b"}\r\n")     # (what follows the body does not count)
+    silent = [Client(s, user("without stream"), 6), Client(s, user("stream false"), 6, stream=False, tools=[])]
+    refused = [(Client(s, None, body='{"stream":true}'), refusal("400 Bad Request", NO_MESSAGES)),
+               (Client(s, None, body='{"stream":true,"messages":{}}'), refusal("400 Bad Request", NO_MESSAGES)),
+               (Client(s, None, body='{"stream":true,"messages":%s' % said), refusal("400 Bad Request", INVALID))]
+    time.sleep(1.5)
+    check(all(c.t.is_alive() for c in both), "queue: the two that run still do")
+    for c, name in ((a, "a long"), (b, "a short")):
+        check(5 <= len(c.beats()) <= 7, f"queue: {name} stream gets a chunk every 200 ms", c.beats())
+        check(c.got().startswith(HEAD) and c.got().count(b"HTTP/1.1") == 1, f"queue: {name} stream has its head", c.got())
+    ids = [set(re.findall(rb'"id":"([^"]*)"', c.got())) for c in (a, b, *both)]
+    check(all(len(i) == 1 for i in ids[:2]) and len(set().union(*ids[:2])) == 2 and not (ids[0] | ids[1]) & (ids[2] | ids[3]),
+          "queue: the chunks name their own request, not the one that runs", ids)
+    for c in silent + [c for c, _ in refused]:
+        check(not c.pieces, "queue: nothing for a request without stream or one that will be refused", c.got())
+    leave(both)
+    a.right("queue: the long stream", lambda c: c < 60, lambda e: e >= 8)
+    beats = a.beats()
+    gaps = [y - x for x, y in zip([0] + beats, beats)]
+    check(all(0.1 < g < 0.45 for g in gaps), "queue: chunks in time, also from the queue into the reading", gaps)
+    b.right("queue: the short stream", lambda c: c < 60, lambda e: e >= 5)
+    for c in silent:
+        c.right("queue: a request without stream", lambda x: x < 60)
+    for c, want in refused:
+        got = c.end()
+        check(got == want, "queue: a refusal has its status and its body", got)
+    s.stop("queue")
+    s = Server(program, 20)                          # the constant is far above 1 s
+    both = busy(s, "queue as built")
+    a = Client(s, user("short"), 6, True)
+    time.sleep(1)
+    check(not a.pieces, "queue as built: nothing within a second", a.got())
+    leave(both)
+    a.right("queue as built", lambda c: c < 60, lambda e: e == 0)
+    s.stop("queue as built")
+    s = Server(program, 20, 700)                     # 0.4 s in the queue, then it is read
+    both = busy(s, "queue, then read")
+    a = Client(s, user(words(131, 6000)), 6, True)
+    time.sleep(0.4)
+    leave(both)
+    a.right("queue, then read", lambda c: c < 60, lambda e: e >= 1)
+    check(a.beats() and 0.65 < a.beats()[0] < 1.0, "queue, then read: the interval begins when it came", a.beats())
+    s.stop("queue, then read")
+
+
+def queue_too_long(program):
+    """Prompts just beyond the context, made of what the template adds the most to: none may be
+    promised a stream (sv_fits), all are refused with a status.  With that limit taken away
+    the refusal of one that has its head is an event of the stream."""
+    def body(messages, more=""):
+        return '{"stream":true,"messages":[%s]%s}' % (messages, more)
+
+    def call(arguments):
+        return '{"role":"assistant","tool_calls":[{"function":{"name":"f","arguments":%s}}]}' % arguments
+    forms = {
+        "text": body('{"role":"user","content":"%s"}' % ("y" * 131020)),
+        "messages": body(",".join(['{"role":1}'] * 13200)),
+        "calls": body('{"role":"assistant","tool_calls":[%s]}' % ",".join("1" * 4900)),
+        "tools": body('{"role":"user","content":"x"}', ',"tools":[%s]' % ",".join(["{}"] * 3700)),
+        "arguments": body(call("{%s}" % ",".join(['"a":1'] * 4600))),
+        "arguments in a string": body(call('"{%s}"' % ",".join(['\\"a\\":1'] * 4600))),
+        "commas in a string": body(call('"{\\"a\\":[%s]}"' % ",".join("1" * 45000))),
+    }
+    want = refusal("400 Bad Request", *TOO_LONG)
+    s = Server(program, 5, 50)
+    both = busy(s, "too long")
+    told = Client(s, user("z" * 60000), 3, True)
+    waiting = [(name, Client(s, None, body=text)) for name, text in forms.items()]
+    time.sleep(1)
+    check(len(told.beats()) > 5, "too long: a stream of 60,000 tokens beside them gets its chunks", told.beats())
+    leave(both)
+    for name, c in waiting:
+        got = c.end()
+        check(got == want, f"too long: {name}: refused with a status", got)
+    told.right("too long: the stream beside them", lambda c: c < 60)
+    s.stop("too long")
+    s = Server(program, 5, 50, most=1 << 30)
+    both = busy(s, "too long, promised")
+    c = Client(s, None, body=forms["text"])
+    s.wait(lambda: len(c.beats()) > 2, "too long, promised: its chunks")
+    leave(both)
+    got = c.end()
+    made = re.search(rb'"created":(\d+)', got)
+    early = chunk(int(made.group(1)) if made else 0, "", name=own_id("too long, promised", got)).encode()
+    check(got == HEAD + early * got.count(early) + f"data: {error(*TOO_LONG)}\n\ndata: [DONE]\n\n".encode(),
+          "too long, promised: one head, the error as an event, the end", got[:200] + b" ... " + got[-300:])
+    Client(s, None, body=forms["text"]).right_is(want, "too long, promised: the next one has nothing of it")
+    s.stop("too long, promised")
+
+
+def queue_gave_way(program):
+    """A long prompt lets a short request go first that generates for more than a second: the
+    stream in the queue goes on hearing of its request."""
+    s = Server(program, 20, 200, 20)
+    other = Client(s, user(words(140, 9000)), 4, True, PAD)
+    s.wait(lambda: s.text, "in the queue again: the first pass")
+    a = Client(s, user(words(141, 9000)), 4, False, PAD)
+    s.wait(lambda: len({p[0] for p in s.passes()}) == 2, "in the queue again: both fibers read")
+    time.sleep(1.1)                                  # (another `created` than the one that waits)
+    short = Client(s, user("short"), 90, True)
+    short.right("in the queue again: the short request", lambda c: c < 60)
+    began, ended = other.t0, short.t0 + short.took
+    check(other.t.is_alive() and short.took > 1.2, "in the queue again: the short one took its time", short.took)
+    other.right("in the queue again: the stream", lambda c: c < 60, lambda e: e >= 8)
+    made = [int(re.search(rb'"created":(\d+)', c.got() + b'"created":0').group(1)) for c in (other, short)]
+    check(0 < made[0] < made[1], "in the queue again: its chunks leave the running request its `created`", made)
+    beats = other.beats()
+    gaps = [y - x for x, y in zip(beats, beats[1:])]
+    check(beats and beats[-1] > ended - began - 0.45 and max(gaps) < 0.45, "in the queue again: chunks all the time", gaps)
+    a.right("in the queue again: the one without stream", lambda c: c < 60)
+    s.stop("in the queue again")
+    # The same for one that was too large for a promise when it first lay in the queue.
+    s = Server(program, 2, 200, 20)
+    both = busy(s, "a large one")
+    big = Client(s, user(words(142, 9000)), 4, True, PAD * 2)
+    time.sleep(0.5)
+    check(not big.pieces, "a large one: nothing before it has begun", big.got())
+    both[0].leave()
+    s.wait(big.beats, "a large one: a chunk when it is read")
+    short = Client(s, user("short"), 600)
+    short.right("a large one: the short request", lambda c: c < 60)
+    began, ended = big.t0, short.t0 + short.took
+    check(big.t.is_alive() and short.took > 1.2, "a large one: the short one took its time", short.took)
+    both[1].leave()
+    big.right("a large one: the stream", lambda c: c < 60, lambda e: e >= 5)
+    beats = big.beats()
+    gaps = [y - x for x, y in zip(beats, beats[1:])]
+    check(beats and beats[-1] > ended - began - 0.45 and max(gaps) < 0.45, "a large one: chunks all the time", gaps)
+    s.stop("a large one")
+
+
+def queue_not_read(program):
+    """A stream in the queue whose client reads nothing, with a chunk due at every look: its
+    socket fills, the two that run go on, and it gets a whole answer once it reads."""
+    s = Server(program, 0.05, 1)
+    both = busy(s, "not read")
+    c = Client(s, user("late"), 6, True, reads=False)
+    ends = f":{s.port:04X}", f":{c.s.getsockname()[1]:04X}"
+
+    def unsent():
+        for line in open("/proc/net/tcp").read().splitlines()[1:]:
+            v = line.split()
+            if v[1].endswith(ends[0]) and v[2].endswith(ends[1]):
+                return int(v[4].split(":")[0], 16)
+        return 0
+    last, since, end = 0, time.time(), time.time() + 60
+    while time.time() < end and time.time() - since < 1:
+        time.sleep(0.1)
+        now = unsent()
+        if now != last or now == 0:
+            last, since = now, time.time()
+    n = len(s.text)
+    time.sleep(0.5)
+    check(last > 10000 and time.time() < end, "not read: its socket fills", last)
+    check(len(s.text) - n > 100, "not read: the others go on beside it", len(s.text) - n)
+    c.reads = True
+    beats = len(c.beats())
+    s.wait(lambda: len(c.beats()) > beats + 100, "not read: chunks come when it reads")
+    leave(both)
+    c.right("not read: the whole answer", lambda x: x < 60)
+    s.stop("not read")
+
+
+def queue_full(program):
+    s = Server(program, 10)
+    both = busy(s, "full")
+    waiting = [Client(s, user(f"waits {i}"), 4, i % 2) for i in range(7)]
+    time.sleep(0.3)
+    check(raw(s, b"GET /health HTTP/1.1\r\n\r\n") == HEALTH, "full: /health is answered beside seven that wait")
+    waiting.append(Client(s, user("waits 7"), 4))
+    time.sleep(0.3)
+    waiting.append(Client(s, user("waits 8"), 4))    # the ninth: it stays with the system
+    late = []
+    t = threading.Thread(target=lambda: late.append(raw(s, b"GET /health HTTP/1.1\r\n\r\n")), daemon=True)
+    t.start()
+    time.sleep(0.5)
+    check(not late and not any(c.pieces for c in waiting), "full: nothing for the ninth, nor for what comes behind it", late)
+    check(all(c.t.is_alive() for c in both + waiting), "full: no connection is closed")
+    leave(both)
+    for i, c in enumerate(waiting):
+        c.right(f"full: request {i} of nine", lambda x: x < 60)
+    t.join(10)
+    check(late == [HEALTH], "full: what came behind the ninth", late)
+    s.stop("full")
+
+
+def raw(s, data, limit=30):
+    """The whole answer to these bytes."""
+    with socket.create_connection(("127.0.0.1", s.port), limit) as c:
+        got = b""
+        try:
+            c.sendall(data)
+        except OSError:                              # closed before it had all: the answer is there
+            pass
+        try:
+            while piece := c.recv(1 << 16):
+                got += piece
+        except OSError as e:
+            got += f" ... {type(e).__name__}".encode()
+        return got
+
+
+def routes(program):
+    """Every route and every error with its whole body, from an idle server and from one that
+    reads the request beside a running one."""
+    s = Server(program, 5)
+    get, post = b"GET %s HTTP/1.1\r\n\r\n", b"POST %s HTTP/1.1\r\n%s\r\n"
+    lost = refusal("404 Not Found", "no such route")
+    large = refusal("413 Content Too Large", "the request is larger than 16 MiB")
+    cases = [(get % b"/health", HEALTH), (get % b"/v1/models", MODELS), (get % b"/models", MODELS),
+             (get % b"/models?x=1", MODELS), (get % b"/v1/health", lost), (get % b"/chat/completions", lost),
+             (post % (b"/models", b"Content-Length: 2\r\n") + b"{}", lost),
+             (post % (b"/v1/chat/completions", b"") + b"{}",
+              refusal("411 Length Required", "a POST needs a Content-Length")),
+             (post % (b"/chat/completions", b"Content-Length: 16777217\r\n"), large),
+             (post % (b"/chat/completions", b"Content-Length: 16777210\r\n"), large)]
+    both = []
+    for where in ("idle", "busy"):
+        if where == "busy":
+            both = busy(s, "routes")
+        for data, want in cases:
+            got = raw(s, data)
+            check(got == want, f"routes, {where}: {data[:60]}", got)
+        if where == "idle":
+            for body, want in (("[1]", INVALID), ("{}", NO_MESSAGES)):
+                Client(s, None, body=body, route="/chat/completions").right_is(
+                    refusal("400 Bad Request", want), f"routes: /chat/completions with {body}")
+            for stream in (False, True):
+                Client(s, user("no v1"), 6, stream, route="/chat/completions").right(
+                    f"routes: /chat/completions, {'stream' if stream else 'plain'}", lambda c: True)
+    leave(both)
+    s.stop("routes")
+
+
+def no_end(program):
+    """A header that fills the buffer of 16 MiB without an end."""
+    s = Server(program, 0)
+    want = refusal("431 Request Header Fields Too Large", "the header of the request does not end within 16 MiB")
+    start = b"GET /health HTTP/1.1\r\nX: "
+    got = raw(s, start + b"a" * ((16 << 20) - 1 - len(start)), 90)
+    check(got == want, "no end: status 431", got)
+    check(raw(s, start + b"a\r\n\r\n") == HEALTH, "no end: the server goes on")
+    s.stop("no end")
+
+
+def stops(program):
+    """What docs/usage.md says of "stop": four strings are used, and none that is longer than
+    253 bytes as it is written."""
+    s = Server(program, 0)
+    m = user("stops")
+    text = answer(tokens(m), 300)
+
+    def one(what, stop, at, length):
+        """The answer ends before text[at:at + length], or nowhere (at = None)."""
+        c = Client(s, m, 300, stop=stop)
+        got = c.end()
+        made, cached = (re.search(rb'"%s":(\d+)' % k, got) for k in (b"created", b"cached_tokens"))
+        if not made or not cached:
+            check(False, what, got)
+            return
+        made, cached, name = int(made.group(1)), int(cached.group(1)), own_id(what, got)
+        want = (plain(made, text, len(c.ids), cached, name) if at is None else
+                plain(made, text[:at], len(c.ids), cached, name, "stop", at + length))
+        check(got == want, what, got)
+    here = next(i for i in range(20, 280) if text.find(text[i:i + 4]) == i)
+    word = text[here:here + 4]
+    none = ["NO1", "NO2", "NO3", "NO4"]
+    one("stops: one string", word, here, 4)
+    one("stops: the fourth of four", none[:3] + [word], here, 4)
+    one("stops: the fifth is not used", none + [word], None, 0)
+    one("stops: 253 bytes", [text[10:263]], 10, 253)
+    one("stops: 254 bytes are not used", [text[10:264]], None, 0)
+    one("stops: 256 bytes are not used", [text[10:266]], None, 0)
+    one("stops: a string that is not used takes no place", [text[10:266]] + none[:3] + [word], here, 4)
+    s.stop("stops")
+
+
+def pieces(program):
+    s = Server(program, 5)
+    for stream in (False, True):
+        c = Client(s, user(words(150 + stream, 900)), 6, stream, pieces=8)
+        c.right("pieces: to an idle server", lambda x: x < 60)
+        check(c.took > 0.35, "pieces: they were sent one by one", c.took)
+    first = Client(s, user("runs"), 150)
+    s.wait(lambda: s.passes()[-1][2] < 16, "pieces: a request generates")
+    c = Client(s, user(words(152, 900)), 6, True, pieces=8)
+    c.right("pieces: beside a running request", lambda x: x < 60)
+    first.right("pieces: the running request", lambda x: x < 60)
+    s.stop("pieces")
+
+
+def no_output(program):
+    """What the server writes to standard output is dropped when it cannot be written, and what
+    it sends to its clients is not touched (the stub writes a line there for every pass)."""
+    for out in (">&-", "> /dev/full", "| true"):
+        if out == "| true":                          # a pipe whose reader is gone
+            r, w = os.pipe()
+            os.close(r)
+            out = f"> /proc/{os.getpid()}/fd/{w}"
+            reader = os.open(f"/proc/self/fd/{w}", os.O_RDONLY | os.O_NONBLOCK)
+            closing = threading.Timer(0.5, os.close, (reader,))
+            closing.start()
+            s = Server(program, 1, out=out)
+            closing.join()
+            os.close(w)
+        else:
+            s = Server(program, 1, out=out)
+        for stream in (False, True):
+            Client(s, user(words(160 + stream, 500)), 20, stream).right(f"no output, {out}", lambda c: c < 60)
+        s.stop(f"no output, {out}")
+
+
+def interrupted(program):
+    """SIGINT ends the server as SIGTERM does: idle, and with a request that runs."""
+    s = Server(program, 5)
+    Client(s, user("one"), 4).right("SIGINT: a request before it", 0)
+    s.stop("SIGINT, idle", signal.SIGINT)
+    s = Server(program, 20)
+    both = busy(s, "SIGINT")
+    began = time.time()
+    s.stop("SIGINT, two requests run", signal.SIGINT)
+    check(time.time() - began < 1, "SIGINT: at once", time.time() - began)
+    leave(both)
+
+
+def no_descriptor(program):
+    """accept fails for want of a file descriptor (EMFILE) as long as the limit is 4."""
+    s = Server(program, 0)
+    limit = resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE)
+    resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE, (4, limit[1]))
+    Client(s, user("before"), 6).right("no descriptor: the accept that waited had its own", 0)
+    c = Client(s, user("patience"), 6)
+
+    def used():
+        v = open(f"/proc/{s.p.pid}/stat").read().rsplit(")", 1)[1].split()
+        return (int(v[11]) + int(v[12])) / os.sysconf("SC_CLK_TCK")
+    s.wait(lambda: s.log("cannot take a connection"), "no descriptor: a line on stderr", 3)
+    began = used()
+    time.sleep(1.5)
+    check(used() - began < 0.2, "no descriptor: the server does not spin", used() - began)
+    check(s.log(r"q4asm: cannot take a connection \(error (\d+) of accept\); trying again until it can\n") == ["24"],
+          "no descriptor: one line, with the error", s.err[-3:])
+    check(not c.pieces and c.t.is_alive(), "no descriptor: the connection waits", c.got())
+    resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE, limit)
+    c.right("no descriptor: answered when there is one again", 0)
+    s.stop("no descriptor")
+
+
 def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     began = time.time()
     groups = [fast, alive, gives_way, dropped, twice, cut, short_while_waiting, copy_keeps_own, reader_gives_way,
-              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance]
+              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance,
+              queue_signs, queue_too_long, queue_gave_way, queue_not_read, queue_full, routes,
+              no_end, stops, pieces, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
+        if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:
+            sys.exit(f"T-STUB: no group {', '.join(unknown)}")
         groups = [g for g in groups if g.__name__ in sys.argv[2:]]
     with tempfile.TemporaryDirectory() as tmp:
         program = build(Path(sys.argv[1]), Path(tmp))
