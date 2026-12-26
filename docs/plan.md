@@ -16,7 +16,7 @@ Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 
 Goal: [D7](decisions.md#d7).
 
-The Ryzen 9 7950X ([D92](decisions.md#d92), [D93](decisions.md#d93), 2026-12-26): a prompt 1.51 times
+The Ryzen 9 7950X ([D100](decisions.md#d100), [D101](decisions.md#d101), 2026-12-26): a prompt 1.51 times
 as fast with the AVX-512 kernels, generation 19 to 21% faster with threads on both chiplets
 and drafts by that machine's costs; numbers and the checks that ran in
 [machines/ryzen7950x.md](machines/ryzen7950x.md).
@@ -714,7 +714,7 @@ Engine code:
 - More than two memory nodes: the nodes after the first share the second half of the
   threads and of every matrix ([hardware.md](hardware.md#running-it-on-another-machine)).
 - 512-bit versions of the float kernel and the vector functions: the integer kernels have
-  them ([D92](decisions.md#d92)), these do not.
+  them ([D100](decisions.md#d100)), these do not.
 - The GPU program: the engine neither starts `q4g` nor chooses it
   ([machines/laptop.md](machines/laptop.md#the-gpu-program), [D87](decisions.md#d87)).
 - The GPU program processes prompts only (one token a pass runs at 5 tokens/s) and has

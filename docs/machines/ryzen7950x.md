@@ -1,14 +1,14 @@
 # The Ryzen 9 7950X
 
 The record of the machine the AVX-512 kernels were written and measured on (2026-12-26,
-[D92](../decisions.md#d92), [D93](../decisions.md#d93)). It owns the numbers it quotes.
+[D100](../decisions.md#d100), [D101](../decisions.md#d101)). It owns the numbers it quotes.
 
 ## The machine
 
 | | |
 |---|---|
 | Processor | AMD Ryzen 9 7950X (Zen 4): 16 cores, 32 hardware threads, 64 MB L3 in two halves |
-| Vector instructions | AVX2, FMA, F16C, AVX-512 (F, DQ, BW, VL, VNNI and others). No AVX-VNNI: `vpdpbusd` exists in the EVEX form only, so before D92 the program took the AVX2 kernels here |
+| Vector instructions | AVX2, FMA, F16C, AVX-512 (F, DQ, BW, VL, VNNI and others). No AVX-VNNI: `vpdpbusd` exists in the EVEX form only, so before D100 the program took the AVX2 kernels here |
 | Memory | 62,368 MiB, one memory node |
 | Use | A shared server: containers and other sessions run beside the engine. The load average was 7 to 11 during the measurements |
 
@@ -32,7 +32,7 @@ the prompt is 512 random token ids, `-b 64 fwd`; three rounds, the middle one.
 The first form of the Q8_0 kernel, on rows in the order of the file, needed 8,673 for the
 rows and 20,135 for the prompt with 8 threads; storing eight blocks in turn gave the rest.
 
-Generation (D93), `-t 8 -s gain -F data/draft-ids.txt serve`, temperature 0, nine requests of
+Generation (D101), `-t 8 -s gain -F data/draft-ids.txt serve`, temperature 0, nine requests of
 at most 140 tokens, the server's own figures in tokens a second; the answers are the same in all rows:
 
 | | Turkish | code | English | JSON | all |
@@ -43,7 +43,7 @@ at most 140 tokens, the server's own figures in tokens a second; the answers are
 | Nine other requests, before | 34.1 | 38.9 | 28.7 | 37.7 | 35.0 |
 | the same, after | 39.1 | 48.1 | 34.1 | 46.8 | 41.5 |
 
-With the engine of the development server merged in ([D94](../decisions.md#d94)), the two sets again,
+With the engine of the development server merged in ([D102](../decisions.md#d102)), the two sets again,
 four cores of each chiplet: 38.6 before and 40.1 after, 42.1 before and 42.7 after.
 
 The memory gives 69 to 71 GB/s to 8, 12 or 16 threads (`tools/membw.c`), with and without
@@ -52,7 +52,7 @@ The memory gives 69 to 71 GB/s to 8, 12 or 16 threads (`tools/membw.c`), with an
 
 ## Checks
 
-On this machine, 2026-12-26, on the build of D94: T-PLACE, T-ARGS,
+On this machine, 2026-12-26, on the build of D102: T-PLACE, T-ARGS,
 T-GGUF, T-LIST, T-DEQUANT, T-EXP, T-MATH, T-LINEAR, T-LORA, T-KFILE, T-TOKFILE, T-IO,
 T-ABS, T-MAKE, T-MACENV, T-HC, T-ISA with the model (the logits of 48 tokens the same with avx,
 avx2 and avx512), T-CHAT, T-BATCH, T-TWO, T-SPEC, T-SRV and T-AGAIN pass; with the macOS
