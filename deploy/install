@@ -77,11 +77,18 @@ WORK = 2 * (17 + 16) * STATE + 128 * 1_700_000
 CACHE = 11 * (2048 + 128)
 KEPT = 17 * STATE               # a kept conversation: its state, its checkpoints,
 KEPT_TOKEN = CACHE + 4          # and its caches and ids
-MAX_CONTEXT = 131072
+MAX_CONTEXT = 262144            # tokens a conversation can have (MAX_CTX, src/defs.inc)
+# The places of the kept conversations and the spare one hold the caches of so many tokens
+# each at the most, reckoned over all of them: a longer one takes from what others leave
+# (KEEP_FULL, src/zpark.s).  That is right for a binary from before this bound too: its
+# conversations end at 131,072 tokens or earlier.
+KEPT_FULL = 131072
 KEPT_DEFAULT = 4                # conversations kept by a build without -c, and by -c's default
 KEPT_CLEAR = 8                  # as many as the installer takes by itself
-# Guesses: the disk writes 75 MB/s when the service stops and reads 200 MB/s when it starts.
-WRITE_RATE, READ_RATE = 75_000_000, 200_000_000
+# Guesses, no disk was measured: it reads 200 MB/s when the service starts and writes 36 MB/s
+# when it stops.  (75 MB/s, the guess before, left 15 of 300 s for a full file of -c 4; what
+# is not written when the time is over is lost, and a time that is too long costs nothing.)
+WRITE_RATE, READ_RATE = 36_000_000, 200_000_000
 EXP_BYTES = 72004               # what `test-exp` prints
 SLOW = {"zfs": "large compressed records", "btrfs": "large, often compressed extents"}
 REMOTE = ("nfs", "nfs4", "cifs", "smb3", "9p", "ceph", "glusterfs", "fuse.sshfs", "fuse.rclone",
@@ -197,12 +204,19 @@ def work(tokens, kept):
     ones, and the engine's spare place, which holds the copy made for the file of -k and is
     used without -k too: when a kept conversation comes back while every place is taken
     (park_leave), and for a copy between two requests (sv_switch)."""
-    return WORK + 2 * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * tokens)
+    return WORK + 2 * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL))
 
 
 def kept_bytes(tokens, kept):
-    """The file of -k: the kept conversations and the current one, and the n-gram ids."""
-    return (kept + 1) * (KEPT + KEPT_TOKEN * tokens) + 4 * 1048576
+    """The file of -k: the kept conversations and the current one, which is copied to the
+    spare place first, and the n-gram ids."""
+    return (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL)) + 4 * 1048576
+
+
+def lengths(tokens):
+    """The conversations that work() and kept_bytes() count, in words."""
+    return f"{tokens:,} tokens each" + (f" (the kept ones {KEPT_FULL:,} on average: the engine holds no more)"
+                                        if tokens > KEPT_FULL else "")
 
 
 def identity(files, adapters=()):
@@ -266,7 +280,7 @@ def choose_memory(ram, available, w, options, levels, has_c):
                 kept += 1
             c.why_kept = ("four fit; more are taken only while an eighth of the memory stays free beyond "
                           "the need and the disk has room for their file twice")
-        c.why_kept += f": {gib(need(kept, c.tables))} for {kept} at {n:,} tokens each, {gib(available)} to be had"
+        c.why_kept += f": {gib(need(kept, c.tables))} for {kept} at {lengths(n)}, {gib(available)} to be had"
     c.kept, c.need = kept, need(kept, c.tables)
     c.full = need(kept, c.tables, MAX_CONTEXT)
     c.private = private + (w.tables if c.tables else 0)
@@ -275,9 +289,9 @@ def choose_memory(ram, available, w, options, levels, has_c):
                     f"memory, {gib(available)} to be had (--force-memory goes on all the same)")
     elif c.need > available:
         c.warnings.append(f"memory is short by {gib(c.need - available)} when {c.kept + 2} conversations have "
-                          f"grown to {n:,} tokens: the system then swaps, or reads weights from the file again")
+                          f"grown to {lengths(n)}: the system then swaps, or reads weights from the file again")
     elif c.full > available:
-        c.warnings.append(f"with every conversation at the limit of {MAX_CONTEXT:,} tokens memory would be short "
+        c.warnings.append(f"with conversations at the limit, {lengths(MAX_CONTEXT)}, memory would be short "
                           f"by {gib(c.full - available)}")
     if c.copied and c.need > available:
         held = c.need - w.experts
@@ -353,6 +367,27 @@ def build_of(path):
     except OSError:
         return "not known (the program cannot be read)"
     return found.group(1).decode() if found else "not known (the program does not name it)"
+
+
+def longest(path):
+    """The most tokens a program takes, read from its message about it (e_ctx in src/model.s);
+    None when it cannot be read or has no such message."""
+    try:
+        with open(path, "rb") as f:
+            found = re.search(rb"context is capped at (\d+) tokens", f.read())
+    except OSError:
+        return None
+    return int(found.group(1)) if found else None
+
+
+def drops(program, kept):
+    """What to know before a program with a lower limit gets the file of -k: it refuses the
+    whole file for one conversation that is too long for it.  "" when that cannot be."""
+    most = longest(program)
+    if most is None or most >= MAX_CONTEXT or not kept or not os.path.isfile(kept):
+        return ""
+    return (f"{program} takes {most:,} tokens at the most. If one conversation in {kept} is longer, it reads none of "
+            "them and replaces the file after the next chat request: copy the file before that")
 
 
 def installed_build(u, unit):
@@ -631,7 +666,7 @@ def make_plan(o):
     fact("memory need", f"{gib(c.need)}: weights {gib(w.all)}" + (f", tables {gib(w.tables)}" if c.tables else "") +
          (f", adapters {gib(w.adapters)}" if adapters else "") +
          f", conversations {gib(work(o.context, c.kept))} (two that run and {c.kept} kept, "
-         f"{o.context:,} tokens each), reserve {gib(o.reserve)}")
+         f"{lengths(o.context)}), reserve {gib(o.reserve)}")
 
     # The options, in one order.
     release = "@RELEASE@"                       # its name is a hash over all of this
@@ -716,18 +751,20 @@ def make_plan(o):
     o.limit = o.start_timeout or max(300, math.ceil(120 + to_read / READ_RATE))
     stop = max(300, math.ceil(file_full / WRITE_RATE / 60) * 60) if p.kept_path else 90
     choice("TimeoutStopSec", stop, f"up to {gb(file_full)} of conversations are written at the end, at "
-           f"{WRITE_RATE // 10**6} MB/s (a guess), at least 300 s" if p.kept_path else "nothing is written at the end")
+           f"{WRITE_RATE // 10**6} MB/s (a guess), at least 300 s. When the machine shuts down systemd gives all "
+           "services of a user together 120 s (user@.service): stop this one before" if p.kept_path else "nothing is written at the end")
     choice("TimeoutStartSec", o.limit, "as asked" if o.start_timeout else
            f"120 s and what is read before the port opens at {READ_RATE // 10**6} MB/s (a guess), at least 300 s. "
            "The installer waits so long; systemd counts a unit of this kind as started at once")
 
     # The disk and the files of kept conversations.
     if p.kept_path:
-        one, all_ = kept_bytes(o.context, 0), file_now
+        # (one alone may have its full length: with -c 1 there is room for 262,144 tokens)
+        one, all_ = KEPT + KEPT_TOKEN * o.context + 4 * 1048576, file_now
         text = (f"{gb(o.disk)} free at {os.path.dirname(p.kept_path)}"
                 + (f" with the {gb(present)} of the file there" if present else "")
                 + f"; the file is written in full beside the old one: twice {gb(all_)} with {c.kept + 1} conversations "
-                f"of {o.context:,} tokens")
+                f"of {lengths(o.context)}")
         fact("disk", text)
         if o.disk < 2 * one:
             p.refusals.append(f"not enough disk space for -k: {text}, and not even one ({gb(one)} twice) fits "
@@ -746,6 +783,8 @@ def make_plan(o):
             p.hints.append(f"{p.kept_path} ({gb(present)}) " + (
                 "will be read at the next start: its header is of these files" if fits(p.kept_path) else
                 "will not be read: its header is of other files or another build. The next writing replaces it"))
+            if fits(p.kept_path) and drops(o.binary, p.kept_path):
+                p.warnings.append(drops(o.binary, p.kept_path))
         elif old.kept and old.kept != p.kept_path and fits(old.kept):
             p.hints.append(f"the running service keeps its conversations in {old.kept}, written with the same files: "
                            "--kept-file with that path goes on with them")
@@ -1188,6 +1227,8 @@ def rollback(o):
     if s.port and not (u.running and served(u.words).port == s.port) and port_free(s.port):
         raise Stop(REFUSED, f"port {s.port} is taken")
     print("\n".join(difference(old, new, UNIT)))
+    if words and drops(words[0], s.kept):
+        print(f"warning: {drops(words[0], s.kept)}")
     new_mode = mode_of(previous(o))
     if u.running and not o.restart:
         mode = mode_of(o.unit_path)
@@ -1282,8 +1323,13 @@ def arguments(argv):
     g.add_argument("--tables", choices=("auto", "copy", "file"), default="auto", help="-P: the lookup tables in memory")
     g.add_argument("--conversations", type=within(1, 16), metavar="N",
                    help="-c: conversations kept beside those that run")
+    # Not the 210,000 of a client that is told a window of 250,000 and shortens a conversation
+    # at 84% of it: a machine with just enough memory would lose -P or kept conversations with
+    # the next `apply`, and one with 7.6 to 12.3 GB of free disk would be refused, for clients
+    # it may not have.  What such conversations would need is in the warning about the limit.
     g.add_argument("--context", type=within(1024, MAX_CONTEXT), default=110000, metavar="N",
-                   help="tokens of a conversation the memory is reckoned with (110000)")
+                   help="tokens of a conversation the memory is reckoned with (110000; 210000 suits a client "
+                        "with a window of 250,000 tokens)")
     g.add_argument("--reserve", type=float, default=4, metavar="GIB", help="memory left to other programs (4)")
     g.add_argument("--experts-in-file", action="store_true", help="Q4ASM_MEM=file: the experts stay in the mapped file")
     g.add_argument("--threads", type=within(1, 48), metavar="N", help="-t")

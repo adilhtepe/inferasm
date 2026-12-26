@@ -185,7 +185,7 @@ d_logits:   .asciz "logits"
 
 e_missing:  .asciz ": q4asm: the model has no such tensor, the engine needs it\n"
 e_shape:    .asciz "q4asm: token_embd / output do not have the shape this engine is built for\n"
-e_ctx:      .asciz "q4asm: the context is capped at 131072 tokens\n"
+e_ctx:      .asciz "q4asm: the context is capped at 262144 tokens\n"
 e_ktype:    .asciz "q4asm: a tensor of a type that is not supported\n"
 e_tok:      .asciz "q4asm: token id is outside the vocabulary\n"
 e_route:    .asciz "q4asm: the expert file is too short or names an expert above 255\n"
@@ -458,7 +458,7 @@ o_logits:   .quad O_logits
 .globl fwd_batch2, model_swap
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end
 .globl n_vocab, n_past, ws_base, model_reset, state_save, state_restore, state_size, state_hash
-.globl ctx_save, ctx_load, ctx_size
+.globl ctx_save, ctx_load, ctx_size, st_a, st_b, st_p
 
 # Open the dump file.  rdi = path.  Clobbers rax, rcx, rdx, rsi, rdi, r11.
 dump_open:

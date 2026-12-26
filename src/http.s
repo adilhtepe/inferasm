@@ -364,7 +364,7 @@ serve:
     test rax, rax
     jnz 30f                         # a connection, or a signal
     mov qword ptr [rip+keep_idle], 1
-    call keep_write
+    call park_write                 # (zpark.s) keep_write, after room was made for its copy
     mov qword ptr [rip+keep_idle], 0
     cmp qword ptr [rip+keep_ok], 0
     je 30f                          # it gave way to a connection: again after the next request
@@ -513,7 +513,7 @@ f1_main:
     mov [rcx+rax*8], rdx
     inc rax
     mov [rip+bf_n], rax
-    call gen_park
+    call park_quit                  # (zpark.s) gen_park, and memory of long caches given back
     jmp 1b
 8:  mov qword ptr [rip+fb_state+8], 0
     call fb_switch

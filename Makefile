@@ -112,7 +112,8 @@ build/a64/run: q4asm-a64
 # T-KFILE and T-TOKFILE, where the port must also write what the x86 engine writes; T-POOL,
 # the thread pool against itself; T-LORA; and T-IO.  On an x86-64 machine the x86 engine is built
 # and run beside the port; on an AArch64 machine it cannot be, and the checksums below
-# stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE and T-TOKFILE (of 2026-12-24).
+# stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE and T-TOKFILE (of 2026-12-24;
+# T-MATH's of 2026-12-26, with the angles of the positions up to MAX_CTX: it changes with it).
 # T-LORA has no checksum: on an AArch64 machine it compares with NumPy only, and with the
 # x86 engine's bits only where that engine runs.  No model needed.
 # The checksums are of what the x86 engine writes: when src/math.s, src/math2.s, src/vec.s,
@@ -129,7 +130,7 @@ build/a64/run: q4asm-a64
 # runs the first three commands and asks for the checksums that stand here.
 A64_X86 := $(if $(A64NATIVE),,./q4asm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
-A64_MATH_BITS := d2e8ddd7e0e6f2611594658b5dece21c7761ff718d815de47183f103de0d327d
+A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
 A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
@@ -290,6 +291,13 @@ check-isa-file: $(Q)
 .PHONY: check-hc
 check-hc: $(Q)
 	python3 tests/hc_check.py build $(Q)
+# T-QSA: the block-sparse selection of the full-attention blocks and the angles of the
+# positions, up to the last position of the context, against NumPy, in a program of its own
+# that calls the engine's full_attn on one written block; about ten seconds, below 1 GB; no
+# model needed.
+.PHONY: check-qsa
+check-qsa: q4asm
+	python3 tests/qsa_check.py build
 # T-KEEP: which kept conversation gives way (src/zpark.s, option -c), and the file of -k
 # written, read and damaged, in a program of its own with stand-ins for the model; no model
 # needed.  It writes some hundred MB below the directory for temporary files (TMPDIR).
@@ -321,10 +329,12 @@ check-tokfile: $(Q)
 .PHONY: check-q8convert
 check-q8convert: $(Q)
 	python3 tests/q8convert_check.py $(Q)
-# T-CTX: a conversation beyond 98,304 tokens, the limit before D82.  About 25 minutes, so
-# not part of `make check`.  Starts its own server.
+# T-CTX: a conversation of about 250,000 tokens, near the limit of 262,144 (D100).  About an
+# hour, so not part of `make check`.  Starts its own server, with the options of CTX_OPTS:
+# `make check-ctx CTX_OPTS="-M <draft block> -F data/draft-ids.txt -P"`.  CTX_CHARS=30000
+# takes so many characters of the text and not all 829,947: a few minutes, to try the script.
 check-ctx: $(Q) need-model
-	python3 tests/ctx_check.py $(PORT) $(Q) $(GGUF)
+	CTX_CHARS=$(CTX_CHARS) python3 tests/ctx_check.py $(PORT) $(Q) $(GGUF) $(CTX_OPTS)
 # T-PLACE: the code of the files that are not src/main.s and not z*.s (but the zk_*.s,
 # which hold kernels) lies where tests/place.txt records it: every code symbol, where the
 # code of each file begins and how long it is, and for the files with the kernels and the
@@ -366,7 +376,7 @@ check-macho: q4asm-macos
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
 # T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
-# about src/model.s, T-VERSION starts q4asm-macemu itself, T-HC, T-KEEP and T-STUB link
+# about src/model.s, T-VERSION starts q4asm-macemu itself, T-HC, T-QSA, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
 # q4asm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
@@ -398,7 +408,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

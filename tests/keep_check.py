@@ -18,12 +18,18 @@ No model needed. It asks:
   is left out alone, with a line on stderr;
 - the n-gram tokens behind the conversations: written, read, their index made again; damaged
   ones are ignored and leave the conversations;
+- the bound on the memory of all places together: random orders with a small one, in which
+  conversations give way for lack of memory, the one that comes back never, and the memory
+  the program really had in use stays below it; a file that holds more than the bound; the
+  caches of the second fiber given back;
 - that the end of the server leaves a current file alone, that -q changes the id of the
   weights, and that state_save and state_restore copy every byte.
 
 usage: keep_check.py <directory of the objects>
 """
+import os
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -32,9 +38,12 @@ from pathlib import Path
 
 import numpy as np
 
-N_CK, STATE, N_PARK, PARK_MIN, KEEP_SHORT, MAX_CTX = 16, 4096, 16, 256, 4096, 131072
+N_CK, STATE, N_PARK, PARK_MIN, KEEP_SHORT = 16, 4096, 16, 256, 4096
+MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", Path("src/defs.inc").read_text(), re.M).group(1))
+A_TOKEN = 11 * (2 * 1024 + 512 // 4)    # bytes of the caches a token
 VOCAB, GRAMS = 320000, 1 << 20          # the vocabulary of the driver; the n-gram tokens kept (CORP_BITS)
 NONE = 2 ** 64 - 1
+NOT_KEPT = b"q4asm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
 STAND_INS = ("state_save", "state_restore", "ctx_save", "ctx_load", "model_reset")
 failures = cases = 0
 
@@ -109,13 +118,26 @@ class Places:
     def __init__(self, places):
         self.places, self.kept, self.current = places, [], None      # kept: the oldest first
         self.back, self.resumed = 0, 0
+        self.most, self.gone = None, 0          # the bound in tokens, and how many gave way for it
 
-    def keep(self):
+    def room(self, n, stays=0):
+        if self.most is None:
+            return True
+        if n + stays > self.most:
+            return False
+        while sum(k.n for k in self.kept) + stays + n > self.most:
+            long = [k for k in self.kept if k.n >= KEEP_SHORT]
+            self.kept.remove((long or self.kept)[0])
+            self.gone += 1
+        return True
+
+    def keep(self, stays=0):
         c = self.current
         if len(self.kept) == self.places:
             short = [k for k in self.kept if k.n < KEEP_SHORT]
             self.kept.remove((short or self.kept)[0])
-        self.kept.append(c)
+        if self.room(c.n, stays):
+            self.kept.append(c)
 
     def shared(self, prompt):
         return common(self.current.ids, prompt) if self.current else 0
@@ -133,7 +155,7 @@ class Places:
         if best:
             self.kept.remove(best)
         if self.current and self.current.n - here >= PARK_MIN:
-            self.keep()
+            self.keep(best.n if best else 0)
         self.back, self.resumed = int(best is not None), best.n if best else 0
         if best:
             self.current = best
@@ -289,6 +311,128 @@ def orders_at_random(binary, rng, count, steps):
         if failures > before:
             break                               # what follows is wrong as well
     return back
+
+
+def measured(binary, options, orders, tmp):
+    """-> status, what the driver wrote, the most memory it had in use, less that of its input.
+    It says itself how much (order 15): what wait4 tells has the memory of this Python in it."""
+    done = run(binary, options, [*orders, struct.pack("<Q", 15)])
+    at = done.stderr.rfind(b"Name:\t")
+    if done.returncode or at < 0:
+        return done.returncode or "no memory", done.stderr, 0
+    used = int(re.search(rb"VmHWM:\s+(\d+) kB", done.stderr[at:]).group(1)) * 1024
+    return 0, done.stderr[:at], used - sum(map(len, orders))
+
+
+# What may be in use beside the caches: the logits and checkpoints of the places.
+BESIDE = 10 << 20
+
+
+def bound(binary, rng, tmp):
+    """All places together hold the caches of so many tokens at the most (park_room)."""
+    most, gave, lost = 14000, 0, 0
+    _, _, bare = measured(binary, [], [struct.pack("<2Q", 13, most), Conversation([1] * 300, rng).order()], tmp)
+    for count in (None, 1, 2):
+        places, orders, models, all_ = Places(count or 4), [struct.pack("<2Q", 13, most)], [], []
+        places.most = most
+        for step in range(150):
+            kind = rng.random()
+            if kind < 0.1:
+                places.park()
+                orders.append(struct.pack("<Q", 3))
+            elif kind < 0.2:                    # -K: the copy of the current one needs room too
+                orders.append(rng.choice([struct.pack("<Q", 4), struct.pack("<2Q", 7, 1)]))     # or the end
+                if places.current and places.current.n >= PARK_MIN:
+                    places.room(places.current.n)
+            else:
+                if kind < 0.5 or not all_:
+                    n = rng.choice([300, 2000, rng.randrange(4097, 9000), rng.randrange(4097, 9000)])
+                    prompt = np.array([200000 + step] + [rng.randrange(1000) for _ in range(n - 1)], "<u4")
+                else:
+                    old = rng.choice(all_[-2 * places.places - 2:])
+                    stay = old.n if kind < 0.85 else rng.randrange(1, old.n + 1)
+                    prompt = np.concatenate([old.ids[:stay], np.full(rng.randrange(1, 300), 300000 + step, "<u4")])[:9000]
+                lengths = [common(k.ids, prompt) for k in places.kept]
+                if lengths and lengths.count(max(lengths)) > 1 and max(lengths) > 0:
+                    continue
+                orders.append(switch_order(places, prompt))
+                had = places.current, len(places.kept)
+                places.switch(prompt)
+                lost += places.back and had[0] is not None and had[0] not in places.kept and had[0].n >= PARK_MIN
+                places.current = Conversation(prompt, rng)
+                all_.append(places.current)
+                orders.append(places.current.order())
+            orders.append(struct.pack("<Q", 6))
+            models.append((list(places.kept), places.current))
+        name = f"{count or 'no -c: 4'} places with memory for {most} tokens"
+        path = tmp / "bound"
+        status, wrote, used = measured(binary, ["-k", path] + ([] if count is None else ["-c", count]), orders, tmp)
+        case(name, status == 0, f"status {status}")
+        reader = Reader(wrote)
+        for i, (kept, current) in enumerate(models if not status else ()):
+            model, before = Places(count or 4), failures
+            model.kept, model.current = kept, current
+            while wrote.startswith(NOT_KEPT, reader.at):
+                reader.at += len(NOT_KEPT)
+            compare(f"{name}, record {i}", reader.dump(), model)
+            if failures > before:
+                break
+        case(name, used < bare + most * A_TOKEN + BESIDE, f"{used >> 20} MiB in use, {bare >> 20} without conversations, "
+             f"the bound is {most * A_TOKEN >> 20} more")
+        gave += places.gone
+    case("conversations gave way for lack of memory", gave > 20, gave)
+    case("and some were not kept because the one coming back stays", lost > 0, lost)
+    # Two orders that the random ones may miss (requests as in named, all of other texts).
+    for what, count, requests, expected in (
+            ("the one coming back is the oldest, a newer one gives way", None, [6000, 5000, 5500, "=0"], [5500]),
+            ("the place of one that was not kept is filled by the next", 1, [8000, 8500, "=0", 300], [8000])):
+        orders, seen = [struct.pack("<2Q", 13, most)], []
+        for r in requests:
+            new = not isinstance(r, str)
+            c = Conversation([400000 + len(seen)] * r, rng) if new else seen[int(r[1:])]
+            orders.append(struct.pack("<3Q", 2, c.n, 0) + pad(c.ids))
+            if new:
+                seen.append(c)
+                orders.append(c.order())
+        status, wrote, used = measured(binary, ["-c", count or 4], orders + [struct.pack("<Q", 6)], tmp)
+        while wrote.startswith(NOT_KEPT):
+            wrote = wrote[len(NOT_KEPT):]
+        got = [k[0] for k in Reader(wrote).dump()["kept"]] if status == 0 else status
+        case(what, got == expected and used < bare + most * A_TOKEN + BESIDE, f"kept are {got}, expected {expected}; {used >> 20} MiB in use")
+    # A file that holds more than the bound: the oldest ones give way while it is read.
+    many = [Conversation([500 + i] * (1000 + i), rng) for i in range(5)]
+    path.write_bytes(head(5) + b"".join(c.stored() for c in many))
+    for count, limit, left in ((None, 2500, many[3:]), (2, 1500, many[4:]), (2, 2500, many[3:]), (None, 9000, many[1:])):
+        status, wrote, used = measured(binary, ["-k", path, "-c", count or 4], [struct.pack("<2Q", 13, limit), struct.pack("<2Q", 5, 6)], tmp)
+        got = [k[0] for k in Reader(wrote).dump()["kept"]] if status == 0 else status
+        case(f"a file with more than the bound, {limit} tokens, -c {count or 4}", got == [c.n for c in left]
+             and used < bare + limit * A_TOKEN + BESIDE, f"{got}, {used >> 20} MiB in use")
+    path.unlink()
+    # The bound as it is built in, with (-c and one more) times 131,072 tokens (written out here:
+    # the memory a server is planned with).  The stand-ins touch two words of the caches.
+    for count, requests in ((None, [250000] * 5), (None, [140000] * 6), (None, [131072] * 6), (2, [250000, 140000, 5000]),
+                            (1, [250000, 200000, "=0"]), (1, [131072, 131071, "=0"]), (16, [262143] * 10)):
+        model, orders, seen = Places(count or 4), [], []
+        model.most = ((count or 4) + 1) * 131072
+        for r in requests:
+            c = Conversation([500000 + len(seen)] * r, rng) if not isinstance(r, str) else seen[int(r[1:])]
+            orders.append(switch_order(model, c.ids))
+            model.switch(c.ids)
+            if not isinstance(r, str):
+                seen.append(c)
+                orders.append(c.order())
+                model.current = c
+        done = run(binary, ["-c", count or 4], orders + [struct.pack("<Q", 6)])
+        wrote = done.stderr
+        while wrote.startswith(NOT_KEPT):
+            wrote = wrote[len(NOT_KEPT):]
+        got = [k[0] for k in Reader(wrote).dump()["kept"]] if done.returncode == 0 else done.returncode
+        case(f"the bound as built, -c {count or 4}, {requests}", got == [k.n for k in model.kept], f"kept are {got}, "
+             f"expected {[k.n for k in model.kept]}")
+    # The caches of the second fiber: what lies behind KEEP_FULL positions is given back.
+    done = run(binary, [], [struct.pack("<Q", 14)])
+    got = struct.unpack("<99Q", done.stderr) if len(done.stderr) == 792 else done
+    case("the caches of the second fiber", got == (1, 0, 0) * 33, got)
 
 
 def head(count, gguf=0):
@@ -587,8 +731,9 @@ def files(binary, rng, tmp):
 
 
 def connected(objects):
-    """The two routines whose callers the driver does not run: serve and hp_check need a model."""
-    for name, routine in (("http.o", "keep_stop"), ("zhparam.o", "lossy_id")):
+    """The routines whose callers the driver does not run: serve and hp_check need a model."""
+    for name, routine in (("http.o", "keep_stop"), ("http.o", "park_write"), ("http.o", "park_quit"), ("zserve.o", "park_room"),
+                          ("zhparam.o", "lossy_id")):
         out = subprocess.run(["objdump", "-r", str(objects / name)], capture_output=True, text=True, check=True).stdout
         case(f"{name} calls {routine}", any(routine in line for line in out.splitlines()), "no such call")
 
@@ -605,6 +750,7 @@ def main():
         back = sum(orders_at_random(binary, rng, count, steps)
                    for count, steps in ((None, 300), (1, 150), (2, 150), (16, 400)))
         case("conversations came back at random", back > 100, f"{back} times")
+        bound(binary, rng, tmp)
         files(binary, rng, tmp)
         damaged_tables(binary, rng, tmp)
         ngrams(binary, rng, tmp)
@@ -617,7 +763,7 @@ def main():
     if failures:
         sys.exit(f"T-KEEP: {failures} of {cases} comparisons failed")
     print(f"T-KEEP: {cases} comparisons: which conversation gives way with 1, 2, 4 and 16 places ({back} came back in "
-          "the random orders), the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state")
+          "the random orders), the bound on their memory, the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state")
 
 
 if __name__ == "__main__":

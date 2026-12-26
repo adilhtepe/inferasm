@@ -46,12 +46,13 @@ import sys
 import tempfile
 
 LEFT_OUT = {
-    "check-ctx": "a conversation beyond the old context limit, about 25 minutes",
+    "check-ctx": "a conversation of about 250,000 tokens, near the context limit, about an hour",
     "check-a64": "needs the cross tools and an emulator on an x86-64 machine",
 }
 NOT_MACEMU = {
     "check-hc": "links the objects of the Linux build with a driver of its own",
     "check-keep": "links the objects of the Linux build with a driver of its own",
+    "check-qsa": "links the objects of the Linux build with a driver of its own",
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts q4asm-macemu itself, beside the Linux build",
     "check-install": "the installer is for Linux with systemd",

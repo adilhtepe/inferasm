@@ -283,6 +283,6 @@ machine with 8 GB has to give.
 | AVX2 or AVX-VNNI | The methods of D68 to D76 in 256-bit kernels: weights loaded once for two and four activations, the float part of a step moved behind the next. Measured there, not assumed |
 | AVX-512 with VNNI | Done since [D101](decisions.md#d101) for the integer kernels (`src/zk_zen4.s`); the float kernel and the vector functions stay with AVX |
 | More than two memory nodes | The matrices are split in two parts; nodes after the first share the second |
-| Little memory | Fewer checkpoints (`N_CK` in `src/gen.s`), a fixed number. `-c 1` keeps one conversation instead of four; `deploy/install` chooses it by the memory it finds |
+| Little memory | Fewer checkpoints (`N_CK` in `src/gen.s`), a fixed number. `-c 1` keeps one conversation instead of four, and all kept ones have memory for 131,072 tokens a place on average ([D100](decisions.md#d100)); `deploy/install` chooses it by the memory it finds |
 | Faster memory, or more channels | Nothing; this is where the engine gains most |
 | Another model | The forward pass in `src/model.s` follows one architecture ([SPEC.md](../SPEC.md)), with its sizes as constants of the source; a file whose metadata states other numbers is refused when it is loaded (`src/zhparam.s`, [D90](decisions.md#d90)). The kernels, the thread pool, the tokenizer and the server are general |

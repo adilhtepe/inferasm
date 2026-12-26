@@ -53,10 +53,10 @@ The memory gives 69 to 71 GB/s to 8, 12 or 16 threads (`tools/membw.c`), with an
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
-`fa1a40610389d736`): everything in `make check-nomodel` but T-MACHO passes, T-MACEMU as a whole
+`86526bc119f0eb8c`): everything in `make check-nomodel` but T-MACHO passes, T-MACEMU as a whole
 included, and with the model T-ISA (the logits of 48 tokens the same with avx, avx2 and avx512),
-T-CHAT, T-BATCH, T-TWO, T-SPEC, T-SRV and T-AGAIN. T-SRV needs the machine for itself: beside
-two other checks with the model (load 57) `/health` took 8 s where 5 are allowed, and the file of
-kept conversations was not there after 120 s, probably because the disk writes 3 GB at
-anything from 130 MB/s to 1.3 GB/s; alone it passed. Not run: the checks against llama.cpp
+T-CHAT, T-BATCH, T-TWO, T-SPEC, T-SRV and T-AGAIN. The checks with the model run
+one at a time here. With two to four engines at once the memory did not suffice (27 GB in the
+swap): `/health` took 8 to 20 s where T-SRV allows 5, and the idle server was still waiting for its
+own pages when the file of kept conversations should have been there. Not run: the checks against llama.cpp
 (T-TOK, T-FWD), which is not installed here, and T-MACHO (`llvm-objdump` is missing).

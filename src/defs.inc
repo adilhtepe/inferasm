@@ -26,7 +26,7 @@
 .equ T_DATA, 56         # pointer to the tensor data
 .equ T_SHIFT, 6
 .equ MAX_TENSORS, 4096
-.equ MAX_CTX, 131072     # tokens of context
+.equ MAX_CTX, 262144     # tokens of context
 .equ TMAX, 128           # tokens per batch
 .equ N_PARK, 16          # the most kept conversations -c allows (zpark.s)
 .equ RQ_N, 11            # request buffers of the server: PQ_N + 3 of http.s

@@ -3824,6 +3824,61 @@ are compared again before every link now. And by reading, that the macOS layer c
 socket it could not shut down, where only the listening one is meant; a connection would
 have been closed a second time, by then perhaps another client's.
 
+<a id="d100"></a>**D100 - The context holds 262,144 tokens, and the kept conversations have a bound
+(2026-12-26).** A window of 250,000 tokens was asked for, as a first stage. The model's
+files declare 1,048,576 tokens without a scaling of the rotation, so 131,072 was only the
+engine's own limit ([D82](#d82)). `MAX_CTX` is 262,144; no function moves and `.bss` grows by
+512 KB. Clients are told 250,000, which leaves room for an answer.
+
+The forward pass was read again for the new positions. They need 18 bits, not the 17 of D82,
+and all counters are wider; the scores of the pools take 67.4 MB instead of 33.5. T-QSA is
+new: it runs the engine's own pooling, scores and choice of cells at positions up to 262,143
+against NumPy, without the model, where nothing had compared them beyond 650 pools. The
+rotation multiplies its angle in 32-bit floats as llama.cpp does, so its rounding error grows
+with the position, to 0.01 rad at the most.
+
+**Memory was the obstacle.** A token takes 23.9 KB of caches, a full conversation 6.3 GB. The
+place of a kept conversation never gave memory back, and a conversation that comes back
+changes places, so one long conversation filled one place after another: with `-c 4`, 37 GB
+for five places at the new limit. All places together now use the memory of `(c + 1) *
+131,072` tokens at the most, what they could use before (`park_room` in
+[`src/zpark.s`](../src/zpark.s)). First goes what longer conversations left behind, then the
+oldest kept conversation of 4,096 tokens or more, then short ones. Conversations up to
+131,072 tokens are kept as before. The caches of the second request give back what lies
+behind 131,072 tokens when it ends. With `-c 1` or `-c 2` two very long conversations cannot
+change places; the one that leaves is then not kept, and a line on stderr says so.
+
+**What it does not solve.** Two requests that both run near the limit hold 12.5 GB beside the
+kept ones, and by the sum `deploy/install` makes (with its reserve of 4 GiB) that is more than
+the development server has. One does fit. Reading 250,000 tokens
+takes most of an hour the first time (49 minutes, below). A long prompt gives way to short ones for about 220 s in all ([D92](#d92)), then they
+wait.
+
+**Going back.** The form of the file of `-k` is unchanged. A build from before refuses the
+whole file when one conversation in it is longer than 131,072 tokens (not only that one, as
+D82 says), and writes a new one after the next request. Copy the file first; `deploy/install`
+says so when it is given such a build or goes back to one.
+
+The units allow 600 s to stop. The file has 21.3 GB at the most, and the development server
+wrote 4.1 GB in 65 s on 2026-12-26, 63 MB/s. At a shutdown of the machine systemd gives all
+services of a user together 120 s, whatever the unit says.
+
+**Verified** without the model: T-QSA (20 faults put into the engine, each found), T-KEEP with
+random orders against a model of the bound and the memory in use (14 broken variants, each
+found; the first form of the test passed three of them, because it counted the memory of the
+Python that started it), T-STUB, T-INSTALL, T-MATH at the new angles.
+
+**With the model** (2026-12-27, the development server with other work on it, load about 20; the
+served model, draft block and list, `-s hermes -P`): T-CTX passes with a prompt of 252,147
+tokens. It was read in 2,934 s, 85.9 tokens/s, and the answer names all four code words, in
+the first lines and at about the positions 113,000, 156,000 and 245,800, at 39.5 tokens/s with
+drafts. After a restart 251,904 tokens came from the file (7.2 GB), the answer began 4 s after
+the request, and without drafts it was the same, at 18.6 tokens/s; it was the same again when the conversation came back after another one. The process
+had 83.5 GiB in use at the most, lookup tables included, and at least 23 GiB of the machine
+were available. Every check of `make check` that loads the model passes with this build.
+**Not verified:** two requests near the limit at once; how well the model answers questions
+that need more than finding a word in so long a text.
+
 <a id="d101"></a>**D101 - Kernels for AVX-512 with VNNI (2026-12-26, on request: optimize for the server's processor, a Ryzen 9 7950X).** Zen 4 has `vpdpbusd` in the EVEX form only.
 The program looked for AVX-VNNI and gave this processor the AVX2 kernels. `src/zenv.s`
 now knows a fourth level, `avx512` (F, DQ, BW, VL, VNNI and a system that keeps the zmm
@@ -3911,7 +3966,7 @@ for byte. With 80 and 130 million cycles a token in place of 105, the first set 
 Reviewed before the commit by agents that had not made the merge: every way of an activation to a
 kernel, and both parents against the result. They found nothing in the code.
 
-**Merged a second time on 2026-12-27,** when `main` had gone on to [D99](#d99). This is the state that
+**Merged a second time on 2026-12-27,** when `main` had gone on to [D100](#d100). This is the state that
 went into `main`; D101 to D103 had been D92 to D94 on the branch. Git found conflicts in documents
 only, but two checks needed the other side: T-STUB did not link, because its stand-in for the
 model lacked `env_isa` and `zk_tr8`, which `hc_order` asks for; T-ARGS read the new line `build` as

@@ -16,12 +16,15 @@ end by asking /health again: a server that died or hung fails them.
 import http.client
 import json
 import os
+import re
 import socket
 import sys
 
 PORT = int(sys.argv[1])
 HOSTILE = "--hostile" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
+with open(os.path.join(HERE, "..", "src", "defs.inc")) as f:
+    MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", f.read(), re.M).group(1))
 failed = []
 
 
@@ -687,8 +690,8 @@ if HOSTILE:
         if not up:
             break
 
-    # A message longer than the context (131,072 tokens): the answer must be an error, not a crash.
-    big = json.dumps({"messages": [{"role": "user", "content": "word " * 140000}], "max_tokens": 1}).encode()
+    # A message longer than the context, a token a word: the answer must be an error, not a crash.
+    big = json.dumps({"messages": [{"role": "user", "content": "word " * (MAX_CTX + 10000)}], "max_tokens": 1}).encode()
     st = status_of(raw(body(big), timeout=600))
     up = alive()
     case("hostile: prompt longer than the context", st in (400, 413) and up, "status %d" % st)

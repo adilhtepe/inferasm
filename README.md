@@ -4,7 +4,7 @@
 written entirely in x86-64 assembly.**
 
 q4asm runs Qwen4-35B-A3B (a 35-billion-parameter mixture-of-experts model, GGUF
-architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 32,400 lines of GNU
+architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 32,600 lines of GNU
 assembler (the port to AArch64 begun under `a64/` is 6,800 more), links to nothing, and
 builds into a static binary of 390 KB. On that server it
 generated text 1.4 to 2 times as fast as llama.cpp with the same model file when the two
@@ -294,9 +294,9 @@ the server every check of `make check` has passed with the build of 2026-12-26, 
 what is there for requests that wait and for kept conversations
 ([D92](docs/decisions.md#d92), [D93](docs/decisions.md#d93)). The service runs it since that
 day; it is as fast as the build before, and its answers are the same. The build with what
-came after it ([D96](docs/decisions.md#d96) to [D99](docs/decisions.md#d99)) has passed the
-same checks there on 2026-12-26 and is not installed yet. By design it serves one model, two
-requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 131,072 tokens. Details: [docs/usage.md](docs/usage.md#limits).
+came after it ([D96](docs/decisions.md#d96) to [D100](docs/decisions.md#d100)) has passed the
+same checks there on 2026-12-27 and is not installed yet. By design it serves one model, two
+requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; a prompt of 252,147 was read on the server in 49 minutes, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built
 
