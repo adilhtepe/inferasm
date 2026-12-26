@@ -243,7 +243,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 | [docs/testing.md](docs/testing.md) | How correctness is established against llama.cpp |
 | [docs/usage.md](docs/usage.md) | Commands, options, routes, limits |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D99) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D100) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones A1 to A8 and what is checked |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
@@ -294,7 +294,7 @@ what is there for requests that wait and for kept conversations
 day; it is as fast as the build before, and its answers are the same. The build with what
 came after it ([D96](docs/decisions.md#d96) to [D99](docs/decisions.md#d99)) has passed the
 same checks there on 2026-12-26 and is not installed yet. By design it serves one model, two
-requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 131,072 tokens. Details: [docs/usage.md](docs/usage.md#limits).
+requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; with the model it was tried to 111,252 ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built
 

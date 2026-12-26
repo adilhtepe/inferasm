@@ -451,10 +451,29 @@ def choices(m):
         equ["KEEP_VER"], ctx, equ["N_CK"], state, 11 * (2 * ctx * 1024 + ctx // 4 * 512), 0x1122334455667788))
     expect("header of the file of kept conversations", head == want, head.hex())
     expect("state sets and checkpoints", m.KEPT == state * 17 and equ["N_CK"] == 16 and sets == "17", sets)
-    # Sizes on record: 111,252 tokens gave a file of 3.8 GB (D82), five full ones 21.3 GB.
+    source = {}
+    for name in ("defs.inc", "zpark.s"):
+        with open(os.path.join(HERE, "..", "src", name)) as f:
+            source.update({k: int(v) for k, v in re.findall(r"^\.equ (MAX_CTX|KEEP_FULL), (\d+)", f.read(), re.M)})
+    expect("the limit of a conversation and that of all kept ones", source == {"MAX_CTX": m.MAX_CONTEXT, "KEEP_FULL": m.KEPT_FULL}, source)
+    # A size on record: 111,252 tokens gave a file of 3.8 GB (D82).  A conversation of 131,072
+    # has 17 * 66,371,600 + 131,072 * 23,940 = 4,266,180,880 bytes, and five places hold no
+    # more than five of these, 21.3 GB, when conversations are longer.
     expect("size of the file", round(m.kept_bytes(111252, 0) / 1e9, 1) == 3.8 and
            m.kept_bytes(131072, 4) == 5 * 4266180880 + 4 * MIB, m.kept_bytes(111252, 0))
+    expect("size of the file, one token below the bound", m.kept_bytes(131071, 4) == 5 * (4266180880 - 23940) + 4 * MIB)
+    for tokens in (131073, 210000, 262144):
+        expect(f"size of the file with conversations of {tokens:,} tokens", m.kept_bytes(tokens, 4) == 5 * 4266180880 + 4 * MIB,
+               m.kept_bytes(tokens, 4))
     expect("work memory at 110,000 tokens", m.work(110000, 4) == 28672631600, m.work(110000, 4))
+    # 66 state sets and 128 workspaces, 4,598,125,600; two running conversations of 262,144
+    # tokens with 23,936 bytes each, 12,549,357,568; five places as above, 21,330,904,400.
+    expect("work memory at the limit", m.work(262144, 4) == 38478387568, m.work(262144, 4))
+    # The units of the repository keep four: time for their file at the speed the installer reckons with.
+    for unit in ("q4asm.service", "dl360p/q4asm.service"):
+        with open(os.path.join(HERE, "..", "deploy", unit)) as f:
+            seconds = int(re.search(r"^TimeoutStopSec=(\d+)$", f.read(), re.M).group(1))
+        expect(f"deploy/{unit}: the time for a stop", seconds == 600 and 21335098704 / m.WRITE_RATE <= 600, seconds)
 
     def h(h, size, mtime):
         return ctypes.c_uint64(ctypes.c_uint64(h * 1000003).value + size).value ^ mtime
@@ -495,12 +514,26 @@ def choices(m):
         ("no -P as asked", 128, 120, Avx, options(tables="file", conversations=16), True, (True, False, 16, False)),
         ("the spare place counts without -k too", 128, 64, Avx, options(no_keep=True), True, (True, False, 4, False)),
         ("shorter conversations", 64, 51, Vnni, options(context=30000), True, (False, False, 5, False)),
+        # At 262,144 tokens conversations take 35.84 GiB with four kept, 73.21 with the rest and
+        # the tables, and 3.973 for each more: a kept one counts as 131,072 (else 6.896).
+        ("at the limit -P fits to the last GiB", 128, 73.3, Avx, options(context=262144), True, (True, True, 4, False)),
+        ("at the limit, and not with less", 128, 73.1, Avx, options(context=262144), True, (True, False, 4, False)),
+        ("at the limit eight with 16 GiB free", 128, 105.2, Avx, options(context=262144), True, (True, True, 8, False)),
+        ("at the limit seven with less", 128, 105, Avx, options(context=262144), True, (True, True, 7, False)),
+        ("at the limit without -c", 128, 120, Avx, options(context=262144), False, (True, True, 4, False)),
+        ("at the limit a small machine keeps fewer", 64, 54.5, Vnni, options(context=262144), True, (False, False, 2, False)),
     ]
     for what, ram, available, machine, o, has_c, wanted in table:
         c = m.choose_memory(ram * GIB, int(available * GIB), w, o, machine, has_c)
         got = (c.copied, c.tables, c.kept, bool(c.refuse))
         expect(f"memory: {what}: copied, -P, kept, refused", got == wanted, f"{got}, expected {wanted}; {c.why_tables}; {c.why_kept}")
         expect(f"memory: {what}: a warning when it is short", (c.need > available * GIB) <= bool(c.warnings or c.refuse))
+    # Reckoned with 110,000 tokens four kept ones and the tables need 64.08 GiB, at the limit 73.21.
+    for available, warned in ((73.1, True), (73.3, False)):
+        c = m.choose_memory(128 * GIB, int(available * GIB), w, options(conversations=4), Avx, True)
+        text = "at the limit, 262,144 tokens each (the kept ones 131,072 on average: the engine holds no more), memory would be short by 0.1 GiB"
+        expect(f"memory: the warning about the limit with {available} GiB", any(text in line for line in c.warnings) == warned
+               and len(c.warnings) == warned, c.warnings)
 
     mounts = MOUNTS.replace("@W@", "/x")
     for path, kind in (("/x/models/m", "zfs"), ("/x/models/a b/m", "xfs"), ("/x/modelsother", "ext4")):
@@ -520,7 +553,9 @@ def plans():
         ident = f"{os.path.getsize(w.model) ^ 1_700_000_000:016x}"
         expect("plan: the command line", words[1:] == ["-c", "8", "-k", f"{w.state}/kept-{ident}.bin", "-K", "600", "-F",
                os.path.dirname(words[0]) + "/draft-ids.txt", "-P", "serve", str(w.port), w.model], words)
-        expect("plan: the times", "TimeoutStopSec=540\n" in w.out and "TimeoutStartSec=491\n" in w.out, w.out)
+        # Nine places of 4,266,180,880 bytes and 4 MiB are 38.400 GB: 1,067 s at 36 MB/s, in whole
+        # minutes 1,080; with the model's 33.25 GiB they are read in 371 s at 200 MB/s, and 120 s.
+        expect("plan: the times", "TimeoutStopSec=1080\n" in w.out and "TimeoutStartSec=491\n" in w.out, w.out)
         for text in ("Restart=on-failure", "UMask=0077", "StartLimitBurst=4", "StartLimitIntervalSec=600"):
             expect(f"plan: the unit has {text}", text in w.out)
         unit = w.out[w.out.index("[Unit]"):w.out.index("[Service]")]
@@ -529,6 +564,12 @@ def plans():
         expect("plan: changes nothing", tree(w.home) == before and w.did == [], w.did)
         expect("plan is the default", w.run("--model", w.model, "--binary", w.d + "/q4asm") in (0, 3) and "Release" in w.out, w.out)
         expect("a wrong option", w.run("plan", "--port", "0") == 2 and w.run("apply", model=False) == 2, w.out)
+        # Four kept ones need 21.335 GB, which is 593 s at 36 MB/s, whatever length is reckoned with.
+        for tokens in ("110000", "262144"):
+            expect(f"plan: the time for a stop with -c 4 and {tokens} tokens", w.run("plan", "--conversations", "4", "--context", tokens) == 0
+                   and "TimeoutStopSec=600\n" in w.out, w.out)
+        expect("plan: the lengths it reckons with", "4 kept, 262,144 tokens each (the kept ones 131,072 on average" in w.out, w.out)
+        expect("plan: a length beyond the limit", w.run("plan", "--context", "262145") == 2, w.out)
         w.memory(128, 40)
         w.run("plan")
         expect("plan: tables on a slow filesystem", "lies on zfs" in w.out and "-P" not in w.words(), w.out)
@@ -636,6 +677,11 @@ def refusals():
         refused("no disk space", "not enough disk space")
         w.put("free", str(8 * 10 ** 9))
         expect("little disk space is a warning", w.run("plan") == 0 and "disk space is short" in w.out, w.out)
+        # One of 262,144 tokens is 17 * 66,371,600 + 262,144 * 23,940 + 4 MiB = 7.408 GB, twice 14.82.
+        w.put("free", str(148 * 10 ** 8))
+        refused("no disk space for a conversation at the limit", "not even one (7.4 GB twice) fits", "--context", "262144")
+        w.put("free", str(149 * 10 ** 8))
+        expect("and just enough", w.run("plan", "--context", "262144") == 0 and "disk space is short" in w.out, w.out)
         w.put("free", str(500 * 10 ** 9))
         w.memory(64, 4)
         refused("no memory", "not enough memory")
@@ -872,6 +918,26 @@ def builds():
         expect("status: a program that cannot be read", shown("not known (the program cannot be read)"), w.out)
 
 
+def older():
+    """A program that takes shorter conversations drops the whole file of -k for a longer one:
+    whoever installs it or goes back to it is told, and nobody else."""
+    text = "takes 131,072 tokens at the most. If one conversation in "
+    with World() as w:
+        w.engine("serves", "q4asm: the context is capped at 131072 tokens")
+        w.run("plan")
+        path = value(w.words(), "-k")
+        expect("an older program, no kept file", w.run("apply") == 0 and text not in w.out, w.out)
+        os.makedirs(w.state, exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(load(INSTALLER).kept_header(os.path.getsize(w.model) ^ 1_700_000_000) + bytes(8))
+        expect("an older program over a kept file", w.run("plan") == 0 and text + path in w.out, w.out)
+        w.engine("serves", "q4asm: the context is capped at 262144 tokens")
+        expect("a program of today", w.run("plan") == 0 and text not in w.out, w.out)
+        expect("and installed", w.run("apply", "--restart") == 0 and text not in w.out, w.out)
+        expect("back to the older one", w.run("rollback") == 0 and text + path in w.out, w.out)
+        expect("and forward again", w.run("rollback", "--restart") == 0 and text not in w.out, w.out)
+
+
 def cut_off():
     """An installer that ends half-way."""
     # A rename that fails, or before or after which the installer is gone (a crash, a power
@@ -960,7 +1026,7 @@ def main():
     start = time.monotonic()
     choices(load(INSTALLER))
     with ThreadPoolExecutor(4) as pool:         # each has machines of its own
-        for part in [pool.submit(f) for f in (life, builds, cut_off, refusals, plans, first, cut_off_back)] + [pool.submit(real, sys.argv[1])]:
+        for part in [pool.submit(f) for f in (life, builds, older, cut_off, refusals, plans, first, cut_off_back)] + [pool.submit(real, sys.argv[1])]:
             part.result()
     got = subprocess.run([INSTALLER, "--help"], capture_output=True, text=True)
     expect("deploy/install --help tells the exit status", got.returncode == 0 and "Exit status:" in got.stdout, got.stderr)

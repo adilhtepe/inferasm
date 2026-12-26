@@ -4,6 +4,9 @@
 #   park_alloc   memory for the places that the option -c allows
 #   park_keep    the place for the current sequence, by the rule below
 #   park_leave   the same when a kept sequence is about to come back
+#   park_room    the bound on the memory of all places together
+#   park_write   keep_write, with room for the copy it makes
+#   park_quit    the end of a request of the second fiber: gen_park, and memory given back
 #   park_head    of a file with more sequences than places the oldest are passed over
 #   park_seq     a sequence of the file whose tables no sequence has is left out
 #   keep_stop    at the end of the server: the file is written only when it is not current
@@ -25,11 +28,22 @@
 #
 # What a new long prompt had read when it first gave way (feed_check in http.s) is most often
 # a short one too, and there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
-# when the others are long.  A mark would push out a long one then, 4,096 tokens to 131,072
+# when the others are long.  A mark would push out a long one then, 4,096 tokens to 262,144
 # that may be asked for again, to save less than 4,096.
+#
+# How much memory they hold.  A place is address space for MAX_CTX tokens, and what a long
+# sequence once filled stays in use when a short one takes its place.  One conversation
+# of 250,000 tokens moves from place to place between other requests until each of them
+# holds 6 GB of caches.  So there is a bound for all places together, the one the engine
+# had when a sequence ended at KEEP_FULL tokens: a place and the spare one hold the caches
+# of that many each.  Sequences that are no longer than that never reach it (D100).
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               # tokens: a kept sequence below this gives way first
+.equ KEEP_FULL, 131072              # tokens a place, and the spare one, stand for in the bound of park_room
+.if MAX_CTX > 2*KEEP_FULL || MAX_CTX % KEEP_FULL
+.error "with -c 1 the bound of park_room must hold one sequence; park_quit gives back a multiple of KEEP_FULL"
+.endif
 .equ KEEP_N, 4                      # the places without -c
 
 .section zvars,"aw",@nobits
@@ -38,17 +52,23 @@
 n_park:     .skip 8                 # -c: the places in use, 1 .. N_PARK; 0 = not given, until
                                     # gen_init makes it KEEP_N
 # Of every place, 0 .. n_park-1, and of place N_PARK, which holds a sequence only inside
-# keep_write (the copy of the current one) and between park_leave and park_load.  (Its
-# length stays after keep_write; only keep_write looks at it, and sets it anew first.)
+# park_write (the copy of the current one) and between park_leave and park_load.  At all
+# other times its length is 0, and park_room counts on that: keep_write leaves it set, so it
+# is to be called through park_write.
 park_n:     .skip N_PARK*8+8        # length of the sequence, 0 = none (always 0 from n_park to N_PARK-1)
 park_age:   .skip N_PARK*8+8        # ck_clock when it was kept
 park_mem:   .skip N_PARK*8+8        # its memory, see PK_IDS in gen.s
 parked_pos: .skip N_PARK*8+8        # the prompt end its logits belong to, 0 = none
+park_hw:    .skip N_PARK*8+8        # tokens whose caches the memory of the place may hold pages for
+.globl park_most
+park_most:  .skip 8                 # not 0: in the place of (n_park + 1) * KEEP_FULL (tests)
 
 .text
 s_current:  .asciz "q4asm: no chat request since the start or the last writing: the file of kept conversations is not written\n"
 s_tables:   .ascii "q4asm: a conversation in the file of kept conversations has ids or checkpoints that none can have: it is left out\n"
 .equ s_tables_n, . - s_tables
+s_noroom:   .ascii "q4asm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
+.equ s_noroom_n, . - s_noroom
 
 .balign 16
 .globl park_alloc, park_keep, park_leave, park_head, park_seq, park_count, keep_stop, lossy_id, set_copy
@@ -73,12 +93,13 @@ park_alloc:
 # to the current one: the two change places, and no third one gives way.  Clobbers all
 # caller-saved registers.
 park_leave:
+    mov r10, rbx
     cmp rbx, -1
-    je park_keep
+    je park_but
     lea rdx, [rip+park_n]
     xor ecx, ecx
 1:  cmp qword ptr [rdx+rcx*8], 0
-    je park_keep                    # a place is free
+    je park_but                     # a place is free
     inc ecx
     cmp rcx, [rip+n_park]
     jb 1b
@@ -86,6 +107,11 @@ park_leave:
     mov [rdx+N_PARK*8], rax
     mov qword ptr [rdx+rbx*8], 0
     lea rdx, [rip+park_mem]         # the two places exchange their memory
+    mov rax, [rdx+rbx*8]
+    mov rcx, [rdx+N_PARK*8]
+    mov [rdx+N_PARK*8], rax
+    mov [rdx+rbx*8], rcx
+    lea rdx, [rip+park_hw]          # and what of it is in use
     mov rax, [rdx+rbx*8]
     mov rcx, [rdx+N_PARK*8]
     mov [rdx+N_PARK*8], rax
@@ -112,6 +138,8 @@ park_leave:
 # Keep the current sequence: in a free place, else in that of the oldest kept one below
 # KEEP_SHORT tokens, else in that of the oldest.  Clobbers all caller-saved registers.
 park_keep:
+    mov r10, -1
+park_but:                           # r10 = a place that must not give way, -1 = none
     lea rsi, [rip+park_n]
     lea r8, [rip+park_age]
     mov rdx, -1                     # the smallest rank so far, and its place
@@ -131,9 +159,182 @@ park_keep:
 3:  inc ecx
     cmp rcx, [rip+n_park]
     jb 1b
-    jmp park_fill
+    mov rcx, rdi
 4:  mov rdi, rcx
-    jmp park_fill
+    mov qword ptr [rsi+rdi*8], 0
+    mov rsi, [rip+seq_n]
+    push rdi
+    call park_room
+    pop rdi
+    jnc park_fill
+    mov eax, SYS_write              # -c 1 or 2, and the two are longer than the bound: the one
+    mov edi, 2                      # that comes back stays, this one is read again if it is
+    lea rsi, [rip+s_noroom]         # asked for
+    mov edx, s_noroom_n
+    syscall
+    ret
+
+# Room for rsi tokens in the empty place rdi: all places together, the spare one too, use
+# the memory of (n_park + 1) * KEEP_FULL tokens at the most.  First what earlier, longer
+# sequences left behind goes back to the system, then kept ones give way: the oldest of
+# KEEP_SHORT tokens or more, for the short ones hold next to nothing.  r10 = a place that
+# stays.  -> CF = 1: no room.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
+park_room:
+    lea r8, [rip+park_hw]
+    cmp [r8+rdi*8], rsi
+    jae 9f                          # its memory is in use so far (CF = 0)
+    push rbx
+    push r12
+    push r13
+    mov r12, rdi
+    lea r9, [rip+park_n]
+    push qword ptr [r8+rdi*8]
+    mov [r8+rdi*8], rsi
+    mov r13, [rip+park_most]
+    test r13, r13
+    jnz 1f
+    mov r13, [rip+n_park]
+    inc r13
+    imul r13, r13, KEEP_FULL
+1:  mov rax, rsi                    # with the one that stays (in place r10, or in the spare one:
+    add rax, [r9+N_PARK*8]          # park_leave) it is too much: then nobody gives way for it
+    cmp r10, -1
+    je 11f
+    add rax, [r9+r10*8]
+11: cmp r13, rax
+    jb 8f                           # (CF = 1)
+12: xor eax, eax
+    xor ecx, ecx
+2:  add rax, [r8+rcx*8]
+    inc ecx
+    cmp ecx, N_PARK+1
+    jb 2b
+    cmp r13, rax
+    jae 8f                          # (CF = 0)
+    xor ebx, ebx                    # a place with more in use than its sequence has
+3:  cmp rbx, r12
+    je 4f
+    mov rdx, [r9+rbx*8]
+    cmp [r8+rbx*8], rdx
+    ja 7f
+4:  inc ebx
+    cmp ebx, N_PARK+1
+    jb 3b
+    mov rdx, -1                     # none: a sequence gives way
+    mov rbx, rdx
+    xor ecx, ecx
+5:  mov rax, [r9+rcx*8]
+    test rax, rax
+    jz 6f
+    cmp rcx, r10
+    je 6f
+    cmp rax, KEEP_SHORT
+    lea rax, [rip+park_age]
+    mov rax, [rax+rcx*8]
+    jae 51f
+    bts rax, 63
+51: cmp rax, rdx
+    jae 6f
+    mov rdx, rax
+    mov rbx, rcx
+6:  inc ecx
+    cmp rcx, [rip+n_park]
+    jb 5b
+    xor edx, edx
+    cmp rbx, -1
+    stc
+    je 8f
+    mov [r9+rbx*8], rdx
+7:  mov rax, [r8+rbx*8]             # place rbx goes back to the caches of rdx tokens
+    mov [r8+rbx*8], rdx
+    call park_end
+    mov rsi, rax
+    mov rax, rdx
+    call park_end
+    mov rdi, rax
+    sub rsi, rax
+    mov edx, 4                      # MADV_DONTNEED
+    mov eax, 28                     # madvise
+    syscall
+    jmp 12b
+8:  pop rax
+    jnc 81f
+    mov [r8+r12*8], rax             # not filled: what was in use there is as before
+81: pop r13
+    pop r12
+    pop rbx
+9:  ret
+# rax = tokens -> rax = the first page behind their caches in place rbx.  Clobbers rcx.
+park_end:
+    lea rcx, [rax+3]
+    shr rcx, 2
+    shl rcx, 9
+    shl rax, 11
+    add rax, rcx
+    imul rax, rax, 11
+    lea rcx, [rip+park_mem]
+    add rax, [rcx+rbx*8]
+    add rax, [rip+pk_ctx]
+    add rax, 4095
+    and rax, -4096
+    ret
+
+# From http.s when the server was idle for the time of -K, in the place of its call of
+# keep_write, and from keep_stop: keep_write, with room for the copy it makes in the spare
+# place, which is of no use afterwards.  Clobbers all caller-saved registers.
+.globl park_write, park_room, park_quit
+park_write:
+    cmp qword ptr [rip+keep_path], 0
+    je 9b
+    mov rsi, [rip+seq_n]
+    cmp rsi, offset PARK_MIN
+    jb 1f
+    mov edi, N_PARK
+    mov qword ptr [rip+park_n+N_PARK*8], 0
+    mov r10, -1
+    call park_room
+1:  call keep_write
+    mov qword ptr [rip+park_n+N_PARK*8], 0
+    ret
+
+# From http.s when a request of the second fiber has ended, in the place of its call of
+# gen_park: gen_park, after which the fiber has no sequence, and then the memory of its
+# caches from position KEEP_FULL on goes back to the system.  (It was used only when the
+# sequence was longer; otherwise the 33 calls find nothing.)  The first fiber keeps its
+# caches: its sequence stays.  Clobbers all caller-saved registers.
+park_quit:
+    call gen_park
+    push rbx
+    mov ebx, 3*8                    # the full-attention blocks 3, 7, .. 39, then the MTP block 40
+1:  lea rax, [rip+st_a]
+    mov rdi, [rax+rbx]
+    mov esi, KEEP_FULL*1024
+    call 4f
+    lea rax, [rip+st_b]
+    mov rdi, [rax+rbx]
+    mov esi, KEEP_FULL*1024
+    call 4f
+    lea rax, [rip+st_p]
+    mov rdi, [rax+rbx]
+    mov esi, (KEEP_FULL/4)*512
+    call 4f
+    cmp ebx, 40*8
+    je 3f
+    add ebx, 4*8
+    cmp ebx, 40*8
+    jb 1b
+    mov ebx, 40*8
+    jmp 1b
+3:  pop rbx
+    ret
+4:  test rdi, rdi                   # a cache with rsi bytes for KEEP_FULL positions
+    jz 5f
+    add rdi, rsi
+    imul rsi, rsi, MAX_CTX/KEEP_FULL-1
+    mov edx, 4                      # MADV_DONTNEED
+    mov eax, 28                     # madvise
+    syscall
+5:  ret
 
 # From keep_read (gen.s), in the place of its call of keep_head, when the 64 bytes in front
 # of rdi are the header of the file: keep_head, and then, when the header is right and the
@@ -172,6 +373,10 @@ park_head:
     lea rax, [r12-1]
     cmp rax, MAX_CTX
     jae 8f
+    mov edi, N_PARK
+    mov rsi, r12
+    mov r10, -1
+    call park_room
     xor r10d, r10d
     call keep_seq
     test rax, rax
@@ -200,6 +405,11 @@ park_head:
 # -> rax = 0 or -1, as keep_seq.  Clobbers all caller-saved registers and r14, as keep_seq.
 .equ CLOCK_BITS, 48
 park_seq:
+    mov rdi, rcx                    # (the place, from keep_read)
+    mov rsi, r12
+    mov r10, -1
+    call park_room
+    xor r10d, r10d
     call keep_seq
     test rax, rax
     jnz 9f
@@ -284,7 +494,7 @@ park_count:
 # Clobbers all caller-saved registers.
 keep_stop:
     cmp qword ptr [rip+keep_dirty], 0
-    jne keep_write
+    jne park_write
     cmp qword ptr [rip+keep_path], 0
     je 1f
     lea rsi, [rip+s_current]

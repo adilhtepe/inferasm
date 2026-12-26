@@ -8,8 +8,11 @@ Description=q4asm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:8189, O
 [Service]
 ExecStart=/home/claude/.local/lib/q4asm/q4asm -s gain -k /home/claude/.local/state/q4asm/kept.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/q4asm/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /opt/qwen4-bench/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf /opt/qwen4-bench/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf
 # On SIGTERM, and after ten idle minutes (-K), the server writes the conversations it
-# keeps to the file of -k (a few GB; five full ones are 21 GB, which TimeoutStopSec leaves
-# time for at 71 MB/s).
+# keeps to the file of -k: a few GB, and 21.4 GB at the most with four kept ones, however
+# long they are.  TimeoutStopSec leaves time for that at 36 MB/s (300 s needed 71 MB/s);
+# when it is over the server is killed and the file stays as it was.  A shutdown of the
+# machine gives all services of the user together 120 s (user@.service): before one,
+# systemctl --user stop q4asm.
 # Optional: -M /path/to/mtp-Qwen4-35B-A3B-Q5_K.gguf takes the draft block from
 # that file, and -F /path/to/data/draft-ids.txt gives the draft head the tokens of that
 # list, Turkish among them (docs/usage.md, options).
@@ -27,7 +30,7 @@ ExecStart=/home/claude/.local/lib/q4asm/q4asm -s gain -k /home/claude/.local/sta
 # -P keeps the two lookup tables (11.0 GiB) in memory: on this server's filesystem a row
 # read from the file costs most of a millisecond (docs/machines/dl360p.md).
 TimeoutStartSec=180
-TimeoutStopSec=300
+TimeoutStopSec=600
 Restart=on-failure
 RestartSec=5
 

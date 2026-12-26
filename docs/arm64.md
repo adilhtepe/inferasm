@@ -216,7 +216,9 @@ Milestone A3 (a), the same day and place:
   results (sigmoid, SiLU, softplus, sine and cosine, their vector forms with the tails,
   `swiglu`, `vec_mul`, `vec_scale`, the RMS norm without and with weights and four at a
   time, rounding to half precision) are within their bounds of NumPy, 1.5e-7 at worst,
-  and they are the bits the x86 engine writes, 13,549 values.
+  and they are the bits the x86 engine writes, 13,549 values. Since [D100](decisions.md#d100)
+  a fourth file has the angles of the rotation up to position 262,143, 38,639 values in all,
+  the same bits under emulation.
 - It fails on faults put into `a64/`: the upper half of `vexp8` taking the remainder of
   the lower, `softplusf` not raising its exponent, the norm leaving out a quarter of the
   squares. While it was written it failed on a real one: the loads of `rms_norm` went

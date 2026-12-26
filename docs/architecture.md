@@ -503,9 +503,9 @@ what is verified and what is not.
 | Private copy of the lookup tables (`-P`) | 11.0 GiB: the n-gram table (10.7 GiB) and the token embeddings (0.27 GiB), by their shapes ([SPEC.md](../SPEC.md), section 1) and their type, IQ4_NL | where memory is free; pages of the file that the copy brought into the page cache are given back |
 | Workspace of a token | about 1.7 MB, one per position of a batch | main thread's socket |
 | State sets | 17 sets of about 66 MB | written by the threads that update them |
-| Attention cache | about 22 KB per token of context, half floats | grows with the context, up to 131,072 tokens ([D82](decisions.md#d82)) |
+| Attention cache | 23.9 KB per token of context, half floats | grows with the context, up to 262,144 tokens ([D100](decisions.md#d100)); after a request on the second fiber what lies behind 131,072 tokens goes back |
 | Checkpoints | 16 copies of a state set | allocated at start |
-| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (22 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used |
+| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (23.9 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used; the caches of all places together at most those of 131,072 tokens a place, the spare one counted ([D100](decisions.md#d100)) |
 
 There is no allocator: memory comes from `mmap`, and nearly everything is allocated at
 start and kept while the program runs. One exception comes with a request: a piece of

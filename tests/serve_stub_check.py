@@ -63,6 +63,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
            "zver")
+MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
 HEAD = (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
@@ -178,15 +179,16 @@ class Server:
     started = []                                # their processes: none outlives this program
 
     def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, kept=None, seconds=0, script=None, before=(),
-                 most=0, out=None):
-        """out: a shell redirection of standard output, which is then not read (no passes)."""
+                 most=0, out=None, room=0):
+        """out: a shell redirection of standard output, which is then not read (no passes).
+        room: park_most of zpark.s, the tokens all kept conversations have memory for, 0 = as built."""
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
             words = [program, self.port, int(delay_ms * 1000), ka_ms, speed, save or "-", kept or "-", seconds,
-                     script or "-", most]
+                     script or "-", most, room]
             if out:
                 words = ["sh", "-c", 'exec "$0" "$@" ' + out] + words
             self.p = subprocess.Popen([*before, *(str(w) for w in words)], stderr=subprocess.PIPE,
@@ -413,7 +415,7 @@ def fast(program):
     for body, want in (
             ("[1]", refusal("400 Bad Request", INVALID)),
             ('{"stream":true}', refusal("400 Bad Request", NO_MESSAGES)),
-            (json.dumps({"stream": True, "messages": user("y" * 140000)}), refusal("400 Bad Request", *TOO_LONG))):
+            (json.dumps({"stream": True, "messages": user("y" * MAX_CTX)}), refusal("400 Bad Request", *TOO_LONG))):
         got = Client(s, None, body=body).end()
         check(got == want, f"fast, the refusal of {body[:20]}", got)
     s.stop("fast")
@@ -585,12 +587,12 @@ def cut(program):
     s.stop("cut")
 
 
-def waiting(program, common, what):
+def waiting(program, common, what, room=0):
     """The reader is on the second fiber and the request that waits on the first, with the end
     of another conversation as its current sequence and four kept ones.  http.s's clock is 20
     times as fast, so the one that waits gives way to a short request after 0.5 s.
     -> the server, the reader, the one that waits, the conversation on the first fiber."""
-    s = Server(program, 20, 0, 20)
+    s = Server(program, 20, 0, 20, room=room)
     talks = [user(words(80 + i, 600)) for i in range(5)]
     for i, m in enumerate(talks):
         Client(s, m, 2).right(f"{what}: conversation {i}", lambda c: c < 60)
@@ -641,6 +643,25 @@ def copy_keeps_own(program):
           "copy: one conversation of each fiber is kept, and once", ages[-1])
     Client(s, talk + user("again"), 3).right("copy: the conversation goes on", lambda c: c > 680)
     s.stop("copy")
+
+
+def copy_needs_room(program):
+    """The same where the kept ones and the copy are more than there is memory for: the oldest
+    kept ones give way for the copy, the newer ones stay, and every answer is as before."""
+    s, reader, waiter, talk = waiting(program, words(71, 5000), "room", 6500)
+    before = [n for n in s.passes()[-1][3] if n]
+    n = len(s.text)
+    waiter.right("room: the one that waited", lambda c: c >= 4800)
+    copied = [int(x) for x in s.log(r"went on from (\d+) tokens")]
+    seen = s.passes(n)                              # the first pass behind the copy, and all of them
+    after = next(([k for k in p[3] if k] for p in seen if p[0] == 0 and p[1] in copied), [])
+    reader.right("room: the reader", lambda c: c < 60)
+    check(len(before) == 4 and 1 <= len(after) < 4 and len(copied) == 1 and sum(after) + copied[0] <= 6500
+          and all(sum(p[3]) <= 6500 for p in seen),
+          "room: kept ones gave way for the copy, and not all", (before, after, copied))
+    Client(s, talk + user("again"), 3).right("room: the newest conversation is still there", lambda c: c > 680)
+    Client(s, user(words(80, 600)), 2).right("room: the oldest is read again", lambda c: c < 60)
+    s.stop("room")
 
 
 def reader_gives_way(program):
@@ -1194,22 +1215,42 @@ def queue_signs(program):
 def queue_too_long(program):
     """Prompts just beyond the context, made of what the template adds the most to: none may be
     promised a stream (sv_fits), all are refused with a status.  With that limit taken away
-    the refusal of one that has its head is an event of the stream."""
-    def body(messages, more=""):
-        return '{"stream":true,"messages":[%s]%s}' % (messages, more)
+    the refusal of one that has its head is an event of the stream.  Each form has as many
+    elements as are needed to be too long and not one more: what an element adds is counted
+    on two short prompts, and the form with one element less is answered."""
+    def body(messages, more="", stream="true"):
+        return '{"max_tokens":1,"messages":[%s]%s,"stream":%s}' % (messages, more, stream)
 
     def call(arguments):
         return '{"role":"assistant","tool_calls":[{"function":{"name":"f","arguments":%s}}]}' % arguments
-    forms = {
-        "text": body('{"role":"user","content":"%s"}' % ("y" * 131020)),
-        "messages": body(",".join(['{"role":1}'] * 13200)),
-        "calls": body('{"role":"assistant","tool_calls":[%s]}' % ",".join("1" * 4900)),
-        "tools": body('{"role":"user","content":"x"}', ',"tools":[%s]' % ",".join(["{}"] * 3700)),
-        "arguments": body(call("{%s}" % ",".join(['"a":1'] * 4600))),
-        "arguments in a string": body(call('"{%s}"' % ",".join(['\\"a\\":1'] * 4600))),
-        "commas in a string": body(call('"{\\"a\\":[%s]}"' % ",".join("1" * 45000))),
+    of = {
+        "text": lambda n: ('{"role":"user","content":"%s"}' % ("y" * n),),
+        "messages": lambda n: (",".join(['{"role":1}'] * n),),
+        "calls": lambda n: ('{"role":"assistant","tool_calls":[%s]}' % ",".join("1" * n),),
+        "tools": lambda n: ('{"role":"user","content":"x"}', ',"tools":[%s]' % ",".join(["{}"] * n)),
+        "arguments": lambda n: (call("{%s}" % ",".join(['"a":1'] * n)),),
+        "arguments in a string": lambda n: (call('"{%s}"' % ",".join(['\\"a\\":1'] * n)),),
+        "commas in a string": lambda n: (call('"{\\"a\\":[%s]}"' % ",".join("1" * n)),),
     }
     want = refusal("400 Bad Request", *TOO_LONG)
+    s, forms = Server(program, 0), {}
+
+    def count(name, n):
+        """The tokens of a prompt with n elements, as its answer tells them; 0 = refused."""
+        got = Client(s, None, body=body(*of[name](n), stream="false")).end(60)
+        found = re.search(rb'"prompt_tokens":(\d+)', got)
+        check(found or got == want, f"too long: {name}, {n} elements: an answer or the refusal", got)
+        return int(found.group(1)) if found else 0
+    for name in of:
+        few, more = count(name, 100), count(name, 200)
+        each = (more - few) // 100
+        check(each > 0 and more - few == 100 * each, f"too long: {name}: what an element adds", (few, more))
+        n = 200 + (MAX_CTX - 2 - more) // max(each, 1)      # the most that fit: chat.s refuses MAX_CTX - 1 tokens
+        longest = count(name, n)
+        check(longest == more + (n - 200) * each and MAX_CTX - 2 - each < longest <= MAX_CTX - 2,
+              f"too long: {name}: {n} elements still fit", (longest, few, more))
+        forms[name] = body(*of[name](n + 1))
+    s.stop("too long, counted")
     s = Server(program, 5, 50)
     both = busy(s, "too long")
     told = Client(s, user("z" * 60000), 3, True)
@@ -1260,7 +1301,7 @@ def queue_gave_way(program):
     # The same for one that was too large for a promise when it first lay in the queue.
     s = Server(program, 2, 200, 20)
     both = busy(s, "a large one")
-    big = Client(s, user(words(142, 9000)), 4, True, PAD * 2)
+    big = Client(s, user(words(142, 9000)), 4, True, "x" * MAX_CTX)
     time.sleep(0.5)
     check(not big.pieces, "a large one: nothing before it has begun", big.got())
     both[0].leave()
@@ -1498,7 +1539,8 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     began = time.time()
-    groups = [fast, alive, gives_way, dropped, twice, cut, short_while_waiting, copy_keeps_own, reader_gives_way,
+    groups = [fast, alive, gives_way, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
+              reader_gives_way,
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance,
               queue_signs, queue_too_long, queue_gave_way, queue_not_read, queue_full, routes,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]

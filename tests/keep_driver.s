@@ -11,7 +11,7 @@
 #                 8 bytes); its state, caches, logits and checkpoints get values made from tag
 #   2 n shared ids..     park_switch with a prompt
 #   3                    gen_park
-#   4                    keep_write
+#   4                    park_write: keep_write, with room for its copy
 #   5                    keep_read
 #   6                    writes the places and the current sequence (see keep_check.py)
 #   7 dirty              keep_dirty = dirty, then keep_stop
@@ -23,6 +23,12 @@
 #   11 n ids..           corp_add with n ids: the n-gram tokens
 #   12                   writes their number (corp_n), the ids and the table of their places
 #                        (corp_tab, 1 << 20 numbers of 4 bytes)
+#   13 n                 park_most = n: all places together may hold the caches of n tokens;
+#                        from here on the stand-ins write and look at every page of them
+#   14                   caches of the model's form for all eleven blocks that have some, then
+#                        park_quit; writes of each of the 33 the word before and the one at
+#                        KEEP_FULL positions, and the last one
+#   15                   writes /proc/self/status, for the most memory this program had in use
 .include "defs.inc"
 .equ N_CK, 16
 .equ STATE, 4096                    # state_size here
@@ -36,10 +42,18 @@
 .lcomm k_size, 8                    # the engine's state_size
 .lcomm k_src, 8
 .lcomm k_dst, 8
+.lcomm k_text, 8192
 .text
 .globl keep_test, kt_state_save, kt_state_restore, kt_ctx_save, kt_ctx_load, kt_model_reset
 
 keep_test:
+    mov edi, 41                     # PR_SET_THP_DISABLE: order 15 is to count the pages that
+    mov esi, 1                      # were used, not what huge ones round them up to
+    xor edx, edx
+    xor r10d, r10d
+    xor r8d, r8d
+    mov eax, 157                    # prctl
+    syscall
     mov rax, [rip+state_size]
     mov [rip+k_size], rax
     mov qword ptr [rip+state_size], STATE
@@ -79,7 +93,7 @@ next:
     cmp rax, 3
     je gen_park
     cmp rax, 4
-    je keep_write
+    je park_write
     cmp rax, 5
     je keep_read
     pop rcx
@@ -97,6 +111,12 @@ next:
     je grams
     cmp rax, 12
     je gramdump
+    cmp rax, 13
+    je most
+    cmp rax, 14
+    je quit
+    cmp rax, 15
+    je memory
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -164,6 +184,73 @@ ident:
     call lossy_id
     lea rsi, [rip+gguf_id]
     mov edx, 8
+    call put
+    jmp next
+
+most:
+    mov rax, [rbx]
+    add rbx, 8
+    mov [rip+park_most], rax
+    jmp next
+
+.equ FULL, 131072                   # KEEP_FULL of zpark.s
+quit:
+    lea r12, [rip+quits]
+1:  mov edi, MAX_CTX*1024
+    call alloc
+    mov rcx, [r12]
+    mov [rcx], rax
+    mov rdx, [r12+8]                # its bytes for FULL positions
+    mov qword ptr [rax+rdx-8], 1
+    mov qword ptr [rax+rdx], 2
+    imul rdx, rdx, MAX_CTX/FULL
+    mov qword ptr [rax+rdx-8], 3
+    add r12, 16
+    lea rax, [rip+quits_end]
+    cmp r12, rax
+    jb 1b
+    call park_quit
+    lea r12, [rip+quits]
+2:  mov rcx, [r12]
+    mov r13, [rcx]
+    mov r14, [r12+8]
+    mov rax, [r13+r14-8]
+    call put_rax
+    mov rax, [r13+r14]
+    call put_rax
+    imul r14, r14, MAX_CTX/FULL
+    mov rax, [r13+r14-8]
+    call put_rax
+    add r12, 16
+    lea rax, [rip+quits_end]
+    cmp r12, rax
+    jb 2b
+    jmp next
+.balign 8
+quits:
+    .irp b, 3*8, 7*8, 11*8, 15*8, 19*8, 23*8, 27*8, 31*8, 35*8, 39*8, 40*8
+    .quad st_a+\b, FULL*1024, st_b+\b, FULL*1024, st_p+\b, (FULL/4)*512
+    .endr
+quits_end:
+s_status:   .asciz "/proc/self/status"
+.balign 8
+
+memory:
+    lea rdi, [rip+s_status]
+    xor esi, esi
+    mov eax, 2                      # open
+    syscall
+    test eax, eax
+    js bad
+    mov edi, eax
+    lea rsi, [rip+k_text]
+    mov edx, 8192
+    xor eax, eax
+    syscall
+    test rax, rax
+    js bad
+    mov rdx, rax
+    lea rsi, [rip+k_text]
     call put
     jmp next
 
@@ -386,19 +473,34 @@ kt_bytes:                           # -> rcx = the bytes ctx_save packs for rdx 
     add rcx, rax
     imul rcx, rcx, 11
     ret
-kt_ctx_save:                        # to rdi: the first and the last word of them
+kt_ctx_save:                        # to rdi: the first and the last word of them, or one a page
     call kt_bytes
     mov rax, [rip+k_ctx]
     mov [rdi], rax
     mov [rdi+rcx-8], rax
-    ret
+    cmp qword ptr [rip+park_most], 0
+    je 2f
+    add rcx, rdi
+1:  mov [rdi], rax
+    add rdi, 4096
+    cmp rdi, rcx
+    jb 1b
+2:  ret
 kt_ctx_load:
     call kt_bytes
     mov rax, [rsi]
     cmp [rsi+rcx-8], rax
     jne bad
     mov [rip+k_ctx], rax
-    ret
+    cmp qword ptr [rip+park_most], 0
+    je 2f
+    add rcx, rsi
+1:  cmp [rsi], rax                  # (none of its pages was given back)
+    jne bad
+    add rsi, 4096
+    cmp rsi, rcx
+    jb 1b
+2:  ret
 kt_model_reset:
     mov qword ptr [rip+k_state], 0
     mov qword ptr [rip+k_ctx], 0

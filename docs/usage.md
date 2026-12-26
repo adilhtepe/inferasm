@@ -142,11 +142,15 @@ this provider under `models.providers` of `openclaw.json` and name
 
     "q4asm": {
       "baseUrl": "http://127.0.0.1:8189/v1", "api": "openai-completions", "apiKey": "none",
-      "timeoutSeconds": 1800,
+      "timeoutSeconds": 5400,
       "models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B on q4asm", "reasoning": true,
-                  "input": ["text"], "contextWindow": 131072, "maxTokens": 8192,
+                  "input": ["text"], "contextWindow": 250000, "maxTokens": 8192,
                   "compat": {"supportsTools": true, "toolSchemaProfile": "llamacpp"}}]
     }
+
+The window is a little less than the engine's 262,144 tokens, so that an answer fits behind
+a full prompt. Reading 250,000 tokens the first time takes most of an hour on the development
+server (by extrapolation, [D100](decisions.md#d100)), hence the timeout.
 
 The development server's entry says `"reasoning": true` since 2026-12-16, with
 `agents.defaults.thinkingDefault` set to `"low"` in the same file: the framework's
@@ -177,8 +181,8 @@ then on, also while it lies there again because it let a short request go first.
 of these chunks promises status 200. So a request that has not begun gets none when it will
 be refused, and none when it is so long that its prompt might not fit the context, which is
 known only when its turn comes. The bound is a count of the body in which escapes and list
-elements weigh more: about 100 KB of prose, 60 to 80 KB of program text, never more than
-126 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
+elements weigh more: about 200 KB of prose, 120 to 160 KB of program text, never more than
+254 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
 does not fit, and gets its first chunk with the first batches of its prompt otherwise. A
 client that does not read what it is sent holds nothing up. A ninth request that waits is
 not read before there is room, so it gets nothing until then.
@@ -443,9 +447,14 @@ disk or a journal that restarts does not end it.
 
 ## Limits
 
-- Context 131,072 tokens ([D82](decisions.md#d82)). The memory for the attention caches
-  grows with the context (about 22 KB per token, 2.9 GB for a conversation that fills
-  it).
+- Context 262,144 tokens ([D100](decisions.md#d100)). The memory for the attention caches
+  grows with the context (23.9 KB per token, 6.3 GB for a conversation that fills it).
+- The kept conversations have memory for 131,072 tokens each on average, one more than `-c`
+  says. Longer ones take it from the oldest, which are then read again when they are asked
+  for. With `-c 1` or `-c 2` two very long conversations may not fit; the server then says
+  `q4asm: a conversation is not kept`.
+- A build from before [D100](decisions.md#d100) drops the whole file of `-k` when one
+  conversation in it is longer than 131,072 tokens: copy the file before going back.
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).
   Errors: 400 (not a valid JSON object, no `messages` array, prompt too long), 411 (POST
   without `Content-Length`), 413 (too large), 431 (a header that does not end within

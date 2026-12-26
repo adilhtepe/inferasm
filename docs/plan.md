@@ -11,7 +11,7 @@ Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 | M5 | Tokenizer, sampler, generation, chat endpoint | Text in, text out over HTTP | Done: T-TOK, T-CHAT and T-SRV pass; `q4asm serve` answers chat requests, streams, calls tools, reuses the cached prefix. Independent review 2026-12-07, findings handled or listed below |
 | M6 | Same quality as llama.cpp | Agreement with llama.cpp is as good as llama.cpp's agreement with itself | Measured on 2600 tokens, see below |
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
-| M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX) |
+| M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
 
 Goal: [D7](decisions.md#d7).
@@ -235,8 +235,8 @@ Deviation from the acceptance as fixed above (accepted on 2026-12-08):
 Limits of M4 as it was first built (2026-12-07, [D5](decisions.md#d5)): context up to
 2048 tokens (dense causal attention, SPEC.md 9.3; the indexer keys were not stored, so
 longer contexts stopped with an error); block 40 (MTP) was not run. Both are lifted: the
-indexer and the block-sparse selection came with M8 (131,072 tokens since
-[D82](decisions.md#d82)), and block 40 makes the drafts of speculative decoding since
+indexer and the block-sparse selection came with M8 (262,144 tokens since
+[D100](decisions.md#d100)), and block 40 makes the drafts of speculative decoding since
 [D13](decisions.md#d13).
 
 <a id="m9"></a>
@@ -286,7 +286,7 @@ marks what was found in the source and not run; for such an item this line is th
 The eight groups of engine items that were in work on 2026-12-25 are closed by
 [D90](decisions.md#d90); what they left open is in the groups below.
 
-Limits by design are not in the list: the context of 131,072 tokens, batches of at most
+Limits by design are not in the list: the context of 262,144 tokens, batches of at most
 128 tokens with 17 state sets, how checkpoints and kept conversations work, the three
 routes, what a request that reasons cannot have, the options and values that are refused,
 one model architecture, AVX and F16C as the least processor, no allocator, one q4asm at a
@@ -339,11 +339,16 @@ Engine code:
 - The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
   the spare place. A direct copy between the caches of the two fibers would need neither the
   second pass nor that memory; the stub model of T-STUB cannot check it.
-- A stream in the queue whose body is larger than about 100 KB (60 to 80 KB when it holds
+- A stream in the queue whose body is larger than about 200 KB (120 to 160 KB when it holds
   program text) gets no sign of life before its turn, because its prompt might be too long,
   which only rendering it tells (`sv_fits` in
   [`src/zserve.s`](../src/zserve.s)). A request that waits on the second fiber does not give
   way to short ones ([D92](decisions.md#d92)).
+- Long contexts, by reading ([D100](decisions.md#d100)): the pooled keys are stored as 32-bit
+  floats though rounded to 16, 320 MB a pass at 250,000 tokens; a prompt gives way for about
+  220 s in all however long it is; the table of n-grams for copy drafts holds 131,072 entries,
+  so a longer conversation finds fewer copies; two requests near the limit at once need more
+  memory than the development server has.
 - Kernels, each worth at most 1 to 2% by its share of the time, found by reading
   (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the
   indexer, the routers and the indexer's projections in shorter types; fewer candidates
@@ -359,8 +364,8 @@ Checks:
   development server four drop-ins replace the unit's command line and must be moved away
   first, by a decision of the owner; then `apply`, `status`, `rollback --restart` and a
   server made to fail, with the times and the memory of the process beside the numbers
-  `plan` printed. The speeds behind its two timeouts (75 MB/s written, 200 MB/s read) are
-  guesses ([D94](decisions.md#d94)).
+  `plan` printed. The speeds behind its two timeouts (36 MB/s written, where the development
+  server wrote 63 on 2026-12-26, and 200 MB/s read) are assumed ([D94](decisions.md#d94)).
 - `gen` with an overlay of `tools/q8_convert.py` against the converted whole file (same ids
   and state checksum), and a perplexity comparison as in [D14](decisions.md#d14) before the
   conversion is recommended for other models ([D95](decisions.md#d95)).
@@ -373,13 +378,16 @@ Checks:
   ([D92](decisions.md#d92)).
 - `make check` has not run with the served model, a Mako file: its references are those of
   the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
-- T-CTX is outside `make check` and has no run on record since
-  [D82](decisions.md#d82), 2026-12-14 ([testing.md](testing.md#the-suite)).
+- T-CTX goes to about 250,000 tokens since [D100](decisions.md#d100) and has not run so: about
+  an hour with the service stopped. Its last run on record is of 2026-12-14, 111,252 tokens
+  ([D82](decisions.md#d82)). After it: the window the clients are told and the installed unit's
+  time to stop.
 - T-PPL is run by hand: no make target, no threshold that passes or fails, and the token
   ids of its text are not in the repository ([testing.md](testing.md#the-suite)).
 - Beyond 2,051 tokens the block-sparse selection is compared with llama.cpp on one text
-  of 2,600 tokens. Up to 131,072 the evidence is T-CTX, in which the model names two code
-  words (M8 above, [D82](decisions.md#d82)).
+  of 2,600 tokens. Beyond that the evidence is T-QSA, which compares the choice with NumPy up
+  to 262,143 on made-up keys, and T-CTX to 111,252, in which the model names two code words
+  (M8 above, [D82](decisions.md#d82)).
 - The 17-token run that covers the PLE history (M4 review, F2) is not a make target:
   `make refs` writes the dumps of one token and of five
   ([the record below](#reviews-and-deviations-the-record)).
@@ -696,8 +704,8 @@ Engine code:
 - The sampler takes at most 256 candidates: `top_k` of 0, which switches the limit off
   in llama.cpp, means 256 (`smp_top_k` in [`src/gen.s`](../src/gen.s)).
 - The file of kept conversations is written whole whenever a chat request ran since the last
-  writing: about 24 KB a token and up to 1.1 GB for each conversation, 21 GB for five at the
-  limit ([D30](decisions.md#d30), [D93](decisions.md#d93)).
+  writing: about 24 KB a token and up to 1.1 GB for each conversation, 21 GB at the
+  most ([D30](decisions.md#d30), [D93](decisions.md#d93)).
 - More than two memory nodes: the nodes after the first share the second half of the
   threads and of every matrix ([hardware.md](hardware.md#running-it-on-another-machine)).
 - 512-bit kernels for AVX-512 with VNNI: none are written

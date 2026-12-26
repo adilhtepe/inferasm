@@ -2,13 +2,14 @@
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
 # fiber.o, zserve.o, zreq.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most>
+#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room>
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   http.s sees a clock that runs so many times as fast (its time slices)
 #       directory, file, seconds   as the options -L, -k and -K; - = without -L, without -k
 #       script  a file of tokens (a u32 each): every answer is these, then <|im_end|>; - = none
 #       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
+#       room    park_most of zpark.s: tokens the kept sequences have memory for, 0 = as built
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -75,6 +76,9 @@ mx1:        .fill MX_N, 8, 0
 .lcomm script, 8                    # the tokens of the script, 0 = none
 .lcomm script_n, 8
 .lcomm big, 4096
+.lcomm st_a, 41*8                   # (park_quit: no caches of the model's form here)
+.lcomm st_b, 41*8
+.lcomm st_p, 41*8
 
 .section .rodata
 specials:   .asciz "<|im_start|>"
@@ -133,7 +137,14 @@ _start:
     test rcx, rcx
     jz 2f
     mov [rcx], rax
-2:  call now_ms
+2:  mov rsi, [rbp+80]
+    call parse_u64
+    .weak park_most                 # (as ka_ms)
+    mov rcx, offset park_most
+    test rcx, rcx
+    jz 21f
+    mov [rcx], rax
+21: call now_ms
     mov [rip+t0], rax
     xor ecx, ecx
     lea rdi, [rip+bytes]
@@ -243,7 +254,7 @@ tok_encode:
 2:  ret
 
 # ---- the state and the caches ----
-.globl model_reset, model_swap, state_save, state_restore, ctx_save, ctx_load, par_copy
+.globl model_reset, model_swap, state_save, state_restore, ctx_save, ctx_load, par_copy, st_a, st_b, st_p
 model_reset:
     mov qword ptr [rip+n_past], 0
     mov eax, H0

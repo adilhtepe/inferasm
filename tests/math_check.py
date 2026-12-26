@@ -3,10 +3,12 @@
 
 `q4asm test-math <file>` applies sigmoidf, siluf, softplusf, sincos, vec_silu, vec_sigmoid,
 swiglu, vec_mul, vec_scale, rms_norm (without and with weights), rms_norm4 and f16_round
-to the floats of a file and writes the results. Three files are written here: 805 values
+to the floats of a file and writes the results. Four files are written here: 805 values
 between -30 and 30, so that softplusf passes its switch at 20 and sincos sees every
-quadrant; 85 values up to 1e-3, where the eps of the norm decides its scale; and 85 values
-up to +-100, beyond the two bounds that expf and vexp8 hold their argument to. Each result
+quadrant; 85 values up to 1e-3, where the eps of the norm decides its scale; 85 values
+up to +-100, beyond the two bounds that expf and vexp8 hold their argument to; and the
+angles the rotation of the positions takes the sine and cosine of (SPEC.md 10), 32 for each
+of a sample of positions up to the last of the context, MAX_CTX - 1. Each result
 must be within a bound, about twice the error found (1.2e-7 to 3.5e-7 of the value, 6e-8
 for sincos, none for f16_round), of the function as NumPy computes it in double
 precision. With several binaries, their outputs must also
@@ -20,6 +22,7 @@ Usage: math_check.py [--bits <sha256>] <q4asm> [<second q4asm> ...]
 """
 import hashlib
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -45,15 +48,35 @@ def numbers(count, modulus, divisor, seed):
     return values
 
 
-# Three files.  Wide: 805 values (8 * 100 + 5: the vector loops and their tails) between -30
+def angles(positions):
+    """The 32 angles of each position, multiplied on in single precision as rope's are."""
+    scale, out = np.float32(1e7 ** (-2 / 64)), []
+    for p in positions:
+        theta = np.float32(p)
+        for _ in range(32):
+            out.append(float(theta))
+            theta = np.float32(theta * scale)
+    return out
+
+
+# Four files.  Wide: 805 values (8 * 100 + 5: the vector loops and their tails) between -30
 # and 30.  Small: values up to 1e-3, where the eps of the norm decides its scale.  Far:
-# values up to +-100, beyond the bounds expf and vexp8 hold their argument to.
+# values up to +-100, beyond the bounds expf and vexp8 hold their argument to.  Angles: of
+# the first positions, of the borders (the 512 pools of 9.3, the powers of two, the limits
+# of the context so far) and of 24 others; from 65,520 on a value is infinite in half precision.
 wide = numbers(805, 60001, 1000, 1225)
 wide[:8] = (1.7, 0.0, -0.0, 20.0, 20.5, -25.0, 1e-3, 19.999)   # x[0] is the factor of vec_scale
 small = numbers(85, 2001, 1e6, 7)
 far = numbers(85, 200001, 1000, 11)
 far[:8] = (3.25, 88.5, -88.5, 100.0, -100.0, 88.37, -87.33, 87.0)
-INPUTS = [("wide", wide), ("small", small), ("far", far)]
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "defs.inc")) as f:
+    MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", f.read(), re.M).group(1))
+borders = [1, 0, 2, 3, 4, 5, 2050, 2051, 2052, 65503, 65504, 65519, 65520]
+borders += [p + d for p in (4096, 65536, 98304, 131072, 196608) for d in (-1, 0, 1)]
+borders += [MAX_CTX - d for d in (4, 3, 2, 1)]
+others = [int((v + 1) / 2 * MAX_CTX) for v in numbers(24, 2000001, 1000000, 23)]
+turned = angles(borders + others)
+INPUTS = [("wide", wide), ("small", small), ("far", far), ("angles", turned)]
 
 
 def E(v):
@@ -85,7 +108,8 @@ def sections(x):
     n1, s1 = rms(X[:M])
     n2, s2 = rms(X[:M], X[:M])
     n4 = np.concatenate([rms(X[k * Q:(k + 1) * Q], X[k * Q:(k + 1) * Q])[0] for k in range(4)])
-    half = x[:M].astype(np.float16).astype(np.float64)
+    with np.errstate(over="ignore"):    # (an angle can be beyond half precision: infinite)
+        half = x[:M].astype(np.float16).astype(np.float64)
     tiny = 1e-30        # below it a value is a subnormal float, or close: its error is absolute
     return [
         ("sigmoidf", sigmoid(X), 2e-7, tiny), ("siluf", X * sigmoid(X), 2.5e-7, tiny),
@@ -121,7 +145,8 @@ with tempfile.TemporaryDirectory() as tmp:
             for name, want, bound, floor in expected:
                 part = got[at:at + want.size]
                 at += want.size
-                error = np.abs(part - want) / np.maximum(np.abs(want), max(floor, 1e-300))
+                with np.errstate(invalid="ignore"):     # infinite and expected so: set to 0 below
+                    error = np.abs(part - want) / np.maximum(np.abs(want), max(floor, 1e-300))
                 error[(part == want)] = 0
                 top = float(error.max())
                 worst.append(top)

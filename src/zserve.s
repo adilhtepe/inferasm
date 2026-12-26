@@ -803,6 +803,10 @@ sv_switch:
 4:  inc r12
     cmp r12, offset N_CK
     jb 2b
+    mov edi, offset N_PARK          # room for them in the spare place
+    mov rsi, rbx
+    mov r10, -1
+    call park_room
     mov ecx, offset N_PARK          # the caches, by way of the place that holds the current
     lea rax, [rip+park_mem]         # sequence while the file of -k is written (keep_write
     mov r12, [rax+rcx*8]            # fills it anew every time).  Without -k its memory is
