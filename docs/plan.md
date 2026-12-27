@@ -380,8 +380,8 @@ Checks:
   the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
 - T-CTX is outside `make check`: about 50 minutes with the service stopped. Its last run is of
   2026-12-27, 252,147 tokens ([D100](decisions.md#d100)). Open after it: two requests near the
-  limit at once, and the window the clients are told: the service holds 262,144 tokens since
-  2026-12-27, the framework's entry still names 131,072.
+  limit at once. The service holds 262,144 tokens since 2026-12-27, and the framework is told
+  250,000.
 - T-PPL is run by hand: no make target, no threshold that passes or fails, and the token
   ids of its text are not in the repository ([testing.md](testing.md#the-suite)).
 - Beyond 2,051 tokens the block-sparse selection is compared with llama.cpp on one text
