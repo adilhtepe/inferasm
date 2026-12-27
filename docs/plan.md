@@ -557,7 +557,7 @@ Robustness:
 Engine code:
 
 - `n`, several choices for one request: not implemented ([usage.md](usage.md#limits)).
-- `logprobs`: not implemented ([usage.md](usage.md#limits)).
+- `logprobs`: not implemented ([usage.md](usage.md#limits)); wanted for decisions ([below](#decisions-from-the-probabilities-of-the-options)).
 - `response_format` of type `json_schema`: the schema is not enforced, the answer is one
   JSON object ([D33](decisions.md#d33)).
 - The values of a tool call are checked for their JSON type, not against the whole
@@ -933,6 +933,37 @@ makes each step useful by itself. Every step is made in both builds.
    in `blas.s` have that length.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
    whose stacks the products already know.
+
+### Decisions from the probabilities of the options
+
+Asked for on 2026-12-28: a mode that reads a text and a question and answers with a probability for each of
+the given options, without generating text (what is sold as a decision model), and embeddings. Neither is
+begun. What was measured before, so that the mode is built on it (Ryzen 9 7950X, Qwen4-35B-A3B in
+`UD-Q4_K_XL`, Turkish, the build of `2e7c1df`; the values of the blocks and the logits from the dump of `fwd`, in a
+patched copy that runs several sequences in one start):
+
+| Decision | Test set | Text generated | Most likely option | Threshold on the difference of the logits |
+|---|---|---|---|---|
+| Does the message ask for something? | 100 invented messages | 95 | 95 | 100 |
+| Do two requests ask for the same work? | 80 invented pairs | 75 | 78 | 80 |
+| The same | 190 pairs of real requests, 14 of them merged by their owner | 4 found, 0 wrongly | 4 found, 0 wrongly | 9 found, 0 wrongly |
+
+The thresholds were chosen on other invented texts (195 messages, 159 pairs), about -4.4 and -3.6. The
+pairs were asked in both orders: with generated text both answers had to be "the same", with the logits
+their mean counted. The invented texts and their labels were written by Claude Code.
+
+- **The model ranks well and says yes too rarely.** The mode has to give the logits or log-probabilities, and to
+  take a threshold; the most likely option alone gains next to nothing.
+- **No early exit.** A linear classifier on the values behind block 20 of 40 had 98 of the 100 messages and all 80 invented
+  pairs right, but merged 9 of the 176 real pairs that are apart (behind block 22: 6). The mean over all tokens,
+  the cheap form of an embedding, merged at least 21 behind every second block measured. Embeddings need a model trained for them.
+- **Invented texts are not enough as a test.** Behind block 16 they no longer told the variants apart; the real pairs did.
+- 190 pairs come from 20 requests of one person: 0 wrong merges is a sign, 9 against 10 found is not.
+- For comparison, on the real pairs: Karar-4B, a model of 4 billion parameters trained for such decisions, with a threshold chosen
+  the same way, found 10 and merged 3 or 4 wrongly, by the form of the question.
+
+Open: the mode itself (a command and an endpoint), and the reuse of the fixed beginning of such requests, of which nothing is
+cached now when the prompt is short (about 190 tokens: 0 cached).
 
 ## Reviews and deviations: the record
 
