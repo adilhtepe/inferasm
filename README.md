@@ -203,7 +203,7 @@ machines it has run on, each with its record:
 |---|---|
 | HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2 (AVX), 128 GB on two nodes. The machine the engine was written, tuned and measured on | [docs/machines/dl360p.md](docs/machines/dl360p.md): hardware as the system reports it, settings, paths, services and the rules for working next to them, every constant chosen by a measurement there; its `local.mk` and service unit are in [`deploy/dl360p/`](deploy/dl360p/) |
 | A laptop: Core Ultra 5 225H (AVX2, AVX-VNNI), 32 GB, Arc 130T | [docs/machines/laptop.md](docs/machines/laptop.md): what the build chooses there, and `gpu/q4g`, a program of its own that runs prompt batches on the integrated GPU |
-| MacBook Pro 13-inch 2019: Core i5-8279U (AVX2), 8 GB, macOS 10.14.6 | [docs/machines/mbp2019.md](docs/machines/mbp2019.md): a second build target, `make q4asm-macos` (made on Linux), the same engine as a static Mach-O program whose system calls go through `src/macos.s`. Not run on the MacBook yet |
+| MacBook Pro 13-inch 2019: Core i5-8279U (AVX2), 8 GB, macOS 10.14.6 | [docs/machines/mbp2019.md](docs/machines/mbp2019.md): a second build target, `make q4asm-macos` (made on Linux), the same engine as a static Mach-O program whose system calls go through `src/macos.s`. Not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there, with a small model on llama.cpp, since the engine's own model is four times the memory |
 | A shared server: Ryzen 9 7950X (AVX-512 with VNNI), 64 GB | [docs/machines/ryzen7950x.md](docs/machines/ryzen7950x.md): the AVX-512 kernels, threads on both chiplets, drafts by this machine's costs, and what they gain |
 
 The speed of the engine was worked out on the server, and in part on the Ryzen; what was taken into account
@@ -229,7 +229,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 | `docs/` | Documentation (below) and its figures (`docs/img/`) |
 | `SPEC.md` | The mathematics of the model's forward pass |
 | `tools/` | `membw.c` measures what the memory of a machine delivers, `figures.py` draws the figures, `elf2macho.py` turns the macOS build into a Mach-O file, `q8_convert.py` converts the BF16 matrices of a model to Q8_0, `keep_sim.py` compares rules for kept conversations on saved requests, `draft_ids.py` makes a token list for `-F`, `replay.py` and `ids_text.py` send again and print the requests saved with `-L`, `snap.sh` packs `src/`, the documents and the tests (not `a64/`) before scripted edits |
-| `deploy/` | `install`, the installer of the systemd user service; the unit as a template; `deploy/dl360p/` holds the unit and the `local.mk` of the development server |
+| `deploy/` | `install`, the installer of the systemd user service; the unit as a template; `deploy/dl360p/` holds the unit and the `local.mk` of the development server, `deploy/mbp2019/` the installer for the MacBook |
 | `gpu/` | `q4g`, a program of its own that runs the forward pass on an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `Makefile`, `local.mk.example` | `make` builds, `make check` runs the test suite with the two paths of `local.mk`; `make q4asm-macos`, `make q4asm-a64` and `make q4g` build the other programs, `make check-a64` checks the port |
 

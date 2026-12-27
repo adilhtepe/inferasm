@@ -3974,3 +3974,30 @@ cpus, and looked for "not pinned" in the output of `version`, which had come bet
 of the engine was changed for the merge, and `tests/place.txt` is that of the first one. What ran is
 in [machines/ryzen7950x.md](machines/ryzen7950x.md#checks). **Not verified:** the merged build on the
 development server, which takes the AVX kernels.
+
+<a id="d105"></a>**D105 - An installer for the MacBook, with a second engine (2026-12-27, on request).**
+(D104 is kept for the work on long contexts, which is not in `main` yet.) Asked for: q4asm,
+fit for that machine, and an uncensored model of general knowledge with at least 16 tokens a
+second, behind a chat page, by one script. The two do not go together. q4asm runs one model,
+of 36.2 GB, and [the record of the machine](machines/mbp2019.md) puts it at 3.5 to 6.2 tokens a
+second at the most. So [`deploy/mbp2019/`](../deploy/mbp2019/README.md) installs q4asm, and serves the
+page from llama.cpp's `llama-server` with a small model, until `q4mac use q4asm` is typed.
+
+- **The speed is measured on the machine, not promised.** By published numbers for the same
+  memory speed the best of the small models, Gemma 4 E2B in 4 bits, comes out at 15 to 17. The
+  script takes the first of four models that reaches 16 there. The order is that of the answers
+  to five questions in Turkish; the faster ones get most facts wrong.
+- **Open WebUI** is the page. OpenChat-UI, whose name is nearest to what was asked for, is no
+  longer maintained and has open advisories. 0.14.3 without document search needs no package that
+  macOS 10.14 lacks, but for `google-re2`, for which one file stands in.
+- **Everything is built or pinned here:** `llama-server` is cross-built, as the releases have
+  no program for Intel Macs, and each download has its SHA-256.
+- The engine's own model is not converted to a smaller one, and q4asm learns no second
+  architecture: either is a project of its own.
+
+Reviewed the same day by three agents that had not written it, their findings tried by three
+others: 12 different faults, all real, all corrected. The worst: an interrupted `pip` left packages that
+no later run repaired; a model a little too slow with little disk ended the installation;
+`use` kept an engine that did not start; a web page could have read the chats by DNS
+rebinding. A second reader of the corrected script found five more, small ones, among them that
+`use` of the engine in use left it stopped after an interruption; corrected too. **Not verified:** anything on the Mac itself.

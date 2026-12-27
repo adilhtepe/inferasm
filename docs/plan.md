@@ -479,6 +479,8 @@ Checks:
 - What the kernel's sources cannot say: whether the system accepts an unsigned static
   executable, and whether the disk is marked solid-state, which sets the cluster of the
   read-ahead ([machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
+- The first run of the installer in `deploy/mbp2019/` ([D105](decisions.md#d105)): whether
+  its programs start there, and which model reaches 16 tokens/s.
 
 Measurements:
 

@@ -18,6 +18,7 @@ Start with the [README](../README.md) of the repository. From there:
 |---|---|
 | [usage.md](usage.md) | Building, the server and its routes, options, commands, limits |
 | [../deploy/install](../deploy/install) | The installer of the systemd user service ([usage.md](usage.md#as-a-service)); [../deploy/q4asm.service](../deploy/q4asm.service) is such a unit as an example |
+| [../deploy/mbp2019/](../deploy/mbp2019/README.md) | An installer for the MacBook: q4asm, a faster engine with a small model, and a chat page |
 | [machines/](machines/) | The machines the engine has run on, one record each: [dl360p.md](machines/dl360p.md) (the development server), [laptop.md](machines/laptop.md), [mbp2019.md](machines/mbp2019.md) (the macOS build), [ryzen7950x.md](machines/ryzen7950x.md) (AVX-512) |
 
 ## The record
