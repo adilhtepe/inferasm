@@ -29,16 +29,17 @@
 #                        park_quit; writes of each of the 33 the word before and the one at
 #                        KEEP_FULL positions, and the last one
 #   15                   writes /proc/self/status, for the most memory this program had in use
-#   16 a b               run_hw = a, b: the caches the two fibers have (the first one runs), and
+#   16 a b               run_hw: the caches of the fiber that runs hold a tokens, the other's b; and
 #                        the room for them
+#   23                   from here on the second fiber runs, and the first one has a request
 #   17 n shared new ids..    max_new = new, then park_begin with a prompt
-#   19 state n           there is a second fiber, whose sequence has n tokens; fb_state of it = state
-#   20                   as 14, but the caches are the second fiber's, and park_need for 200,000
+#   19 state n           there is another fiber, whose sequence has n tokens; fb_state of it = state
+#   20                   as 14, but the caches are the other fiber's, and park_need for 200,000
 #                        tokens in the place of park_quit
 #   21 n shared new ids..    as 17, with marks in the caches as 14 writes them before and reads them after
-#   22 n p shared new ids..  the second fiber's sequence is these n ids, with a checkpoint at p;
+#   22 n p shared new ids..  the other fiber's sequence is these n ids, with a checkpoint at p;
 #                        max_new = new, then sv_switch with them as the prompt (it writes a line of its own to stderr)
-#   18                   writes run_hw, park_hw of all places added up, and park_n of the spare one
+#   18                   writes run_hw (as 16 takes it), park_hw of all places added up, and park_n of the spare one
 .include "defs.inc"
 .equ N_CK, 16
 .equ STATE, 4096                    # state_size here
@@ -141,6 +142,8 @@ next:
     je quit
     cmp rax, 22
     je fork
+    cmp rax, 23
+    je other
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -210,11 +213,22 @@ begin:
 second:
     call twin
     mov rax, [rbx]
-    mov [rip+fb_state+8], rax
+    call at_other
+    mov [rcx+rdx*8], rax
     mov rax, [rbx+8]
     mov [r15+seq_n], rax
     add rbx, 16
     jmp next
+other:
+    call twin
+    mov qword ptr [rip+fb_cur], 1
+    mov qword ptr [rip+fb_state], 1
+    jmp next
+at_other:                           # -> rcx = fb_state, rdx = the number of the fiber that does not run
+    lea rcx, [rip+fb_state]
+    mov rdx, [rip+fb_cur]
+    xor edx, 1
+    ret
 twin:                               # -> r15: the twin's variable x lies at r15 + x
     cmp qword ptr [rip+fb_on], 0
     jne 1f
@@ -266,10 +280,13 @@ fork:
     jmp next
 
 runs:
-    mov rax, [rbx]
-    mov [rip+run_hw], rax
+    call at_other
+    lea rcx, [rip+run_hw]
     mov rax, [rbx+8]
-    mov [rip+run_hw+8], rax
+    mov [rcx+rdx*8], rax
+    xor edx, 1
+    mov rax, [rbx]
+    mov [rcx+rdx*8], rax
     add rbx, 16
     xor esi, esi                    # as the other one would when it begins
     mov r10, -1
@@ -277,9 +294,14 @@ runs:
     jmp next
 
 used:
-    lea rsi, [rip+run_hw]
-    mov edx, 16
-    call put
+    mov rax, [rip+fb_cur]
+    lea rcx, [rip+run_hw]
+    mov rax, [rcx+rax*8]
+    call put_rax
+    call at_other
+    lea rcx, [rip+run_hw]
+    mov rax, [rcx+rdx*8]
+    call put_rax
     lea rcx, [rip+park_hw]
     xor eax, eax
     xor edx, edx

@@ -4045,8 +4045,15 @@ goes on from a copy made room for the copied tokens alone, not for the rest of i
 answer. The review also named four faults that the checks let pass. T-KEEP has cases worked out by hand for
 all four, and for the conversation that comes back while there is too much; T-STUB has four
 long prompts one after the other, and a prompt that waits longer than its slice, for which its stand-in
-gives all parts of the server the same faster clock. Ten faults put into the engine, one after the other,
-are each found: one for each correction and each gap, and the 60 s slice.
+gives all parts of the server the same faster clock.
+
+*A third review*, of these corrections, found the first fault in one more place: the file of `-k` was
+written after a long answer with a copy whose bound did not know that answer, 2.7 GB too much in the case that was tried. T-KEEP
+ran the first fiber only, so a table row taken from the wrong fiber passed; it plays the cases for either
+fiber now. And with `-c 3` and `-c 4` a conversation can be lost that only `-c 1` and `-c 2` lose by D100: beside
+two requests near the limit the places have too little for a long one that comes back and a long one that
+leaves. From `-c 5` on there is always enough. Thirteen faults put into the engine, one after the other,
+are each found: one or more for every correction and every gap, and the 60 s slice.
 **Not verified:** anything with the model. The checks that load it need the service stopped.
 
 <a id="d105"></a>**D105 - An installer for the MacBook, with a second engine (2026-12-27, on request).**

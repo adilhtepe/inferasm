@@ -183,7 +183,8 @@ park_but:                           # r10 = a place that must not give way, -1 =
     call park_room
     pop rdi
     jnc park_fill
-    mov eax, SYS_write              # -c 1 or 2, and the two are longer than the bound: the one
+    mov eax, SYS_write              # -c 1 or 2, or 3 or 4 beside two long requests (D104), and
+                                    # the two are longer than the bound: the one
     mov edi, 2                      # that comes back stays, this one is read again if it is
     lea rsi, [rip+s_noroom]         # asked for
     mov edx, s_noroom_n
@@ -450,6 +451,7 @@ park_end:
 park_write:
     cmp qword ptr [rip+keep_path], 0
     je 9b
+    call run_seen
     mov rsi, [rip+seq_n]
     cmp rsi, offset PARK_MIN
     jb 1f

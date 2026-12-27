@@ -479,6 +479,10 @@ class Shared(Places):
         self.need(there)
 
 
+# The rules are the same for both fibers, but the tables have a row for each.
+SIDES = (("the first fiber runs", []), ("the second fiber runs", [struct.pack("<Q", 23)]))
+
+
 def two_long(binary, rng):
     """Two long requests at once: what their own caches have beyond 2 * 131,072 tokens the places
     give up (park_begin, park_need, park_limit)."""
@@ -530,34 +534,35 @@ def two_long(binary, rng):
             if failures > before:
                 break
     case("the places gave up conversations for two long requests", gave > 5 and made > 5 and floors > 5, (gave, made, floors))
-    # The end of a request of the second fiber (here the one that runs): all its caches go back
-    # when the two together are beyond the bound, else what lies behind 131,072.
-    for runs, left in (((100000, 162144), (1, 0, 0)), ((100000, 162145), (0, 0, 0)), ((262144, 0), (1, 0, 0)),
-                       ((262144, 131072), (1, 0, 0)), ((262144, 131073), (0, 0, 0))):
-        done = run(binary, [], [struct.pack("<3Q", 16, *runs), struct.pack("<Q", 14), struct.pack("<Q", 18)])
-        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
-        want = (min(runs[0], 131072) if left[0] else 0, runs[1])
-        case(f"the caches of the second fiber beside {runs[1]} tokens", got[:99] == left * 33 and got[99:101] == want, got)
+    for who, side in SIDES:
+        # The end of a request of the second fiber (park_quit, of the one that runs): all its caches go back
+        # when the two together are beyond the bound, else what lies behind 131,072.
+        for runs, left in (((100000, 162144), (1, 0, 0)), ((100000, 162145), (0, 0, 0)), ((262144, 0), (1, 0, 0)),
+                           ((262144, 131072), (1, 0, 0)), ((262144, 131073), (0, 0, 0))):
+            done = run(binary, [], [*side, struct.pack("<3Q", 16, *runs), struct.pack("<Q", 14), struct.pack("<Q", 18)])
+            got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+            want = (min(runs[0], 131072) if left[0] else 0, runs[1])
+            case(f"{who}: the caches of the fiber whose request ends beside {runs[1]} tokens", got[:99] == left * 33 and got[99:101] == want, got)
 
-    # A request begins: what the caches hold behind 131,072 goes back when they were used beyond that and
-    # this one does not need it; what lies below is the running sequence's and stays.
-    for had, n, new, left in ((200000, 1000, 5, (1, 0, 0)), (131073, 1000, 130072, (1, 0, 0)), (131072, 1000, 5, (1, 2, 3)),
-                              (200000, 1000, 130073, (1, 0, 0)), (200000, 1000, 262144, (1, 0, 0)),
-                              (200000, 131073, 5, (1, 2, 3)), (200000, 99000, 40000, (1, 2, 3))):
-        ids = np.arange(n + n % 2, dtype="<u4").tobytes()
-        done = run(binary, [], [struct.pack("<3Q", 16, had, 0), struct.pack("<4Q", 21, n, 0, new) + ids, struct.pack("<Q", 18)])
-        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
-        need = n + min(new, 32768)
-        case(f"the caches at the start of a request of {n} + {new} tokens after {had}", got[:99] == left * 33 and
-             got[99] == (max(had, need) if need > 131072 else min(had, 131072)), got if len(got) < 9 else (got[:3], got[99:]))
+        # A request begins: what the caches hold behind 131,072 goes back when they were used beyond that and
+        # this one does not need it; what lies below is the running sequence's and stays.
+        for had, n, new, left in ((200000, 1000, 5, (1, 0, 0)), (131073, 1000, 130072, (1, 0, 0)), (131072, 1000, 5, (1, 2, 3)),
+                                  (200000, 1000, 130073, (1, 0, 0)), (200000, 1000, 262144, (1, 0, 0)),
+                                  (200000, 131073, 5, (1, 2, 3)), (200000, 99000, 40000, (1, 2, 3))):
+            ids = np.arange(n + n % 2, dtype="<u4").tobytes()
+            done = run(binary, [], [*side, struct.pack("<3Q", 16, had, 0), struct.pack("<4Q", 21, n, 0, new) + ids, struct.pack("<Q", 18)])
+            got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+            need = n + min(new, 32768)
+            case(f"{who}: the caches at the start of a request of {n} + {new} tokens after {had}", got[:99] == left * 33 and
+                 got[99] == (max(had, need) if need > 131072 else min(had, 131072)), got if len(got) < 9 else (got[:3], got[99:]))
 
-    # Its caches when it has ended, while the first one needs more: they go back, but not while
-    # it has a request, or no request but a sequence (the first fiber between two requests).
-    for state, n, left in ((0, 0, (0, 0, 0)), (1, 0, (1, 2, 3)), (4, 0, (1, 2, 3)), (0, 5, (1, 2, 3))):
-        done = run(binary, [], [struct.pack("<3Q", 19, state, n), struct.pack("<3Q", 16, 0, 131072), struct.pack("<2Q", 20, 18)])
-        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
-        case(f"the caches of the second fiber in state {state} with {n} tokens", got[:99] == left * 33 and
-             got[99:101] == (200000, 0 if left == (0, 0, 0) else 131072), got)
+        # Its caches when it has ended, while the first one needs more: they go back, but not while
+        # it has a request, or no request but a sequence (the first fiber between two requests).
+        for state, n, left in ((0, 0, (0, 0, 0)), (1, 0, (1, 2, 3)), (4, 0, (1, 2, 3)), (0, 5, (1, 2, 3))):
+            done = run(binary, [], [*side, struct.pack("<3Q", 19, state, n), struct.pack("<3Q", 16, 0, 131072), struct.pack("<2Q", 20, 18)])
+            got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+            case(f"{who}: the caches of the other fiber in state {state} with {n} tokens", got[:99] == left * 33 and
+                 got[99:101] == (200000, 0 if left == (0, 0, 0) else 131072), got)
     one_by_one(binary, rng)
 
 
@@ -568,9 +573,15 @@ def one_by_one(binary, rng):
         made = [Conversation([600000 + i] * n, rng) for i, n in enumerate(lengths)]
         return made, [o for c in made for o in (c.order(), struct.pack("<Q", 3))]
 
-    def ask(name, orders, kept, runs, back=None, caches=False):
-        done = run(binary, [], [*orders, struct.pack("<Q", 18), struct.pack("<Q", 6)])
+    def ask(name, orders, kept, runs, back=None, caches=False, options=(), says=b""):
+        for who, side in SIDES:
+            asked(f"{who}: {name}", [*side, *orders], kept, runs, back, caches, options, says)
+
+    def asked(name, orders, kept, runs, back, caches, options, says):
+        done = run(binary, list(options), [*orders, struct.pack("<Q", 18), struct.pack("<Q", 6)])
         wrote = re.sub(rb"q4asm: went on from \d+ tokens [^\n]*\n", b"", done.stderr)
+        case(f"{name}: what it says", wrote.count(b"q4asm: ") == bool(says) and says in wrote, wrote[:300])
+        wrote = re.sub(rb"q4asm: [^\n]*\n", b"", wrote)
         if done.returncode:
             return case(name, False, f"status {done.returncode}")
         reader = Reader(wrote)
@@ -578,7 +589,8 @@ def one_by_one(binary, rng):
         got = reader.words(4)
         d = reader.dump()
         lengths = [k[0] for k in d["kept"]]
-        case(name, lengths == kept and got[:2] == runs and got[2] <= 655360 - max(0, sum(runs) - 262144) and
+        room = 131072 * (options[1] + 1 if "-c" in options else 5)
+        case(name, lengths == kept and got[:2] == runs and got[2] <= room - max(0, sum(runs) - 262144) and
              (back is None or d["n"] == back), f"kept are {lengths}, expected {kept}; the fibers have {got[:2]}, "
              f"expected {runs}; the current sequence has {d['n']}")
 
@@ -611,6 +623,21 @@ def one_by_one(binary, rng):
     before += [Conversation([700000] * 100, rng).order(), struct.pack("<3Q", 16, 131072, 262144)]
     ask("the one that comes back is the oldest, and stays",
         [*before, struct.pack("<4Q", 17, len(prompt), 0, 5) + pad(prompt)], [70000], (200025, 262144), 200000)
+    # The file is written while the answer of the last request ran on to 250,000 tokens: with the
+    # copy that is made for it the places have 650,000 of 655,360, once the other fiber's caches are gone.
+    _, before = keep(250000, 150000)
+    before += [struct.pack("<3Q", 19, 0, 0), struct.pack("<3Q", 16, 130000, 131072), Conversation([700000] * 250000, rng).order()]
+    ask("the file is written after an answer that ran on", [*before, struct.pack("<Q", 4)], [250000, 150000], (250000, 0),
+        250000, options=("-k", "/nonexistent/file"))
+    # Two long requests leave the four places 405,360 tokens: not enough for the one that comes
+    # back and the current one, which is lost (with five places there is always enough).
+    for count, kept, says in ((4, [], NOT_KEPT), (5, [250000], b"")):
+        old, before = keep(200000)
+        prompt = np.append(old[0].ids, np.full(20, 5, "<u4"))
+        before += [Conversation([700000] * 250000, rng).order(), struct.pack("<3Q", 16, 250000, 262144)]
+        ask(f"{count} places when a long one comes back beside two long requests",
+            [*before, struct.pack("<4Q", 17, len(prompt), 0, 5) + pad(prompt)], kept, (250000, 262144), 200000,
+            options=("-c", count), says=says)
 
 
 def head(count, gguf=0):

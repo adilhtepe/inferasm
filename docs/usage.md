@@ -459,8 +459,9 @@ disk or a journal that restarts does not end it.
   grows with the context (23.9 KB per token, 6.3 GB for a conversation that fills it).
 - The kept conversations have memory for 131,072 tokens each on average, one more than `-c`
   says. Longer ones take it from the oldest, which are then read again when they are asked
-  for. With `-c 1` or `-c 2` two very long conversations may not fit; the server then says
-  `q4asm: a conversation is not kept`.
+  for. With `-c 1` or `-c 2` two very long conversations may not fit, and with `-c 3` or
+  `-c 4`, which is the default, they may not beside two long requests that run at once; the
+  server then says `q4asm: a conversation is not kept`. From `-c 5` on there is always room.
 - Two requests that run at once and are longer than 262,144 tokens together take the memory
   beyond that from the kept conversations ([D104](decisions.md#d104)), never the last 262,144
   tokens of it. An answer of more than 32,768 tokens is not foreseen in this; it counts
