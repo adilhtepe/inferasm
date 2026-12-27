@@ -607,7 +607,9 @@ Checks:
   build of `84d3c8f`, T-ISA, T-CHAT, T-BATCH, T-TWO, T-SPEC and T-SRV. It waits for the
   owner's word, since the laptop cannot be used beside it.
 - The build with [D96](decisions.md#d96) to [D100](decisions.md#d100) passes `make check` with
-  the model on the server (2026-12-27), and the service runs it since that day.
+  the model on the server (2026-12-27). So does the build with [D104](decisions.md#d104) and
+  [D106](decisions.md#d106), which the service runs since 2026-12-28; T-CTX has run on it with
+  12,613 tokens only, not near the limit.
 - The build with the AVX-512 kernels ([D103](decisions.md#d103)) has run on the Ryzen only
   ([machines/ryzen7950x.md](machines/ryzen7950x.md#checks)): not on the server, whose AVX kernels
   it leaves as they were, and not against llama.cpp.

@@ -299,7 +299,9 @@ what is there for requests that wait and for kept conversations
 ([D92](docs/decisions.md#d92), [D93](docs/decisions.md#d93)); it is as fast as the build
 before, and its answers are the same. The build with what
 came after it ([D96](docs/decisions.md#d96) to [D100](docs/decisions.md#d100)) has passed the
-same checks there on 2026-12-27, and the service runs it since that day. By design the server has one model, two
+same checks there on 2026-12-27. So has the build with [D104](docs/decisions.md#d104) and
+[D106](docs/decisions.md#d106), T-CTX with a short text only; the service runs it since
+2026-12-28. By design the server has one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; a prompt of 252,147 was read on the server in 49 minutes, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built
