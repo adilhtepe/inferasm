@@ -179,11 +179,13 @@ up. These chunks carry the `id`, `created` and `model` of the later ones. A requ
 A stream hears of its request in the queue too: about 10 s after it came and every 10 s from
 then on, also while it lies there again because it let a short request go first. The first
 of these chunks promises status 200. So a request that has not begun gets none when it will
-be refused, and none when it is so long that its prompt might not fit the context, which is
-known only when its turn comes. The bound is a count of the body in which escapes and list
-elements weigh more: about 200 KB of prose, 120 to 160 KB of program text, never more than
-254 KiB. A larger request waits in silence; at its turn it is refused with status 400 if it
-does not fit, and gets its first chunk with the first batches of its prompt otherwise. A
+be refused. Whether a very long prompt fits the context is known only when its turn comes; the
+server is sure of it up to a count of the body in which quotes inside strings and list
+elements weigh more, about 200 KB of prose and never more than 254 KiB. A larger request
+waits in silence for 240 s, and is refused with status 400 if its turn comes before that and it
+does not fit. From then on it gets its chunks like the others; should it turn out not to
+fit, the refusal is an event of the stream, `data: {"error": ...}`, and the stream ends
+([D104](decisions.md#d104)). A
 client that does not read what it is sent holds nothing up. A ninth request that waits is
 not read before there is room, so it gets nothing until then.
 
@@ -197,6 +199,12 @@ waited was dropped, its client had left (N bytes)`. This is also the only line o
 request that let a short one go first and whose client left before its next turn. The log
 line of a long request that let short ones go first counts the time of its prompt from its
 first start, with the pauses; its cached and shared tokens are those it found then.
+
+While both requests of the server are in use, a prompt with a body of 64 KB or more on the
+first of them lets short requests (32 KB at the most) go first: after 10 s of reading, then six
+times after 30 s, and from then on every 60 s until it is read, as long as it gets on
+([D104](decisions.md#d104)). Each lets one request pass, so many short ones make a long prompt
+take longer: one of 250,000 tokens can be stopped some fifty times.
 
 ### As a service
 
@@ -453,6 +461,9 @@ disk or a journal that restarts does not end it.
   says. Longer ones take it from the oldest, which are then read again when they are asked
   for. With `-c 1` or `-c 2` two very long conversations may not fit; the server then says
   `q4asm: a conversation is not kept`.
+- Two requests that run at once and are longer than 262,144 tokens together take the memory
+  beyond that from the kept conversations ([D104](decisions.md#d104)), never the last 262,144
+  tokens of it. An answer of more than 32,768 tokens is not foreseen in this.
 - A build from before [D100](decisions.md#d100) drops the whole file of `-k` when one
   conversation in it is longer than 131,072 tokens: copy the file before going back.
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).

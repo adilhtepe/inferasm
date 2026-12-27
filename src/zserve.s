@@ -10,6 +10,7 @@
 #   sv_chat     a request whose client left while it was in the queue is not begun
 #   sv_switch   a request that begins like the one the other fiber reads waits for that
 #               reading and goes on from a copy of it (the fork)
+#   y_left, y_slice         how often a long prompt gives way, and after how long
 #   sv_431, sv_noconn       a header without an end; an accept that goes on failing
 #
 # The file is linked behind the kernels (its name sorts behind zk_vnni.s), so that no code
@@ -21,6 +22,12 @@
 .equ KA_MS, 10000                   # a chunk every so many milliseconds while a prompt is read
                                     # or waits
 .equ SV_MOST, MAX_CTX - 1024        # sv_fits: tokens a prompt may have at the most, for a promise
+.equ KA_LONG, 24                    # so many times KA_MS a stream lies in the queue before it gets
+                                    # chunks although its prompt might be too long (sv_door)
+.equ Y_SLICE, 30000                 # ms of reading before a prompt that gave way does so again,
+.equ Y_LONG, 60000                  # and from its last interruption but one on
+.equ Y_STEP, 256                    # tokens that must be read between two of these (the server reads
+                                    # some 40 a second when both requests read)
 .equ AC_WAIT, 100                   # ms before accept is called again after an error,
 .equ AC_NEW, 60000                  # and without an error before the next one is named again
 .equ CK_STEP, 256                   # as in gen.s: gen_feed takes a checkpoint at its multiples
@@ -51,6 +58,7 @@ st_431:     .asciz "431 Request Header Fields Too Large"
 j_431:      .asciz "{\"error\":{\"message\":\"the header of the request does not end within 16 MiB\",\"type\":\"invalid_request_error\"}}"
 .balign 16
 .globl rq_queued, sv_door, sv_reply, sv_431, sv_noconn
+.globl y_left, y_slice
 .globl rq_ent, rq_new, rq_free, rq_start, rq_save, rq_cached, ka_check, ka_head, sv_chat, sv_switch
 
 # ---- what is remembered of a request ----
@@ -78,6 +86,7 @@ rq_new:
     push rax
     call rq_ent
     mov qword ptr [rax+RQ_FLAG], 0
+    mov qword ptr [rax+RQ_POS], 0
     pop rax
     mov rsi, [rip+req]
     ret
@@ -142,6 +151,7 @@ rq_save:
 rq_cached:
     call rq_ent
     mov rcx, rbx
+    bts qword ptr [rax+RQ_FLAG], RQB_MATCHED
     bts qword ptr [rax+RQ_FLAG], RQB_COUNTED
     jnc 1f
     cmp rcx, [rax+RQ_CACHED]
@@ -149,6 +159,46 @@ rq_cached:
 1:  mov [rax+RQ_CACHED], rcx
     mov [rip+n_cached], rcx
     ret
+
+# ---- a long prompt that gives way ----
+
+# In serve (http.s), where a request that gave way goes back into the queue: -> rdx = how many
+# times it may do so again.  One less than before; but from the last one on it stays at one as
+# long as every slice has read Y_STEP tokens beyond all slices before it.  So a prompt that takes an
+# hour lets short requests pass until its end, and one that does not get on (its sequence was
+# not kept, and it began again) ends by not giving way: there are at the most MAX_CTX / Y_STEP
+# further slices.  A request that gave way while it waited (sv_switch), before it was matched, has
+# read nothing and lost nothing, and the sequence there is another one's: that is not
+# counted.  Its waits end with the reading of the other fiber.  Keeps all other registers.
+y_left:
+    push rax
+    push rcx
+    call rq_ent
+    mov rdx, [rip+cur_y]
+    btr qword ptr [rax+RQ_FLAG], RQB_MATCHED
+    jnc 9f
+    dec rdx
+    mov rcx, [rip+seq_n]
+    sub rcx, [rax+RQ_POS]
+    jbe 9f                          # not beyond them: rdx stays as counted
+    test rdx, rdx
+    jnz 1f
+    cmp rcx, Y_STEP
+    jb 9f
+    mov edx, 1
+1:  add [rax+RQ_POS], rcx
+9:  pop rcx
+    pop rax
+    ret
+
+# In feed_check (http.s): -> edx = the milliseconds a prompt that gave way reads before it
+# does so again.  Clobbers nothing else.
+y_slice:
+    mov edx, Y_SLICE
+    cmp qword ptr [rip+cur_y], 1
+    jne 1f
+    mov edx, Y_LONG
+1:  ret
 
 # ---- a stream while its prompt is read ----
 
@@ -225,6 +275,10 @@ rq_queued:
 # then what ka_check does, for the streams in the queue: those that have not begun and
 # those that gave way.  A request that has not begun is looked at when its first chunk is
 # due (sv_known), once: what may still be refused gets nothing, and its status later.
+# Except where the only doubt is the length of its prompt, as with every conversation of some
+# hundred KB: such a stream gets its chunks from KA_LONG intervals (240 s) on.  Clients have been
+# seen to give up after 300 s without a byte (D92), and one that is gone has no use for a status.
+# Should its prompt be too long, the refusal is an event of the stream (sv_reply).
 # The sequences, the settings and the connection of the request that runs are not touched;
 # its response buffer is used and is empty before and after, as for side_door.
 # Clobbers all caller-saved registers.
@@ -254,15 +308,25 @@ sv_door:
     jc 3f
     bt qword ptr [rbp+RQ_FLAG], RQB_BEGUN
     jc 4f                           # it gave way and is none: ka_check would have said so
-    call sv_known
-    test eax, eax
+    bt qword ptr [rbp+RQ_FLAG], RQB_LONG
+    jnc 2f
+    imul rcx, rcx, KA_LONG
+    cmp rax, rcx                    # (since it came: nothing was sent yet)
+    jb 5f
+    call sv_known2
+    jmp 21f
+2:  call sv_known
+21: test eax, eax
     jz 4f
+    js 41f
     bts qword ptr [rbp+RQ_FLAG], RQB_STREAM
 3:  lea rcx, [rip+pq_fd]
     mov r13, [rcx+rbx*8]
     call sv_tell
     jmp 5f
 4:  bts qword ptr [rbp+RQ_FLAG], RQB_MUTE
+    jmp 5f
+41: bts qword ptr [rbp+RQ_FLAG], RQB_LONG
 5:  inc rbx
     cmp rbx, [rip+pq_n]
     jb 1b
@@ -352,12 +416,14 @@ sv_tell:
 # Is the request with the entry rbp, which has not begun, a stream that chat_complete will
 # answer with one?  Its errors with a status, in the order in which it finds them: no valid
 # JSON object (handle), no array "messages", a prompt that is too long.
-# -> eax = 1 yes, 0 no or not known.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# -> eax = 1 yes, 0 no, -1 not known, for the last of them.  sv_known2: the same without that
+# one, so 1 or 0.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
 sv_known:
     mov rsi, [rbp+RQ_BODY]
     call sv_fits                    # (first: it looks at no more than SV_MOST bytes)
-    test eax, eax
-    jz 9f
+    dec eax
+    js 9f
+sv_known2:
     mov rsi, [rbp+RQ_BODY]
     call js_valid
     cmp eax, 1
@@ -394,9 +460,10 @@ sv_known:
 #   a call: each has a ',' or an opening bracket of its own before it, outside strings;
 # - 35 bytes for a tool, which has such a character before it and its own '{': 64 are counted;
 # - 27 bytes for a parameter of a call whose arguments came as a string: the two quotes
-#   of its name each have a backslash before them there.
-# So bodies of about 100 KB of prose pass, or of 60 to 80 KB of program text, which has more
-# escapes.  -> eax = 1 it fits, 0 not known.  Clobbers rcx, rdx, rsi, rdi, r8.
+#   of its name each have a backslash before them there, as \" or as \u0022;
+# - 3 bytes for an escape inside such a string, "\\u" without digits, which becomes \u0000.
+# So bodies of about 200 KB of prose pass, and fewer KB of program text, which has more
+# escaped quotes.  -> eax = 1 it fits, 0 not known.  Clobbers rcx, rdx, rsi, rdi, r8.
 sv_fits:
     mov r8, [rip+sv_most]
     test r8, r8
@@ -428,10 +495,18 @@ sv_fits:
     add rdx, 31
 4:  inc rdx
     jmp 2b
-5:  add rdx, 14                     # an escape: the character behind it is no quote or end
-    cmp byte ptr [rsi], 0
+5:  cmp byte ptr [rsi], 0           # an escape: the character behind it is no quote or end
     je 9f
-    inc rsi
+    cmp byte ptr [rsi], '"'
+    je 51f
+    cmp byte ptr [rsi], 'u'
+    je 51f
+    cmp byte ptr [rsi], '\\'
+    jne 52f
+    add rdx, 3
+    jmp 52f
+51: add rdx, 14
+52: inc rsi
     inc rdx
     jmp 2b
 6:  xor edi, 1
@@ -606,7 +681,7 @@ sv_common:
 #   is kept first where park_switch would keep it.  -> 1.  When chat_complete comes back,
 #   the prompt shares more with the current sequence than with any kept one, so that
 #   park_switch has nothing to do and no second copy is made.
-# - else: park_switch.
+# - else: park_switch (by way of park_begin in zpark.s, which makes room for the prompt).
 # While it waits, a request does what one does that reads: before every look feed_check
 # (the client left; it gives way to a short request, on the first fiber; the chunks of
 # ka_check).  When that ends the request, this routine does not return but leaves
@@ -614,7 +689,7 @@ sv_common:
 # Clobbers all caller-saved registers.
 sv_switch:
     cmp qword ptr [rip+fb_on], 0
-    je park_switch
+    je park_begin
     push rbx
     push rbp
     push r12
@@ -734,7 +809,13 @@ sv_switch:
     pop rbx
     ret
 
-3:  lea rax, [r13-1]                # no wait: its last checkpoint within the common part
+3:  test rbp, rbp                   # no wait, or its end: a slice of reading begins here
+    jz 31f                          # (feed_check), or a request whose wait was long would give
+    push r10
+    call now_ms                     # way again before it has read anything
+    pop r10
+    mov [rip+t_run], rax
+31: lea rax, [r13-1]                # its last checkpoint within the common part
     cmp r10, rax
     cmova r10, rax
     OTHER rsi, ck_pos
@@ -760,7 +841,7 @@ sv_switch:
     pop r12
     pop rbp
     pop rbx
-    jmp park_switch
+    jmp park_begin
 
 # The first rdx tokens of the other fiber's sequence, where it has a checkpoint, become the
 # current sequence.  Read are its ids, its checkpoints up to there and its caches below
@@ -773,7 +854,10 @@ sv_switch:
     cmp rax, offset PARK_MIN
     jb 1f
     call park_keep
-1:  OTHER rsi, seq
+1:  mov rsi, rbx                    # and there is room for it in this fiber's caches
+    mov r10, -1
+    call park_need
+    OTHER rsi, seq
     lea rdi, [rip+seq]
     mov rcx, rbx
     rep movsd

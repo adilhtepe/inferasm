@@ -344,16 +344,18 @@ Engine code:
 - The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
   the spare place. A direct copy between the caches of the two fibers would need neither the
   second pass nor that memory; the stub model of T-STUB cannot check it.
-- A stream in the queue whose body is larger than about 200 KB (120 to 160 KB when it holds
-  program text) gets no sign of life before its turn, because its prompt might be too long,
-  which only rendering it tells (`sv_fits` in
-  [`src/zserve.s`](../src/zserve.s)). A request that waits on the second fiber does not give
+- A stream in the queue whose body is larger than about 200 KB gets no sign of life for
+  240 s, because its prompt might be too long, which only rendering it tells (`sv_known` in
+  [`src/zserve.s`](../src/zserve.s), [D104](decisions.md#d104)). A request that waits on the second fiber does not give
   way to short ones ([D92](decisions.md#d92)).
 - Long contexts, by reading ([D100](decisions.md#d100)): the pooled keys are stored as 32-bit
-  floats though rounded to 16, 320 MB a pass at 250,000 tokens; a prompt gives way for about
-  220 s in all however long it is; the table of n-grams for copy drafts holds 131,072 entries,
-  so a longer conversation finds fewer copies; two requests near the limit at once need more
-  memory than the development server has.
+  floats though rounded to 16, 320 MB a pass at 250,000 tokens.
+- By reading: `fb_swap` exchanges all statics of the two requests at every turn, 1.06 MB, of which
+  1.05 are the ids of a full context (`seq` in [`src/gen.s`](../src/gen.s)), whatever the
+  sequence has. What it costs is not measured.
+- An answer of more than 32,768 tokens takes memory that the bound of
+  [D104](decisions.md#d104) does not foresee. `deploy/install plan` still counts two full
+  requests beside full kept conversations, more than a build with D104 can use.
 - Kernels, each worth at most 1 to 2% by its share of the time, found by reading
   (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the
   indexer, the routers and the indexer's projections in shorter types; fewer candidates

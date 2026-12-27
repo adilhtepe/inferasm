@@ -29,6 +29,14 @@
 #                        park_quit; writes of each of the 33 the word before and the one at
 #                        KEEP_FULL positions, and the last one
 #   15                   writes /proc/self/status, for the most memory this program had in use
+#   16 a b               run_hw = a, b: the caches the two fibers have (the first one runs), and
+#                        the room for them
+#   17 n shared new ids..    max_new = new, then park_begin with a prompt
+#   19 state             there is a second fiber, with no sequence; fb_state of it = state
+#   20                   as 14, but the caches are the second fiber's, and park_need for 200,000
+#                        tokens in the place of park_quit
+#   21 n shared new ids..    as 17, with marks in the caches as 14 writes them before and reads them after
+#   18                   writes run_hw, park_hw of all places added up, and park_n of the spare one
 .include "defs.inc"
 .equ N_CK, 16
 .equ STATE, 4096                    # state_size here
@@ -117,6 +125,18 @@ next:
     je quit
     cmp rax, 15
     je memory
+    cmp rax, 16
+    je runs
+    cmp rax, 17
+    je begin
+    cmp rax, 18
+    je used
+    cmp rax, 19
+    je second
+    cmp rax, 20
+    je quit
+    cmp rax, 21
+    je quit
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -170,6 +190,60 @@ switch:
     mov [rip+k_ret], rax
     jmp next
 
+begin:
+    mov rdx, [rbx]
+    mov rcx, [rbx+8]
+    mov rax, [rbx+16]
+    mov [rip+max_new], rax
+    lea rsi, [rbx+24]
+    lea rax, [rdx+1]
+    shr rax, 1
+    lea rbx, [rsi+rax*8]
+    call park_begin
+    mov [rip+k_ret], rax
+    jmp next
+
+second:
+    cmp qword ptr [rip+fb_on], 0
+    jne 1f
+    lea rdi, [rip+__stop_fbss]
+    lea rax, [rip+__start_fbss]
+    sub rdi, rax
+    call alloc
+    mov [rip+fb_twin_b], rax
+    mov qword ptr [rip+fb_on], 1
+1:  mov rax, [rbx]
+    mov [rip+fb_state+8], rax
+    add rbx, 8
+    jmp next
+
+runs:
+    mov rax, [rbx]
+    mov [rip+run_hw], rax
+    mov rax, [rbx+8]
+    mov [rip+run_hw+8], rax
+    add rbx, 16
+    xor esi, esi                    # as the other one would when it begins
+    mov r10, -1
+    call park_need
+    jmp next
+
+used:
+    lea rsi, [rip+run_hw]
+    mov edx, 16
+    call put
+    lea rcx, [rip+park_hw]
+    xor eax, eax
+    xor edx, edx
+1:  add rax, [rcx+rdx*8]
+    inc edx
+    cmp edx, N_PARK+1
+    jb 1b
+    call put_rax
+    mov rax, [rip+park_n+N_PARK*8]
+    call put_rax
+    jmp next
+
 stop:
     mov rax, [rbx]
     add rbx, 8
@@ -195,6 +269,7 @@ most:
 
 .equ FULL, 131072                   # KEEP_FULL of zpark.s
 quit:
+    mov r15, rax
     lea r12, [rip+quits]
 1:  mov edi, MAX_CTX*1024
     call alloc
@@ -209,8 +284,28 @@ quit:
     lea rax, [rip+quits_end]
     cmp r12, rax
     jb 1b
+    cmp r15, 20
+    je 3f
+    cmp r15, 21
+    je 5f
     call park_quit
-    lea r12, [rip+quits]
+    jmp 4f
+5:  mov rdx, [rbx]
+    mov rcx, [rbx+8]
+    mov rax, [rbx+16]
+    mov [rip+max_new], rax
+    lea rsi, [rbx+24]
+    lea rax, [rdx+1]
+    shr rax, 1
+    lea rbx, [rsi+rax*8]
+    call park_begin
+    jmp 4f
+3:  call model_swap
+    mov esi, 200000
+    mov r10, -1
+    call park_need
+    call model_swap
+4:  lea r12, [rip+quits]
 2:  mov rcx, [r12]
     mov r13, [rcx]
     mov r14, [r12+8]

@@ -3975,8 +3975,69 @@ of the engine was changed for the merge, and `tests/place.txt` is that of the fi
 in [machines/ryzen7950x.md](machines/ryzen7950x.md#checks). **Not verified:** the merged build on the
 development server, which takes the AVX kernels.
 
+<a id="d104"></a>**D104 - What a context of 262,144 tokens asks of the server (2026-12-27, on request: work on the open items).**
+Four items that [D100](#d100) left open, and that count since the framework is told 250,000 tokens.
+
+**The memory of two long requests.** The bound of D100 is on the kept conversations alone. Two
+requests near the limit hold 12.5 GB beside them, twice what two could hold before. On the
+development server the service had 72 GiB in use on 2026-12-27, 16 GiB of the machine were available
+and nearly all swap was taken, and the service is the process the system would end first. Now what the two
+requests hold beyond 2 * 131,072 tokens is taken from the kept conversations, before the
+caches are filled (`park_begin`, `park_need`, `park_limit` in
+[`src/zpark.s`](../src/zpark.s)). With `-c` 3 or more the caches of all conversations together are never more than
+those of `(c + 3) * 131,072` tokens, the most there could be before D100. The bound on the kept
+ones does not go below 262,144 tokens: a conversation that gives way and is not kept would be
+read again from its start. So with `-c 1` and `-c 2` the most is that of `-c 3`. One long request costs the
+kept ones nothing while the other is short: what the second fiber's caches still hold after its last
+request goes back first.
+
+A request counts with its prompt and up to 32,768 tokens of its answer. A longer answer takes
+memory without asking.
+
+**Short requests beside a long prompt.** A prompt gave way eight times, about 220 s in all. One of
+250,000 tokens is read for 49 minutes, so a short request could then wait for most of an hour. Now it goes on
+giving way, every 60 s, as long as each slice brings it 256 tokens beyond all slices before
+(`y_left` in [`src/zserve.s`](../src/zserve.s)). The condition is there for the case that the prompt is
+not kept when it gives way: it begins again then, and without an end to that it would never be read.
+To give way while it waits for the reading of another request with the same beginning (D92) costs it nothing and is not
+counted.
+The price is on the other side: every short request that passes makes the long one wait for its
+answer.
+
+**Large streams in the queue.** A stream that waits gets a sign of life every 10 s, but only when
+its prompt surely fits the context, because the first of them promises status 200. A body of more
+than some 200 KB was never sure, so every long conversation waited in silence. It does so for
+240 s now and then gets its chunks. The log of [D92](#d92) has clients that left after 290 to
+310 s, and to one that has left a status is of no use. A prompt that is too long after all is refused with an
+event of the stream. The count that says "surely" is closer too: `\n` and `\t`, the escapes that program
+text is full of, weigh no more than their two bytes; a quote and `\u` do.
+
+**Copy drafts.** The table of places where four tokens occurred before had 2^17 entries. By the
+arithmetic of a table filled at random, 45% of the places of a text of 250,000 tokens are still in it at its end,
+and 79% with 2^19 entries, which is what it has now. The table was one of the statics that
+`fb_swap` exchanges byte for byte whenever the two requests take turns; left there it would have made
+each exchange twice as large. It has memory of its own now (`gen_own` in
+[`src/zzhook.s`](../src/zzhook.s)), and an exchange moves 1.06 MB in the place of 1.56. What either gives
+in tokens per second is not measured.
+
+**Placement.** No code that is measured moves (T-PLACE). `fbss` is shorter by whole pages.
+
+**Verified** without the model, on the development server: every check of `make check-nomodel`. T-KEEP has the new
+bound against a second writing of the rules in Python, T-STUB the prompt that gives way more than eight times,
+the one that is never kept, and the large streams. Of 19 faults put into the engine the two found
+18; without the 256 tokens a prompt that does not get on still ends, only later.
+
+*Reviewed the same day* by agents that had not written it, the findings on the memory tried again by
+another. Corrected: what the second fiber's caches still held after its last request was counted against the kept
+conversations, which lost up to two of 100,000 tokens for nothing; after an answer of more than
+32,768 tokens up to 3.1 GB stayed in use uncounted; a prompt that waited for another with the same
+beginning used up its turns there and then let nobody pass until its end; two forms of a
+tool call whose arguments come as a string could be longer than the count said. T-KEEP did not look at the running
+sequence's caches when a request begins, and T-STUB had no two long prompts with one beginning; both do now.
+**Not verified:** anything with the model. The checks that load it need the service stopped.
+
 <a id="d105"></a>**D105 - An installer for the MacBook, with a second engine (2026-12-27, on request).**
-(D104 is kept for the work on long contexts, which is not in `main` yet.) Asked for: q4asm,
+Asked for: q4asm,
 fit for that machine, and an uncensored model of general knowledge with at least 16 tokens a
 second, behind a chat page, by one script. The two do not go together. q4asm runs one model,
 of 36.2 GB, and [the record of the machine](machines/mbp2019.md) puts it at 3.5 to 6.2 tokens a

@@ -39,7 +39,7 @@ yielded: .space 8                   # not 0: the request stopped to let another 
 .lcomm quit, 8                      # SIGTERM or SIGINT came: end after keeping the conversations
 .equ PQ_N, 8                        # chat requests that can wait
 .equ QUANTUM, 10000                 # initial prefill time slice, milliseconds
-.equ Y_BUDGET, 8                    # maximum interruptions of a single prefill
+.equ Y_BUDGET, 8                    # interruptions of a prefill; one that gets on is given more (y_left)
 .lcomm pq_fd, PQ_N*8                # the queue, the oldest first: connection,
 .lcomm pq_buf, PQ_N*8               # request bytes,
 .lcomm pq_len, PQ_N*8               # their number,
@@ -47,7 +47,7 @@ yielded: .space 8                   # not 0: the request stopped to let another 
 .lcomm pq_n, 8
 .lcomm bf, (PQ_N+3)*8               # request buffers not in use
 .lcomm bf_n, 8
-.globl yielded, pq_n
+.globl yielded, pq_n, cur_y, t_run
 .globl req, h_mode, h_len, quit      # zserve.s
 .globl pq_fd, pq_buf, bf_n, hbuf, side_door     # zserve.s
 .if PQ_N+3 - RQ_N
@@ -421,8 +421,8 @@ serve:
     mov rdx, [rip+h_len]
     mov [rcx+rax*8], rdx
     lea rcx, [rip+pq_y]
-    mov rdx, [rip+cur_y]
-    dec rdx
+    call y_left                     # -> rdx = cur_y - 1, or 1 while its reading gets on (zserve.s)
+    .skip 5, 0x90                   # as long as the two instructions it replaced
     mov [rcx+rax*8], rdx
     inc qword ptr [rip+pq_n]
     jmp 1b
@@ -810,7 +810,7 @@ side_door:
     pop rbx
 9:  ret
 
-# Only fiber zero may yield, up to Y_BUDGET times. Move the first small
+# Only fiber zero may yield, Y_BUDGET times and then as y_left says. Move the first small
 # queued request to the front. Keep the rest in order, with one free slot
 # for the paused request. No fiber switch between selection and reinsertion.
 feed_check:
@@ -832,7 +832,7 @@ feed_check:
     mov edx, QUANTUM
     cmp qword ptr [rip+cur_y], Y_BUDGET
     je .Lq_time
-    mov edx, QUANTUM*3              # longer slices on resumption to bound overhead
+    call y_slice                    # -> edx: longer slices on resumption to bound overhead (zserve.s)
 .Lq_time:
     cmp rax, rdx
     jb 8f

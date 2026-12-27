@@ -1,4 +1,4 @@
-# Two tests that the code of model.s and http.s makes through a call in the place of an
+# Two tests and an allocation that the code of model.s and http.s makes through a call in the place of an
 # instruction of the same length, so that nothing in those files moves
 # (docs/agent-engineering.md, Code placement).  The name of the file puts it behind the
 # kernels of zk_vnni.s in the link.
@@ -34,3 +34,16 @@ pq_wait:
     jne 1f
     xor ecx, ecx
 1:  ret
+
+# From gen_init2 (gen.s), once for each fiber with its statics in place, instead of its call of
+# alloc: the table of the copy drafts, and then alloc.  The table is not in fbss itself, because
+# fb_swap (fiber.s) exchanges every byte of fbss whenever the fibers take turns.
+# rdi = bytes -> rax = memory.  Clobbers as alloc.
+.globl gen_own
+gen_own:
+    push rdi
+    mov edi, (1 << NG_BITS)*4
+    call alloc
+    mov [rip+ng_tab], rax
+    pop rdi
+    jmp alloc

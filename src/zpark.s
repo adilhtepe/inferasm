@@ -5,6 +5,8 @@
 #   park_keep    the place for the current sequence, by the rule below
 #   park_leave   the same when a kept sequence is about to come back
 #   park_room    the bound on the memory of all places together
+#   park_begin   what a chat request does before its prompt is matched: park_switch, and room for
+#                its own caches where two long requests run at once
 #   park_write   keep_write, with room for the copy it makes
 #   park_quit    the end of a request of the second fiber: gen_park, and memory given back
 #   park_head    of a file with more sequences than places the oldest are passed over
@@ -37,6 +39,13 @@
 # holds 6 GB of caches.  So there is a bound for all places together, the one the engine
 # had when a sequence ended at KEEP_FULL tokens: a place and the spare one hold the caches
 # of that many each.  Sequences that are no longer than that never reach it (D100).
+#
+# The caches of the two fibers are bounded by MAX_CTX alone.  What both together hold beyond
+# 2 * KEEP_FULL tokens is taken from the places: one conversation of any length beside a short one
+# costs them little or nothing, two near the limit cost 262,144 tokens.  So the whole
+# process stays within what it could use when no sequence was longer than KEEP_FULL, as long
+# as -c is 3 or more.  With fewer places the bound does not go below MAX_CTX, because a
+# sequence that is not kept when it gives way is read again from its start (D104).
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               # tokens: a kept sequence below this gives way first
@@ -44,6 +53,8 @@
 .if MAX_CTX > 2*KEEP_FULL || MAX_CTX % KEEP_FULL
 .error "with -c 1 the bound of park_room must hold one sequence; park_quit gives back a multiple of KEEP_FULL"
 .endif
+.equ RUN_NEW, 32768                 # tokens of an answer that room is made for when its request
+                                    # begins; a longer one takes the memory without asking
 .equ KEEP_N, 4                      # the places without -c
 
 .section zvars,"aw",@nobits
@@ -60,7 +71,9 @@ park_age:   .skip N_PARK*8+8        # ck_clock when it was kept
 park_mem:   .skip N_PARK*8+8        # its memory, see PK_IDS in gen.s
 parked_pos: .skip N_PARK*8+8        # the prompt end its logits belong to, 0 = none
 park_hw:    .skip N_PARK*8+8        # tokens whose caches the memory of the place may hold pages for
-.globl park_most
+run_hw:     .skip 2*8               # of each fiber: tokens its caches have, or will have when the
+                                    # request that runs has its answer (RUN_NEW)
+.globl park_most, run_hw, park_hw
 park_most:  .skip 8                 # not 0: in the place of (n_park + 1) * KEEP_FULL (tests)
 
 .text
@@ -71,6 +84,7 @@ s_noroom:   .ascii "q4asm: a conversation is not kept: with the one that comes b
 .equ s_noroom_n, . - s_noroom
 
 .balign 16
+.globl park_begin, park_back, park_need
 .globl park_alloc, park_keep, park_leave, park_head, park_seq, park_count, keep_stop, lossy_id, set_copy
 
 # From gen_init, in the place of its call of alloc: the memory of place rbx (0 .. N_PARK),
@@ -190,19 +204,48 @@ park_room:
     lea r9, [rip+park_n]
     push qword ptr [r8+rdi*8]
     mov [r8+rdi*8], rsi
-    mov r13, [rip+park_most]
-    test r13, r13
-    jnz 1f
-    mov r13, [rip+n_park]
-    inc r13
-    imul r13, r13, KEEP_FULL
-1:  mov rax, rsi                    # with the one that stays (in place r10, or in the spare one:
+    call park_limit
+    mov rax, rsi                    # with the one that stays (in place r10, or in the spare one:
     add rax, [r9+N_PARK*8]          # park_leave) it is too much: then nobody gives way for it
     cmp r10, -1
     je 11f
     add rax, [r9+r10*8]
 11: cmp r13, rax
     jb 8f                           # (CF = 1)
+    call park_shrink
+8:  pop rax
+    jnc 81f
+    mov [r8+r12*8], rax             # not filled: what was in use there is as before
+81: pop r13
+    pop r12
+    pop rbx
+9:  ret
+
+# -> r13 = tokens that all places together may hold caches for.  Clobbers rax, rcx.
+park_limit:
+    mov r13, [rip+park_most]
+    test r13, r13
+    jnz 1f
+    mov r13, [rip+n_park]
+    inc r13
+    imul r13, r13, KEEP_FULL
+1:  mov rax, [rip+run_hw]           # less what the two fibers have beyond KEEP_FULL each, taken
+    add rax, [rip+run_hw+8]         # together
+    sub rax, 2*KEEP_FULL
+    jbe 2f
+    mov ecx, MAX_CTX                # but room for one sequence
+    cmp rcx, r13
+    cmova rcx, r13
+    sub r13, rax
+    cmp r13, rcx
+    cmovl r13, rcx
+2:  ret
+
+# Memory goes back until all places together use that of r13 tokens at the most (park_room says
+# in which order).  r12 = the place that is to be filled, -1 = none; r10 = a place that stays,
+# -1 = none; r8 = park_hw, r9 = park_n.  -> CF = 1: nothing is left that could give way.
+# Clobbers rax, rbx, rcx, rdx, rsi, rdi, r11.
+park_shrink:
 12: xor eax, eax
     xor ecx, ecx
 2:  add rax, [r8+rcx*8]
@@ -257,13 +300,108 @@ park_room:
     mov eax, 28                     # madvise
     syscall
     jmp 12b
-8:  pop rax
-    jnc 81f
-    mov [r8+r12*8], rax             # not filled: what was in use there is as before
-81: pop r13
+8:  ret
+
+# The fiber that runs will have caches for rsi tokens: the places give up what the bound asks for
+# now, before they are filled.  Caches that the other fiber has for no sequence any more go
+# back first.  r10 = a place that stays, -1 = none.  Clobbers all caller-saved
+# registers.
+park_need:
+    push rbx
+    push r12
+    push r13
+    mov ecx, MAX_CTX
+    cmp rsi, rcx
+    cmova rsi, rcx
+    mov rcx, [rip+fb_cur]
+    lea rax, [rip+run_hw]
+    cmp [rax+rcx*8], rsi
+    jae 1f
+    mov [rax+rcx*8], rsi
+1:  mov rdx, [rax]                  # too much for both: does the other fiber hold memory for
+    add rdx, [rax+8]                # nothing?  (park_quit left it that of KEEP_FULL tokens.)
+    cmp rdx, 2*KEEP_FULL
+    jbe 2f
+    cmp qword ptr [rip+fb_on], 0
+    je 2f
+    xor ecx, 1
+    lea rdx, [rip+fb_state]
+    cmp qword ptr [rdx+rcx*8], 0    # it has a request
+    jne 2f
+    lea rdx, [rip+seq_n]            # it has a sequence (its fbss lies in the twin, fiber.s)
+    lea rdi, [rip+__start_fbss]
+    sub rdx, rdi
+    add rdx, [rip+fb_twin_b]
+    cmp qword ptr [rdx], 0
+    jne 2f
+    mov qword ptr [rax+rcx*8], 0
+    push r10
+    call model_swap                 # its caches in the place of the own ones, and back
+    xor eax, eax
+    call run_tail
+    call model_swap
+    pop r10
+2:  call park_limit
+    lea r8, [rip+park_hw]
+    lea r9, [rip+park_n]
+    mov r12, -1
+    call park_shrink
+    pop r13
     pop r12
     pop rbx
-9:  ret
+    ret
+
+# From park_switch (gen.s), in the place of its call of park_load: room in the caches of this
+# fiber for the kept sequence in place rdi, which is not to give way for itself; then
+# park_load.
+park_back:
+    push rdi
+    lea rax, [rip+park_n]
+    mov rsi, [rax+rdi*8]
+    mov r10, rdi
+    call park_need
+    pop rdi
+    jmp park_load
+
+# From sv_switch (zserve.s), in the place of park_switch, with its arguments and its result:
+# park_switch, and then room for the prompt and RUN_NEW tokens of its answer.  Where the
+# caches of the first fiber are still in use from an earlier, longer sequence, what lies behind
+# KEEP_FULL goes back (for the second fiber park_quit has done that).
+park_begin:
+    mov r8, [rip+fb_cur]            # an answer may have been longer than RUN_NEW
+    lea rax, [rip+run_hw]
+    lea r8, [rax+r8*8]
+    mov rax, [rip+seq_n]
+    cmp [r8], rax
+    jae 1f
+    mov [r8], rax
+1:  push rdx
+    call park_switch
+    pop rdx
+    push rax
+    mov eax, RUN_NEW
+    cmp rax, [rip+max_new]
+    cmova rax, [rip+max_new]
+    add rdx, rax
+    mov rax, [rip+seq_n]            # (what the prompt does not share with it is still there)
+    cmp rdx, rax
+    cmovb rdx, rax
+    mov rcx, [rip+fb_cur]
+    lea rax, [rip+run_hw]
+    cmp rdx, KEEP_FULL
+    ja 1f
+    cmp qword ptr [rax+rcx*8], KEEP_FULL
+    jbe 1f
+    mov qword ptr [rax+rcx*8], KEEP_FULL
+    push rdx
+    mov eax, KEEP_FULL
+    call run_tail
+    pop rdx
+1:  mov rsi, rdx
+    mov r10, -1
+    call park_need
+    pop rax
+    ret
 # rax = tokens -> rax = the first page behind their caches in place rbx.  Clobbers rcx.
 park_end:
     lea rcx, [rax+3]
@@ -299,24 +437,43 @@ park_write:
 
 # From http.s when a request of the second fiber has ended, in the place of its call of
 # gen_park: gen_park, after which the fiber has no sequence, and then the memory of its
-# caches from position KEEP_FULL on goes back to the system.  (It was used only when the
-# sequence was longer; otherwise the 33 calls find nothing.)  The first fiber keeps its
+# caches from position KEEP_FULL on goes back to the system, or all of it when the first
+# fiber has a long sequence, whose room the places would have to give.  (The memory was used
+# only when the sequence was longer; otherwise the 33 calls find nothing.)  The first fiber keeps its
 # caches: its sequence stays.  Clobbers all caller-saved registers.
 park_quit:
     call gen_park
+    mov rcx, [rip+fb_cur]
+    lea rdx, [rip+run_hw]
+    mov eax, KEEP_FULL
+    cmp [rdx+rcx*8], rax
+    jbe 1f
+    mov [rdx+rcx*8], rax
+1:  mov rsi, [rdx]
+    add rsi, [rdx+8]
+    cmp rsi, 2*KEEP_FULL
+    jbe run_tail
+    xor eax, eax
+    mov [rdx+rcx*8], rax
+    # fall through
+# The caches of the fiber that runs go back to the system from position rax (a multiple of
+# 8) on.  Clobbers all caller-saved registers.
+run_tail:
     push rbx
+    push r12
+    mov r12, rax
     mov ebx, 3*8                    # the full-attention blocks 3, 7, .. 39, then the MTP block 40
 1:  lea rax, [rip+st_a]
     mov rdi, [rax+rbx]
-    mov esi, KEEP_FULL*1024
+    mov eax, 1024                   # bytes a position
     call 4f
     lea rax, [rip+st_b]
     mov rdi, [rax+rbx]
-    mov esi, KEEP_FULL*1024
+    mov eax, 1024
     call 4f
     lea rax, [rip+st_p]
     mov rdi, [rax+rbx]
-    mov esi, (KEEP_FULL/4)*512
+    mov eax, 512/4
     call 4f
     cmp ebx, 40*8
     je 3f
@@ -325,12 +482,16 @@ park_quit:
     jb 1b
     mov ebx, 40*8
     jmp 1b
-3:  pop rbx
+3:  pop r12
+    pop rbx
     ret
-4:  test rdi, rdi                   # a cache with rsi bytes for KEEP_FULL positions
+4:  test rdi, rdi                   # a cache
     jz 5f
-    add rdi, rsi
-    imul rsi, rsi, MAX_CTX/KEEP_FULL-1
+    mov esi, MAX_CTX
+    sub rsi, r12
+    imul rsi, rax
+    imul rax, r12
+    add rdi, rax
     mov edx, 4                      # MADV_DONTNEED
     mov eax, 28                     # madvise
     syscall

@@ -27,6 +27,7 @@
 .equ T_SHIFT, 6
 .equ MAX_TENSORS, 4096
 .equ MAX_CTX, 262144     # tokens of context
+.equ NG_BITS, 19         # the table of the copy drafts has 1 << NG_BITS places (gen.s), twice MAX_CTX
 .equ TMAX, 128           # tokens per batch
 .equ N_PARK, 16          # the most kept conversations -c allows (zpark.s)
 .equ RQ_N, 11            # request buffers of the server: PQ_N + 3 of http.s
@@ -40,7 +41,8 @@
                          # went into the queue, or RQ_T0 for one that did not)
 .equ RQ_ID, 56           # the number of its id (zreq.s)
 .equ RQ_BODY, 64         # its document, of one that went into the queue
-.equ RQ_SIZE, 72
+.equ RQ_POS, 72          # how far its prompt was read when it last gave way (y_left)
+.equ RQ_SIZE, 80
 .equ RQB_BEGUN, 0        # RQ_T0, RQ_MADE and RQ_SENT are set
 .equ RQB_SAVED, 1        # it was saved for -L, RQ_SHARED is set
 .equ RQB_COUNTED, 2      # RQ_CACHED is set
@@ -51,6 +53,8 @@
 .equ RQB_QUEUED, 7       # it went into the queue: RQ_BODY is set, and RQ_SENT
 .equ RQB_STREAM, 8       # it is a stream that will get no error with a status
 .equ RQB_MUTE, 9         # it was looked at in the queue: nothing is sent to it there
+.equ RQB_LONG, 10        # it was looked at there: its prompt might be too long (sv_known)
+.equ RQB_MATCHED, 11     # since it last began its prompt was matched: the sequence is its own (y_left)
 .equ N_SLOT, 8*TMAX+64   # activation slots of a product: the experts take token * 8 + rank
 .equ MAX_SEG, 1280       # segments of a product: {first row ptr, rows, pairs, first pair ptr}
 .equ MAX_PAIR, 2560      # activation / result pairs of a product: {y, q, d, bs}

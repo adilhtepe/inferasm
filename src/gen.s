@@ -112,7 +112,10 @@ ck_mem: .space 8                    # N_CK saved states
 .balign 8
 park_resumed: .space 8              # length of the kept sequence the last park_switch went back to, or 0
 .balign 8
-ng_tab: .space (1 << NG_BITS)*4     # copy drafts: hash of 4 tokens -> index after their last occurrence
+ng_tab: .space 8                    # copy drafts: the table, hash of 4 tokens -> index after their last
+                                    # occurrence, 1 << NG_BITS numbers of 4 bytes (gen_own in zzhook.s)
+        .space 4088                 # (whole pages, as when the table lay here: what follows stays
+                                    # where it was within its page)
 .balign 8
 ng_done: .space 8                   # the sequence is in ng_tab up to here
 .balign 8
@@ -172,7 +175,6 @@ pending_pair: .space 4
 .lcomm keep_path, 8                 # -k: file the kept sequences are written to at the end, or 0
 .lcomm keep_fd, 8
 .lcomm keep_tmp, 1024
-.equ NG_BITS, 17
 .equ CORP_BITS, 20
 .lcomm corp, 8                      # the tokens generated so far, in all conversations (1 << CORP_BITS of them, then
 .lcomm corp_n, 8                    # from the start again), and how many
@@ -187,7 +189,8 @@ pending_pair: .space 4
 .text
 .globl gen_reset, gen_feed, sample, gen_init, ck_take, ck_pin, ck_end, gen_rewind, gen_begin, gen_next, park_switch
 .globl keep_write, keep_read, gen_init2, gen_park
-.globl park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
+.globl ng_tab                       # zzhook.s
+.globl park_load, park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
 .globl pk_ctx, ck_pos, ck_age, ck_mem, N_CK, PARK_MIN     # zserve.s
 
 # Allocate the checkpoint memory.  Call once, after model_init.
@@ -232,7 +235,7 @@ gen_init:
 gen_init2:
     mov rdi, [rip+state_size]
     imul rdi, rdi, N_CK
-    call alloc
+    call gen_own                    # alloc, and the table of the copy drafts (zzhook.s)
     mov [rip+ck_mem], rax
     jmp gen_reset
 
@@ -555,7 +558,7 @@ park_switch:
     cmp rbx, -1
     je 6f
     mov rdi, rbx
-    call park_load
+    call park_back                  # (zpark.s) park_load, with room for it
     mov eax, 1
 6:  pop r13
     pop r12
@@ -1231,7 +1234,7 @@ ng_sync:
     jae 1f
     mov ecx, 3
 1:  lea rsi, [rip+seq]
-    lea rdi, [rip+ng_tab]
+    mov rdi, [rip+ng_tab]
 2:  cmp rcx, rdx
     jae 3f
     call ng_slot
@@ -1251,7 +1254,7 @@ ng_find:
     jb 9f
     lea rsi, [rip+seq]
     call ng_slot
-    lea rdi, [rip+ng_tab]
+    mov rdi, [rip+ng_tab]
     mov eax, [rdi+rax*4]
     cmp rax, 4
     jb 8f

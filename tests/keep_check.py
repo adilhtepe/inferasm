@@ -21,7 +21,8 @@ No model needed. It asks:
 - the bound on the memory of all places together: random orders with a small one, in which
   conversations give way for lack of memory, the one that comes back never, and the memory
   the program really had in use stays below it; a file that holds more than the bound; the
-  caches of the second fiber given back;
+  caches of the second fiber given back; two long requests at once, whose own caches the
+  places make room for (park_begin);
 - that the end of the server leaves a current file alone, that -q changes the id of the
   weights, and that state_save and state_restore copy every byte.
 
@@ -435,6 +436,122 @@ def bound(binary, rng, tmp):
     case("the caches of the second fiber", got == (1, 0, 0) * 33, got)
 
 
+class Shared(Places):
+    """The places when the fibers' own caches count too (D104), written again from its text."""
+    FULL, LONGEST, ANSWER = 131072, 262144, 32768
+
+    def __init__(self, places, other=0):
+        super().__init__(places)
+        self.run, self.over = [0, other], 0
+        self.idle = False               # the other fiber is there and has no request
+        self.limit()
+
+    def limit(self):
+        built = (self.places + 1) * self.FULL
+        self.most = max(built - max(0, sum(self.run) - 2 * self.FULL), min(built, self.LONGEST))
+
+    def need(self, n, stays=0):
+        self.run[0] = max(self.run[0], min(n, self.LONGEST))
+        if self.idle and sum(self.run) > 2 * self.FULL:
+            self.run[1] = 0
+        self.limit()
+        while self.kept and sum(k.n for k in self.kept) + stays > self.most:
+            self.kept.remove(([k for k in self.kept if k.n >= KEEP_SHORT] or self.kept)[0])
+            self.over += 1
+
+    def begin(self, prompt, new):
+        # park_switch, with room for the one that comes back between keeping and loading
+        self.run[0] = max(self.run[0], self.current.n if self.current else 0)
+        self.switch(prompt)
+        if self.back:
+            self.need(self.current.n, self.current.n)
+        there = max(len(prompt) + min(new, self.ANSWER), self.current.n if self.current else 0)
+        if there <= self.FULL:
+            self.run[0] = min(self.run[0], self.FULL)
+        self.need(there)
+
+
+def two_long(binary, rng):
+    """Two long requests at once: what their own caches have beyond 2 * 131,072 tokens the places
+    give up (park_begin, park_need, park_limit)."""
+    lengths = [300, 5000, 60000, 98304, 98305, 131072, 140000, 200000, 250000, 262000]
+    gave = made = floors = 0
+    for count in (None, 1, 2, 3, 16):
+        places = Shared(count or 4)
+        orders, states, all_ = [], [], []
+        for step in range(70):
+            if rng.random() < 0.35:             # the other fiber begins or ends a request
+                places.idle = rng.random() < 0.3
+                places.run[1] = rng.choice([0, 100000, 131072] + [131073, 200000, 262144] * (not places.idle))
+                orders.append(struct.pack("<2Q", 19, 0 if places.idle else rng.choice([1, 2, 4])))
+                orders.append(struct.pack("<3Q", 16, *places.run))
+                places.need(0)                  # (it makes room when it begins, as the one here)
+            if rng.random() < 0.55 or not all_:
+                prompt = np.full(rng.choice(lengths), 200000 + step, "<u4")
+            else:
+                old = rng.choice(all_[-places.places - 3:])
+                prompt = np.append(old.ids, np.full(rng.randrange(1, 90), 300000 + step, "<u4"))[:262143]
+            new = rng.choice([1, 4096, 32768, 32769, 262144])
+            shared = [common(k.ids, prompt) for k in places.kept]
+            if shared and max(shared) > 0 and shared.count(max(shared)) > 1:
+                continue
+            orders.append(struct.pack("<4Q", 17, len(prompt), places.shared(prompt), new) + pad(prompt))
+            places.begin(prompt, new)
+            floors += places.most == places.LONGEST < (places.places + 1) * places.FULL
+            orders += [struct.pack("<Q", 6), struct.pack("<Q", 18)]
+            states.append((list(places.kept), places.current, list(places.run), places.most))
+            # (one answer in ten is far longer than the room that was made for it)
+            more = rng.choice([0] * 9 + [90000])
+            places.current = Conversation(np.append(prompt, np.full(more, 400000 + step, "<u4"))[:262143], rng)
+            all_.append(places.current)
+            orders.append(places.current.order())
+        gave, made = gave + places.over, made + places.gone
+        name = f"two long requests, {count or 'no -c: 4'} places"
+        done = run(binary, [] if count is None else ["-c", count], orders)
+        case(name, done.returncode == 0, f"status {done.returncode}")
+        reader = Reader(done.stderr)
+        for i, (kept, current, runs, most) in enumerate(states if not done.returncode else ()):
+            model, before = Places(count or 4), failures
+            model.kept, model.current = kept, current
+            while done.stderr.startswith(NOT_KEPT, reader.at):
+                reader.at += len(NOT_KEPT)
+            compare(f"{name}, record {i}", reader.dump(), model)
+            *got, used, spare = reader.words(4)
+            case(f"{name}, record {i}", got == runs and used <= most and not spare,
+                 f"the fibers have {got}, expected {runs}; the places use {used} tokens of {most}, the spare one has {spare}")
+            if failures > before:
+                break
+    case("the places gave up conversations for two long requests", gave > 5 and made > 5 and floors > 5, (gave, made, floors))
+    # The end of a request of the second fiber (here the one that runs): all its caches go back
+    # when the two together are beyond the bound, else what lies behind 131,072.
+    for runs, left in (((100000, 162144), (1, 0, 0)), ((100000, 162145), (0, 0, 0)), ((262144, 0), (1, 0, 0)),
+                       ((262144, 131072), (1, 0, 0)), ((262144, 131073), (0, 0, 0))):
+        done = run(binary, [], [struct.pack("<3Q", 16, *runs), struct.pack("<Q", 14), struct.pack("<Q", 18)])
+        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+        want = (min(runs[0], 131072) if left[0] else 0, runs[1])
+        case(f"the caches of the second fiber beside {runs[1]} tokens", got[:99] == left * 33 and got[99:101] == want, got)
+
+    # A request begins: what the caches hold behind 131,072 goes back when they were used beyond that and
+    # this one does not need it; what lies below is the running sequence's and stays.
+    for had, n, new, left in ((200000, 1000, 5, (1, 0, 0)), (131073, 1000, 130072, (1, 0, 0)), (131072, 1000, 5, (1, 2, 3)),
+                              (200000, 1000, 130073, (1, 0, 0)), (200000, 1000, 262144, (1, 0, 0)),
+                              (200000, 131073, 5, (1, 2, 3)), (200000, 99000, 40000, (1, 2, 3))):
+        ids = np.arange(n + n % 2, dtype="<u4").tobytes()
+        done = run(binary, [], [struct.pack("<3Q", 16, had, 0), struct.pack("<4Q", 21, n, 0, new) + ids, struct.pack("<Q", 18)])
+        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+        need = n + min(new, 32768)
+        case(f"the caches at the start of a request of {n} + {new} tokens after {had}", got[:99] == left * 33 and
+             got[99] == (max(had, need) if need > 131072 else min(had, 131072)), got if len(got) < 9 else (got[:3], got[99:]))
+
+    # Its caches when it has ended, while the first one needs more: they go back, but not while
+    # it has a request.
+    for state, left in ((0, (0, 0, 0)), (1, (1, 2, 3)), (4, (1, 2, 3))):
+        done = run(binary, [], [struct.pack("<2Q", 19, state), struct.pack("<3Q", 16, 0, 131072), struct.pack("<2Q", 20, 18)])
+        got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
+        case(f"the caches of the second fiber in state {state}", got[:99] == left * 33 and
+             got[99:101] == (200000, 0 if state == 0 else 131072), got)
+
+
 def head(count, gguf=0):
     return struct.pack("<8s7Q", b"q4kept01", 1, 98304, N_CK, STATE, 11 * (2 * 98304 * 1024 + 98304 // 4 * 512), gguf, count)
 
@@ -733,6 +850,7 @@ def files(binary, rng, tmp):
 def connected(objects):
     """The routines whose callers the driver does not run: serve and hp_check need a model."""
     for name, routine in (("http.o", "keep_stop"), ("http.o", "park_write"), ("http.o", "park_quit"), ("zserve.o", "park_room"),
+                          ("zserve.o", "park_begin"), ("zserve.o", "park_need"), ("gen.o", "park_back"),
                           ("zhparam.o", "lossy_id")):
         out = subprocess.run(["objdump", "-r", str(objects / name)], capture_output=True, text=True, check=True).stdout
         case(f"{name} calls {routine}", any(routine in line for line in out.splitlines()), "no such call")
@@ -751,6 +869,7 @@ def main():
                    for count, steps in ((None, 300), (1, 150), (2, 150), (16, 400)))
         case("conversations came back at random", back > 100, f"{back} times")
         bound(binary, rng, tmp)
+        two_long(binary, rng)
         files(binary, rng, tmp)
         damaged_tables(binary, rng, tmp)
         ngrams(binary, rng, tmp)
@@ -763,7 +882,7 @@ def main():
     if failures:
         sys.exit(f"T-KEEP: {failures} of {cases} comparisons failed")
     print(f"T-KEEP: {cases} comparisons: which conversation gives way with 1, 2, 4 and 16 places ({back} came back in "
-          "the random orders), the bound on their memory, the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state")
+          "the random orders), the bound on their memory, also beside two long requests, the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state")
 
 
 if __name__ == "__main__":

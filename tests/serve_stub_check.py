@@ -481,6 +481,63 @@ def gives_way(program):
         s.stop("giving way")
 
 
+def turns(s, fiber=0):
+    """How often a fiber went from far in a long prompt to a short request."""
+    where = "".join("L" if p[1] >= 200 else "s" for p in s.passes() if p[0] == fiber)
+    return len(re.findall("L(?=s)", where))
+
+
+def gives_way_on(program):
+    """The clock 200 times as fast (slices of 50, 150 and from the eighth on 300 ms), and short
+    requests one after the other while two long prompts are read.  The one on the first fiber gives way
+    until its end, far more often than eight times, and reads nothing twice.  With room for 5,000
+    tokens it is not kept when it gives way: then that has an end, or it would never get its answer."""
+    for room, n in ((0, 24000), (5000, 24000)):
+        what = f"giving way on, room {room}"
+        s = Server(program, 5, 200, 200, room=room)
+        other = Client(s, user(words(12, n)), 4, True, PAD)
+        s.wait(lambda: s.text, f"{what}: the first pass")
+        a = Client(s, user(words(13, 200000)), 5, pad=PAD)
+        s.wait(lambda: len({p[0] for p in s.passes()}) == 2, f"{what}: both fibers read")
+        took, i = [], 0
+        while other.t.is_alive() and not (room and turns(s) >= 14) and i < 100:
+            short = Client(s, user(f"short {i}"), 3)
+            short.right(f"{what}: short request {i}", lambda c: c < 60)
+            took.append(short.took)
+            i += 1
+        count = turns(s)
+        other.right(f"{what}: the long one", lambda c: c < 60)
+        if room:
+            check(3 <= count <= 12, f"{what}: it stops giving way when it does not get on", count)
+        else:
+            check(count >= 12, f"{what}: it gave way more than eight times", count)
+            check(sorted(took[:-1])[len(took) * 3 // 4] < 1.2, f"{what}: the short ones do not wait for its end", took)
+            read = sum(p[2] for p in s.passes() if p[0] == 0)
+            check(read < n + 200 * len(took) + 1000, f"{what}: nothing is read twice", (read, len(took)))
+        a.leave()
+        s.stop(what)
+    # Two with the same beginning: the first gives way, the other goes on from what it had read and gets
+    # ahead, and the first waits for it.  To give way during that wait costs it nothing, so
+    # afterwards it still lets short ones pass.
+    what = "giving way on, the same beginning"
+    s = Server(program, 5, 200, 200)
+    common = words(14, 48000)
+    a = Client(s, user(common + words(15, 16000)), 4, True, PAD)
+    s.wait(lambda: s.text, f"{what}: the first pass")
+    b = Client(s, user(common + words(16, 90000)), 4, pad=PAD)
+    took, i = [], 0
+    while a.t.is_alive() and i < 150:
+        short = Client(s, user(f"short {i}"), 3)
+        short.right(f"{what}: short request {i}", lambda c: c < 60)
+        took.append(short.took)
+        i += 1
+    a.right(f"{what}: the first", lambda c: c < 60)
+    check(len(took) > 12, f"{what}: short ones passed until its end", len(took))
+    check(max(took[:-1]) < 2, f"{what}: none waits for its end", [round(t, 2) for t in took])
+    b.leave()
+    s.stop(what)
+
+
 def dropped(program):
     with tempfile.TemporaryDirectory() as save:
         s = Server(program, 15, 0, 1, save)
@@ -1231,6 +1288,8 @@ def queue_too_long(program):
         "arguments": lambda n: (call("{%s}" % ",".join(['"a":1'] * n)),),
         "arguments in a string": lambda n: (call('"{%s}"' % ",".join(['\\"a\\":1'] * n)),),
         "commas in a string": lambda n: (call('"{\\"a\\":[%s]}"' % ",".join("1" * n)),),
+        "names in other quotes": lambda n: (call('"{%s}"' % ",".join(['\\u0022a\\u0022:1'] * n)),),
+        "escapes without digits": lambda n: (call('"{\\"a\\":[\\"%s\\"]}"' % ('\\\\u' * n)),),
     }
     want = refusal("400 Bad Request", *TOO_LONG)
     s, forms = Server(program, 0), {}
@@ -1251,18 +1310,21 @@ def queue_too_long(program):
               f"too long: {name}: {n} elements still fit", (longest, few, more))
         forms[name] = body(*of[name](n + 1))
     s.stop("too long, counted")
-    s = Server(program, 5, 50)
-    both = busy(s, "too long")
-    told = Client(s, user("z" * 60000), 3, True)
-    waiting = [(name, Client(s, None, body=text)) for name, text in forms.items()]
-    time.sleep(1)
-    check(len(told.beats()) > 5, "too long: a stream of 60,000 tokens beside them gets its chunks", told.beats())
-    leave(both)
-    for name, c in waiting:
-        got = c.end()
-        check(got == want, f"too long: {name}: refused with a status", got)
-    told.right("too long: the stream beside them", lambda c: c < 60)
-    s.stop("too long")
+    # In two rounds: the queue has room for eight, and what is not in it hears nothing.
+    names = list(forms)
+    for part in (names[:5], names[5:]):
+        s = Server(program, 5, 100)                  # (2.4 s until a doubtful one gets chunks all the same)
+        both = busy(s, "too long")
+        told = Client(s, user("z" * 60000), 3, True)
+        waiting = [(name, Client(s, None, body=forms[name])) for name in part]
+        time.sleep(1)
+        check(len(told.beats()) > 5, "too long: a stream of 60,000 tokens beside them gets its chunks", told.beats())
+        leave(both)
+        for name, c in waiting:
+            got = c.end()
+            check(got == want, f"too long: {name}: refused with a status", got)
+        told.right("too long: the stream beside them", lambda c: c < 60)
+        s.stop("too long")
     s = Server(program, 5, 50, most=1 << 30)
     both = busy(s, "too long, promised")
     c = Client(s, None, body=forms["text"])
@@ -1275,6 +1337,34 @@ def queue_too_long(program):
           "too long, promised: one head, the error as an event, the end", got[:200] + b" ... " + got[-300:])
     Client(s, None, body=forms["text"]).right_is(want, "too long, promised: the next one has nothing of it")
     s.stop("too long, promised")
+
+
+def queue_doubtful(program):
+    """Streams whose prompt might be too long, by the size of their body: nothing for 24 intervals
+    of 40 ms, then chunks.  The one that is too long gets its refusal as an event; one without
+    messages is refused with a status, however long it waited."""
+    s = Server(program, 20, 40)
+    both = busy(s, "doubtful")
+    big = Client(s, user(words(143, 3000)), 4, True, "x" * MAX_CTX)
+    over = Client(s, None, body='{"messages":[{"role":"user","content":"%s"}],"stream":true}' % ("y" * MAX_CTX))
+    none = Client(s, None, body='{"stream":true,"pad":"%s"}' % ("x" * MAX_CTX))
+    plain_ = Client(s, user("no stream"), 4, pad="x" * MAX_CTX)
+    s.wait(lambda: big.beats() and over.beats(), "doubtful: chunks in the end")
+    for c in (big, over):
+        check(0.9 < c.beats()[0] < 1.6, "doubtful: the first chunk after 24 intervals", c.beats()[:3])
+    time.sleep(0.4)
+    check(len(big.beats()) >= 5 and not none.pieces and not plain_.pieces, "doubtful: chunks go on, none for the others",
+          (big.beats(), none.got(), plain_.got()))
+    leave(both)
+    big.right("doubtful: the stream", lambda c: c < 60)
+    got = over.end()
+    made = re.search(rb'"created":(\d+)', got)
+    early = chunk(int(made.group(1)) if made else 0, "", name=own_id("doubtful", got)).encode()
+    check(got == HEAD + early * got.count(early) + f"data: {error(*TOO_LONG)}\n\ndata: [DONE]\n\n".encode(),
+          "doubtful: too long: one head, the error as an event, the end", got[:200] + b" ... " + got[-300:])
+    none.right_is(refusal("400 Bad Request", NO_MESSAGES), "doubtful: no messages")
+    plain_.right("doubtful: one without stream", lambda c: c < 60)
+    s.stop("doubtful")
 
 
 def queue_gave_way(program):
@@ -1539,10 +1629,10 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     began = time.time()
-    groups = [fast, alive, gives_way, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
+    groups = [fast, alive, gives_way, gives_way_on, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way,
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance,
-              queue_signs, queue_too_long, queue_gave_way, queue_not_read, queue_full, routes,
+              queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
         if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:

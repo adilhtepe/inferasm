@@ -505,9 +505,9 @@ what is verified and what is not.
 | Private copy of the lookup tables (`-P`) | 11.0 GiB: the n-gram table (10.7 GiB) and the token embeddings (0.27 GiB), by their shapes ([SPEC.md](../SPEC.md), section 1) and their type, IQ4_NL | where memory is free; pages of the file that the copy brought into the page cache are given back |
 | Workspace of a token | about 1.7 MB, one per position of a batch | main thread's socket |
 | State sets | 17 sets of about 66 MB | written by the threads that update them |
-| Attention cache | 23.9 KB per token of context, half floats | grows with the context, up to 262,144 tokens ([D100](decisions.md#d100)); after a request on the second fiber what lies behind 131,072 tokens goes back |
+| Attention cache | 23.9 KB per token of context, half floats | grows with the context, up to 262,144 tokens ([D100](decisions.md#d100)); after a request on the second fiber what lies behind 131,072 tokens goes back, or all of it when the first has or gets a long sequence ([D104](decisions.md#d104)) |
 | Checkpoints | 16 copies of a state set | allocated at start |
-| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (23.9 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used; the caches of all places together at most those of 131,072 tokens a place, the spare one counted ([D100](decisions.md#d100)) |
+| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (23.9 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used; the caches of all places together at most those of 131,072 tokens a place, the spare one counted ([D100](decisions.md#d100)), less what the two fibers have beyond 262,144 tokens together (`park_limit`, [D104](decisions.md#d104)) |
 
 There is no allocator: memory comes from `mmap`, and nearly everything is allocated at
 start and kept while the program runs. One exception comes with a request: a piece of
@@ -549,7 +549,8 @@ prefill for a request of at least 64 KiB. The first queued request of at most
 request follows it, with its normal token-prefix check on resumption.
 Wire bytes are a scheduling heuristic. Neither generation nor the secondary
 fiber is preempted. Up to seven more yields are allowed, each after at least
-30 s of resumed prefill. See tests/latency_queue.py (fresh server, port argument).
+30 s of resumed prefill, the last after 60 s; then one every 60 s for as long as each brings
+the prompt 256 tokens further (`y_left`, [D104](decisions.md#d104)). See tests/latency_queue.py (fresh server, port argument).
 
 A request that waits on the primary fiber for the other's reading yields by the same rules.
 What is known of a request from its first start (`created`, its start time, whether `-L`
