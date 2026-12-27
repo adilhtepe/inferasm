@@ -4054,7 +4054,11 @@ fiber now. And with `-c 3` and `-c 4` a conversation can be lost that only `-c 1
 two requests near the limit the places have too little for a long one that comes back and a long one that
 leaves. From `-c 5` on there is always enough. Thirteen faults put into the engine, one after the other,
 are each found: one or more for every correction and every gap, and the 60 s slice.
-**Not verified:** anything with the model. The checks that load it need the service stopped.
+
+**With the model** (2026-12-27, on the development server with the service stopped for 54 minutes, the build
+of [D106](#d106)): every check of `make check` that loads the model passes. T-CTX was run with
+the served model on a text of 30,000 characters only, 12,613 tokens, and passes. **Not verified:** a text
+near the limit, and two of them at once, since these changes; the last full run is that of [D100](#d100).
 
 <a id="d105"></a>**D105 - An installer for the MacBook, with a second engine (2026-12-27, on request).**
 Asked for: q4asm, fit for that machine, and an uncensored model of general knowledge with at least 16 tokens a
@@ -4099,10 +4103,11 @@ the memory of an ARM machine.
   [plan.md](plan.md#other-models).
 - **Placement.** The code lies behind `.text`, so nothing that is measured moves (T-PLACE).
 
-**Verified** without a real model. T-DENSE compares eleven small models with the definition in
+**Verified** without a real model of these architectures. T-DENSE compares eleven small models with the definition in
 NumPy: vectors and logits within 1e-5, relative. Both builds, the kernels of the levels AVX, AVX2 and AVX-VNNI, every batch size and
 thread count tried give the same bits. Every check of `make check-nomodel` and of `make
-check-a64` passes on the development server.
+check-a64` passes on the development server. So do the checks that load the engine's own model, which this
+pass does not compute: its results are what they were.
 
 Once, by hand, llama.cpp computed the first eight models too. With float weights its logits differ by
 5e-4 to 3.5e-3, relative, and the most likely token is the same everywhere. With quantized weights they differ by 2 to 5%. That is
