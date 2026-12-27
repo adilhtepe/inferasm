@@ -3,17 +3,18 @@
 The engine is x86-64 assembly ([R1](standards.md#r1)) and no line of it assembles for
 another processor. `a64/` is the same program written again for AArch64 (ARMv8.2, GNU as),
 file by file and routine by routine. It was begun on 2026-12-24 for one ARM server; this
-page is its plan and its record. It owns the milestones of the port (A1 to A8) as
+page is its plan and its record. It owns the milestones of the port (A1 to A9) as
 [plan.md](plan.md) owns those of the engine.
 
-**State: milestones A1 to A3 and A5 of eight, and part (a) of A4.** The port reads model
+**State: milestones A1 to A3, A5 and A9 of nine, and part (a) of A4.** The port reads model
 files, prints their tensor table (`q4asm-a64 list`), dequantizes every element type
 (`dequant`), has the exponential and the functions and vector helpers built on it
 (`test-exp`, `test-math`), a thread pool, the product of a matrix with a vector
 (`test-linear`) through the float kernel and through integer kernels for Q8_0, Q4_K,
 Q5_K and Q6_K rows as the model file holds them, LoRA adapters (`--lora`,
-`--lora-scaled`, `test-lookup`) and the tokenizer (`tokenize`). It has no kernels for
-the private forms that `model_localize` writes, and does not run the model.
+`--lora-scaled`, `test-lookup`) and the tokenizer (`tokenize`). Since 2026-12-27 it runs models from the
+ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd`, A9). It has no kernels for
+the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B.
 
 ## The machine it was begun for
 
@@ -46,6 +47,7 @@ weights of a pass come from the disk, not from memory, and two cores read what t
 server reads with 24. No model file was found on the machine. The port was asked for
 (2026-12-24) in that knowledge: it makes the engine run on AArch64, and it will run
 the model at a useful speed only on an ARM machine with the memory for it.
+What fits a machine like this one are the models of A9: one of a billion weights is about 1 GB in 8 bits.
 
 ## How the port is written
 
@@ -76,7 +78,7 @@ the model at a useful speed only on an ARM machine with the memory for it.
   | comments after `#` | `//` after an instruction (`#` begins an immediate) |
 
 - **Messages, exit statuses and output are those of `src/`,** byte for byte, so the
-  checks of the engine are the checks of the port. There are two exceptions while the port
+  checks of the engine are the checks of the port. There are three exceptions while the port
   is not whole. The usage text names what the build has, and anything it has not (a
   command, or an option before the command such as `-s`) ends with that text and exit
   status 1. And since [D90](decisions.md#d90) `src/` reads its options in any order and
@@ -84,6 +86,9 @@ the model at a useful speed only on an ARM machine with the memory for it.
   of `-t` and `-b` up to the first character that is no digit: `-b 2 -t 2` ends with the
   usage text here and runs there, `-t 2x` runs here and ends with the usage text there. The
   port also takes up to 64 threads where `src/` takes 48.
+  The third is the ids of `fwd`: where `src/` ends with the usage text (a character that is
+  no digit, an empty number, an id from 2^32 on), the port says `q4asm: fwd takes token
+  ids with commas between them` or `q4asm: a token id is not in the vocabulary`.
 - **Floats.** The vectors are 128 bits wide (`v0` to `v7` stand for `xmm0` to `xmm7`;
   where `src/` uses the 256 bits of a `ymm` register, two of them). Every operation is
   the one of `src/`, in its order, and none is fused into a multiply-add, although the
@@ -144,7 +149,7 @@ ARMv8.2 with the dot product (`-march=armv8.2-a+dotprod`): the thread pool of A3
 uses the atomic instructions of ARMv8.1, the integer kernels of A4 `sdot`.
 
 Where the port must write what the x86 engine writes (T-EXP, T-MATH, T-LINEAR, T-KFILE,
-T-LORA, T-TOKFILE), `make check-a64`
+T-LORA, T-TOKFILE, T-DENSE), `make check-a64`
 on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
 machine it cannot be built, and the checksums of its output that the Makefile records
 stand for it. The x86 engine chooses its kernels when it starts
@@ -163,6 +168,11 @@ has, and the port must write the bits of each.
 | A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | Open |
 | A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | Open |
 | A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | Open |
+| A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd` | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only) | T-DENSE against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, under emulation. Generating text needs the steps of [plan.md](plan.md#other-models) in both builds |
+
+A9 does not depend on A4 (b) and A6 to A8, and it is the shorter way to an ARM build
+that is of use: it needs no private form of the weights, and its models fit the memory of
+small machines.
 
 From A6 on the checks need the model and a machine that holds it (T-TOK, the tokenizer
 against llama.cpp, needs it already). The
@@ -601,5 +611,15 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
 - T-LIST, T-DEQUANT, T-EXP, T-MATH, T-LINEAR (376 products), T-KFILE (1,659), T-POOL and
   T-LORA pass as before.
 - T-IO, new: 25 of 25 cases.
+
+2026-12-27 ([D106](decisions.md#d106)), milestone A9, on the development server under
+`qemu-aarch64-static`:
+
+- T-DENSE: eleven models, each with five pairs of batch size and thread count (one pair for the long one). The port writes the
+  bits of the x86 engine in every vector of the dump and refuses the same files and command
+  lines. The checksum of the logits (`A64_DENSE_BITS`) is the one the x86 engine writes with the kernels of
+  every level on the laptop too.
+- Faults put into `a64/dense.s`, each in a copy of its own, and what T-DENSE says is in [D106](decisions.md#d106).
+- All twelve commands of `make check-a64` pass, run side by side.
 
 Not checked: the binary on a processor. Everything above ran in an emulator.

@@ -1,0 +1,206 @@
+# The dense decoders: which architectures there are, which metadata they have and which
+# tensors.  Data only, read by src/zzdense.s and by a64/dense.s, so that the two builds
+# cannot differ in what they accept (docs/architecture.md, Other models).  Comments behind
+# a directive are written /* */, the form both assemblers read.
+#
+# All of them are one computation: RMS norm, attention with grouped keys and values and
+# rotary positions, RMS norm, a feed-forward part with a SiLU gate, each added to the
+# stream.  What differs is in the flags; a tensor that a file may have or not (the
+# biases of q, k and v, an output matrix of its own) is taken where it is there.
+#
+# Nothing is passed over: a metadata key that is neither in dn_keys nor of a family in
+# dn_fams, and a tensor that is not in dn_gtens or dn_ltens, stop the program.  A model of
+# the same name that needs more than this computation has one or the other.
+
+.equ DN_HALVES, 1                   /* rope turns x[i] with x[i + d/2]; without it x[2i] with */
+                                    /* x[2i+1] (the converter has reordered the rows for that) */
+.equ DN_QKNORM, 2                   /* an RMS norm on every head of q and k */
+
+.equ DN_FREQS, 4                    /* the file may have rope_freqs.weight */
+
+.equ DN_NAME, 24                    /* an entry of dn_archs: the name, zeros, the flags */
+.equ DN_ASIZE, 32
+.balign 8
+dn_archs:
+.macro DN_ARCH name, flags
+77: .ascii "\name"
+    .skip DN_NAME-(.-77b)
+    .long \flags, 0
+.endm
+    DN_ARCH "llama", DN_FREQS
+    DN_ARCH "qwen2", DN_HALVES
+    DN_ARCH "qwen3", DN_HALVES|DN_QKNORM
+    .skip DN_ASIZE                  /* (the end: an empty name) */
+
+# The numbers of a model, 8 bytes each in dn_v; 0 is "not in the file".
+.equ V_NB, 0                        /* blocks */
+.equ V_D, 1                         /* width of the stream */
+.equ V_FF, 2                        /* width of the feed-forward part */
+.equ V_H, 3                         /* heads */
+.equ V_KV, 4                        /* heads of keys and values */
+.equ V_KL, 5                        /* width of a head of q and k, */
+.equ V_VL, 6                        /* and of v: the same */
+.equ V_EPS, 7                       /* (f32) of the RMS norms */
+.equ V_BASE, 8                      /* (f32) of rope */
+.equ V_ROT, 9                       /* width that rope turns: a whole head */
+.equ V_CTX, 10                      /* tokens the model was trained for */
+.equ V_VOC, 11
+.equ V_N, 12
+
+.equ DK_INT, 1                      /* kinds of keys: a whole number, */
+.equ DK_F32, 2                      /* a float32, */
+.equ DK_ZERO, 3                     /* a whole number that has to be 0, */
+.equ DK_NONE, 4                     /* a string that has to be "none", */
+.equ DK_ANY, 5                      /* not read: it changes nothing in these architectures */
+.equ DN_KSIZE, 48                   /* an entry: kind, place in dn_v, 1 = required, 0, the name */
+.macro DN_KEY name, kind, at=0, req=0
+    .byte \kind, \at, \req, 0
+77: .ascii "\name"
+    .skip DN_KSIZE-4-(.-77b)
+.endm
+dn_keys:                            /* after "<architecture>." */
+    DN_KEY "block_count", DK_INT, V_NB, 1
+    DN_KEY "embedding_length", DK_INT, V_D, 1
+    DN_KEY "feed_forward_length", DK_INT, V_FF, 1
+    DN_KEY "attention.head_count", DK_INT, V_H, 1
+    DN_KEY "attention.head_count_kv", DK_INT, V_KV
+    DN_KEY "attention.key_length", DK_INT, V_KL
+    DN_KEY "attention.value_length", DK_INT, V_VL
+    DN_KEY "attention.layer_norm_rms_epsilon", DK_F32, V_EPS, 1
+    DN_KEY "rope.freq_base", DK_F32, V_BASE
+    DN_KEY "rope.dimension_count", DK_INT, V_ROT
+    DN_KEY "context_length", DK_INT, V_CTX
+    DN_KEY "vocab_size", DK_INT, V_VOC
+    DN_KEY "expert_count", DK_ZERO
+    DN_KEY "expert_used_count", DK_ZERO
+    DN_KEY "rope.scaling.type", DK_NONE
+    DN_KEY "use_parallel_residual", DK_ANY  /* older converters wrote these two */
+    DN_KEY "tensor_data_layout", DK_ANY
+    .skip DN_KSIZE
+# How the other keys of a file may begin: these say nothing of the computation.  Not every
+# family is so: prism.hadamard.* asks for a transform before the products.  Two of split.*
+# are read: with a file missing, a tensor that a model may lack would seem to be one it lacks.
+.equ DN_FSIZE, 16
+.macro DN_FAM name
+77: .ascii "\name"
+    .skip DN_FSIZE-(.-77b)
+.endm
+dn_fams:
+    DN_FAM "general."
+    DN_FAM "tokenizer."
+    DN_FAM "quantize."
+    DN_FAM "split."
+    DN_FAM "mradermacher."
+    .skip DN_FSIZE
+
+# The extents a tensor has, 8 bytes each in dn_dim.
+.equ DM_1, 0
+.equ DM_D, 1
+.equ DM_V, 2                        /* tokens */
+.equ DM_Q, 3                        /* all heads of q */
+.equ DM_K, 4                        /* all heads of k */
+.equ DM_H, 5                        /* one head */
+.equ DM_R, 6                        /* pairs that rope turns */
+.equ DM_F, 7
+.equ DM_N, 8
+# An entry of dn_gtens and dn_ltens: place, need, the two extents, the name.  A tensor of one extent is
+# kept as f32 (the place holds the address of the values), a matrix as its table entry.
+.equ DT_OPT, 0
+.equ DT_FRQ, 1                      /* the same with DN_FREQS, without it not of the model */
+.equ DT_REQ, 2
+.equ DT_QKN, 3                      /* required with DN_QKNORM, without it not of the model */
+.equ DN_TSIZE, 32
+.macro DN_TEN name, at, need, d0, d1=DM_1
+    .byte \at, \need, \d0, \d1
+77: .ascii "\name"
+    .skip DN_TSIZE-4-(.-77b)
+.endm
+.equ G_EMBD, 0
+.equ G_ONORM, 1
+.equ G_OUT, 2                       /* without one: the matrix of the lookup */
+.equ G_FREQ, 3                      /* what the frequencies of rope are divided by: from */
+.equ DN_MINFREQ, 0x3a800000         /* 2^-10 on, so that an angle keeps its digits; and */
+.equ DN_MINBASE, 0x3f800000         /* the base from 1 on (both as the bits of the f32) */
+.equ G_N, 4
+dn_gtens:
+    DN_TEN "token_embd.weight", G_EMBD, DT_REQ, DM_D, DM_V
+    DN_TEN "output_norm.weight", G_ONORM, DT_REQ, DM_D
+    DN_TEN "output.weight", G_OUT, DT_OPT, DM_D, DM_V
+    DN_TEN "rope_freqs.weight", G_FREQ, DT_FRQ, DM_R
+    .skip DN_TSIZE
+.equ L_AN, 0
+.equ L_Q, 1
+.equ L_K, 2
+.equ L_V, 3
+.equ L_O, 4
+.equ L_QB, 5
+.equ L_KB, 6
+.equ L_VB, 7
+.equ L_QN, 8
+.equ L_KN, 9
+.equ L_FN, 10
+.equ L_FG, 11
+.equ L_FU, 12
+.equ L_FD, 13
+.equ L_CK, 14                       /* not tensors: the caches of keys */
+.equ L_CV, 15                       /* and values */
+.equ L_SHIFT, 7                     /* 16 places of 8 bytes a block */
+dn_ltens:                           /* after "blk.<block>." */
+    DN_TEN "attn_norm.weight", L_AN, DT_REQ, DM_D
+    DN_TEN "attn_q.weight", L_Q, DT_REQ, DM_D, DM_Q
+    DN_TEN "attn_k.weight", L_K, DT_REQ, DM_D, DM_K
+    DN_TEN "attn_v.weight", L_V, DT_REQ, DM_D, DM_K
+    DN_TEN "attn_output.weight", L_O, DT_REQ, DM_Q, DM_D
+    DN_TEN "attn_q.bias", L_QB, DT_OPT, DM_Q
+    DN_TEN "attn_k.bias", L_KB, DT_OPT, DM_K
+    DN_TEN "attn_v.bias", L_VB, DT_OPT, DM_K
+    DN_TEN "attn_q_norm.weight", L_QN, DT_QKN, DM_H
+    DN_TEN "attn_k_norm.weight", L_KN, DT_QKN, DM_H
+    DN_TEN "ffn_norm.weight", L_FN, DT_REQ, DM_D
+    DN_TEN "ffn_gate.weight", L_FG, DT_REQ, DM_D, DM_F
+    DN_TEN "ffn_up.weight", L_FU, DT_REQ, DM_D, DM_F
+    DN_TEN "ffn_down.weight", L_FD, DT_REQ, DM_F, DM_D
+    .skip DN_TSIZE
+
+# Limits.  A row of a product has at most 8,192 elements (blas.s).
+.equ DN_MAXB, 256                   /* blocks */
+.equ DN_MAXW, 8192                  /* width of the stream, of the feed-forward part, of all heads */
+.equ DN_MAXH, 256                   /* heads */
+.equ DN_MAXHW, 512                  /* width of a head, a multiple of 16 */
+.equ DN_MAXV, 1 << 20               /* tokens of the vocabulary */
+
+dm_arch:    .asciz "general.architecture"
+dm_blk:     .asciz "blk."
+dm_none:    .asciz "none"
+dm_split:   .asciz "split.count"
+dm_total:   .asciz "split.tensors.count"
+.equ DM_ARCHLEN, 20
+dm_fwd:     .asciz "fwd"
+dm_pre:     .asciz "q4asm: "
+dm_pos:     .asciz "pos "
+dm_amax:    .asciz ": argmax "
+dd_embd:    .asciz "embd"
+dd_attn:    .asciz "attn_out"
+dd_ffn:     .asciz "ffn_out"
+dd_last:    .asciz "l_out"
+dd_logits:  .asciz "logits"
+de_key:     .asciz ": this metadata key is not one the engine knows for the architecture\n"
+de_val:     .asciz ": missing from the metadata, or a value the engine does not compute with\n"
+de_freq:    .asciz ": a value the engine does not compute with\n"
+de_split:   .asciz ": not all files of a model that is split were given\n"
+de_miss:    .asciz ": the model has no such tensor\n"
+de_dims:    .asciz ": the tensor has another shape than the metadata say\n"
+de_extra:   .asciz ": the engine does not use this tensor in the architecture\n"
+de_cmd:     .asciz ": of the commands that run a model the architecture has only fwd so far\n"
+de_lora:    .asciz "q4asm: adapters are not applied to a model of this architecture\n"
+de_ids:     .asciz "q4asm: fwd takes token ids with commas between them\n"
+de_tok:     .asciz "q4asm: a token id is not in the vocabulary\n"
+de_ctx:     .asciz "q4asm: more tokens than the context_length of the model\n"
+de_dump:    .asciz "q4asm: cannot write the dump file\n"
+.balign 8
+dc_ln2:     .double 0.6931471805599453
+dc_iln2:    .double 1.4426950408889634
+dc_sqrt2:   .double 1.4142135623730951
+dc_2pi:     .double 6.283185307179586
+dc_i2pi:    .double 0.15915494309189535
+dc_base:    .float 10000.0          /* rope.freq_base where the file has none */

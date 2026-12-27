@@ -139,6 +139,7 @@ opt_tab:
 
 .bss
 .lcomm batch_ids, TMAX*4
+.globl batch_n                      # zzdense.s
 .lcomm batch_n, 8
 .lcomm test_first, 8
 .lcomm test_count, 8

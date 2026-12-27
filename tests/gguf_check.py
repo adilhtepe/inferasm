@@ -242,7 +242,7 @@ BADTYPE = ", a type this engine does not read for it\n"
 case("the metadata of the model", FWD, meta(), NOTENSOR)
 for key, t, v in META:
     if t == STR:
-        case(f"another {key}", FWD, meta(key, t, "llama"), has(key, "llama", v))
+        case(f"another {key}", FWD, meta(key, t, "llama4"), has(key, "llama4", v))
     elif t == F32:
         case(f"another {key}", FWD, meta(key, t, v * 1000), has(key, sci(v * 1000), sci(v)))
     elif isinstance(v, list):                           # the last element

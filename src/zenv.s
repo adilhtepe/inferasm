@@ -76,6 +76,7 @@ env_sexp:   .skip 8                 # of them the expert stacks
 env_expcopy: .skip 8                # 1: the expert stacks are copied
 env_kp:     .skip 8                 # 1: K blocks get their private form (the kernels of qdot.s)
 env_q8p:    .skip 8                 # 1: Q8_0 rows in the order of the file (the kernels of kfile.inc)
+.globl env_kf, env_isa              # zzdense.s
 env_kf:     .skip 8                 # the table of the kernels of kfile.inc in use, or 0
 env_ahead:  .skip 8                 # 1: exp_ahead runs
 env_tstr:   .skip 8                 # env_threads in decimal

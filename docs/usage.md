@@ -426,6 +426,26 @@ rounds of `bench-mv` and 0 rows of `test-linear-at`. The ids of `fwd` and `fwd-r
 such numbers below 2^32 with single commas between them; one comma may follow the last. The
 port of `serve` has limits and a message of its own.
 
+### With another model
+
+`fwd` also takes model files of the architectures `llama`, `qwen2` and `qwen3`
+([Other models](architecture.md#other-models), [D106](decisions.md#d106)), with matrices of the
+types named below:
+
+```bash
+./q4asm fwd - 1,2,3 <model.gguf>
+```
+
+It prints the most likely next token after every token, as ids: there is no tokenizer for these models
+yet. With a file name in the place of `-` it writes the embeddings, what both halves of
+every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
+timers are not printed. The types are those `list` reads: files with Q5_0 or Q5_1 matrices are refused, which `llama-quantize` writes
+in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`; its `Q8_0` file has none). The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
+part and of all heads together, 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
+16, a vocabulary of 1,048,576. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
+and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
+None of these files has been run yet, only small ones that the test writes (T-DENSE).
+
 ## What the program refuses
 
 A failure ends the program with a message on standard error and exit status 1. The message
@@ -446,6 +466,20 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 
 A key that the file does not have is not checked. `context_length` and
 `general.sampling.*` are not compared.
+
+A file of the architectures `llama`, `qwen2` or `qwen3` has messages of its own; the key or
+the tensor stands before each:
+
+| When | Message |
+|---|---|
+| `fwd-route` and `bench-mv`. The commands that read the vocabulary (`gen`, `serve` and others) stop before that, at the tokenizer: `... has tokenizer.ggml.pre = qwen2, this engine is built for qwen4` | `q4asm: qwen3: of the commands that run a model the architecture has only fwd so far` |
+| A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `q4asm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
+| A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `q4asm: block_count: missing from the metadata, or a value the engine does not compute with` |
+| A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `q4asm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
+| `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `q4asm: split.count: not all files of a model that is split were given` |
+| `rope_freqs.weight` holds a 0, a negative number, or one that is not finite or below 2^-10 | `q4asm: rope_freqs.weight: a value the engine does not compute with` |
+| Token ids: one that is not in the vocabulary, more of them than `context_length`. Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `q4asm: a token id is not in the vocabulary`; `q4asm: more tokens than the context_length of the model` |
+| `--lora`, with an adapter for `qwen4exp`. One made for such a model is refused before, as `invalid or unsupported LoRA adapter` | `q4asm: adapters are not applied to a model of this architecture` |
 
 Output is written whole or the run fails: a short write is continued, and one that a
 signal interrupted is made again. In an ordinary shell a closed pipe (`q4asm list ... |

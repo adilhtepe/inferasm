@@ -1,0 +1,491 @@
+#!/usr/bin/env python3
+"""T-DENSE: the forward pass of the dense decoders (src/zzdense.s, a64/dense.s, the table of
+both in src/dense.inc) on small models the test writes.
+
+Each model is a GGUF file of one to 110 blocks with weights made from a formula. `q4asm fwd`
+computes some tokens of it and writes the dump file: the embeddings, what the attention and
+the feed-forward part of every block add, the stream after every block, the logits. All of
+them are compared with a pass written here in NumPy in double precision from the definition
+of the architecture (RMS norm, grouped-query attention with rotary positions, SwiGLU), on
+the weights as gguf-py dequantizes them. A product with a quantized matrix takes the
+activation quantized as the kernels define it (see tests/kfile_check.py), so the bound is
+for rounding, not for the loss of the type.  Where an activation lies at a half, f32 and f64
+can round it to different sides; the bound is then twice what such a choice moves (Model.sides).
+With the seeds as they are no such value goes the other way.
+
+The same model must give the same bits with every number of tokens per batch, every number
+of threads, every level of kernels the processor has (Q4ASM_ISA) and in every binary given
+(the AArch64 port beside the x86 engine). `--bits <sha256>` asks for the logits with that
+checksum, where the x86 engine cannot be built; DENSE_BITS=1 prints it.
+
+Then files and command lines that must be refused, each with a message that names what is
+wrong and exit status 1. No model needed.
+
+Usage: dense_check.py [--bits <sha256>] <q4asm> [<q4asm> ...]
+"""
+import hashlib
+import os
+import struct
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from kfile_check import TYPES, blocks, integers, string
+from lora_check import gguf as lora_file
+from gguf.quants import dequantize
+
+FLOATS = {"f32": (0, 4), "f16": (1, 2), "bf16": (30, 2)}
+U16, U32, I32, F32, STR, ARR, U64 = 2, 4, 5, 6, 8, 9, 10
+
+
+def uniform(shape, seed):
+    n = int(np.prod(shape))
+    return ((integers(n, seed) >> np.uint64(12)).astype(np.float64) / 2.0 ** 52 * 2 - 1).reshape(shape)
+
+
+def tensor(kind, dims, seed, scale=None, offset=0.0):
+    """A tensor of dims (elements of a row first): its ggml type, its bytes, its values."""
+    rows = int(np.prod(dims[1:]))
+    if kind in FLOATS:
+        scale = 1.7 / np.sqrt(dims[0]) if scale is None else scale
+        x = (uniform((rows, dims[0]), seed) * scale + offset).astype(np.float32)
+        if kind == "f16":
+            raw = x.astype(np.float16)
+            x = raw.astype(np.float32)
+        elif kind == "bf16":
+            raw = (x.view(np.uint32) >> np.uint32(16)).astype(np.uint16)
+            x = (raw.astype(np.uint32) << np.uint32(16)).view(np.float32)
+        else:
+            raw = x
+        return FLOATS[kind][0], raw.tobytes(), x
+    ggml, size, per, scales = TYPES[kind]
+    raw = blocks(seed, kind, rows * dims[0] // per)
+    for at in scales:                       # smaller scales: values of about 1 / sqrt(row)
+        s = raw[:, at:at + 2].copy().view(np.float16) * np.float16(0.02 if kind != "q8" else 0.05)
+        raw[:, at:at + 2] = s.astype(np.float16).view(np.uint8)
+    raw = raw.reshape(rows, -1)
+    return int(ggml), raw.tobytes(), dequantize(raw, ggml).reshape(rows, dims[0])
+
+
+def value(kind, v):
+    if kind == STR:
+        return string(v)
+    if kind == ARR:
+        return struct.pack("<IQ", I32, len(v)) + struct.pack(f"<{len(v)}i", *v)
+    return struct.pack({U16: "<H", U32: "<I", I32: "<i", F32: "<f", U64: "<Q"}[kind], v)
+
+
+class Model:
+    """A model file: keys (name -> (type, value)) and tensors (name -> (kind, dims, scale, offset))."""
+
+    def __init__(self, arch, D=64, FF=96, H=4, KV=2, KL=None, blocks=2, vocab=131, kinds=None, bias="",
+                 own_output=True, freqs=False, base=None, qknorm=False, tokens=40, eps=1e-5, context=2048, spare=True, seed=0):
+        self.arch, self.D, self.FF, self.H, self.KV, self.blocks, self.vocab = arch, D, FF, H, KV, blocks, vocab
+        self.KL, self.qknorm, self.halves = KL or D // H, qknorm, arch != "llama"
+        self.base, self.eps, self.tokens = base or 10000.0, eps, tokens
+        self.seed, self.refs = seed, {}
+        self.twice = []                     # (name, type, value) of keys written behind the others
+        kinds = kinds or {}
+        kind = lambda name: kinds.get(name, kinds.get("", "f32"))
+        a = arch + "."
+        self.keys = {"general.architecture": (STR, arch), a + "block_count": (U32, blocks), a + "embedding_length": (U32, D),
+                     a + "feed_forward_length": (U32, FF), a + "attention.head_count": (U32, H),
+                     a + "attention.layer_norm_rms_epsilon": (F32, self.eps), }
+        if context:
+            self.keys[a + "context_length"] = (U32, context)
+        if KV != H:
+            self.keys[a + "attention.head_count_kv"] = (U64, KV)
+        if KL:
+            self.keys[a + "attention.key_length"] = self.keys[a + "attention.value_length"] = (U32, KL)
+        if base:
+            self.keys[a + "rope.freq_base"] = (F32, base)
+        # Keys that say nothing of the computation: of the families a file has, of old converters.
+        self.keys |= {} if not spare else {"tokenizer.ggml.model": (STR, "gpt2"), "quantize.imatrix.dataset": (STR, "x"), "split.count": (U16, 0),
+                      "mradermacher.quantize_version": (STR, "2"), a + "expert_count": (U32, 0), a + "rope.scaling.type": (STR, "none"),
+                      a + "tensor_data_layout": (STR, "Meta AI original pth"), a + "rope.dimension_count": (U32, self.KL),
+                      a + "expert_used_count": (U32, 0), a + "vocab_size": (U32, vocab)}
+        q, k = H * self.KL, KV * self.KL
+        t = {"token_embd.weight": (kind("embd"), (D, vocab)), "output_norm.weight": ("f32", (D,), 0.3, 1.0)}
+        if own_output:
+            t["output.weight"] = (kind("output"), (D, vocab))
+        if freqs:
+            t["rope_freqs.weight"] = ("f32", (self.KL // 2,), 3.0, 4.0)
+        for i in range(blocks):
+            b = f"blk.{i}."
+            t[b + "attn_norm.weight"] = ("f32", (D,), 0.3, 1.0)
+            t[b + "attn_q.weight"] = (kind("q"), (D, q))
+            t[b + "attn_k.weight"] = (kind("k"), (D, k))
+            t[b + "attn_v.weight"] = (kind("v"), (D, k))
+            t[b + "attn_output.weight"] = (kind("o"), (q, D))
+            for m in bias:
+                t[b + f"attn_{m}.bias"] = ("f32", (q if m == "q" else k,), 0.5)
+            if qknorm:
+                t[b + "attn_q_norm.weight"], t[b + "attn_k_norm.weight"] = (("f32", (self.KL,), 0.3, 1.2),) * 2
+            t[b + "ffn_norm.weight"] = ("f32", (D,), 0.3, 1.0)
+            t[b + "ffn_gate.weight"], t[b + "ffn_up.weight"] = ((kind("ffn"), (D, FF)),) * 2
+            t[b + "ffn_down.weight"] = (kind("down"), (FF, D))
+        self.tensors = t
+
+    def write_split(self, first, second):
+        """The model in two files, as llama-gguf-split writes them, every second tensor in each."""
+        said, names = self.keys, list(self.tensors)
+        count = {"split.count": (U16, 2), "split.tensors.count": (I32, len(names))}
+        self.keys = said | {"split.no": (U16, 0)} | count
+        self.write(first, names[::2])
+        self.keys = {"split.no": (U16, 1)} | count
+        self.write(second, names[1::2])
+        self.keys = said
+
+    def write(self, path, names=None):
+        keys = [(name, *entry) for name, entry in self.keys.items()] + self.twice
+        names = list(self.tensors) if names is None else names
+        header = bytearray(struct.pack("<4sIQQ", b"GGUF", 3, len(names), len(keys)))
+        for name, kind, v in keys:
+            header += string(name) + struct.pack("<I", kind) + value(kind, v)
+        data, self.w = bytearray(), {}
+        for seed, (name, spec) in enumerate(self.tensors.items()):
+            ggml, raw, x = tensor(spec[0], spec[1], 1000 * seed + 17 + self.seed, *spec[2:])
+            self.w[name] = (x.astype(np.float64), spec[0])
+            if name not in names:
+                continue
+            header += string(name) + struct.pack("<I", len(spec[1])) + struct.pack(f"<{len(spec[1])}Q", *spec[1])
+            header += struct.pack("<IQ", ggml, len(data))
+            data += raw + bytes(-len(raw) % 32)
+        path.write_bytes(header + bytes(-len(header) % 32) + data)
+
+    # The definition, in double precision.
+    def mul(self, name, x):
+        w, kind = self.w[name]
+        if kind not in FLOATS:
+            b = x.reshape(len(x), -1, TYPES[kind][2] if kind != "q8" else 32)
+            d = np.abs(b).max(axis=2, keepdims=True) / 127
+            b = b / np.where(d > 0, d, 1)
+            q = np.rint(b)
+            if self.other is not None:      # a value at a half: either side
+                half = (np.abs(b - np.floor(b) - 0.5) < 1e-4) & (self.other.random(b.shape) < 0.5)
+                q = np.where(half, 2 * np.floor(b) + 1 - q, q)
+            x = (q * d).reshape(x.shape)
+        return x @ w.T
+
+    def norm(self, x, name):
+        return x / np.sqrt((x * x).mean(axis=-1, keepdims=True) + np.float64(np.float32(self.eps))) * self.w[name][0][0]
+
+    def rope(self, x):                      # [tokens, heads, KL]
+        half = self.KL // 2
+        inv = np.float64(np.float32(self.base)) ** (-np.arange(half) / half)
+        if "rope_freqs.weight" in self.w:
+            inv = inv / self.w["rope_freqs.weight"][0][0]
+        z = np.exp(1j * np.arange(len(x))[:, None] * inv)[:, None, :]
+        if self.halves:
+            y = (x[..., :half] + 1j * x[..., half:]) * z
+            return np.concatenate([y.real, y.imag], axis=-1)
+        y = (x[..., 0::2] + 1j * x[..., 1::2]) * z
+        return np.stack([y.real, y.imag], axis=-1).reshape(x.shape)
+
+    def sides(self, ids, ref):
+        """How far the result can move because activations lie at a half, where the last bit of an
+        f32 decides to which side they are rounded: by record, the largest of eight trials."""
+        moved = {key: 0.0 for key in ref}
+        for trial in range(8):
+            for key, y in self.run(ids, np.random.default_rng(trial)).items():
+                moved[key] = np.maximum(moved[key], distance(y, ref[key]))
+        return moved
+
+    def run(self, ids, other=None):
+        self.other = other
+        out, n = {}, len(ids)
+        h = self.w["token_embd.weight"][0][ids]
+        out["embd", -1] = h
+        for i in range(self.blocks):
+            b = f"blk.{i}."
+            x = self.norm(h, b + "attn_norm.weight")
+            heads = {}
+            for m, c in (("q", self.H), ("k", self.KV), ("v", self.KV)):
+                y = self.mul(b + f"attn_{m}.weight", x)
+                if b + f"attn_{m}.bias" in self.w:
+                    y = y + self.w[b + f"attn_{m}.bias"][0][0]
+                y = y.reshape(n, c, self.KL)
+                if m != "v":
+                    if self.qknorm:
+                        y = self.norm(y, b + f"attn_{m}_norm.weight")
+                    y = self.rope(y)
+                heads[m] = np.repeat(y, self.H // c, axis=1)
+            s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) / np.sqrt(self.KL)
+            s = np.where(np.tri(n, dtype=bool), s, -np.inf)
+            s = np.exp(s - s.max(axis=2, keepdims=True))
+            s /= s.sum(axis=2, keepdims=True)
+            a = self.mul(b + "attn_output.weight", np.einsum("hij,jhd->ihd", s, heads["v"]).reshape(n, -1))
+            out["attn_out", i] = a
+            h = h + a
+            x = self.norm(h, b + "ffn_norm.weight")
+            g = self.mul(b + "ffn_gate.weight", x)
+            f = self.mul(b + "ffn_down.weight", g / (1 + np.exp(-g)) * self.mul(b + "ffn_up.weight", x))
+            out["ffn_out", i] = f
+            h = h + f
+            out["l_out", i] = h
+        last = self.norm(h, "output_norm.weight")
+        out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last)
+        return out
+
+
+def distance(have, want):                   # of every token, relative
+    size = np.linalg.norm(want, axis=1)     # (a row of blocks of scale 0 is 0)
+    return np.linalg.norm(have - want, axis=1) / np.where(size > 0, size, 1e-30)
+
+
+K = {"": "q4k", "embd": "q6k", "output": "q6k", "v": "q5k", "down": "q5k", "o": "q6k"}
+MODELS = {
+    "llama": Model("llama", blocks=3, freqs=True, base=500000.0),
+    "llama-f16": Model("llama", eps=1e-2, context=40, spare=False, kinds={"": "f16", "embd": "bf16", "down": "bf16"}, KV=4, FF=104),
+    "qwen2": Model("qwen2", bias="qkv", eps=1e-6, context=None, own_output=False, KV=1, base=1e6),
+    "qwen3": Model("qwen3", KL=32, qknorm=True, base=1e6, blocks=12, D=40, H=2, KV=1),
+    "qwen3-q8": Model("qwen3", KL=32, qknorm=True, kinds={"": "q8"}, own_output=False, FF=160),
+    "llama-k": Model("llama", D=256, FF=512, H=4, KV=2, vocab=300, kinds=K),
+    "qwen3-k": Model("qwen3", D=512, FF=768, H=4, KV=2, KL=64, qknorm=True, vocab=300, kinds=K),
+    "wide-heads": Model("qwen3", FF=32, KL=64, qknorm=True, eps=1e-6, tokens=17),
+    "wide-stream": Model("llama", D=128, FF=32, H=2, KL=16, bias="v", tokens=17),
+    "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
+    "long": Model("qwen3", KL=16, qknorm=True, blocks=1, tokens=1500, D=32, H=2, KV=2, FF=32),
+}
+BOUND = 2e-5                            # relative error of a vector (Euclidean norm)
+RUNS = ((1, 1), (1, 4), (3, 2), (16, 1), (128, 4))      # tokens per batch, threads
+
+
+def levels(binary):
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    report = subprocess.run([binary, "env"], capture_output=True, env=clean)
+    line = next((l for l in report.stdout.decode(errors="replace").splitlines() if l.startswith("processor:")), None)
+    if report.returncode or line is None:
+        return [("", clean)]
+    words = (("avx", ""), ("avx2", "AVX2"), ("vnni", "AVX-VNNI"), ("avx512", "AVX-512"))
+    return [(l, {**clean, "Q4ASM_ISA": l}) for l, word in words if word in line]
+
+
+def records(raw):
+    out, at = {}, 0
+    while at < len(raw):
+        name = raw[at:at + 24].split(b"\0")[0].decode()
+        block, _, pos, n = struct.unpack_from("<iiii", raw, at + 24)
+        key = (name, block, pos)
+        assert key not in out, f"record {key} twice"
+        out[key] = raw[at + 40:at + 40 + 4 * n]
+        at += 40 + 4 * n
+    return out
+
+
+def token_ids(model):
+    return (integers(model.tokens, 5) % np.uint64(model.vocab)).astype(int).tolist()
+
+
+def refusals(folder, binary):
+    """Runs what has to be refused -> how many cases, how many failures."""
+    def file(change, arch="qwen3"):
+        m = Model(arch, KL=32, qknorm=arch == "qwen3")
+        change(m)
+        path = folder / "bad.gguf"
+        m.write(path)
+        return str(path)
+    def key(name, v, kind=U32):
+        return lambda m: m.keys.__setitem__("qwen3." + name, (kind, v))
+    def without(name):
+        return lambda m: m.keys.pop("qwen3." + name)
+    def shape(name, *spec):
+        return lambda m: m.tensors.__setitem__(name, spec)
+    def key16(m):
+        m.keys["split.count"] = (U16, 2)
+    def split(missing):                     # (an output matrix is one a model may lack)
+        def change(m):
+            key16(m)
+            m.keys["split.tensors.count"] = (I32, len(m.tensors) + missing)
+        return change
+    cases = [
+        ("no block_count", without("block_count"), "block_count: missing"),
+        ("no eps", without("attention.layer_norm_rms_epsilon"), "layer_norm_rms_epsilon: missing"),
+        ("no heads", without("attention.head_count"), "attention.head_count: missing"),
+        ("257 blocks", key("block_count", 257), "block_count: missing"),
+        ("negative width", key("embedding_length", -8, I32), "qwen3.embedding_length"),
+        ("width 60", key("embedding_length", 60), "embedding_length"),
+        ("width 2^32 + 64", key("embedding_length", 2 ** 32 + 64, U64), "embedding_length"),
+        ("no feed-forward part", key("feed_forward_length", 0), "feed_forward_length"),
+        ("wide feed-forward part", key("feed_forward_length", 8200), "feed_forward_length"),
+        ("3 heads of k", key("attention.head_count_kv", 3), "head_count_kv"),
+        ("heads of k by block", key("attention.head_count_kv", [2, 1], ARR), "head_count_kv"),
+        ("head of 24", key("attention.key_length", 24), "attention.key_length"),
+        ("v of another width", key("attention.value_length", 16), "attention.value_length"),
+        ("rope on a part", key("rope.dimension_count", 16), "rope.dimension_count"),
+        ("base a whole number", key("rope.freq_base", 10000), "rope.freq_base"),
+        ("base infinite", key("rope.freq_base", float("inf"), F32), "rope.freq_base"),
+        ("eps negative", key("attention.layer_norm_rms_epsilon", -1e-5, F32), "layer_norm_rms_epsilon"),
+        ("experts", key("expert_count", 8), "qwen3.expert_count"),
+        ("experts used", key("expert_used_count", 2), "qwen3.expert_used_count"),
+        ("almost none", key("rope.scaling.type", "nonexyz", STR), "rope.scaling.type"),
+        ("stream above 8192", key("embedding_length", 8200), "embedding_length"),
+        ("heads above 8192", lambda m: (key("attention.head_count", 128)(m), key("attention.key_length", 128)(m), key("attention.value_length", 128)(m), key("rope.dimension_count", 128)(m)), "attention.head_count:"),
+        ("head above 512", lambda m: [key(k, 528)(m) for k in ("attention.key_length", "attention.value_length", "rope.dimension_count")], "attention.key_length"),
+        ("257 heads", lambda m: [key(k, 257)(m) for k in ("attention.head_count", "attention.head_count_kv")], "attention.head_count:"),
+        ("heads that do not divide", lambda m: (without("attention.key_length")(m), key("attention.head_count", 6)(m)), "attention.head_count:"),
+        ("feed-forward part of 100", key("feed_forward_length", 100), "feed_forward_length"),
+        ("vocabulary above 2^20", lambda m: (without("vocab_size")(m), shape("token_embd.weight", "f16", (1, 2 ** 20 + 1))(m)), "vocab_size"),
+        ("yarn", key("rope.scaling.type", "yarn", STR), "rope.scaling.type"),
+        ("a window", key("attention.sliding_window", 4096), "sliding_window: this metadata key is not one"),
+        ("0 heads of k", key("attention.head_count_kv", 0), "head_count_kv"),
+        ("0 of a head turned", key("rope.dimension_count", 0), "rope.dimension_count"),
+        ("base below 1", key("rope.freq_base", 0.5, F32), "rope.freq_base"),
+        ("a transform before the products", lambda m: m.keys.__setitem__("prism.hadamard.version", (U32, 1)), "prism.hadamard.version: this metadata"),
+        ("a key of another architecture", lambda m: m.keys.__setitem__("qwen3x.block_count", (U32, 2)), "qwen3x.block_count: this metadata"),
+        ("the name alone", lambda m: m.keys.__setitem__("qwen3", (U32, 2)), "qwen3: this metadata"),
+        ("a key twice", lambda m: m.twice.append(("qwen3.attention.head_count", U32, 2)), "attention.head_count: missing"),
+        ("two architectures", lambda m: m.twice.append(("general.architecture", STR, "qwen2")), "general.architecture: missing"),
+        ("a file missing", split(1), "split.count: not all files"),
+        ("a file too many", split(-1), "split.count: not all files"),
+        ("a split without its number of tensors", key16, "split.count: not all files"),
+        ("frequencies in qwen3", shape("rope_freqs.weight", "f32", (16,), 3.0, 4.0), "rope_freqs.weight: the engine does not use"),
+        ("another vocabulary", key("vocab_size", 99), "vocab_size"),
+        ("no down", lambda m: m.tensors.pop("blk.1.ffn_down.weight"), "blk.1.ffn_down.weight: the model has no such"),
+        ("no lookup", lambda m: m.tensors.pop("token_embd.weight"), "token_embd.weight: the model has no such"),
+        ("no norm of q", lambda m: m.tensors.pop("blk.0.attn_q_norm.weight"), "blk.0.attn_q_norm.weight: the model has no"),
+        ("k transposed", shape("blk.0.attn_k.weight", "f32", (32, 64)), "blk.0.attn_k.weight: the tensor has another shape"),
+        ("long norm", shape("blk.0.ffn_norm.weight", "f32", (64, 2)), "blk.0.ffn_norm.weight: the tensor has another shape"),
+        ("short up", shape("blk.1.ffn_up.weight", "f32", (64, 88)), "blk.1.ffn_up.weight: the tensor has another shape"),
+        ("a stack of up", shape("blk.1.ffn_up.weight", "f32", (64, 96, 2)), "blk.1.ffn_up.weight: the tensor has another shape"),
+        ("a stack of stacks", shape("blk.1.ffn_up.weight", "f32", (64, 96, 1, 2)), "blk.1.ffn_up.weight: the tensor has another shape"),
+        ("bias of down", shape("blk.0.ffn_down.bias", "f32", (64,)), "blk.0.ffn_down.bias: the engine does not use"),
+        ("a third block", shape("blk.2.attn_norm.weight", "f32", (64,)), "blk.2.attn_norm.weight: the engine does not use"),
+    ]
+    good = lambda m: None
+    adapter = folder / "adapter.gguf"
+    lora_file(adapter, [("blk.0.attn_q.weight.lora_b", np.ones((128, 1), np.float32)), ("blk.0.attn_q.weight.lora_a", np.ones((1, 64), np.float32))],
+              (("general.architecture", 8, "qwen4exp"), ("adapter.type", 8, "lora"), ("adapter.lora.alpha", 6, 1.0)))
+    out = []
+    for what, change, word in cases:
+        out.append((what, file, change, ["fwd", "-", "1,2", "FILE"], word))
+    llama = lambda m: m.tensors.__setitem__("blk.0.attn_q_norm.weight", ("f32", (32,)))
+    freq = lambda v: lambda m: m.tensors.__setitem__("rope_freqs.weight", ("f32", (16,), 0.0, v))
+    for v in (0.0, float("nan"), 1e-40, -1.0, float("inf")):
+        out.append((f"frequencies divided by {v}", lambda c: file(c, "llama"), freq(v), ["fwd", "-", "1,2", "FILE"], "rope_freqs.weight: a value"))
+    out += [("norm of q in llama", lambda c: file(c, "llama"), llama, ["fwd", "-", "1,2", "FILE"], "attn_q_norm.weight: the engine does not use"),
+            ("id past the vocabulary", file, good, ["fwd", "-", "131,1", "FILE"], "not in the vocabulary"),
+            ("id past 2^32", file, good, ["fwd", "-", "4294967297", "FILE"], ("not in the vocabulary", "usage: ")),
+            ("id past 2^64", file, good, ["fwd", "-", "18446744073709551617", "FILE"], ("not in the vocabulary", "usage: ")),
+            ("no id", file, good, ["fwd", "-", "1,,2", "FILE"], ("token ids with commas", "usage: ")),
+            ("a letter", file, good, ["fwd", "-", "1x", "FILE"], ("token ids with commas", "usage: ")),
+            ("past the context", file, key("context_length", 3), ["fwd", "-", "1,2,3,4", "FILE"], "context_length"),
+            ("an adapter", file, good, ["--lora", str(adapter), "fwd", "-", "1", "FILE"], "adapters are not applied"),
+            ("no dump file", file, good, ["fwd", str(folder / "none" / "x"), "1", "FILE"], "dump file")]
+    if levels(binary)[0][0]:                # commands the port does not have
+        out += [("fwd-route", file, good, ["fwd-route", "-", "1", str(adapter), "FILE"], "qwen3: of the commands that run a model"),
+                ("bench-mv", file, good, ["bench-mv", "blk.0.attn_q.weight", "1", "FILE"], "qwen3: of the commands that run a model")]
+    bad = 0
+    for what, make, change, args, word in out:
+        path = make(change)
+        r = subprocess.run([binary, "-t", "2", *[path if a == "FILE" else a for a in args]], capture_output=True)
+        err = r.stderr.decode(errors="replace")
+        words = (word,) if isinstance(word, str) else word      # (src/main.s refuses some itself)
+        if r.returncode != 1 or not any(w in err for w in words) or not err.startswith(("q4asm: ", "usage: ")) or r.stdout:
+            print(f"  FAIL {what}: status {r.returncode}, {err.strip()!r}, asked for {word!r}")
+            bad += 1
+    return len(out), bad
+
+
+def main():
+    args, asked = sys.argv[1:], None
+    if args[:1] == ["--bits"]:
+        asked, args = args[1], args[2:]
+    if not args:
+        sys.exit(__doc__)
+    bad = compared = 0
+    total = hashlib.sha256()
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        for name, model in MODELS.items():
+            path = folder / f"{name}.gguf"
+            model.write(path)
+            ids = token_ids(model)
+            ref = model.run(ids)
+            worst, first, moved = 0.0, None, None
+            for binary in args:
+                for level, env in levels(binary):
+                    for batch, threads in RUNS:
+                        if model.tokens > 100 and batch < 100:
+                            continue
+                        what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads}"
+                        dump = folder / "dump"
+                        dump.unlink(missing_ok=True)
+                        r = subprocess.run([binary, "-t", str(threads), "-b", str(batch), "fwd", str(dump),
+                                            ",".join(map(str, ids)), str(path)], capture_output=True, env=env, timeout=600)
+                        if r.returncode:
+                            print(f"  FAIL {what}: status {r.returncode}, {r.stderr.decode(errors='replace').strip()}")
+                            bad += 1
+                            continue
+                        got = records(dump.read_bytes())
+                        compared += 1
+                        if first is not None:
+                            if got != first[0] or r.stdout != first[1]:
+                                keys = [k for k in first[0] if got.get(k) != first[0][k]]
+                                print(f"  FAIL {what}: other bits than the first run, from {keys[:1]} on")
+                                bad += 1
+                            continue
+                        first = (got, r.stdout)
+                        if set(got) != {(n, b, p) for (n, b) in ref for p in range(len(ids))}:
+                            print(f"  FAIL {what}: other records than expected")
+                            bad += 1
+                            continue
+                        for (n, b), want in ref.items():
+                            have = np.stack([np.frombuffer(got[n, b, p], np.float32) for p in range(len(ids))]).astype(np.float64)
+                            if have.shape != want.shape:
+                                print(f"  FAIL {what}: {n} of block {b} has the shape {have.shape}, not {want.shape}")
+                                bad += 1
+                                continue
+                            error = distance(have, want)
+                            worst = max(worst, error.max())
+                            if not error.max() <= BOUND and any(k not in FLOATS for _, k in model.w.values()):
+                                if moved is None:
+                                    moved = model.sides(ids, ref)
+                                    print(f"  {name}: from {n} of block {b} on, activations at a half are rounded to either side")
+                                error = np.where(error <= 2 * moved[n, b], 0, error)
+                            if not error.max() <= BOUND:
+                                print(f"  FAIL {what}: {n} of block {b}, token {error.argmax()}: relative error {error.max():.3g}")
+                                bad += 1
+                                break
+                        logits = np.stack([np.frombuffer(got["logits", -1, p], np.float32) for p in range(len(ids))])
+                        lines = "".join(f"pos {p}: argmax {a}\n" for p, a in enumerate(logits.argmax(axis=1)))
+                        if r.stdout.decode() != lines:
+                            print(f"  FAIL {what}: the output is not the largest logit of every token")
+                            bad += 1
+                        total.update(logits.tobytes())
+                        halves = [folder / f"{name}-{i}.gguf" for i in (1, 2)]
+                        model.write_split(*halves)
+                        for order in (halves, halves[::-1]):
+                            both = subprocess.run([binary, "fwd", "-", ",".join(map(str, ids)), *order], env=env, capture_output=True)
+                            if both.stdout != r.stdout:
+                                print(f"  FAIL {what}: other output from the model in two files, {both.stderr.decode(errors='replace').strip()}")
+                                bad += 1
+                        again = subprocess.run([binary, "fwd", "-", ",".join(map(str, ids)) + ",", str(path)], env=env, capture_output=True)
+                        if again.stdout != r.stdout:    # without a dump file, a comma behind the last id
+                            print(f"  FAIL {what}: other output with a comma behind the ids")
+                            bad += 1
+                        if level:                       # -l, which the port does not have: the logits alone
+                            subprocess.run([binary, "-l", "fwd", str(dump), ",".join(map(str, ids)), str(path)], env=env, capture_output=True)
+                            if records(dump.read_bytes()) != {k: v for k, v in got.items() if k[0] == "logits"}:
+                                print(f"  FAIL {what}: -l writes something else than the logits")
+                                bad += 1
+            print(f"  {name}: largest relative error {worst:.2e} (bound {BOUND:g})")
+        refused = 0
+        for binary in args:
+            n, b = refusals(folder, binary)
+            refused, bad = refused + n, bad + b
+    if os.environ.get("DENSE_BITS"):
+        print("DENSEBITS", total.hexdigest())
+    if asked and total.hexdigest() != asked:
+        print(f"  FAIL: the logits have the checksum {total.hexdigest()}, not {asked}")
+        bad += 1
+    print(f"T-DENSE: {len(MODELS)} models, {compared} runs of {len(args)} binaries, {refused} files and command lines to refuse, failures: {bad}")
+    sys.exit(bad > 0)
+
+
+if __name__ == "__main__":
+    main()

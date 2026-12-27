@@ -4081,3 +4081,55 @@ no later run repaired; a model a little too slow with little disk ended the inst
 `use` kept an engine that did not start; a web page could have read the chats by DNS
 rebinding. A second reader of the corrected script found five more, small ones, among them that
 `use` of the engine in use left it stopped after an interruption; corrected too. **Not verified:** anything on the Mac itself.
+
+<a id="d106"></a>**D106 - A second forward pass, for other open models, in both builds (2026-12-27, on request).**
+Asked for: q4asm arranged so that it works with other open models, and progress of the ARM port. Both
+are one step. The port had no forward pass because the one there is asks for 36 GB of model and
+for the private forms of its weights; a pass for simpler models needs neither, and its models fit
+the memory of an ARM machine.
+
+- **A pass of its own beside `model.s`, not a general `model.s`.** The sizes of Qwen4-35B-A3B are constants of
+  that file and part of its speed ([D7](#d7)), and its code must not move. What both share is below: reader,
+  dequantizers, kernels, thread pool, norms.
+- **`llama`, `qwen2` and `qwen3` first.** They are one computation with three switches, and many
+  small open models have one of these names in their files. Models with experts come later.
+- **A table says what a model is** ([`src/dense.inc`](../src/dense.inc)), one for both builds. A key or tensor
+  that the table does not know stops the program ([Other models](architecture.md#other-models)).
+- **Only `fwd` for now.** Text needs the tokenizers and chat templates of these models; the steps are in
+  [plan.md](plan.md#other-models).
+- **Placement.** The code lies behind `.text`, so nothing that is measured moves (T-PLACE).
+
+**Verified** without a real model. T-DENSE compares eleven small models with the definition in
+NumPy: vectors and logits within 1e-5, relative. Both builds, the kernels of the levels AVX, AVX2 and AVX-VNNI, every batch size and
+thread count tried give the same bits. Every check of `make check-nomodel` and of `make
+check-a64` passes on the development server.
+
+Once, by hand, llama.cpp computed the first eight models too. With float weights its logits differ by
+5e-4 to 3.5e-3, relative, and the most likely token is the same everywhere. With quantized weights they differ by 2 to 5%. That is
+the quantizing of the activations: against a calculation that does not quantize them, q4asm's
+rule is off by 1.8 to 3.3% on average and llama.cpp by 1.7 to 3.3%.
+
+*Reviewed the same day* by four agents that had not written it, their findings tried by four others: 24
+findings, all confirmed, some of them made by two. What could give a wrong result without a message:
+
+- Files whose weights ask for a transform before each product (`prism.hadamard.*`) say so in keys
+  without the name of the architecture, and those were passed over. Such keys now have to begin in a way the table knows.
+- `rope_freqs.weight` was divided by unread: a 0 or a NaN in it gave finite, wrong logits.
+- A key with the value 0 counted as absent, and of a key that was there twice the last one won.
+- The port took a token id of 2^64 + 1 for 1.
+
+The others: `-l` had no effect; half of the threads had no rows of small matrices; a routine of the first pass had moved; two old
+checks used `llama` as the name of an unknown architecture. T-DENSE let 25 of 41 faults pass, since its
+models were too alike. It has three more models, 26 more cases to refuse and different constants now,
+and where an activation lies at a half it allows for either rounding. Of 26 faults put into the two builds after that, most of
+them of the kinds that had got through, it finds 25; the one it does not, a shorter series for the logarithm, changes no bit.
+
+*A second review*, of the corrected version and of the documents, found one more fault that gave a wrong
+result without a message: of a model in two files, the first alone was computed when the other held
+only tensors that a model may lack, such as the output matrix. The number of tensors that a split file
+states is compared now. A second, different `general.architecture` was passed over as well. Six faults put into
+these two corrections are all found. The other findings were statements of the documents, corrected.
+
+**Not verified:** a real model file, against llama.cpp; the port on an ARM processor; the
+kernels for AVX-512 in this pass; the speed, which was not measured. Files with Q5_0 or Q5_1 matrices are refused, and so are most `Q4_K_M` files of
+models whose width is no multiple of 256.

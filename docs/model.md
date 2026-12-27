@@ -1,7 +1,8 @@
 # The model, in plain words
 
-q4asm implements one architecture: `qwen4exp`, as found in the GGUF file of
-Qwen4-35B-A3B. This page explains what the model computes for a token, with the sizes
+The model q4asm was written for has the architecture `qwen4exp`, as found in the GGUF file
+of Qwen4-35B-A3B (three simpler architectures are computed by a pass of their own:
+[Other models](architecture.md#other-models)). This page explains what the model computes for a token, with the sizes
 that matter for an engine. It is an introduction; the exact mathematics, with the order of
 every sum and a reference to the line of llama.cpp it was read from, is
 [SPEC.md](../SPEC.md).

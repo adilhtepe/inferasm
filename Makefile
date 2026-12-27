@@ -101,7 +101,7 @@ A64SRC := $(wildcard a64/*.s)
 A64OBJ := $(A64SRC:a64/%.s=build/a64/%.o)
 q4asm-a64: $(A64OBJ)
 	$(A64LD) -static -o $@ $(A64OBJ)
-build/a64/%.o: a64/%.s a64/defs.inc src/unitab.inc
+build/a64/%.o: a64/%.s a64/defs.inc src/unitab.inc src/dense.inc
 	@mkdir -p build/a64
 	$(A64AS) -march=armv8.2-a+dotprod -I a64 -I src -o $@ $<
 build/a64/run: q4asm-a64
@@ -109,11 +109,11 @@ build/a64/run: q4asm-a64
 	chmod +x $@
 # The checks of the port, as far as it goes: T-GGUF for the files read with `list` and
 # `tokenize`; T-LIST and T-DEQUANT on files written by the tests; T-EXP, T-MATH, T-LINEAR,
-# T-KFILE and T-TOKFILE, where the port must also write what the x86 engine writes; T-POOL,
+# T-KFILE, T-TOKFILE and T-DENSE, where the port must also write what the x86 engine writes; T-POOL,
 # the thread pool against itself; T-LORA; and T-IO.  On an x86-64 machine the x86 engine is built
 # and run beside the port; on an AArch64 machine it cannot be, and the checksums below
-# stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE and T-TOKFILE (of 2026-12-24;
-# T-MATH's of 2026-12-26, with the angles of the positions up to MAX_CTX: it changes with it).
+# stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE and T-DENSE (of 2026-12-24;
+# T-DENSE's of 2026-12-27; T-MATH's of 2026-12-26, with the angles of the positions up to MAX_CTX: it changes with it).
 # T-LORA has no checksum: on an AArch64 machine it compares with NumPy only, and with the
 # x86 engine's bits only where that engine runs.  No model needed.
 # The checksums are of what the x86 engine writes: when src/math.s, src/math2.s, src/vec.s,
@@ -126,13 +126,15 @@ build/a64/run: q4asm-a64
 #   A64_LINEAR_BITS   LINEAR_BITS=1 python3 tests/linear_check.py ./q4asm     LINEARBITS
 #   A64_KFILE_BITS    KFILE_BITS=1 python3 tests/kfile_check.py ./q4asm       KFILEBITS
 #   A64_TOKFILE_BITS  TOKFILE_BITS=1 python3 tests/tokfile_check.py ./q4asm   TOKFILEBITS
-# check-kfile and check-tokfile hold the x86 engine to the last two; check-make (T-MAKE)
+#   A64_DENSE_BITS    DENSE_BITS=1 python3 tests/dense_check.py ./q4asm       DENSEBITS
+# check-kfile, check-tokfile and check-dense hold the x86 engine to the last three; check-make (T-MAKE)
 # runs the first three commands and asks for the checksums that stand here.
 A64_X86 := $(if $(A64NATIVE),,./q4asm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
 A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
+A64_DENSE_BITS := 04d760b12a725026e82967b42377ed631f27b8c8ee0421663ed6bec348f14a6a
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
 check-a64: build/a64/run $(if $(A64NATIVE),,q4asm)
@@ -147,6 +149,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,q4asm)
 	python3 tests/lora_check.py $(A64_X86) build/a64/run
 	python3 tests/io_check.py $(A64_X86) build/a64/run
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(A64_X86) build/a64/run
+	python3 tests/dense_check.py --bits $(A64_DENSE_BITS) $(A64_X86) build/a64/run
 W ?=
 MODEL ?=
 MTP ?=
@@ -323,6 +326,11 @@ check-kfile: $(Q)
 .PHONY: check-tokfile
 check-tokfile: $(Q)
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(Q)
+# T-DENSE: the forward pass of the dense decoders (src/zzdense.s: llama, qwen2, qwen3) on
+# small models the test writes, against a pass in NumPy, and what it refuses.  No model needed.
+.PHONY: check-dense
+check-dense: $(Q)
+	python3 tests/dense_check.py --bits $(A64_DENSE_BITS) $(Q)
 # T-Q8CONVERT: tools/q8_convert.py on files the test writes: the rule against exact
 # fractions, the overlay and the whole file against each other in the engine, damaged
 # files.  No model needed.
@@ -382,7 +390,7 @@ check-macho: q4asm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./q4asm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-q8convert check-isa-file check-io
 .PHONY: check-macemu
 check-macemu: q4asm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./q4asm-macemu
@@ -408,7 +416,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

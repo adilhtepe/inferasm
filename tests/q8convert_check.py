@@ -432,7 +432,7 @@ def check_messages(binary, tmp, model):
     arch = [kv("general.architecture", 8, s("qwen4exp"))]
     small = [t for t in model if t.name in ("output_hc_up.weight", "blk.40.nextn.hc_head_down.weight")]
     for label, keys, word in (
-            ("another architecture", [kv("general.architecture", 8, s("llama"))], "general.architecture"),
+            ("another architecture", [kv("general.architecture", 8, s("llama4"))], "general.architecture"),
             ("another number of blocks", arch + [kv("qwen4exp.block_count", 4, struct.pack("<I", 40))], "block_count"),
             ("an empty vocabulary", arch + [kv("tokenizer.ggml.tokens", 9, struct.pack("<IQ", 8, 0)),
                                             kv("tokenizer.ggml.merges", 9, struct.pack("<IQ", 8, 1) + s("a b"))],

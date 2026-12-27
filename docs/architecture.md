@@ -319,6 +319,48 @@ The order of the products is the same in every pass, so the engine remembers wha
 product read and announces it one product ahead. The experts change with every token;
 they are announced as soon as the router has chosen them.
 
+## Other models
+
+Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
+the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. So far
+one command runs it, `fwd`.
+
+```mermaid
+flowchart LR
+    f["model file"] --> a{"dn_check<br/>architecture"}
+    a -- "qwen4exp, or unknown" --> h["hp_check: its numbers<br/>are those of model.s?"] --> m["model.s"]
+    a -- "llama, qwen2, qwen3" --> p["dn_params: every key known,<br/>every number possible"] --> t["dn_find: every tensor has a place<br/>and the right extents"] --> d["dn_batch"]
+    m & d --> k["mv_begin ... mv_run: quantizing,<br/>kernels, thread pool"]
+```
+
+The two passes share what lies below them: the reader of the file, the dequantizers, the
+quantizing of activations, the kernels, the thread pool, `expf` and the norms. They share
+no code above that, on purpose. `model.s` has the sizes of its one model as constants of
+the source, in its loops, its workspaces and the split of every matrix between the
+sockets, and that is part of its speed ([D7](decisions.md#d7)). `zzdense.s` reads every
+size from the file and is written for generality first.
+
+**What makes a model.** [`src/dense.inc`](../src/dense.inc) is a table, and both builds, x86-64 and AArch64, read
+it: the architectures with their flags, the metadata keys with their kinds, the tensors
+with their extents. An architecture that differs from the three only in what a flag
+says already is one line there. The flags are which elements rope turns together
+(`DN_HALVES`), whether every head of q and k has a norm (`DN_QKNORM`) and whether the file may
+have `rope_freqs.weight` (`DN_FREQS`). What a file may
+have or not is taken where it is there: biases of q, k and v, an output matrix of its own
+(else the lookup table serves).
+
+**Nothing is passed over.** A key of the architecture that is not in the table stops the
+program, one of a family the table does not name (`general.`, `tokenizer.` and three more) too, and so does a tensor without a place, with a message that names it. A model that
+carries a familiar name but computes something else (experts, a sliding window, scaled
+positions) has such a key or tensor; without the rule it would give wrong tokens and no
+error ([R4](standards.md#r4)).
+
+A pass takes 1 to 128 tokens. The products are formed for all of them at once, matrix by
+matrix, as in `model.s`; the threads then share the heads of all tokens. The keys and
+values are kept as f32, one head after the other. Tokens in batches of any size, with any
+number of threads, with the kernels of any level and in both builds give the same bits
+(T-DENSE).
+
 ## State and its versions
 
 The model carries state from token to token: the keys and values of full attention, the

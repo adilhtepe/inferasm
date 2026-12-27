@@ -7,9 +7,11 @@
 #   q4asm test-linear-at <tensor> <first> <count> <files...>   the same for rows first .. first + count - 1
 #   q4asm test-lookup <tensor> <row> <files...>   a dequantized row of a lookup table, with its adapters
 #   q4asm tokenize <text> <files...>          the token ids of a text
+#   q4asm fwd <dump file or -> <id,id,...> <files...>   the argmax after every token (dense.s: the
+#                                             architectures of src/dense.inc; the engine's own is A6)
 #   q4asm test-pool                           the thread pool against itself (a64/pooltest.s; not in src/)
 # Options before the command, in this order: -t <threads> (1 to 64; 2 if not given, the
-# cores of the machine the port was begun for), -b <activations of test-linear> (1 to 128),
+# cores of the machine the port was begun for), -b <activations of test-linear, tokens per batch of fwd> (1 to 128),
 # then any number of --lora <adapter.gguf> and --lora-scaled <adapter.gguf> <scale>.
 # A number is read up to the first character that is no digit (parse_u64); src/main.s
 # refuses such a word, and takes its options in any order.
@@ -29,6 +31,7 @@ s_usage:    .ascii "usage: q4asm [-t <threads>] [-b <activations>] [--lora <adap
             .ascii "       q4asm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
             .ascii "       q4asm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
             .ascii "       q4asm tokenize <text> <model.gguf> [<second split file>]\n"
+            .ascii "       q4asm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
             .asciz "       q4asm test-pool\n"
 s_list:     .asciz "list"
 s_dequant:  .asciz "dequant"
@@ -38,6 +41,8 @@ s_tlinear:  .asciz "test-linear"
 s_tpool:    .asciz "test-pool"
 s_tlookup:  .asciz "test-lookup"
 s_tokenize: .asciz "tokenize"
+s_fwd:      .asciz "fwd"
+e_arch:     .asciz "q4asm: the AArch64 port does not run a model of this architecture yet (docs/arm64.md)\n"
 s_lora:     .asciz "--lora"
 s_lora_scaled: .asciz "--lora-scaled"
 s_tlinear_at: .asciz "test-linear-at"
@@ -51,6 +56,7 @@ tm_eps:     .float 1.0e-6
 f_50:       .float 50.0
 
 .bss
+.globl batch_n                      // dense.s
 .lcomm batch_n, 8
 .lcomm test_first, 8
 .lcomm test_count, 8
@@ -175,6 +181,10 @@ _start:
     LA rdi, s_tokenize
     bl str_eq
     b.eq .Lcmd_tokenize
+    ldr rsi, [rbp, #8]
+    LA rdi, s_fwd
+    bl str_eq
+    b.eq .Lcmd_fwd
 .Lusage:
     LA rsi, s_usage
     b die
@@ -540,6 +550,16 @@ tm_copy:                            // x to where the results go
     lsl rdx, rdx, #3
     bl write_all
     b exit_ok
+
+# fwd <dump file or -> <id,id,...> <files...>: the most likely next token after every token.
+.Lcmd_fwd:
+    cmp rbx, #5
+    b.lo .Lusage
+    mov r12, #4
+    bl load_files
+    bl dn_check                     // (dense.s) does not return when it knows the architecture
+    LA rsi, e_arch
+    b die
 
 # tokenize <text> <files...>: print the token ids.
 .Lcmd_tokenize:

@@ -152,6 +152,7 @@ hp_check:
     push rbx                            # what the jump of model_init took the place of
     push r12
     push r13
+    call dn_check                       # (zzdense.s) another architecture: does not return
     lea rsi, [rip+hp_tab]
     call hp_cmp
     call lossy_id                       # (zpark.s) -q enters the id of the weights

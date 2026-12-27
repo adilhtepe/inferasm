@@ -13,6 +13,7 @@ Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -294,7 +295,7 @@ The eight groups of engine items that were in work on 2026-12-25 are closed by
 Limits by design are not in the list: the context of 262,144 tokens, batches of at most
 128 tokens with 17 state sets, how checkpoints and kept conversations work, the three
 routes, what a request that reasons cannot have, the options and values that are refused,
-one model architecture, AVX and F16C as the least processor, no allocator, one q4asm at a
+one model architecture for text and the server (M10 is to change that), AVX and F16C as the least processor, no allocator, one q4asm at a
 time on the server and threads that are not pinned on macOS are stated in
 [usage.md](usage.md) (Server, Options, Limits),
 [hardware.md](hardware.md#running-it-on-another-machine),
@@ -881,11 +882,12 @@ Documents:
 
 ### The AArch64 port
 
-An AArch64 port was begun on 2026-12-24 (`a64/`). Its milestones A1 to A8 and their state
-are in [arm64.md](arm64.md#milestones), not in the table at the top. Done, under
+An AArch64 port was begun on 2026-12-24 (`a64/`). Its milestones, A1 to A9, and their state
+are in [arm64.md](arm64.md#milestones), with A9 of 2026-12-27, not in the table at the top. Done, under
 emulation: A1 (the GGUF reader, `list`), A2 (dequantization, `expf`), A3 (the vector
 functions, the thread pool, products through the float kernel, adapters), of A4 the
-integer kernels for rows in the form of the model file, and A5 (the tokenizer). Open:
+integer kernels for rows in the form of the model file, A5 (the tokenizer) and A9 (the
+forward pass of the other models). Open:
 
 - A4 (b): the private forms that `model_localize` writes and their kernels, and with
   them the comparison of placed Q8_0 rows with the x86 engine and the split of a whole
@@ -906,6 +908,29 @@ integer kernels for rows in the form of the model file, and A5 (the tokenizer). 
 - Choices that are open: how many threads and how they are pinned, what
   `model_localize` copies, the timers. `src/zenv.s` has no counterpart in the port, and
   no milestone names it.
+
+<a id="other-models"></a>
+
+### Other models
+
+What [D106](decisions.md#d106) began ([architecture.md](architecture.md#other-models)), in the order that
+makes each step useful by itself. Every step is made in both builds.
+
+1. A real file: Qwen3 0.6B or Llama 3.2 1B through `fwd`, against llama.cpp. T-DENSE knows
+   only models it has written. For the usual small files in 4 bits the engine also needs Q5_0 and
+   Q5_1, which it does not read.
+2. Text in and out: the tokenizer by `tokenizer.ggml.pre` (`qwen2` has no class for marks,
+   `llama-bpe` takes digits in groups of up to three; `tok.s` splits by the rule of
+   `qwen4`), then `tokenize` and `gen` for these models. `gen.s` calls `model.s` by name; it
+   needs an interface of a few routines (feed tokens, logits, go back to a length) that both passes offer.
+3. The server: a chat template and the end tokens by architecture, and the kept conversations, which for these
+   models are only keys and values, with a length.
+4. Speed: the weights in the private forms that `model_localize` writes, and on both memory nodes; keys and values as half floats. The pass now
+   reads the mapped file.
+5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models: the slots of the quantized activations
+   in `blas.s` have that length.
+6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
+   whose stacks the products already know.
 
 ## Reviews and deviations: the record
 
