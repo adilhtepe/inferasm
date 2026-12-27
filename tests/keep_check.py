@@ -67,7 +67,9 @@ def build(objects, tmp):
     sh("objcopy", *(f"--globalize-symbol={n}" for n in ("sets", "st_r", "mtp_h", "prev1", "prev2")),
        objects / "model.o", tmp / "model.o")
     sh("objcopy", "--redefine-sym", "expf=keep_test", objects / "main.o", tmp / "main.o")
-    own = ("gen.o", "model.o", "main.o")
+    sh("objcopy", "--redefine-sym=ctx_save=kt_ctx_save", "--redefine-sym=ctx_load=kt_ctx_load",
+       objects / "zserve.o", tmp / "zserve.o")
+    own = ("gen.o", "model.o", "main.o", "zserve.o")
     rest = [o for o in sorted(objects.glob("*.o")) if o.name not in own]
     sh("ld", "-static", "-e", "env_start", "-o", tmp / "keep", *(tmp / n for n in own), *rest, tmp / "driver.o")
     return tmp / "keep"
@@ -452,16 +454,22 @@ class Shared(Places):
 
     def need(self, n, stays=0):
         self.run[0] = max(self.run[0], min(n, self.LONGEST))
-        if self.idle and sum(self.run) > 2 * self.FULL:
-            self.run[1] = 0
-        self.limit()
+        self.seen(0)
         while self.kept and sum(k.n for k in self.kept) + stays > self.most:
             self.kept.remove(([k for k in self.kept if k.n >= KEEP_SHORT] or self.kept)[0])
             self.over += 1
 
+    def seen(self, n=None):
+        """The own caches hold the current one, however long its answer was; the other fiber's
+        are of no use when it has neither a request nor a sequence."""
+        self.run[0] = max(self.run[0], (self.current.n if self.current else 0) if n is None else n)
+        if self.idle and sum(self.run) > 2 * self.FULL:
+            self.run[1] = 0
+        self.limit()
+
     def begin(self, prompt, new):
         # park_switch, with room for the one that comes back between keeping and loading
-        self.run[0] = max(self.run[0], self.current.n if self.current else 0)
+        self.seen()
         self.switch(prompt)
         if self.back:
             self.need(self.current.n, self.current.n)
@@ -483,7 +491,7 @@ def two_long(binary, rng):
             if rng.random() < 0.35:             # the other fiber begins or ends a request
                 places.idle = rng.random() < 0.3
                 places.run[1] = rng.choice([0, 100000, 131072] + [131073, 200000, 262144] * (not places.idle))
-                orders.append(struct.pack("<2Q", 19, 0 if places.idle else rng.choice([1, 2, 4])))
+                orders.append(struct.pack("<3Q", 19, 0 if places.idle else rng.choice([1, 2, 4]), 0))
                 orders.append(struct.pack("<3Q", 16, *places.run))
                 places.need(0)                  # (it makes room when it begins, as the one here)
             if rng.random() < 0.55 or not all_:
@@ -544,12 +552,65 @@ def two_long(binary, rng):
              got[99] == (max(had, need) if need > 131072 else min(had, 131072)), got if len(got) < 9 else (got[:3], got[99:]))
 
     # Its caches when it has ended, while the first one needs more: they go back, but not while
-    # it has a request.
-    for state, left in ((0, (0, 0, 0)), (1, (1, 2, 3)), (4, (1, 2, 3))):
-        done = run(binary, [], [struct.pack("<2Q", 19, state), struct.pack("<3Q", 16, 0, 131072), struct.pack("<2Q", 20, 18)])
+    # it has a request, or no request but a sequence (the first fiber between two requests).
+    for state, n, left in ((0, 0, (0, 0, 0)), (1, 0, (1, 2, 3)), (4, 0, (1, 2, 3)), (0, 5, (1, 2, 3))):
+        done = run(binary, [], [struct.pack("<3Q", 19, state, n), struct.pack("<3Q", 16, 0, 131072), struct.pack("<2Q", 20, 18)])
         got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
-        case(f"the caches of the second fiber in state {state}", got[:99] == left * 33 and
-             got[99:101] == (200000, 0 if state == 0 else 131072), got)
+        case(f"the caches of the second fiber in state {state} with {n} tokens", got[:99] == left * 33 and
+             got[99:101] == (200000, 0 if left == (0, 0, 0) else 131072), got)
+    one_by_one(binary, rng)
+
+
+def one_by_one(binary, rng):
+    """Four places have the memory of 655,360 tokens, less what the two fibers have beyond 262,144
+    together.  What each case keeps and what the fibers have is worked out by hand, here:"""
+    def keep(*lengths):
+        made = [Conversation([600000 + i] * n, rng) for i, n in enumerate(lengths)]
+        return made, [o for c in made for o in (c.order(), struct.pack("<Q", 3))]
+
+    def ask(name, orders, kept, runs, back=None, caches=False):
+        done = run(binary, [], [*orders, struct.pack("<Q", 18), struct.pack("<Q", 6)])
+        wrote = re.sub(rb"q4asm: went on from \d+ tokens [^\n]*\n", b"", done.stderr)
+        if done.returncode:
+            return case(name, False, f"status {done.returncode}")
+        reader = Reader(wrote)
+        reader.at = 99 * 8 * caches
+        got = reader.words(4)
+        d = reader.dump()
+        lengths = [k[0] for k in d["kept"]]
+        case(name, lengths == kept and got[:2] == runs and got[2] <= 655360 - max(0, sum(runs) - 262144) and
+             (back is None or d["n"] == back), f"kept are {lengths}, expected {kept}; the fibers have {got[:2]}, "
+             f"expected {runs}; the current sequence has {d['n']}")
+
+    # An answer ran on: the sequence has 200,000 tokens where its request made room for 32,768.
+    # Keeping it, the places have 655,360 - 200,000 = 455,360 and not 622,592, so the oldest gives way.
+    _, before = keep(250000, 100000)
+    long = Conversation([700000] * 200000, rng)
+    before += [long.order(), struct.pack("<3Q", 16, 32768, 262144)]
+    ask("the end of a request whose answer ran on", [*before, struct.pack("<Q", 14)], [100000, 200000], (0, 262144), 0, True)
+    prompt = np.arange(5000, dtype="<u4")
+    ask("a copy of the other fiber's sequence after an answer that ran on",
+        [*before, struct.pack("<5Q", 22, len(prompt), 4096, 0, 5) + pad(prompt)], [100000, 200000], (131072, 262144), 4096)
+    # The copy is 4,096 tokens, but the prompt has 100,000 and its answer may have 30,000: the places
+    # have 655,360 - 130,000 = 525,360, not 651,264, so one of 600,000 gives way.
+    _, before = keep(250000, 200000, 150000)
+    wide = np.arange(100000, dtype="<u4")
+    ask("a copy makes room for the whole prompt and its answer",
+        [*before, struct.pack("<3Q", 16, 0, 262144), struct.pack("<5Q", 22, len(wide), 4096, 0, 30000) + pad(wide)],
+        [200000, 150000], (130000, 262144), 4096)
+    # The other fiber has nothing but the caches of its last request.  They go back before the
+    # current sequence is kept: 600,000 tokens fit into 655,360, but not into 655,360 - 68,928.
+    _, before = keep(250000, 150000)
+    before += [long.order(), struct.pack("<3Q", 19, 0, 0), struct.pack("<3Q", 16, 100000, 131072)]
+    ask("the other fiber's caches go back before one gives way",
+        [*before, struct.pack("<4Q", 17, len(prompt), 0, 5) + pad(prompt)], [250000, 150000, 200000], (200000, 0), 200000)
+    # The oldest comes back while the places have too much: it does not give way for itself.
+    # 200,000 + 262,144 leave 455,360 for 520,000 tokens: the next oldest goes.
+    old, before = keep(200000, 250000, 70000)
+    prompt = np.append(old[0].ids, np.full(20, 5, "<u4"))
+    before += [Conversation([700000] * 100, rng).order(), struct.pack("<3Q", 16, 131072, 262144)]
+    ask("the one that comes back is the oldest, and stays",
+        [*before, struct.pack("<4Q", 17, len(prompt), 0, 5) + pad(prompt)], [70000], (200025, 262144), 200000)
 
 
 def head(count, gguf=0):
@@ -850,7 +911,7 @@ def files(binary, rng, tmp):
 def connected(objects):
     """The routines whose callers the driver does not run: serve and hp_check need a model."""
     for name, routine in (("http.o", "keep_stop"), ("http.o", "park_write"), ("http.o", "park_quit"), ("zserve.o", "park_room"),
-                          ("zserve.o", "park_begin"), ("zserve.o", "park_need"), ("gen.o", "park_back"),
+                          ("zserve.o", "park_begin"), ("zserve.o", "park_ahead"), ("zserve.o", "run_seen"), ("gen.o", "park_back"),
                           ("zhparam.o", "lossy_id")):
         out = subprocess.run(["objdump", "-r", str(objects / name)], capture_output=True, text=True, check=True).stdout
         case(f"{name} calls {routine}", any(routine in line for line in out.splitlines()), "no such call")

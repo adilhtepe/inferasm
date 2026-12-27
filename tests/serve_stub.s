@@ -5,7 +5,7 @@
 #   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room>
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
-#       speed   http.s sees a clock that runs so many times as fast (its time slices)
+#       speed   the server sees a clock that runs so many times as fast (its time slices, ka, its log)
 #       directory, file, seconds   as the options -L, -k and -K; - = without -L, without -k
 #       script  a file of tokens (a u32 each): every answer is these, then <|im_end|>; - = none
 #       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
@@ -145,7 +145,7 @@ _start:
     test rcx, rcx
     jz 21f
     mov [rcx], rax
-21: call now_ms
+21: call real_ms
     mov [rip+t0], rax
     xor ecx, ecx
     lea rdi, [rip+bytes]
@@ -183,14 +183,29 @@ mx_new:
     mov [rip+s_pend], rax
     jmp model_reset
 
-# http.s is linked with this clock: speed times as fast since the start.
-.globl stub_now
-stub_now:
-    call now_ms
+# The clock of the server, in the place of now_ms of chat.s: speed times as fast since the start.
+.globl now_ms
+now_ms:
+    call real_ms
     mov rcx, [rip+t0]
     sub rax, rcx
     imul rax, [rip+speed]
     add rax, rcx
+    ret
+
+real_ms:                            # clobbers rcx, rdx, rsi, rdi, r11, as now_ms may
+    sub rsp, 16
+    mov eax, 228                    # clock_gettime
+    mov edi, 1                      # CLOCK_MONOTONIC
+    mov rsi, rsp
+    syscall
+    imul rdi, [rsp], 1000
+    mov rax, [rsp+8]
+    xor edx, edx
+    mov esi, 1000000
+    div rsi
+    add rax, rdi
+    add rsp, 16
     ret
 
 # ---- the tokenizer ----

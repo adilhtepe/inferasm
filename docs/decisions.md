@@ -3991,8 +3991,9 @@ read again from its start. So with `-c 1` and `-c 2` the most is that of `-c 3`.
 kept ones nothing while the other is short: what the second fiber's caches still hold after its last
 request goes back first.
 
-A request counts with its prompt and up to 32,768 tokens of its answer. A longer answer takes
-memory without asking.
+A request counts with its prompt and up to 32,768 tokens of its answer, also when it goes on from a
+copy of what another one had read (`park_ahead`). A longer answer takes memory without asking; what it
+took counts from the moment its sequence is kept (`run_seen`).
 
 **Short requests beside a long prompt.** A prompt gave way eight times, about 220 s in all. One of
 250,000 tokens is read for 49 minutes, so a short request could then wait for most of an hour. Now it goes on
@@ -4034,11 +4035,22 @@ conversations, which lost up to two of 100,000 tokens for nothing; after an answ
 beginning used up its turns there and then let nobody pass until its end; two forms of a
 tool call whose arguments come as a string could be longer than the count said. T-KEEP did not look at the running
 sequence's caches when a request begins, and T-STUB had no two long prompts with one beginning; both do now.
+
+*A second review*, of the corrected version, found three more faults in how the memory is counted, and reading
+the code for them a fourth. All are corrected. At the end of a request on the second fiber, and before a copy of
+the other request's sequence, a sequence whose answer had been longer than 32,768 tokens was kept by a
+bound that did not know its length yet. The idle fiber's caches went back only after the current
+sequence was kept, so a kept one could give way for memory that was about to be free. And a request that
+goes on from a copy made room for the copied tokens alone, not for the rest of its prompt and its
+answer. The review also named four faults that the checks let pass. T-KEEP has cases worked out by hand for
+all four, and for the conversation that comes back while there is too much; T-STUB has four
+long prompts one after the other, and a prompt that waits longer than its slice, for which its stand-in
+gives all parts of the server the same faster clock. Ten faults put into the engine, one after the other,
+are each found: one for each correction and each gap, and the 60 s slice.
 **Not verified:** anything with the model. The checks that load it need the service stopped.
 
 <a id="d105"></a>**D105 - An installer for the MacBook, with a second engine (2026-12-27, on request).**
-Asked for: q4asm,
-fit for that machine, and an uncensored model of general knowledge with at least 16 tokens a
+Asked for: q4asm, fit for that machine, and an uncensored model of general knowledge with at least 16 tokens a
 second, behind a chat page, by one script. The two do not go together. q4asm runs one model,
 of 36.2 GB, and [the record of the machine](machines/mbp2019.md) puts it at 3.5 to 6.2 tokens a
 second at the most. So [`deploy/mbp2019/`](../deploy/mbp2019/README.md) installs q4asm, and serves the

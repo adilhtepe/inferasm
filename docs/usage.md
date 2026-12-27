@@ -463,7 +463,8 @@ disk or a journal that restarts does not end it.
   `q4asm: a conversation is not kept`.
 - Two requests that run at once and are longer than 262,144 tokens together take the memory
   beyond that from the kept conversations ([D104](decisions.md#d104)), never the last 262,144
-  tokens of it. An answer of more than 32,768 tokens is not foreseen in this.
+  tokens of it. An answer of more than 32,768 tokens is not foreseen in this; it counts
+  once it has ended and its conversation is kept.
 - A build from before [D100](decisions.md#d100) drops the whole file of `-k` when one
   conversation in it is longer than 131,072 tokens: copy the file before going back.
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).

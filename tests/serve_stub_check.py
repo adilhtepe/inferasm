@@ -16,6 +16,8 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 - giving way: a long prompt that lets a short one go first has one head and one `created`
   in its stream, is saved once by -L, reports as cached only what it found when it began,
   and the next request in its buffer starts with nothing of it;
+  a prompt far longer than eight slices goes on giving way, and so does the next one in its
+  buffer; after a wait its slice begins anew;
 - a request whose client leaves while it is queued is dropped: a log line, no file of -L,
   no pass, and the kept sequences as they were;
 - the same long beginning twice: the second waits, reads only what the first did not, and
@@ -87,7 +89,8 @@ def build(objects, tmp):
     emulated = ("macos", "darwin_emu") if (objects / "darwin_emu.o").exists() else ()    # build/macemu
     for name in OBJECTS + emulated:
         source = objects / f"{name}.o"
-        change = {"http": ["--redefine-sym", "now_ms=stub_now"], "fiber": ["--globalize-symbol=fb_cur"],
+        change = {"chat": ["--weaken-symbol=now_ms"],           # the driver has the clock, for all of them
+                  "fiber": ["--globalize-symbol=fb_cur"],
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
         parts.append(tmp / f"{name}.o")
@@ -187,7 +190,7 @@ class Server:
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
-            words = [program, self.port, int(delay_ms * 1000), ka_ms, speed, save or "-", kept or "-", seconds,
+            words = [program, self.port, int(delay_ms * 1000), ka_ms * speed, speed, save or "-", kept or "-", seconds,
                      script or "-", most, room]
             if out:
                 words = ["sh", "-c", 'exec "$0" "$@" ' + out] + words
@@ -468,7 +471,7 @@ def gives_way(program):
         check(len(names) == 8, "giving way: every request saved once by -L", names)
         s.wait(lambda: len(s.log("q4asm: prompt ")) == 4, "giving way: a log line for each request", 3)
         for cached, shared, ms in s.log(r"prompt 90\d\d tokens \((\d+) cached of (\d+) shared\) in (\d+) ms"):
-            check(int(cached) < 60 and int(shared) < 60 and int(ms) > began * 1000 - 300,
+            check(int(cached) < 60 and int(shared) < 60 and int(ms) / 20 > began * 1000 - 300,
                   "giving way: the log line has the counts of the first start and the whole time",
                   (cached, shared, ms, began))
         # on one fiber: far in a long prompt, then a short request, then far in a long prompt
@@ -481,9 +484,9 @@ def gives_way(program):
         s.stop("giving way")
 
 
-def turns(s, fiber=0):
+def turns(s, fiber=0, since=0):
     """How often a fiber went from far in a long prompt to a short request."""
-    where = "".join("L" if p[1] >= 200 else "s" for p in s.passes() if p[0] == fiber)
+    where = "".join("L" if p[1] >= 200 else "s" for p in s.passes(since) if p[0] == fiber)
     return len(re.findall("L(?=s)", where))
 
 
@@ -536,6 +539,66 @@ def gives_way_on(program):
     check(max(took[:-1]) < 2, f"{what}: none waits for its end", [round(t, 2) for t in took])
     b.leave()
     s.stop(what)
+
+
+def gives_way_again(program):
+    """Four long prompts one after the other on the first fiber, the clock 200 times as fast.  The next one in
+    a buffer starts with nothing of the one before it, so each gives way far more often than eight times
+    (without that one that gets a used buffer does it eight times); and from the eighth on not before 60 s of this
+    clock, 0.3 s here, have passed.  A slow machine makes the first more likely and the second no less."""
+    beside = json.dumps({"messages": user(words(129, 262000)), "max_tokens": 5, "pad": PAD})    # (made before the
+    s = Server(program, 5, 200, 200)                                    # first one is read, which takes 0.6 s alone)
+    a = None
+    for k in range(4):
+        before = len(s.text)
+        other = Client(s, user(words(130 + k, 16000)), 4, True, PAD)
+        if not a:
+            s.wait(lambda: s.text, "giving way again: the first pass")
+            a = Client(s, None, body=beside)
+            s.wait(lambda: len({p[0] for p in s.passes()}) == 2, "giving way again: both fibers read")
+
+        def shorts(who):
+            i = 0
+            while other.t.is_alive() and i < 100:
+                Client(s, user(f"short {k} {who} {i}"), 3).right(f"giving way again: short request {k} {who} {i}",
+                                                                 lambda c: c < 60)
+                i += 1
+        three = [threading.Thread(target=shorts, args=(who,), daemon=True) for who in range(3)]
+        for t in three:                              # so that one waits at every end of a slice, however late the
+            t.start()                                # next one is sent
+        other.right(f"giving way again: the long one {k}", lambda c: c < 60)
+        for t in three:
+            t.join()
+        count = turns(s, since=before)
+        check(count >= 12, f"giving way again: the long one {k} gave way more than eight times", count)
+        check(other.took > (count - 8) * 0.3, f"giving way again: the long one {k} has slices of 60 s", (count, other.took))
+        check(a.t.is_alive(), f"giving way again: the other fiber was busy with the long one {k}")
+    a.leave()
+    s.stop("giving way again")
+
+
+def slice_after_wait(program):
+    """The clock 20 times as fast, a slice of 10 s takes 0.5 s.  A long prompt on the first fiber waits
+    longer than that for the other one's reading.  Its slice begins behind the wait: a short request
+    that comes then lets it read for 0.5 s first."""
+    s = Server(program, 20, 0, 20)
+    common = words(140, 9000)
+    talk = Client(s, user(words(141, 300)), 60)      # keeps the first fiber until the reader is on the second
+    s.wait(lambda: s.text, "a slice after a wait: the first pass")
+    reader = Client(s, user(common + words(142, 12000)), 2, pad=PAD)
+    s.wait(lambda: any(p[0] == 1 for p in s.passes()), "a slice after a wait: the reader reads")
+    talk.right("a slice after a wait: the first fiber's", lambda c: c < 60)
+    waiter = Client(s, user(common + words(143, 9000)), 2, pad=PAD)
+    s.wait(lambda: s.log("went on from"), "a slice after a wait: the wait ends")
+    waited = int(s.log(r"after a wait of (\d+) ms")[0]) if s.log("went on from") else 0
+    check(waited > 10000, "a slice after a wait: it was longer than a slice", waited)
+    short = Client(s, user("quick"), 2)
+    short.right("a slice after a wait: the short request", lambda c: c < 60)
+    check(short.took > 0.4, "a slice after a wait: the one that waited reads first", short.took)
+    check(waiter.t.is_alive() and reader.t.is_alive(), "a slice after a wait: the short one is answered meanwhile")
+    waiter.right("a slice after a wait: the one that waited", lambda c: c >= 8800)
+    reader.leave()
+    s.stop("a slice after a wait")
 
 
 def dropped(program):
@@ -1629,7 +1692,7 @@ def main():
     if len(sys.argv) < 2:
         sys.exit(__doc__)
     began = time.time()
-    groups = [fast, alive, gives_way, gives_way_on, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
+    groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way,
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,

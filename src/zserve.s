@@ -849,14 +849,15 @@ sv_switch:
 # So this is what gen_rewind to that checkpoint would leave of it.
 .Lsv_fork:
     mov rbx, rdx
+    call run_seen                   # (zpark.s) what the caches of this fiber hold
     mov rax, [rip+seq_n]            # the current sequence is kept first (see park_switch)
     sub rax, r14
     cmp rax, offset PARK_MIN
     jb 1f
     call park_keep
-1:  mov rsi, rbx                    # and there is room for it in this fiber's caches
-    mov r10, -1
-    call park_need
+1:  mov rdx, r13                    # and there is room for the prompt and its answer in this
+    xor ecx, ecx                    # fiber's caches, of which nothing is in use any more
+    call park_ahead
     OTHER rsi, seq
     lea rdi, [rip+seq]
     mov rcx, rbx

@@ -354,7 +354,7 @@ Engine code:
   1.05 are the ids of a full context (`seq` in [`src/gen.s`](../src/gen.s)), whatever the
   sequence has. What it costs is not measured.
 - An answer of more than 32,768 tokens takes memory that the bound of
-  [D104](decisions.md#d104) does not foresee. `deploy/install plan` still counts two full
+  [D104](decisions.md#d104) does not foresee; it counts only when its sequence is kept. `deploy/install plan` still counts two full
   requests beside full kept conversations, more than a build with D104 can use.
 - Kernels, each worth at most 1 to 2% by its share of the time, found by reading
   (2026-12-26) and not tried: Q6_K experts through `kern_head_quad`; the pooled keys of the

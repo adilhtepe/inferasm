@@ -7,6 +7,8 @@
 #   park_room    the bound on the memory of all places together
 #   park_begin   what a chat request does before its prompt is matched: park_switch, and room for
 #                its own caches where two long requests run at once
+#   park_ahead   the second half of it, also before a copy of the other fiber's sequence
+#   run_seen     before a sequence is kept: what the caches of the fibers hold by now
 #   park_write   keep_write, with room for the copy it makes
 #   park_quit    the end of a request of the second fiber: gen_park, and memory given back
 #   park_head    of a file with more sequences than places the oldest are passed over
@@ -84,7 +86,7 @@ s_noroom:   .ascii "q4asm: a conversation is not kept: with the one that comes b
 .equ s_noroom_n, . - s_noroom
 
 .balign 16
-.globl park_begin, park_back, park_need
+.globl park_begin, park_ahead, park_back, park_need, run_seen
 .globl park_alloc, park_keep, park_leave, park_head, park_seq, park_count, keep_stop, lossy_id, set_copy
 
 # From gen_init, in the place of its call of alloc: the memory of place rbx (0 .. N_PARK),
@@ -318,12 +320,41 @@ park_need:
     cmp [rax+rcx*8], rsi
     jae 1f
     mov [rax+rcx*8], rsi
-1:  mov rdx, [rax]                  # too much for both: does the other fiber hold memory for
-    add rdx, [rax+8]                # nothing?  (park_quit left it that of KEEP_FULL tokens.)
+1:  push r10
+    call run_idle
+    pop r10
+    call park_limit
+    lea r8, [rip+park_hw]
+    lea r9, [rip+park_n]
+    mov r12, -1
+    call park_shrink
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# Before the current sequence is kept: an answer may have been longer than RUN_NEW, and what
+# park_room gives out is the less the more the caches of this fiber hold.  Then run_idle.
+# Clobbers all caller-saved registers.
+run_seen:
+    mov rcx, [rip+fb_cur]
+    lea rdx, [rip+run_hw]
+    mov rax, [rip+seq_n]
+    cmp [rdx+rcx*8], rax
+    jae run_idle
+    mov [rdx+rcx*8], rax
+    # fall through
+# When both fibers together have too much: caches that the other one has for nothing go back.
+# (park_quit left it those of KEEP_FULL tokens.)  Clobbers all caller-saved registers.
+run_idle:
+    lea rax, [rip+run_hw]
+    mov rdx, [rax]
+    add rdx, [rax+8]
     cmp rdx, 2*KEEP_FULL
     jbe 2f
     cmp qword ptr [rip+fb_on], 0
     je 2f
+    mov rcx, [rip+fb_cur]
     xor ecx, 1
     lea rdx, [rip+fb_state]
     cmp qword ptr [rdx+rcx*8], 0    # it has a request
@@ -335,21 +366,11 @@ park_need:
     cmp qword ptr [rdx], 0
     jne 2f
     mov qword ptr [rax+rcx*8], 0
-    push r10
     call model_swap                 # its caches in the place of the own ones, and back
     xor eax, eax
     call run_tail
-    call model_swap
-    pop r10
-2:  call park_limit
-    lea r8, [rip+park_hw]
-    lea r9, [rip+park_n]
-    mov r12, -1
-    call park_shrink
-    pop r13
-    pop r12
-    pop rbx
-    ret
+    jmp model_swap
+2:  ret
 
 # From park_switch (gen.s), in the place of its call of park_load: room in the caches of this
 # fiber for the kept sequence in place rdi, which is not to give way for itself; then
@@ -368,24 +389,31 @@ park_back:
 # caches of the first fiber are still in use from an earlier, longer sequence, what lies behind
 # KEEP_FULL goes back (for the second fiber park_quit has done that).
 park_begin:
-    mov r8, [rip+fb_cur]            # an answer may have been longer than RUN_NEW
-    lea rax, [rip+run_hw]
-    lea r8, [rax+r8*8]
-    mov rax, [rip+seq_n]
-    cmp [r8], rax
-    jae 1f
-    mov [r8], rax
-1:  push rdx
+    push rsi
+    push rdx
+    push rcx
+    call run_seen
+    pop rcx
+    pop rdx
+    pop rsi
+    push rdx
     call park_switch
     pop rdx
     push rax
+    mov rcx, [rip+seq_n]            # (what the prompt does not share with it is still there)
+    call park_ahead
+    pop rax
+    ret
+# Also from sv_switch, before it copies the other fiber's sequence: room in the caches of this
+# fiber for a prompt of rdx tokens and its answer; rcx = the tokens in them that are still
+# in use.  Clobbers all caller-saved registers.
+park_ahead:
     mov eax, RUN_NEW
     cmp rax, [rip+max_new]
     cmova rax, [rip+max_new]
     add rdx, rax
-    mov rax, [rip+seq_n]            # (what the prompt does not share with it is still there)
-    cmp rdx, rax
-    cmovb rdx, rax
+    cmp rdx, rcx
+    cmovb rdx, rcx
     mov rcx, [rip+fb_cur]
     lea rax, [rip+run_hw]
     cmp rdx, KEEP_FULL
@@ -399,9 +427,7 @@ park_begin:
     pop rdx
 1:  mov rsi, rdx
     mov r10, -1
-    call park_need
-    pop rax
-    ret
+    jmp park_need
 # rax = tokens -> rax = the first page behind their caches in place rbx.  Clobbers rcx.
 park_end:
     lea rcx, [rax+3]
@@ -442,6 +468,7 @@ park_write:
 # only when the sequence was longer; otherwise the 33 calls find nothing.)  The first fiber keeps its
 # caches: its sequence stays.  Clobbers all caller-saved registers.
 park_quit:
+    call run_seen
     call gen_park
     mov rcx, [rip+fb_cur]
     lea rdx, [rip+run_hw]

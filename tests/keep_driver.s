@@ -32,10 +32,12 @@
 #   16 a b               run_hw = a, b: the caches the two fibers have (the first one runs), and
 #                        the room for them
 #   17 n shared new ids..    max_new = new, then park_begin with a prompt
-#   19 state             there is a second fiber, with no sequence; fb_state of it = state
+#   19 state n           there is a second fiber, whose sequence has n tokens; fb_state of it = state
 #   20                   as 14, but the caches are the second fiber's, and park_need for 200,000
 #                        tokens in the place of park_quit
 #   21 n shared new ids..    as 17, with marks in the caches as 14 writes them before and reads them after
+#   22 n p shared new ids..  the second fiber's sequence is these n ids, with a checkpoint at p;
+#                        max_new = new, then sv_switch with them as the prompt (it writes a line of its own to stderr)
 #   18                   writes run_hw, park_hw of all places added up, and park_n of the spare one
 .include "defs.inc"
 .equ N_CK, 16
@@ -137,6 +139,8 @@ next:
     je quit
     cmp rax, 21
     je quit
+    cmp rax, 22
+    je fork
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -204,6 +208,14 @@ begin:
     jmp next
 
 second:
+    call twin
+    mov rax, [rbx]
+    mov [rip+fb_state+8], rax
+    mov rax, [rbx+8]
+    mov [r15+seq_n], rax
+    add rbx, 16
+    jmp next
+twin:                               # -> r15: the twin's variable x lies at r15 + x
     cmp qword ptr [rip+fb_on], 0
     jne 1f
     lea rdi, [rip+__stop_fbss]
@@ -212,9 +224,45 @@ second:
     call alloc
     mov [rip+fb_twin_b], rax
     mov qword ptr [rip+fb_on], 1
-1:  mov rax, [rbx]
-    mov [rip+fb_state+8], rax
-    add rbx, 8
+1:  mov r15, [rip+fb_twin_b]
+    lea rax, [rip+__start_fbss]
+    sub r15, rax
+    ret
+
+fork:
+    call twin
+    mov r12, [rbx]                  # n
+    mov r13, [rbx+8]                # p
+    mov r14, [rbx+16]               # shared
+    mov rax, [rbx+24]
+    mov [rip+max_new], rax
+    add rbx, 32
+    mov [r15+seq_n], r12
+    lea rdi, [r15+seq]
+    mov rsi, rbx
+    mov rcx, r12
+    rep movsd
+    lea rdi, [r15+ck_pos]
+    mov rax, -1
+    mov ecx, N_CK
+    rep stosq
+    mov [r15+ck_pos], r13
+    mov qword ptr [r15+ck_age], 1
+    mov edi, STATE
+    call alloc
+    mov [r15+ck_mem], rax
+    mov edi, 1 << 16                # (the line of the log is made there)
+    call alloc
+    mov [rip+rbuf], rax
+    mov [rip+rb_p], rax
+    mov rsi, rbx
+    mov rdx, r12
+    mov rcx, r14
+    lea rax, [r12+1]
+    shr rax, 1
+    lea rbx, [rbx+rax*8]
+    call sv_switch
+    mov [rip+k_ret], rax
     jmp next
 
 runs:
