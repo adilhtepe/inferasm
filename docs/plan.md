@@ -372,12 +372,12 @@ Engine code:
 
 Checks:
 
-- The first real `deploy/install apply` (T-INSTALL uses stand-ins for systemd). On the
-  development server four drop-ins replace the unit's command line and must be moved away
-  first, by a decision of the owner; then `apply`, `status`, `rollback --restart` and a
-  server made to fail, with the times and the memory of the process beside the numbers
-  `plan` printed. The speeds behind its two timeouts (36 MB/s written, where the development
-  server wrote 63 on 2026-12-26, and 200 MB/s read) are assumed ([D94](decisions.md#d94)).
+- `deploy/install` on a real systemd, the rest of it (T-INSTALL uses stand-ins). `apply
+  --restart` has run once, on the development server on 2026-12-28
+  ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)). Open:
+  `rollback --restart` and a server made to fail, with the times and the memory of the
+  process beside the numbers `plan` printed. The speeds behind its two timeouts (36 MB/s
+  written, where the development server wrote 63 on 2026-12-26, and 200 MB/s read) are assumed ([D94](decisions.md#d94)).
 - `gen` with an overlay of `tools/q8_convert.py` against the converted whole file (same ids
   and state checksum), and a perplexity comparison as in [D14](decisions.md#d14) before the
   conversion is recommended for other models ([D95](decisions.md#d95)).
@@ -414,10 +414,10 @@ Checks:
   llama.cpp: T-FWD* compare the 40 blocks before it. It decides how many drafts are
   right, not the text ([SPEC.md](../SPEC.md), section 14, point 7).
 - T-TOK for the AArch64 port, under emulation ([arm64.md](arm64.md#milestones), A5).
-- The installer on a real systemd with an installation of before D107: T-INSTALL plays systemd
-  with a stand-in, which knows what the installer was written against and no more (a
-  `disable` of a unit without a file, a stop that goes on after its caller is gone, a unit
-  from another directory) ([D107](decisions.md#d107)).
+- The installer on a real systemd with an installation of before D107, beyond the one move of
+  2026-12-28 that went through: T-INSTALL plays systemd with a stand-in, which knows what the
+  installer was written against and no more (a `disable` of a unit without a file, a stop that
+  goes on after its caller is gone, a unit from another directory) ([D107](decisions.md#d107)).
 
 Measurements:
 

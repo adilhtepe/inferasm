@@ -221,8 +221,11 @@ take longer: one of 250,000 tokens can be stopped some fifty times.
 ### As a service
 
 `deploy/install` installs inferasm as a systemd user service fitted to the machine (Python 3.9
-or later, nothing else; [D94](decisions.md#d94)). It has run with stand-ins for systemd and,
-as `plan`, on the development server; `apply` has not yet met a real systemd.
+or later, nothing else; [D94](decisions.md#d94)). Its checks run with
+stand-ins for systemd. On a real one there is a record of one `apply --restart`: on 2026-12-28
+it moved the service of the development server from `q4asm.service` to `inferasm.service`
+([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)). There is none yet
+of `rollback`, or of the way back that `apply` takes by itself when a new server fails.
 
 ```bash
 make
