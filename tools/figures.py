@@ -3,18 +3,128 @@
 
 Run from the repository root:  python3 tools/figures.py
 The numbers of the charts are in this file; docs/plan.md and docs/decisions.md own them.
+The figures of README.md are drawn a second time in Turkish, for README.tr.md, into
+docs/img/tr/; a text without a translation in TR stops the program.
 """
 import os
+import re
 
 INK, MUTED, LINE, CARD = "#1f2937", "#6b7280", "#cbd5e1", "#ffffff"
 BLUE, ORANGE, GREEN, PURPLE, RED, GREY = "#2563eb", "#ea580c", "#059669", "#7c3aed", "#dc2626", "#94a3b8"
 TINT = {BLUE: "#dbeafe", ORANGE: "#ffedd5", GREEN: "#d1fae5", PURPLE: "#ede9fe", RED: "#fee2e2", GREY: "#f1f5f9"}
 FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif"
 
+TR = {
+    # overview
+    "inferasm: from a chat request to the two processor sockets": "inferasm: bir sohbet isteğinden iki işlemci soketine",
+    "One program, no libraries: from the HTTP request down to the memory bus":
+        "Tek program, kütüphane yok: HTTP isteğinden bellek yoluna kadar",
+    "Client": "İstemci", "OpenAI chat API": "OpenAI sohbet API'si", "curl, SDKs, agents": "curl, SDK'lar, ajanlar",
+    "HTTP and JSON": "HTTP ve JSON", "http.s, json.s": "http.s, json.s", "two requests at a time": "aynı anda iki istek",
+    "Chat layer": "Sohbet katmanı", "chat.s, tok.s": "chat.s, tok.s", "template, tools, sampler": "şablon, araçlar, örnekleme",
+    "Generation": "Üretim", "gen.s": "gen.s", "speculative decoding": "spekülatif üretim",
+    "Forward pass (model.s)": "İleri geçiş (model.s)",
+    "a batch of tokens through 40 blocks, the output layer and the draft head":
+        "bir token yığını 40 bloktan, çıkış katmanından ve taslak başlığından geçer",
+    "hyper-connection mix": "akım harmanı", "linear attention": "doğrusal dikkat", "full attention": "tam dikkat",
+    "mixture of experts": "uzman karışımı", "output layer": "çıkış katmanı",
+    "Kernels (qdot.s, blas.s)": "Hesap rutinleri (qdot.s, blas.s)",
+    "integer dot products on the quantized rows,": "nicemlenmiş satırlarda tamsayı iç çarpımlar,",
+    "one row of a matrix at a time": "her seferinde matrisin bir satırı",
+    "Thread pool (thread.s)": "İş parçacığı havuzu (thread.s)",
+    "24 threads pinned to the 24 cores;": "24 çekirdeğe sabitlenmiş 24 iş parçacığı;",
+    "a product is one job over the rows of a matrix": "bir çarpım, matrisin satırları üzerinde tek iştir",
+    "Socket 0": "Soket 0", "Socket 1": "Soket 1",
+    "12 cores, 4 memory channels, 64 GB": "12 çekirdek, 4 bellek kanalı, 64 GB",
+    "holds the first half of the rows of every matrix": "her matrisin satırlarının ilk yarısı burada",
+    "holds the second half of the rows of every matrix": "her matrisin satırlarının ikinci yarısı burada",
+    "The GGUF file is mapped once; its weights are copied into memory placed on the socket that will read them.":
+        "GGUF dosyası bir kez eşlenir; ağırlıkları, onları okuyacak soketin belleğine kopyalanır.",
+    # speed
+    "Generation speed: inferasm and llama.cpp": "Üretim hızı: inferasm ve llama.cpp",
+    "Generation speed on the same server, tokens per second": "Aynı sunucuda üretim hızı, saniyede token",
+    "A file written again with one change": "Tek değişiklikle yeniden yazılan dosya",
+    "New code": "Yeni kod", "Turkish prose": "Türkçe düz yazı",
+    "the memory bus at 1.3 tokens a pass: 41": "geçiş başına 1,3 token'da bellek yolu: 41",
+    "llama.cpp server (with its own speculative decoding)": "llama.cpp sunucusu (kendi spekülatif üretimiyle)",
+    "inferasm; the lighter part with -s auto": "inferasm; açık renkli kısım -s auto ile",
+    "Three requests through the HTTP endpoint, temperature 0, 24 threads. llama.cpp measured 2026-12-07, inferasm 2026-12-14.":
+        "HTTP üzerinden üç istek, sıcaklık 0, 24 iş parçacığı. Ölçüm tarihleri: llama.cpp 2026-12-07, inferasm 2026-12-14.",
+    # block
+    "One block of the model for one token": "Bir token için modelin bir bloğu",
+    "One of the 40 blocks, for one token": "Bir token için 40 bloktan biri",
+    "Residual": "Artık akım", "4 streams": "4 akım,", "of 2048": "her biri 2048",
+    "Mix": "Harmanla",
+    "norm of the 4 streams, 8192 -> 260 -> 8192,": "4 akımın normu, 8192 -> 260 -> 8192,",
+    "gates that blend them into one input of 2048": "onları 2048'lik tek girdide harmanlayan kapılar",
+    "Attention half": "Dikkat yarısı",
+    "30 blocks: linear attention (gated delta net, fixed-size state)":
+        "30 blok: doğrusal dikkat (gated delta net, sabit boyutlu durum)",
+    "10 blocks: full attention over the cached keys and values": "10 blok: saklanan anahtar ve değerler üzerinde tam dikkat",
+    "Combine": "Birleştir",
+    "adds the result to every stream, each with its own weight": "sonucu her akıma o akımın kendi ağırlığıyla ekler",
+    "the same mixer with its own weights": "aynı harmanlayıcı, kendi ağırlıklarıyla",
+    "Feed-forward half": "İleri beslemeli yarı",
+    "a router picks 8 of 256 experts (512 wide each)": "bir yönlendirici 256 uzmandan 8'ini seçer (her biri 512 genişlikte)",
+    "plus one shared expert with its own gate": "ayrıca kendi kapısı olan bir ortak uzman",
+    "adds the result to every stream": "sonucu her akıma ekler",
+    "After block 39: one more mixer and the output layer (248,320 rows of 2048) give the logits.":
+        "39. bloktan sonra: bir harmanlayıcı daha ve çıkış katmanı (2048'lik 248.320 satır) logit'leri verir.",
+    "Block 40 is the draft head: from the same residual it proposes the token after the next one.":
+        "40. blok taslak başlığıdır: aynı artık akımdan, bir sonrakinden sonra gelecek token'ı önerir.",
+    # numa
+    "How a matrix is placed and read on the two sockets": "Bir matrisin iki sokete yerleşimi ve okunuşu",
+    "Every matrix is split between the two sockets, and every thread has its share":
+        "Her matris iki soket arasında bölünür, her iş parçacığının kendi payı vardır",
+    "one weight matrix (rows)": "bir ağırlık matrisi (satırlar)", "rows": "satır",
+    "0 .. n/2": "0 .. n/2", "n/2 .. n": "n/2 .. n",
+    "cores 0 .. 11, one thread each": "çekirdek 0 .. 11, her birinde bir iş parçacığı",
+    "cores 12 .. 23, one thread each": "çekirdek 12 .. 23, her birinde bir iş parçacığı",
+    "4 channels of DDR3-1600": "4 kanal DDR3-1600",
+    "its memory holds the first half of the rows,": "satırların ilk yarısı onun belleğindedir,",
+    "its memory holds the second half of the rows,": "satırların ikinci yarısı onun belleğindedir,",
+    "each thread reads its own slice": "her iş parçacığı kendi dilimini okur",
+    "local memory only": "yalnız yerel bellek",
+    "A product y = W x is one job: the main thread prepares x once, every thread computes the rows of its slice.":
+        "Bir y = W x çarpımı tek iştir: ana iş parçacığı x'i bir kez hazırlar, her iş parçacığı kendi diliminin satırlarını hesaplar.",
+    "A thread that has nothing to do asks for the weights of the next product, so the memory bus keeps working.":
+        "Boşta kalan iş parçacığı sıradaki çarpımın ağırlıklarını ister; böylece bellek yolu çalışmayı sürdürür.",
+    # speculative
+    "Speculative decoding: several tokens for one read of the weights":
+        "Spekülatif üretim: ağırlıkların bir okunuşunda birkaç token",
+    "Pass 1": "1. geçiş", "Pass 2": "2. geçiş",
+    "token 7": "token 7", "token 8": "token 8", "token 9": "token 9", "token 10": "token 10", "token 11": "token 11",
+    "draft 9": "taslak 9", "draft 10": "taslak 10",
+    "40 blocks + output layer": "40 blok + çıkış katmanı", "draft head (block 40)": "taslak başlığı (40. blok)",
+    "guesses, cheap": "tahmin, ucuz",
+    "the same pass, for 3 positions": "aynı geçiş, 3 konum için", "every weight is read once": "her ağırlık bir kez okunur",
+    "= draft 9: accepted": "= taslak 9: kabul", "= draft 10: accepted": "= taslak 10: kabul",
+    "the next real token": "sıradaki gerçek token",
+    "The model's own choice at every position decides. A draft that differs is dropped together with everything after it,":
+        "Her konumda modelin kendi seçimi belirler. Ondan farklı bir taslak, ardından gelen her şeyle birlikte atılır;",
+    "and the state of the accepted positions is kept by swapping a pointer. The text is exactly that of plain decoding.":
+        "kabul edilen konumların durumu bir işaretçi değiştirilerek korunur. Metin, düz üretimin metniyle birebir aynıdır.",
+    "Copy drafts: when the last four tokens occurred before in the context, the tokens that followed them there are":
+        "Kopya taslaklar: son dört token bağlamda daha önce geçtiyse, orada onları izleyen token'lar önerilir;",
+    "proposed, up to 15 in one pass. This is what makes edits and rewritten files run at 45 tokens per second and more.":
+        "bir geçişte en çok 15 tane. Düzenlemelerin ve yeniden yazılan dosyaların saniyede 45 token ve üzerinde koşması bundandır.",
+}
+LANGUAGE = "en"
+
+
+def words(s):
+    """The text in the language being drawn. Numbers alone need no entry in TR."""
+    if LANGUAGE == "en" or not s:
+        return s
+    if re.fullmatch(r"[\d.]+( to [\d.]+)?", s):
+        return s.replace(".", ",").replace(" to ", " – ")
+    return TR[s]
+
 
 class Svg:
     def __init__(self, w, h, title):
         self.w, self.h = w, h
+        title = words(title)
         self.out = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" width="{w}" height="{h}" '
             f'font-family="{FONT}" role="img" aria-label="{title}">',
@@ -25,7 +135,7 @@ class Svg:
         ]
 
     def text(self, x, y, s, size=14, fill=INK, anchor="start", weight="normal", italic=False):
-        s = s.replace("&", "&amp;").replace("<", "&lt;")
+        s = words(s).replace("&", "&amp;").replace("<", "&lt;")
         st = ' font-style="italic"' if italic else ""
         self.out.append(f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" text-anchor="{anchor}" '
                         f'font-weight="{weight}"{st}>{s}</text>')
@@ -56,8 +166,9 @@ class Svg:
         self.out.append(f'<path d="{d}" fill="none" stroke="{color}" stroke-width="{sw}"{m}{ds}/>')
 
     def save(self, name):
-        os.makedirs("docs/img", exist_ok=True)
-        with open(f"docs/img/{name}.svg", "w") as f:
+        folder = "docs/img" if LANGUAGE == "en" else f"docs/img/{LANGUAGE}"
+        os.makedirs(folder, exist_ok=True)
+        with open(f"{folder}/{name}.svg", "w") as f:
             f.write("\n".join(self.out) + "\n</svg>\n")
 
 
@@ -309,4 +420,7 @@ def cache():
 if __name__ == "__main__":
     for f in (overview, speed, block, numa, budget, speculative, steps, cache):
         f()
-    print("wrote", ", ".join(sorted(os.listdir("docs/img"))))
+    LANGUAGE = "tr"
+    for f in (overview, speed, block, numa, speculative):
+        f()
+    print("wrote", ", ".join(sorted(os.listdir("docs/img")) + ["tr/" + n for n in sorted(os.listdir("docs/img/tr"))]))

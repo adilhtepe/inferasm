@@ -46,7 +46,8 @@ unit); see the [README](../README.md#machines).
 
 The figures in `img/` are drawn by [`tools/figures.py`](../tools/figures.py)
 (`python3 tools/figures.py` from the repository root). The numbers of the charts are in
-that script and come from [plan.md](plan.md). The logo in
+that script and come from [plan.md](plan.md). It draws the figures of the README a
+second time in Turkish, in `img/tr/`; a text without a translation stops it. The logo in
 `img/logo/` is written by [`tools/logo.py`](../tools/logo.py), which holds its pixels as text.
 
 | | |

@@ -31,7 +31,7 @@ O günden beri daha da hızlandı.
 - **AVX ve F16C'si olan her x86-64 Linux makinesi için tek derleme.** Program açılırken
   işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.
 
-![Bir sohbet isteğinden iki işlemci soketine](docs/img/overview.svg)
+![Bir sohbet isteğinden iki işlemci soketine](docs/img/tr/overview.svg)
 
 Programın adı 2026-12-28'e kadar q4asm idi ([D107](docs/decisions.md#d107)). O günden önceki
 kayıtlarda eski ad durur; bir kurulumun ya da dosyanın programa eski adla verdiği ayarlar
@@ -62,7 +62,7 @@ içindeki kendi yolu, ölçüldüğü gibi kaldı.
 Bu bölümdeki bütün sayılar o sunucudandır: 2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2
 yok), 128 GB DDR3-1600, 24 iş parçacığı, sıcaklık 0, HTTP uç noktası üzerinden.
 
-![Üretim hızı: inferasm ve llama.cpp](docs/img/speed.svg)
+![Üretim hızı: inferasm ve llama.cpp](docs/img/tr/speed.svg)
 
 | İstek (üretim, saniyede token) | llama.cpp sunucusu | inferasm | inferasm `-s auto` |
 |---|---|---|---|
@@ -221,7 +221,7 @@ uzmandan 8'ini seçer. 41. blok, bir sonrakinden sonra gelecek token'ı tahmin e
 başlığıdır. [docs/model.md](docs/model.md) bunu sade sözlerle açıklar; [SPEC.md](SPEC.md) ise
 llama.cpp'nin referans kodundan okunmuş kesin matematiktir.
 
-![Modelin bir bloğu](docs/img/block.svg)
+![Modelin bir bloğu](docs/img/tr/block.svg)
 
 **Tek bir işlemci için yazıldı.** Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar
 8'li, tamsayılar 16 baytlık işlenir; birleşik çarp-topla da dağınık okuma (gather) da yok.
@@ -230,7 +230,7 @@ biri her sayfa sonunda duruyor, öbürü önbellek satırlarını çift çift el
 her biri motorun bir parçasını biçimlendirdi; [docs/hardware.md](docs/hardware.md) hepsini tek
 tek ele alır.
 
-![Bir matrisin iki sokete yerleşimi ve okunuşu](docs/img/numa.svg)
+![Bir matrisin iki sokete yerleşimi ve okunuşu](docs/img/tr/numa.svg)
 
 **Ağırlıkların bir okunuşunda birkaç token.** Sınır bellek yolu olduğuna göre saniyede daha çok
 token'ın yolu, geçiş başına daha çok token'dır. Her geçişten sonra taslak başlığı sıradaki
@@ -239,7 +239,7 @@ Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, 
 okuma gerektirmemiş bir token'dır. Model zaten bağlamında olan bir metni tekrarlıyorsa bir
 geçişte 15 taslağa kadar doğrulanır. Her konumda son sözü modelin kendi seçimi söyler.
 
-![Spekülatif üretim](docs/img/speculative.svg)
+![Spekülatif üretim](docs/img/tr/speculative.svg)
 
 **İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve `llama`, `qwen2`, `qwen3`
 mimarilerindeki modelleri hesaplar. Embedding'leri, `fwd` komutuyla logit'leri ve `gen`
