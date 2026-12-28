@@ -56,6 +56,9 @@ SHAPES = {"mat": (512, 37, 1), "big": (1024, 8192, 1), "stack": (256, 24, 3)}
 SHAPES_Q8 = {"mat": (96, 37, 1), "big": (1024, 8192, 1), "stack": (160, 24, 3)}
 BATCHES = (1, 2, 3, 5, 32, 33, 40)
 BATCHES_Q8 = (1, 2, 5)              # no kernel for several activations: single products
+# Of the rows that the engine has placed, also the numbers at which the AVX-512 kernels take
+# another way: four together, one to three left over, eleven in one pass and twelve in two.
+MORE = (4, 8, 11, 12, 23)
 
 
 def string(value):
@@ -180,8 +183,8 @@ def main():
                 ranges = [(0, rows)] if depth == 1 else [(e * rows, rows) for e in range(depth)] + [(rows + 5, 17)]
                 for first, count in ranges:
                     for t in threads:
-                        for batch in (BATCHES_Q8 if kind == "q8" else BATCHES):
-                            if name.endswith(".big") and batch not in (1, 3, 33, 5):
+                        for batch in (BATCHES_Q8 if kind == "q8" else BATCHES) + MORE:
+                            if name.endswith(".big") and batch not in ((1, 3, 33, 5) + (MORE if placed else ())):
                                 continue
                             command = [binary, "-t", str(t)] + (["-b", str(batch)] if batch > 1 else [])
                             command += ["test-linear-at", name, str(first), str(count), str(path)]
@@ -225,8 +228,8 @@ def main():
     if len(runs) > 1 or len(threads) > 1:
         print(f"T-KFILE: every product has the same bits in each of its runs ({', '.join(runs)}) and with every thread count")
     # (in the order of the products, whatever the order of the runs; not the placed rows)
-    found = hashlib.sha256(b"".join(v for k, v in sorted(outputs.items(), key=lambda kv: order[kv[0][1:]])
-                                    if not k[0])).hexdigest()
+    recorded = {k: v for k, v in outputs.items() if not k[0] and k[1:] in order}     # (without MORE)
+    found = hashlib.sha256(b"".join(v for _, v in sorted(recorded.items(), key=lambda kv: order[kv[0][1:]]))).hexdigest()
     if bits and found != bits:
         print(f"T-KFILE: not the bits of the x86 engine (sha256 {found})")
         sys.exit(1)

@@ -454,6 +454,7 @@ o_logits:   .quad O_logits
 .globl mtp_follow, par_copy, SET_SIZE
 .globl model_init, model_localize, fwd_batch, fwd_commit, dump_open, route_load
 .globl loc_type, loc_skip, loc_q8_main, loc_next, g_tab, cur_lt, ex_cnt, X_FGE, X_FDE, tab_local   # zenv.s
+.globl loc_new, ltab, cur_il, LT_SHIFT             # zzwake.s
 .globl model_init_go, ple_mul, ple_off, ple_voc    # zhparam.s
 .globl fwd_batch2, model_swap
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end

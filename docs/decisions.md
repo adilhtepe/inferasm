@@ -4577,3 +4577,83 @@ output and no access outside a buffer, and 33 points, some of them twice, all co
 Two more read those corrections. They found nothing wrong in the code, and six points: a test that could
 fail on a loaded machine (it now looks at the first id of 9,000), two comments of the port, and three
 statements of the documents. What was changed after them, tests, comments and documents, was read by no one else.
+
+<a id="d111"></a>**D111 - The Ryzen 9 7950X again: a prompt in 18% less time, and a model that comes back at once (2026-12-28, on request: optimize for that server).**
+What the server is asked there was read off the timing lines of its log (the numbers only): short
+requests, 445 tokens in the middle, some 200 of them new, and 9 tokens of answer. So the prompt is 85% of
+a request, and [D101](#d101) and [D102](#d102) had left two things to gain.
+
+*The kernels of `src/zk_zen4.s`.* Measured alone, in cycles of the time-stamp counter for 256
+weights and one activation (the best of several runs on three cores):
+
+| | 4 activations | 8 | 32 |
+|---|---|---|---|
+| Q8_0, rows of 2,048 | 11.2 -> 6.1 | 9.5 -> 6.3 | 9.5 -> 6.3 |
+| Q4_K | 16.7 -> 12.4 | 19.2 -> 12.3 | 20.6 -> 12.7 |
+| Q5_K | 18.3 -> 13.8 | 19.8 -> 12.8 | 20.7 -> 13.3 |
+| Q6_K | 16.0 -> 11.9 | 17.8 -> 12.0 | 19.3 -> 12.4 |
+
+- **The activations begin on a cache line.** `act_q` lay 16 bytes into one, although a `.balign 64`
+  stands before it: `.lcomm` puts the buffer into another section than the one that aligns. So every
+  load of 64 bytes touched two lines, and Zen 4 has one such load a cycle. This alone took 12 to
+  20% off the kernels. The data behind the buffers moved by a whole page.
+- **Four activations together in the K kernels.** An activation has four float sums, and four of them
+  fill a register: the sums of the lanes, the conversions and the float part are done once for four.
+  Each lane sees the operations of before in their order.
+- **At most eight activations a pass** (eleven at the end). They lie 8 KiB apart, so the same block of
+  all falls into the same sets of the first cache, which has eight ways: with 16 and more the gain
+  was gone before this.
+- **Two Q8_0 rows at a time** for four activations, which are then loaded once for both.
+
+The results are the same bit for bit (T-KFILE, which now tries the numbers of activations at which
+the ways part; T-ISA with the model against the AVX and AVX2 kernels). With one activation nothing
+changed, and generation is as fast as before: the memory is its limit.
+
+*The model leaves the memory.* It is a shared machine: when the server had been idle, nothing of the
+model file was in the page cache and 2.3 GB of its private copy lay in the swap. The first
+request after a pause of five minutes or more took 4.8 s for its prompt in the middle and 22.9 s at worst,
+where the others take 0.9. The engine read experts ahead only on a machine too small for the model
+([D87](#d87)), and that did less than it said: Linux reads for one `madvise` no more than the
+read-ahead of the disk, 128 KiB here, of an expert's 600 KB. Now (`src/zzwake.s`):
+
+- the calls are made for every 128 KiB;
+- at every block of a pass at most eight `mincore` calls look whether the experts are there. If not,
+  those of the pass are asked for at once, and a thread beside the pool asks for all others, block by
+  block; another one asks for the private copy;
+- only with one memory node, only when `MemAvailable` and the limit of the container leave room, and
+  each at most once a minute. Whoever runs the program has to own the model files or be root:
+  `mincore` tells others that everything is there, and then all is as it was.
+
+**Measured** on that machine ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-second-time-2026-12-28-d111)): a
+prompt of 489 tokens takes 17.9% less time with 16 threads (the best of eight runs each, 17.7% by the
+middle one); drafted generation is the same within the spread. With the model out of the page cache the
+second request behind the pause took 0.9 s with the helper, where it had taken 1.7 to 3.6, and the first 2.8 to
+3.4 s where it had taken 3.2 to 5.4: the disk gives 7.4 GB/s and a request needs some 10 GB of experts, so the first one stays
+slow. From the swap, 1 GiB comes back in 1.8 s when it is asked for as a whole and in 2.3 s by page faults.
+
+**Not done.** A wider float part for the float kernel, the vector functions and the quantizing of the
+activations: AVX still, about a tenth of a prompt. Nothing keeps the model in memory: that is for the
+owner of the machine to say (a limit for the swap of the container; 16 threads in the place of the 12 it
+runs with gain about a tenth).
+
+**Verified.** On the Ryzen, with the model, one at a time: T-ISA, T-BATCH and T-DECIDE on the form that went
+into `main`; T-CHAT, T-AGAIN (every draft option, with a draft block of its own) and T-DECIDE on the one before
+the merge with [D110](#d110); T-TWO on the one before the review. T-SRV on the one before the merge: all but two checks, an idle
+server that writes its conversations within 120 s and what follows from it; the build of [D109](#d109) fails there
+in the same way ([plan.md](plan.md#needs-the-model)). Without the model: `make check-nomodel` and
+`make check-a64` on the development server, T-KFILE and T-WAKE on the Ryzen. Of seven faults put into `src/zzwake.s` T-WAKE finds
+six; the seventh asks for more in a call and changes nothing. T-LORA fails on the Ryzen with the build of
+[D109](#d109) as well: one value of 960 is 7.7e-5 from the reference in NumPy, where 3e-5 is allowed.
+
+**Not verified.** T-SPEC on the Ryzen: it was stopped, since the machine was short of memory and serves others.
+T-TOK and T-FWD, for which there is no llama.cpp there. The first request after a pause with the form that went into `main`: the runs
+above are of the one before the review, and the live server had the model file in use afterwards. The
+language model on the development server with the buffers on a cache line; an embedding takes there what it took (2.22 s
+and 2.21 s). The other machines with AVX2 and AVX-VNNI, whose kernels did not change.
+
+*Reviewed the same day* by an agent that had not written it, the AVX-512 code by reading. It found no
+fault in the kernels, and in `src/zzwake.s`: the two helpers shared one time, so that asking for the private copy
+kept the experts waiting for a minute; the private copy was asked for without a look at the memory; with two
+memory nodes the helpers would have brought pages to the wrong one; a helper could share the cpu of
+a pool thread; and T-KFILE did not try the new Q8_0 way. All corrected, the first with a case in T-WAKE. The
+corrections were read by no one else.

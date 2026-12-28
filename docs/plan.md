@@ -23,8 +23,12 @@ Goal: [D7](decisions.md#d7).
 
 The Ryzen 9 7950X ([D101](decisions.md#d101), [D102](decisions.md#d102), 2026-12-26): a prompt 1.51 times
 as fast with the AVX-512 kernels, generation 19 to 21% faster with threads on both chiplets
-and drafts by that machine's costs; numbers and the checks that ran in
-[machines/ryzen7950x.md](machines/ryzen7950x.md).
+and drafts by that machine's costs. Since [D111](decisions.md#d111) (2026-12-28) a prompt takes 18% less
+time again, and a model that has left the memory is asked for as a whole; numbers and the checks that ran in
+[machines/ryzen7950x.md](machines/ryzen7950x.md). Open there: the live service runs the build of
+[D109](decisions.md#d109) with `-t 12`; its container has no `memory.swap.max`, so its private copy goes to the swap
+(both are the owner's settings); the first request after a pause with the final build, with the model, in both states; and
+the float kernel, the vector functions and the quantizing of activations, still AVX, a tenth of a prompt.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
@@ -620,6 +624,14 @@ Checks:
   the model on the server (2026-12-27). So does the build with [D104](decisions.md#d104) and
   [D106](decisions.md#d106), which the service runs since 2026-12-28; T-CTX has run on it with
   12,613 tokens only, not near the limit.
+- On the Ryzen, when its memory is short, an idle server needs more than two minutes to write the
+  conversations of `-K`: the main thread reads them back from the swap a page at a time while it
+  writes (seen on 2026-12-28 with the builds of D109 and [D111](decisions.md#d111), T-SRV fails there on
+  two checks that allow 120 s). To ask for a state as a whole before it is written, as `src/zzwake.s` does with
+  the weights, was not tried.
+- [D111](decisions.md#d111) moved the buffers of the activations by 48 bytes on every machine. On the server
+  the vector and the time of an embedding are the same (2.22 and 2.21 s); a pass of the language model was
+  not timed there: it needs the service stopped.
 - The build with the AVX-512 kernels ([D103](decisions.md#d103)) has run on the Ryzen only
   ([machines/ryzen7950x.md](machines/ryzen7950x.md#checks)): not on the server, whose AVX kernels
   it leaves as they were, and not against llama.cpp.

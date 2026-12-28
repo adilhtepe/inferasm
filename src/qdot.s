@@ -32,9 +32,11 @@
 .lcomm mv_post, 8                   # 0, or a routine run on every finished part of a result
 .lcomm mv_type, 8                   # ggml type of the rows (float kernel)
 .balign 64
-.lcomm act_q, N_SLOT*SLOT_Q
-.lcomm act_d, N_SLOT*SLOT_D
-.lcomm act_bs, N_SLOT*SLOT_BS
+.lcomm act_pad, 48                  # the activations begin on a cache line (T-PLACE), which the
+.lcomm act_q, N_SLOT*SLOT_Q         # .balign above does not give them: it is that of another
+.lcomm act_d, N_SLOT*SLOT_D         # section.  On Zen 4 a load of 64 bytes across two lines
+.lcomm act_bs, N_SLOT*SLOT_BS       # costs two (D111).  With act_pad2 the data behind them
+.lcomm act_pad2, 4096-48            # moves by a whole page.
 
 .section .rodata
 .balign 32

@@ -79,7 +79,7 @@ env_kp:     .skip 8                 # 1: K blocks get their private form (the ke
 env_q8p:    .skip 8                 # 1: Q8_0 rows in the order of the file (the kernels of kfile.inc)
 .globl env_kf, env_isa              # zzdense.s
 env_kf:     .skip 8                 # the table of the kernels of kfile.inc in use, or 0
-env_ahead:  .skip 8                 # 1: exp_ahead runs
+env_ahead:  .skip 8                 # 1: exp_ahead runs, 2: when experts are not in memory
 env_tstr:   .skip 8                 # env_threads in decimal
 env_mask0:  .skip MAXCPU/8          # the cpus the process may run on
 env_cpu_a:  .skip MAXCPU*2          # the cpus of the first group in the order of the threads
@@ -129,6 +129,7 @@ r_nopin:    .asciz "threads are not pinned"
 
 .balign 16
 .globl env_isa
+.globl env_ahead, env_sall, env_sexp, exp_ahead     # zzwake.s
 .globl env_start, env_mv_fix, env_act, env_loc_type, env_loc_pick, env_q8copy, env_pin, env_ffn
 .globl env_find_tensor, env_tab_local, env_eq, env_after
 .globl env_tstr                     # _start knows the -t that env_start put in front by this address
@@ -875,6 +876,11 @@ env_pin:
 # What the weights of the model call for, once its tensors are known: env_sall, env_sexp,
 # and from them whether the expert stacks are copied, which K kernels run and whether the
 # experts of a pass are read ahead.  Keeps every register.
+.ifdef MACOS
+.equ env_ahead_fits, 0              # (its layer has no mincore)
+.else
+.equ env_ahead_fits, 2              # (on one memory node)
+.endif
 env_policy:
     push rax
     push rbx
@@ -951,9 +957,13 @@ env_policy:
     mov rcx, r8
     mov rax, 4 << 30
     add rcx, rax
-    cmp [rip+env_ram], rcx
-    jae 7f
-    mov qword ptr [rip+env_ahead], 1
+    cmp [rip+env_ram], rcx          # (1); one that fits is looked after (2, zzwake.s)
+    mov ecx, 1
+    jb 61f
+    cmp qword ptr [rip+env_nnode], 2
+    sbb ecx, ecx
+    and ecx, env_ahead_fits
+61: mov [rip+env_ahead], rcx
 7:  mov qword ptr [rip+env_done], 1
     pop r10
     pop r9
@@ -1114,7 +1124,7 @@ env_tab_local:
 env_ffn:
     cmp qword ptr [rip+env_ahead], 0
     je 1f
-    call exp_ahead
+    call wake_ffn                   # (zzwake.s; exp_ahead where the model does not fit)
 1:  mov rbp, [rip+ws_base]
     ret
 
@@ -1146,11 +1156,7 @@ exp_ahead:
     imul rdi, r12
     add rdi, [rbx+T_DATA]
     lea rsi, [rdi+rax]
-    and rdi, -4096
-    sub rsi, rdi
-    mov edx, 3                      # MADV_WILLNEED
-    mov eax, SYS_madvise            # a refusal changes nothing
-    syscall
+    call wk_ask
     inc r13d
     cmp r13d, offset X_FDE
     jbe 2b
@@ -1165,4 +1171,4 @@ exp_ahead:
 
 # What AVX-512 added above fills a page, so that the kernels behind this file keep their
 # places within a page (T-PLACE).
-    .skip 4096-768
+    .skip 4096-776

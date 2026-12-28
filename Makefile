@@ -301,6 +301,11 @@ check-isa-file: $(Q)
 .PHONY: check-hc
 check-hc: $(Q)
 	python3 tests/hc_check.py build $(Q)
+# T-WAKE: what src/zzwake.s asks for when the experts or the private copy have left the memory,
+# in a program of its own on a file of 120 MB it writes; no model needed.
+.PHONY: check-wake
+check-wake: inferasm
+	python3 tests/wake_check.py build
 # T-QSA: the block-sparse selection of the full-attention blocks and the angles of the
 # positions, up to the last position of the context, against NumPy, in a program of its own
 # that calls the engine's full_attn on one written block; about ten seconds, below 1 GB; no
@@ -401,7 +406,7 @@ check-macho: inferasm-macos
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
 # T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
-# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-QSA, T-KEEP and T-STUB link
+# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-WAKE, T-QSA, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
 # inferasm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
@@ -433,7 +438,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

@@ -1,7 +1,7 @@
 # The Ryzen 9 7950X
 
 The record of the machine the AVX-512 kernels were written and measured on (2026-12-26,
-[D101](../decisions.md#d101), [D102](../decisions.md#d102)). It owns the numbers it quotes.
+[D101](../decisions.md#d101), [D102](../decisions.md#d102); 2026-12-28, [D111](../decisions.md#d111)). It owns the numbers it quotes.
 
 Until [D107](../decisions.md#d107) (2026-12-28) the program was named q4asm. What was found, measured
 or verified before that day stands on this page under that name, as it was written: `q4asm`,
@@ -54,6 +54,47 @@ The memory gives 69 to 71 GB/s to 8, 12 or 16 threads (`tools/membw.c`), with an
 2 MB pages. A prompt of 512 tokens with `-b 128`: 16,296 with 8 threads, 11,691 with 12,
 9,577 with 16.
 
+## The second time, 2026-12-28 (D111)
+
+The build before is that of [D109](../decisions.md#d109), the build after that of
+[D111](../decisions.md#d111). Other programs used 10 to 25 of the 32 hardware threads all the
+time, so the builds ran in turn, and the best run is given beside the middle one. Millions of
+time-stamp cycles:
+
+| | Before | After | |
+|---|---|---|---|
+| A prompt of 489 tokens of Turkish text, `-b 128 fwd`, 16 threads, without the output layer; 8 runs each | 8,313 (8,959) | 6,824 (7,374) | -17.9% (-17.7%) |
+| The same, 12 threads, more load on the machine; 3 runs each | 15,176 (15,885) | 11,873 (12,062) | -21.8% (-24.1%) |
+| `-s gain gen 40`, 16 threads; 7 runs each | 8,315 (9,505) | 8,196 (9,248) | the same within the spread |
+
+A request of the shape the server gets here (invented texts: 388 tokens, 128 of them new, 9 tokens of
+answer, temperature 0), with the build before, by the number of threads, in the middle of 16 requests, the better of two
+rounds:
+
+| `-t` | 8 | 12 | 16 | 24 | 32 |
+|---|---|---|---|---|---|
+| ms | 818 | 626 | 541 | 768 | 1,238 |
+
+16 threads, one a core, are the best; the second hardware threads make it slower. The answers are the same in all runs.
+
+**A model that has left the memory.** The disk of the model file (Kingston KC3000) gives 7.4 GB/s from
+four reads at a time on; one `madvise` reads 128 KiB. The page cache of the server's own scope was
+taken back with `memory.reclaim`, and the requests above asked, the first three in seconds:
+
+| | First | Second | Third |
+|---|---|---|---|
+| Before; 7 runs | 3.2 to 5.4 | 1.7 to 3.6 | 0.6 to 1.7 |
+| After, the experts of the pass asked for and no helper; 2 runs | 2.8, 3.4 | 1.8, 2.2 | 0.6, 0.8 |
+| After, with the helper; 1 run | 3.1 | 0.9 | 0.5 |
+
+The helpers start at most once a minute, and the server had started them while it loaded: for the last
+row that limit was 1 s. So the gain is in the requests behind the first more than in the first, and the runs are
+few. They are of the build before the review; the form that went into `main` was not timed with the model, since
+the live server had the same file in use by then. With 4 GB of private
+memory in the swap the first request took 9.7 and 10.8 s before; after was not measured in that state, since
+pushing the memory out takes a minute and slows the other programs. A program of its own that brought 1 GiB back from
+the swap with 16 threads took 2.3 s by page faults and 1.8 to 1.9 s when all was asked for first.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
@@ -64,3 +105,6 @@ one at a time here. With two to four engines at once the memory did not suffice 
 swap): `/health` took 8 to 20 s where T-SRV allows 5, and the idle server was still waiting for its
 own pages when the file of kept conversations should have been there. Not run: the checks against llama.cpp
 (T-TOK, T-FWD), which is not installed here, and T-MACHO (`llvm-objdump` is missing).
+
+On 2026-12-28 the build of [D111](../decisions.md#d111): what ran, what failed as it did before, and what did
+not run stands there.

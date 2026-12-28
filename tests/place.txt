@@ -36,19 +36,19 @@
 0000000000401a19 T rb_cstr chat.s
 0000000000401a38 T rb_mem chat.s
 0000000000401a4c T rb_u64 chat.s
-0000000000401a60 t rb_esc chat.s
+0000000000401a60 T rb_esc chat.s
 0000000000401a74 t rb_send chat.s
 0000000000401a8f T chat_init chat.s
 0000000000401c2f T cstr_len chat.s
-0000000000401c3d t pb_guard chat.s
-0000000000401c63 t pb_cstr chat.s
-0000000000401c7a t pb_special chat.s
-0000000000401c8c t pb_str chat.s
-0000000000401c9d t pb_json chat.s
+0000000000401c3d T pb_guard chat.s
+0000000000401c63 T pb_cstr chat.s
+0000000000401c7a T pb_special chat.s
+0000000000401c8c T pb_str chat.s
+0000000000401c9d T pb_json chat.s
 0000000000401cae t pb_content chat.s
 0000000000401d2b t pb_argval chat.s
 0000000000401d3f t pb_trim chat.s
-0000000000401d88 t render_prompt chat.s
+0000000000401d88 T render_prompt chat.s
 00000000004021b5 t tool_msg chat.s
 000000000040220c t tool_run chat.s
 000000000040230a t tool_place chat.s
@@ -206,17 +206,17 @@
 0000000000408ae5 T sock_send http.s
 0000000000408b28 T client_check http.s
 0000000000408bc6 T http_reply http.s
-0000000000408c4e t route_is http.s
+0000000000408c4e T route_is http.s
 0000000000408c6b T serve http.s
 000000000040918a t conn_waits http.s
 00000000004091b6 T f1_main http.s
 00000000004092f4 t on_term http.s
 000000000040933c t sig_return http.s
 0000000000409343 t handle http.s
-00000000004095cf t sock_timeouts http.s
+00000000004095cf T sock_timeouts http.s
 0000000000409619 T side_door http.s
 00000000004097b1 T feed_check http.s
-00000000004098c4 t find_nocase http.s
+00000000004098c4 T find_nocase http.s
 0000000000409900 code 263 io.s
 0000000000409900 T out_flush io.s
 0000000000409931 T out_bytes io.s
@@ -417,7 +417,7 @@
 0000000000423c7c t mrg_rank tok.s
 0000000000423d10 T tok_find tok.s
 0000000000423d89 T tok_piece tok.s
-0000000000423d9c t cls_at tok.s
+0000000000423d9c T cls_at tok.s
 0000000000423e7f t pretok_len tok.s
 0000000000423fd6 t bpe_piece tok.s
 00000000004242aa T tok_encode tok.s
@@ -492,7 +492,7 @@
 000000000042c750 t kf_q5k_m zk_vnni.s 291:3317b10ba1df
 000000000042ce14 t kf_q6k_m zk_vnni.s 259:b0a5dbbda4cc
 000000000042d478 T kf_tab_vnni zk_vnni.s 32:11abe643f514
-000000000042d4c0 code 5120 zk_zen4.s
+000000000042d4c0 code 8752 zk_zen4.s
 000000000042d4c0 t q_ones32 zk_zen4.s 16:e1af94871e79
 000000000042d4e0 t q_ones zk_zen4.s 8:6436bb6243a8
 000000000042d4f0 t k_0f zk_zen4.s bytes:16:f23138325689
@@ -506,19 +506,24 @@
 000000000042d700 t z_bit zk_zen4.s 135:c1e730091603
 000000000042d800 t z_s32 zk_zen4.s 117:5c29c0fe6ea1
 000000000042d900 t z_s16 zk_zen4.s 117:0ae455c0f364
-000000000042da00 t z_0f zk_zen4.s bytes:4:ba458c12003d
-000000000042da04 t z_10 zk_zen4.s 2:a7841ea775e1
-000000000042da08 t z_30 zk_zen4.s 2:a7841ea775e1
-000000000042da0c t kf_q4k zk_zen4.s 3:ca8a91542e6a
-000000000042da18 t kf_q5k zk_zen4.s 3:ca8a91542e6a
-000000000042da27 t kf_q6k zk_zen4.s 3:ca8a91542e6a
-000000000042da36 t kf_q4k_m zk_zen4.s 140:72558186e5b7
-000000000042dd29 t kf_q5k_m zk_zen4.s 150:27573f0260bd
-000000000042e070 t kf_q6k_m zk_zen4.s 116:a415a211e6ee
-000000000042e326 T zk_tr8 zk_zen4.s 28:b25f4d27f2d9
-000000000042e3d9 t kf_q8r zk_zen4.s 3:ca8a91542e6a
-000000000042e3e5 t kf_q8r_m zk_zen4.s 217:89327491da22
-000000000042e880 T kf_tab_avx512 zk_zen4.s 32:11abe643f514
+000000000042da00 t z_lane zk_zen4.s 32:11abe643f514
+000000000042da40 t z_min zk_zen4.s 29:d5c9ec7a3f50
+000000000042da80 t z_0f zk_zen4.s bytes:4:ba458c12003d
+000000000042da84 t z_10 zk_zen4.s 2:a7841ea775e1
+000000000042da88 t z_30 zk_zen4.s 2:a7841ea775e1
+000000000042da8c t kf_q4k zk_zen4.s 3:ca8a91542e6a
+000000000042da98 t kf_q5k zk_zen4.s 3:ca8a91542e6a
+000000000042daa4 t kf_q6k zk_zen4.s 3:ca8a91542e6a
+000000000042dab3 t kf_q4k_m zk_zen4.s 20:8afe9a26823d
+000000000042daff t kf_q5k_m zk_zen4.s 20:8afe9a26823d
+000000000042db4b t kf_q6k_m zk_zen4.s 20:8afe9a26823d
+000000000042db97 t kf_q4k_n zk_zen4.s 264:99270a8ab716
+000000000042e15b t kf_q5k_n zk_zen4.s 274:1a621bc18966
+000000000042e773 t kf_q6k_n zk_zen4.s 232:c81eb2586a7b
+000000000042ecc9 T zk_tr8 zk_zen4.s 28:b25f4d27f2d9
+000000000042ed7c t kf_q8r zk_zen4.s 3:ca8a91542e6a
+000000000042ed88 t kf_q8r_m zk_zen4.s 413:6d28146bb4dc
+000000000042f6b0 T kf_tab_avx512 zk_zen4.s 32:11abe643f514
 size .bss 707984 32 blas.s
 size .bss 352 64 fiber.s
 size .bss 4448 64 gen.s
@@ -528,7 +533,7 @@ size .bss 65544 8 io.s
 size .bss 3363128 8 lora.s
 size .bss 656 8 main.s
 size .bss 304456 64 model.s
-size .bss 11264080 64 qdot.s
+size .bss 11268176 64 qdot.s
 size .bss 8064 128 thread.s
 size .bss 589873 64 tok.s
 size .data 32 8 blas.s
