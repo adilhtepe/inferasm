@@ -28,6 +28,10 @@ time again, and a model that has left the memory is asked for as a whole; number
 [machines/ryzen7950x.md](machines/ryzen7950x.md). The live service runs that build since the same day, with `-t 16` and
 no swap for its container. Open there: the first request after a pause with the final build, with the model; and
 the float kernel, the vector functions and the quantizing of activations, still AVX, a tenth of a prompt.
+Since [D112](decisions.md#d112) (2026-12-28) a short answer the server gave before is the drafts of one round:
+requests like those of the service there, with answers of 8 tokens, at 86 tokens a second where they were at 48. The
+request had been 100 tokens a second: the memory of that machine gives 24 passes a second, and a round of 16
+positions that are all right 98, so that is not reached for new text. The live service does not run this build yet.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
@@ -55,6 +59,7 @@ the list under [Open](#open).
 | copy drafts, on text that repeats its context ([D17](decisions.md#d17)), K-quant kernels for several activations ([D18](decisions.md#d18)) | 40 on a file written again; 22-26 on new text |
 | per-token work of a batch on the worker threads ([D19](decisions.md#d19)) | 44.7 on a file written again; prompts 65 |
 | copy drafts from earlier answers of the server ([D32](decisions.md#d32)) | 38 on a task done before in another conversation, 56 on a request asked again |
+| a short answer the server gave before as the drafts of one round ([D112](decisions.md#d112)) | on the Ryzen 9 7950X: answers of 8 tokens at 86 where they were at 48, one that is guessed right in 84 ms |
 | prompt batches of 64, the mixer's norms ([D38](decisions.md#d38)) | prompts 77 (980 tokens); generation 31.2 on new code |
 | Qwen's updated draft block from a file of its own, `-M` ([D39](decisions.md#d39)) | generation 31.9 on new code, 25.4 on Turkish, 56.7 on the rewrite (2026-12-09; 31.4, 25.2 and 56.5 with the old block in the same runs) |
 | the draft head as a matrix of its own, half on each socket ([D40](decisions.md#d40)) | generation 32.6 on new code, 26.0 on Turkish, the rewrite unchanged (2026-12-10; 31.7 and 25.5 before, in the same runs) |

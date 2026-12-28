@@ -52,6 +52,7 @@ LEFT_OUT = {
 NOT_MACEMU = {
     "check-hc": "links the objects of the Linux build with a driver of its own",
     "check-keep": "links the objects of the Linux build with a driver of its own",
+    "check-whole": "links an object of the Linux build with a driver of its own",
     "check-qsa": "links the objects of the Linux build with a driver of its own",
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts inferasm-macemu itself, beside the Linux build",

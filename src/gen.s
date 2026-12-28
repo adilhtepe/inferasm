@@ -190,6 +190,7 @@ pending_pair: .space 4
 .globl gen_reset, gen_feed, sample, gen_init, ck_take, ck_pin, ck_end, gen_rewind, gen_begin, gen_next, park_switch
 .globl keep_write, keep_read, gen_init2, gen_park
 .globl ng_tab                       # zzhook.s
+.globl pend_x, corp_add             # zzwhole.s
 .globl park_load, park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
 .globl pk_ctx, ck_pos, ck_age, ck_mem, N_CK, PARK_MIN     # zserve.s
 
@@ -1388,7 +1389,8 @@ cp_fill:
 
 # Start of a generation: nothing sampled ahead.  With -s auto the running acceptance
 # starts again, so that a request does not inherit the profile of the one before; with
-# -s gain no copy is counted on from the request before (the doubt gn_d stays).
+# -s gain no copy is counted on from the request before (the doubt gn_d stays).  The answer
+# the fiber wrote before is kept, if it was short (am_begin, zzwhole.s).
 # Opt-in only. Other sampling modes keep the original gain thresholds.
 .pushsection .bss
 .globl gn_code
@@ -1426,7 +1428,8 @@ gen_begin:
     mov qword ptr [rip+gn_at], -1
     mov qword ptr [rip+gn_run], 0
 1:  mov qword ptr [rip+cp_src], -1
-    mov qword ptr [rip+pend_x], -1
+    call am_begin                   # mov qword ptr [rip+pend_x], -1; and the answer before is kept (zzwhole.s)
+    .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
     mov qword ptr [rip+oq_n], 0
     mov qword ptr [rip+oq_i], 0
     ret
@@ -1470,7 +1473,9 @@ gn_find:
 # 504 and 501, and gn_find, called at 50, when it has the copy's own place, drop their
 # return address and go on at the .Lgn_ labels below; gn_cpr and gn_80 return.
 # Expected tokens: when the caller has put tokens it expects into ext_ids and the token is
-# the first of them, the others (up to 15) are the drafts of the round.
+# the first of them, the others (up to 15) are the drafts of the round.  When it has not,
+# a short answer the server gave before that begins like this one comes the same way
+# (am_look, zzwhole.s).
 # Copy drafts: when the last four tokens occurred before in the sequence (or, if not there,
 # in the corpus of what was generated before) and the MTP
 # block's draft is the token that followed them there, the sp_copy (4) tokens that
@@ -1517,7 +1522,8 @@ gen_next:
     mov qword ptr [rip+cp_round], 0
     mov qword ptr [rip+ext_round], 0
     call ng_sync
-    mov rcx, [rip+ext_n]            # the caller expects certain tokens and the token is the
+    call am_look                    # mov rcx, [rip+ext_n]; or a kept answer that begins like this one (zzwhole.s)
+    .byte 0x66, 0x90                # the caller expects certain tokens and the token is the
     mov qword ptr [rip+ext_n], 0    # first of them: the others are the drafts
     cmp rcx, 2
     jb 22f
@@ -1602,7 +1608,7 @@ gen_next:
     lea rsi, [rip+seq]
     lea rsi, [rsi+rcx*4-4]
     mov ecx, 1
-    call corp_add
+    call am_add                     # corp_add, and the answer is noted (zzwhole.s)
     cmp dword ptr [rip+sp_mode], 0
     je 31f
     mov rax, [rip+seq_n]            # the draft head follows the answer too
@@ -1794,7 +1800,7 @@ gen_next:
     vmovss [rip+sp_ema], xmm0
 82: mov rsi, rbp                    # what is committed goes to the corpus
     lea rcx, [r13+1]
-    call corp_add
+    call am_add                     # corp_add, and the answer is noted (zzwhole.s)
     lea rdi, [r13+1]
     call fwd_commit
     lea rdi, [r13+1]

@@ -319,6 +319,11 @@ check-qsa: inferasm
 .PHONY: check-keep
 check-keep: inferasm
 	python3 tests/keep_check.py build
+# T-WHOLE: the kept short answers (src/zzwhole.s): which answer is offered as the drafts of
+# a round, in a program of its own against the rules written again in Python; no model needed.
+.PHONY: check-whole
+check-whole: inferasm
+	python3 tests/whole_check.py build
 # T-LORA: synthetic GGUF adapter checked against NumPy.
 .PHONY: check-lora
 check-lora: $(Q)
@@ -438,7 +443,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

@@ -19,7 +19,7 @@
 # points to what the driver (sy_complete) knows of it: chat_complete does not use rbp,
 # and each fiber has its own.
 #
-# Linked last of all, in the section zcode, behind the code of every other file
+# Linked behind the code of every other file but zzwhole.s, in the section zcode
 # (docs/agent-engineering.md, Code placement): nothing moves.  http.s, zserve.s, chat.s
 # and main.s reach it through instructions that replace instructions of the same length.
 .include "defs.inc"

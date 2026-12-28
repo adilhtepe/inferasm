@@ -100,6 +100,57 @@ The service of this machine runs the build of D111 (`1e249455a650e6ff`) since 20
 of 169 to 179 tokens took 0.77 to 0.85 s each: 0.59 to 0.65 s for the prompt, 0.17 to 0.19 s for 8 tokens. The same
 requests were not timed on the build before.
 
+## The third time, 2026-12-28 (D112)
+
+The request was generation at 100 tokens a second. What the machine gives, on the build of
+[D111](../decisions.md#d111), with other programs on 10 to 30 of the 32 hardware threads (the load average
+was 10 to 33):
+
+| | |
+|---|---|
+| The memory, 8 threads that only read (`tools/membw.c`) | 70.8 GB/s |
+| Plain decoding, `-t 16 -s 0 gen 120`: 137 passes | 232.7 million cycles a pass: 19.3 passes a second; 2.97 GB a pass, 57.5 GB/s |
+| With drafts, `-s gain -F data/draft-ids.txt gen`, 200 tokens (the time of 240 less that of 40) | Turkish prose 33.7 tokens a second, a Python module 51.6 |
+| Two sequences in one pass, `-s 0 gen2`, 200 tokens each | 23.4 tokens a second for both together |
+
+A pass with more positions, `-t 16 -b N fwd` over 256 tokens of English text, the engine's total in millions
+of cycles (the output layer is computed for the last position of a batch):
+
+| Positions a pass | 4 | 8 | 16 | 32 | 64 |
+|---|---|---|---|---|---|
+| All 256 tokens | 28,467 | 17,343 | 11,709 | 8,241 | 6,540 |
+| A pass, ms | 99 | 120 | 163 | 229 | 363 |
+| Positions a second | 40 | 66 | 98 | 140 | 176 |
+
+So 24 passes a second is the bound for one token a pass, and a token with 15 drafts that are all right
+would give 98 tokens a second: one answer of new text at 100 is not within the memory of this machine.
+Many answers at a time would be (32 positions a pass, 140 a second), but the engine computes two requests at
+a time and the service here has had none at the same time (`passes for two requests: 0` in its log).
+
+**The short answers of the service** ([D112](../decisions.md#d112)). Its log (the numbers only): 173 requests,
+132 with an answer of 8 or 9 tokens, 114 of them 9 tokens, in 179 ms in the middle; of 63 prompts that
+followed one of the same length, 61 got an answer of the same length. A server of its own beside the live
+one, `-t 16 -s gain -F data/draft-ids.txt`, 16 made-up messages in the request of the service's bridge
+(`{"karar": "evet"}` or `{"karar": "hayır"}`, 8 tokens), the server's own figures, the build of D111 and
+that of D112 in turn, the answers the same in every run:
+
+| The order of the requests | Build of D111 | This build | Answers in one round |
+|---|---|---|---|
+| As in the log of the service: one answer four times in five, every request twice; 64 answers, three times in turn | 48.1 to 48.2 | 86.2 to 86.5 | 57 of 64 each time (the build of D111: 4 of 64, counted in the first of the three) |
+| Every request twice, the two answers in turn; 64 answers | 35.3 | 83.0 | 60 of 64 |
+| The two answers in turn; 32 answers | 35.2 | 63.4 | 29 of 32 |
+| Drawn at random; 64 answers | 35.7 | 50.7 | 37 of 64 |
+
+Tokens a second, all tokens of the answers over the time the server gives for them. During the last three
+rows other programs took more of the machine (a prompt took 810 ms in the middle where it took 577), in the
+second row only while the build of D111 ran: the count of the answers in one round does not depend on that,
+the times do.
+
+A whole answer in one round takes 83 to 97 ms, 84 in the middle (95 tokens a second), where two or three
+rounds took 169 to 171 in the middle; an answer that was guessed wrong takes 147 to 150 ms. The time of the
+prompt is as it was (575 to 581 ms in the middle with both builds), and 64 requests take 25.5 to 25.6 s at
+the client where they took 30.2 to 30.3. The live service runs the build of D111 still.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
@@ -113,3 +164,10 @@ own pages when the file of kept conversations should have been there. Not run: t
 
 On 2026-12-28 the build of [D111](../decisions.md#d111): what ran, what failed as it did before, and what did
 not run stands there.
+
+The same day the build of [D112](../decisions.md#d112) (`9280815a9cbc5fbc`), one check at a time: T-AGAIN with
+`MTP` and without, T-TWO, T-DECIDE, T-ISA; T-SPEC and T-BATCH on the same program with another identity;
+T-SRV but for the two checks of the idle server, as before; `make -k check-nomodel` but for T-MACHO and
+T-STUB. T-STUB counts the chunks a waiting stream gets in 1.5 s and found 8 where 7 are allowed: in six
+runs in turn three times with this build and five times with the sources of before it. Not run: T-TOK,
+T-FWD, T-CHAT (no jinja2 for the Python of the checks), T-CTX.

@@ -383,6 +383,16 @@ In the order they were made, each kept only after the same checks passed:
     nine tokens at a time; `-s gain` has higher first thresholds and a longer list. About 2 to 3% on code
     and 1% on Turkish, by the best round of each prompt on a disturbed night; not yet
     repeated on a quiet machine.
+52. **A short answer in one pass** ([D112](decisions.md#d112)). A server that decides writes
+    the same few answers of eight or nine tokens again and again, and each took two or three
+    passes: a copy needs four generated tokens to find its place, and every pass reads the
+    2.3 GB all its positions share. The answers of up to 16 tokens are now kept whole, and
+    one that begins like the answer being written is the drafts of the round. Measured on
+    the Ryzen 9 7950X only ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-third-time-2026-12-28-d112)):
+    an answer given again takes 84 ms where it took 170, and requests like those of the
+    service there are answered at 86 tokens a second where they were at 48 (57 of 64
+    answers in one round). Where the order of the answers says nothing, 51 against 36.
+    Text of other kinds was not timed again. The text is the same, token for token.
 
 ## What did not help
 

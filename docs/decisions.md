@@ -4657,3 +4657,110 @@ kept the experts waiting for a minute; the private copy was asked for without a 
 memory nodes the helpers would have brought pages to the wrong one; a helper could share the cpu of
 a pool thread; and T-KFILE did not try the new Q8_0 way. All corrected, the first with a case in T-WAKE. The
 corrections were read by no one else.
+
+<a id="d112"></a>**D112 - A short answer in one pass (2026-12-28, on request: 100 tokens a second on the Ryzen 9 7950X).**
+The request was a number: generation at 100 tokens a second on that server, with whatever is special about
+it. What was measured first, on the build of [D111](#d111), with other programs on 10 to 30 of its 32 hardware
+threads ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-third-time-2026-12-28-d112)):
+
+- The memory gives 70.8 GB/s, a pass reads 2.97 GB: 24 passes a second is the bound, the engine makes 19.3
+  (57.5 GB/s, 81%).
+- With drafts (`-s gain -F`), 200 tokens: Turkish prose 33.7 tokens a second, code 51.6.
+- A pass with more positions, by `fwd -b` over 256 tokens: 8 positions in 120 ms, 16 in 163 ms. So a round
+  of a token and 15 drafts that are all right gives 98 tokens a second, one of 8 gives 66. No draft source
+  is right that often on new text. 100 tokens a second for one answer of new text is not within this
+  machine's memory, with the weights as they are; and the service there has never had two requests at a time.
+
+So the question was put to the user what to do, with these numbers, and the answer was: the short answers of
+the live service. Its log (the numbers only) has 173 requests, 132 of them with an answer of 8 or 9 tokens,
+114 of those the same length, in 179 ms in the middle: 50 tokens a second. They are JSON objects of a decision,
+the same few again and again.
+
+*Why they took two or three passes.* A copy draft needs four tokens to find a place, and the corpus it searches
+holds generated tokens only ([D32](#d32)): the first three tokens of an answer are never part of a copy. The
+draft head covers them one or two a round. Every pass reads the 2.3 GB that all its positions share once more.
+
+*What was built* (`src/zzwhole.s`). The answers of 2 to 16 tokens are kept whole, at most 32 of them, each
+with a count. At the start of a round, when the answer so far and the round's token begin a kept answer that
+goes on, the token and what follows it there are handed to `gen_next` as the tokens the caller expects
+(`ext_ids`, the way the frame of a tool call comes): they are the drafts of the round, no draft step is
+computed, and the model verifies every one. Of several kept answers that fit, the one that followed the two
+answers before most often is taken, then the one that followed the answer before, then the one given most
+often, then the last: a server that asks everything twice, or about things that alternate, or mostly gets one
+answer, is guessed right. A wrong guess ends the round at the token that differs, and the next round finds the
+answer with that token: one short pass more. The text is the same, token for token, as with every draft.
+What the caller expects itself (a tool call) goes first.
+
+`gen.s` reaches the file through three instructions that replace instructions of the same length: in
+`gen_begin` (the answer before is kept), in `gen_next` where it loads `ext_n`, and where it called `corp_add`
+(the tokens of the answer are noted). No code symbol moved; the variables are ten pages of `zvars`.
+
+**Measured** on the Ryzen, a server of its own beside the live one, `-t 16 -s gain -F data/draft-ids.txt`,
+requests of the shape the bridge of that service sends (a question, a text, `{"karar": "..."}` as the answer,
+8 tokens), the server's own figure, the build of [D111](#d111) and this one in turn:
+
+| The order of the requests | Build of D111 | This build | Answers in one round |
+|---|---|---|---|
+| As in the log of the service: one answer four times in five, every request twice; 64 answers, three times in turn | 48.1 to 48.2 | 86.2 to 86.5 | 57 of 64 each time (the build of D111: 4 of 64, counted in the first of the three) |
+| Every request twice, the two answers in turn; 64 answers | 35.3 | 83.0 | 60 of 64 |
+| The two answers in turn; 32 answers | 35.2 | 63.4 | 29 of 32 |
+| Drawn at random; 64 answers | 35.7 | 50.7 | 37 of 64 |
+
+Tokens a second, all tokens of the answers over the time the server gives for them. During the last three
+rows other programs took more of the machine (a prompt took 810 ms in the middle where it took 577), in the
+second row only while the build of D111 ran: the count of the answers in one round does not depend on that,
+the times do.
+
+An answer in one round takes 83 to 97 ms, 84 in the middle: 8 tokens at 95 a second. The build of D111
+took 169 to 171 ms in the middle. An answer that was guessed wrong takes 147 to 150 ms in the middle. The
+answers are the same in every run. A request as a whole (the client's time) is 15 to 16% shorter in the
+first row: 64 requests in 25.5 to 25.6 s where they took 30.2 to 30.3. Where the order of the answers says
+nothing (the last row), 37 of 64 are still one round: the two answers are about as frequent.
+
+**Not reached: 100.** A round of 8 positions is 84 ms on this machine, and it is memory: the weights all
+positions share and the experts of each. Two ways past it were looked at and not built. The drafts of an answer
+could ride in the last batch of its prompt, where the shared weights are read anyway (9 positions more for
+about 50 ms): but a batch of more than 16 tokens can only be committed whole (`fwd_commit`), so a guess that
+is wrong there would cost the batch again. And weights with fewer bits or fewer experts a token change the
+text ([D14](#d14)). The application could also ask for a decision without any generated token
+(`POST /v1/systemone`, [D108](#d108)); that is for the owner of the service.
+
+**Not tried:** 2 MB pages for the private copy on this machine with its one memory node (the reason they
+failed on the first server, [D36](#d36), does not hold here). The machine had 0.8 GB free and no free block
+of 2 MB at the time; making them would have taken the page cache of the other services.
+
+**Verified.** T-WHOLE (new, without the model): the three calls in a program of their own against the rules
+written again in Python, about 80,000 calls in four scripts, the registers each call has to keep; eleven models
+with one rule changed each are all told apart. T-AGAIN has a part with short answers: seven requests for a
+decision with each of `-s 0`, `-s 3`, `-s auto` and `-s gain`, the answers of `-s 0`, and an answer given
+again in one round.
+
+On the Ryzen, one at a time, beside other programs, the build `9280815a9cbc5fbc`: T-AGAIN with a draft block of
+its own (`MTP`) and without, T-TWO, T-DECIDE and T-ISA pass; T-SRV passes but for the two checks that fail there
+since before ([D111](#d111): an idle server that writes its conversations, and what follows from it).
+`make -k check-nomodel` passes but for T-MACHO (no `llvm-objdump` there) and T-STUB. T-STUB fails there in
+one check that counts the chunks of a waiting stream in 1.5 s (5 to 7 are allowed, 8 came): run six times in
+turn with the sources of before the change, it failed three times with the change and five times without,
+and it fails on the laptop in the same way with both. Once in nine runs, with a load of 20 on the machine,
+another of its checks read the log before the line of a decision was written. T-SPEC and T-BATCH pass on the
+build `c64745c9f725a548`, which is the same program but for the 16 bytes of its identity: only comments changed
+after it. No symbol of another file moved (`nm` of the builds before and after: the end of the data alone, by
+the pages of `zvars`), and T-PLACE passes with the list as it was.
+
+**Not verified.** T-TOK and T-FWD (no llama.cpp on the Ryzen), T-CHAT (no jinja2 there), T-CTX and
+`make check-a64`. Nothing ran on the development server, so `make check` as a whole has not passed on this
+form. The requests of the measurement are made up after the bridge of the service, with answers of 8 tokens;
+its own requests (mostly 9) were not sent, and the live service still runs the build of D111. Sampling at a
+temperature above 0, requests with tools and two requests at a time with kept answers: only what T-SRV and
+T-STUB happen to run of them. Text of other kinds was not timed again; a request whose first token begins a
+kept answer and then goes on differently has one round of up to 15 drafts that are not all right.
+
+*Reviewed the same day* by an agent that had not written it, by reading. It found no fault in the engine's
+code: nothing that changes the text, no register the three places in `gen.s` need, no access outside the
+tables. It found that T-STUB did not link the new object, that three comments and the workflow guide still
+said which file is linked last, that documents were missing, and that T-WHOLE showed its sensitivity for six
+rules only; all corrected, the last with five more models (the two fibers, the caller's tokens, a place that
+is taken again, an answer that is not kept, a count at 255). The corrections were read by no one else. What it
+raised and what stays as it is: the order of the answers is the server's, not a fiber's; an answer is kept
+only when its fiber begins the next one; and how long a short answer takes can tell a client that the
+server gave it before, to anyone, as with the corpus of [D32](#d32).

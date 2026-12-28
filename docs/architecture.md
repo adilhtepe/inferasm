@@ -494,6 +494,17 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   mostly accepted whole lately (`gn_d`, kept for each of the two requests a server can
   work on): one that ends inside a round of 15 costs about three times what a whole one
   saves ([D84](decisions.md#d84)).
+- **Kept short answers.** A copy needs four tokens to find its place and the list holds
+  generated tokens only, so the first three tokens of an answer are never copied: an answer
+  of eight tokens, such as the JSON object of a decision, took two or three passes however
+  often the server had given it. So the answers of 2 to 16 tokens are kept whole, 32 of
+  them (`src/zzwhole.s`, [D112](decisions.md#d112)). At the start of a round, when the
+  answer so far and the round's token begin a kept answer, the rest of that answer is the
+  round's drafts, through the same door as the frame of a tool call (`ext_ids`), without a
+  draft step: an answer given again is one pass. Of several that fit, the one that followed
+  the two answers before most often is taken, then the one that followed the answer before,
+  then the one given most often, then the last. A wrong guess ends the round at the token
+  that differs, and the next round finds the answer that has that token.
 
 The verifying pass computes every position with the same arithmetic, in the same order, as
 a pass for a single token would. The token the sampler picks at a position is the token

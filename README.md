@@ -235,7 +235,9 @@ more tokens per second is more tokens per pass. After every pass the draft head 
 next tokens, up to three, or up to eight with `-s auto` while its drafts are mostly right. The
 following pass verifies them together with the real token, and every correct draft is a token
 that cost no read of its own. When the model repeats text that is already in its context, up
-to 15 drafts are verified in one pass. The model's own choice decides at every position.
+to 15 drafts are verified in one pass. A short answer the server has given before, such as
+the JSON object of a decision, is offered whole and takes one pass
+([D112](docs/decisions.md#d112)). The model's own choice decides at every position.
 
 ![Speculative decoding](docs/img/speculative.svg)
 
@@ -272,7 +274,7 @@ the exceptions, which it does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was written, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2 |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short answers of its service come in one pass ([D112](docs/decisions.md#d112)) |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
@@ -371,7 +373,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D111) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D112) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |
