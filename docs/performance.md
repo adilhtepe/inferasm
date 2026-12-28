@@ -406,7 +406,9 @@ In the order they were made, each kept only after the same checks passed:
     34 ms by the server's line and 24 to 27 ms of the request where its round took 90,
     and a request asked again is answered without a pass. Installed in the service the same
     day: of twelve made-up requests through its bridge with one answer, the last five came
-    with their prompt, 8 tokens in 32 to 34 ms; its own requests are not read yet.
+    with their prompt, 8 tokens in 32 to 34 ms; its own requests, 199 answers of 8 and 9
+    tokens at 22:35, came at 82 tokens a second, the last 60 at 133 (the guess right for
+    seven in ten; the record of the machine).
     Text of other kinds was not timed again. The text is the same, token for token.
 
 ## What did not help

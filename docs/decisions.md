@@ -4983,5 +4983,7 @@ a minute without the service; the binary that was checked, byte for byte). The s
 own in the minutes after. Of twelve made-up requests through its bridge with one answer of 8 tokens, sent while
 no other engine ran, the first took 148 ms, six were one round of 85 to 87 ms, and the last five came
 with their prompt in 32 to 34 ms by the server's line
-([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)). What its own requests
-give is not read yet.
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)). Its own requests came
+at 22:35: 199 answers of 8 and 9 tokens at 82.2 tokens a second by the server's lines, the last 60 at 132.7. The
+guess was right for seven in ten, the guard let 62 of the 199 through, and a wrong guess with the prompt cost
+170 to 450 ms, more with more tokens of the prompt in the batch (the same record).

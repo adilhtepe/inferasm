@@ -254,8 +254,29 @@ tokens), not its traffic:
 Three requests were sent before those. The first answer took 136 ms; while the other two ran, an engine
 used some 15 of the processors (T-SPEC of this step on the second build, from 20:34 to 20:46, at the lowest
 priority, which does not keep it off the memory): their prompts took 13 and 14 s, their 8 tokens 3.3
-and 4.4 s, and two health requests of the bridge passed their limit of 5 s. What the service's own requests
-give with this build is not read yet.
+and 4.4 s, and two health requests of the bridge passed their limit of 5 s.
+
+**The service's own requests with this build**, read from its log (numbers only), no other engine on the
+machine: between 22:35:18 and 22:38:02 it answered 199 requests with 8 or 9 tokens, one after the other, of
+the shape of the days before (267 tokens cached of 281 shared, every length of prompt twice in a row).
+
+| 199 answers of 8 and 9 tokens | Answers | By the server's line, median (lowest to highest) |
+|---|---|---|
+| With the prompt, the guess right | 51 | 33 ms (31 to 57) |
+| With the prompt, the guess wrong: the last batch of the prompt again | 11 | 236 ms (170 to 450) |
+| One round, the guess right, held back by the guard | 88 | 92 ms (87 to 95) |
+| Two rounds, the guess wrong, held back by the guard | 49 | 159 ms (155 to 544) |
+| All of them | 199 | 82.2 tokens a second (1735 tokens in 21.1 s) |
+| The last 60, of which 41 came with their prompt | 60 | 132.7 tokens a second |
+
+The guess was right for 139 of the 199 (seven in ten; for the second request of a length 78 in 100, for the first
+61), so the guard let 62 through, most of them in the two runs of 9 tokens at the end. What a wrong guess with
+the prompt costs grows with the tokens of the prompt in that batch (2 to 121 here, 56 in the middle): 170 ms
+with 9 of them, 223 to 236 with 26 to 32, 443 and 450 with 116 and 110. With the order and the guesses of these
+199 and the costs in the middle of this table, every answer with its prompt and no guard would give 93 tokens a
+second; a wrong guess that cost 130 ms whatever the batch would give 140. That is an estimate from these lines,
+not a run. The prompts of these requests took 137.5 s and their answers 21.1 s: a request is 691 ms of prompt
+and 106 ms of answer.
 
 ## Checks
 
