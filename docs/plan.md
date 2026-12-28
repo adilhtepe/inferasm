@@ -711,11 +711,6 @@ Robustness:
   not pinned; no machine of the project is one ([usage.md](usage.md#the-machine)).
 - On a processor without CPUID leaf 0xB every hardware thread counts as a core
   ([usage.md](usage.md#the-machine)).
-- The service of the development server is the unit `q4asm` of a build of before D107, in
-  `~/.local/lib/q4asm`. `deploy/install apply --restart` would move it to `inferasm.service`
-  with its options and its file of kept conversations; that stops the service for the time
-  it needs to write and read them, and is its owner's step ([D107](decisions.md#d107),
-  [usage.md](usage.md#as-a-service)).
 - The kit of the MacBook keeps the folder `~/q4asm-mac`, the command `q4mac` and its two
   launch agents under their old names: a Mac that has the kit keeps what it has, and a
   move could not be tried without the MacBook ([D107](decisions.md#d107)).

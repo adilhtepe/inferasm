@@ -1,4 +1,6 @@
-# systemd user unit for the q4asm server as it runs on the development server (copy to
+# The unit of before 2026-12-28: since that day the server runs inferasm.service, beside this
+# file, which deploy/install wrote (docs/machines/dl360p.md).  Kept as the record.
+# systemd user unit for the q4asm server as it ran on the development server (copy to
 # ~/.config/systemd/user/, then `systemctl --user daemon-reload && systemctl --user enable --now q4asm`).
 # The binary is an installed copy of a tested build, so that work in the repository does
 # not change what is served; so is the list of -F (data/draft-ids.txt).

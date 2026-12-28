@@ -340,7 +340,8 @@ same tokens (T-DECIDE). Their probabilities are not calibrated, and how good the
 measured on invented texts only. The build with embeddings ([D109](docs/decisions.md#d109)) has
 passed the same checks, with the same text and speed as before; its vectors for 25 texts are those
 of llama.cpp with the same file (a cosine of 0.9999997 at least with float weights, 0.9990 with
-Q8_0), and nothing was done yet for the speed of that pass. By design the server has one model, two
+Q8_0), and nothing was done yet for the speed of that pass. The service of the development
+server runs this build since the same day, as `inferasm.service`. By design the server has one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; a prompt of 252,147 was read on the server in 49 minutes, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built

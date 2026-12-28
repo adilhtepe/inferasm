@@ -1,0 +1,18 @@
+# Written by deploy/install of inferasm, which shows with `plan` why each option is there.
+# Change it by running the installer again; `deploy/install rollback` goes back.
+[Unit]
+Description=inferasm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:8189, OpenAI chat API)
+# A server that ends four times in ten minutes stays down (`systemctl --user reset-failed inferasm`).
+StartLimitIntervalSec=600
+StartLimitBurst=4
+
+[Service]
+ExecStart=/home/claude/.local/lib/inferasm/releases/2a0ebb9c4819ddcb/inferasm -s hermes -c 4 -k /arsiv/q4asm-state-claude/kept-mako-q6k-hcq8.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/inferasm/releases/2a0ebb9c4819ddcb/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /home/claude/.local/share/q4asm/Mako-Pro-ThinkingCap-Qwen4-35B-A3B-Unbound-BF16.i1-Q6_K-hcQ8.gguf
+UMask=0077
+TimeoutStartSec=489
+TimeoutStopSec=600
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
