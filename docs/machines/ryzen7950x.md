@@ -252,7 +252,8 @@ tokens), not its traffic:
 | The last five, with their prompt | 32 to 34 ms, 235 to 250 tokens a second |
 
 Three requests were sent before those. The first answer took 136 ms; while the other two ran, an engine
-that is not of this step used some 15 of the processors: their prompts took 13 and 14 s, their 8 tokens 3.3
+used some 15 of the processors (T-SPEC of this step on the second build, from 20:34 to 20:46, at the lowest
+priority, which does not keep it off the memory): their prompts took 13 and 14 s, their 8 tokens 3.3
 and 4.4 s, and two health requests of the bridge passed their limit of 5 s. What the service's own requests
 give with this build is not read yet.
 
