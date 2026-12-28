@@ -20,9 +20,9 @@ e_seg:      .asciz "inferasm: too many segments in one product\n"
 .globl blk_elems, blk_bytes
 # Elements and bytes of a block, by ggml type.  As in src/blas.s but for the private types
 # 15 .. 17 and 31 .. 34, which model_localize writes there and nothing writes here yet.
-blk_elems:  .long 1, 1, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 256, 256, 256, 0, 0, 0, 0, 0, 32
+blk_elems:  .long 1, 1, 0, 0, 0, 0, 32, 32, 32, 0, 0, 0, 256, 256, 256, 0, 0, 0, 0, 0, 32
             .long 0, 0, 0, 0, 0, 0, 0, 0, 0, 1
-blk_bytes:  .long 4, 2, 0, 0, 0, 0, 0, 0, 34, 0, 0, 0, 144, 176, 210, 0, 0, 0, 0, 0, 18
+blk_bytes:  .long 4, 2, 0, 0, 0, 0, 22, 24, 34, 0, 0, 0, 144, 176, 210, 0, 0, 0, 0, 0, 18
             .long 0, 0, 0, 0, 0, 0, 0, 0, 0, 2
 
 .text

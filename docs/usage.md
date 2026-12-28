@@ -736,7 +736,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `env`, `version` | the machine and the build ([The machine](#the-machine)); without options and files |
 | `tokenize <text> <files>` | token ids of a text |
 | `gen2 <n> <text A> <text B> <files>` | n greedy tokens after each of two prompts, both sequences in one pass; `gen2s` the same with a pass for each (tests) |
-| `gen <n> <text> <files>` | n greedy tokens after a raw prompt (no chat template), then draft counts, a checksum of the state, and timers |
+| `gen <n> <text> <files>` | n greedy tokens after a raw prompt (no chat template), then draft counts, a checksum of the state, and timers; with another model the tokens and their text ([With another model](#with-another-model)) |
 | `fwd <dump or -> <id,id,..> <files>` | run token ids, print the argmax per position and timers |
 | `fwd-route <dump or -> <ids> <experts> <files>` | as `fwd` with the experts forced (tests) |
 | `render <request file> <files>` | the prompt a chat request becomes, as text (tests) |
@@ -758,26 +758,38 @@ port of `serve` has limits and a message of its own.
 
 ### With another model
 
-`fwd` also takes model files of the architectures `llama`, `qwen2` and `qwen3`
-([Other models](architecture.md#other-models), [D106](decisions.md#d106)), with matrices of the
+`gen` and `fwd` also take model files of the architectures `llama`, `qwen2` and `qwen3`
+([Other models](architecture.md#other-models), [D106](decisions.md#d106), [D110](decisions.md#d110)), with matrices of the
 types named below:
 
 ```bash
+./inferasm gen 32 "The capital of France is" <model.gguf>
 ./inferasm fwd - 1,2,3 <model.gguf>
 ```
 
-It prints the most likely next token after every token, as ids. `tokenize` reads the vocabulary of the
-files whose tokenizer is `qwen2` (the Qwen3 files); that of the Llama files (`llama-bpe`) is not built, and no command
-generates text with these models. With a file name in the place of `-` it writes the embeddings, what both halves of
+`gen` prints the ids of at most n tokens, each as soon as it is there, the most likely one every
+time, and on the lines behind them the text they stand for. It ends early behind a token that ends
+a text: one that the file names (`tokenizer.ggml.eos_token_id`, `eot_token_id`, `eom_token_id`) or
+one called `<|eot_id|>`, `<|eom_id|>`, `<|end_of_text|>`, `<|im_end|>`, `<|endoftext|>`, `</s>`,
+`<|fim_pad|>`, `<|repo_name|>` or `<|file_sep|>`, as in llama.cpp, which knows more names for other models; its id is
+printed, its name is not. The text is taken as it is: no chat template is put around it, and the
+name of a special token in it is text. Where the file asks for a token before every text
+(`tokenizer.ggml.add_bos_token`; without that key, the files with the tokenizer `llama-bpe` do, as in
+llama.cpp) `gen` puts it there; `tokenize` prints the ids of the text alone. The text is read in batches of
+128 tokens, or of `-b`. There is no sampling and no server for these models yet.
+
+`tokenize` and `gen` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files) and `llama-bpe`
+(Llama 3). `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
-timers are not printed. The types are those `list` reads: files with Q5_0 or Q5_1 matrices are refused, which `llama-quantize` writes
-in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`; its `Q8_0` file has none). The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
+timers are not printed. The types are those `list` reads, with Q5_0 and Q5_1 among them, which `llama-quantize` writes
+in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`). A product with those two is computed
+with floats: exact, and slower than one with the other types. The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
 part and of all heads together, 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
 16, a vocabulary of 1,048,576. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
 and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
-Of real files, Qwen3-Embedding-0.6B (F16 and Q8_0) was compared with llama.cpp, at its vectors
-([Embeddings](#embeddings), [D109](decisions.md#d109)), and Qwen3 0.6B as Q8_0 runs through `fwd`; its logits were not
-compared with a reference. The others have not been run: T-DENSE knows small models that it writes.
+Real files that were compared with llama.cpp: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M` and Qwen3 0.6B as `Q8_0`, at
+their tokens, logits and generated text ([D110](decisions.md#d110)), and Qwen3-Embedding-0.6B at its vectors
+([Embeddings](#embeddings), [D109](decisions.md#d109)). The others have not been run.
 
 ## What the program refuses
 
@@ -791,7 +803,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is neither `qwen4` nor `qwen2` (the Qwen3 files, [Embeddings](#embeddings)). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files) and `llama-bpe` (Llama 3). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` (the AArch64 build: `inferasm: tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer this engine does not have`) |
 | A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
@@ -805,14 +817,15 @@ the tensor stands before each:
 
 | When | Message |
 |---|---|
-| A command that runs a model and is not built for these architectures: `gen`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, embed and, for a model of embeddings, serve` (the AArch64 build: `... has only fwd so far`) |
+| A command that runs a model and is not built for these architectures: `gen2`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, gen, embed and, for a model of embeddings, serve` |
+| `gen` without a token to begin with (an empty text, and no token that the file puts before it); a file that puts a token before every text and does not name one of its vocabulary | `inferasm: the text has no token`; `inferasm: the model file puts a token before every text and names none of its vocabulary` |
 | `embed`, or `serve`, with a file of these architectures that is no embedding model (the message begins with `embed:` for both) | `inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows` |
 | A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
 | A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
 | A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
 | `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `inferasm: split.count: not all files of a model that is split were given` |
 | `rope_freqs.weight` holds a 0, a negative number, or one that is not finite or below 2^-10 | `inferasm: rope_freqs.weight: a value the engine does not compute with` |
-| Token ids: one that is not in the vocabulary, more of them than `context_length`. Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `inferasm: a token id is not in the vocabulary`; `inferasm: more tokens than the context_length of the model` |
+| Token ids: one that is not in the vocabulary, more of them than `context_length` (for `gen`: the text and the n tokens together, and at most 1,048,576). Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `inferasm: a token id is not in the vocabulary`; `inferasm: more tokens than the context_length of the model` |
 | `--lora`, with an adapter for `qwen4exp`. One made for such a model is refused before, as `invalid or unsupported LoRA adapter` | `inferasm: adapters are not applied to a model of this architecture` |
 
 Output is written whole or the run fails: a short write is continued, and one that a

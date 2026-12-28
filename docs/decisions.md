@@ -4462,3 +4462,118 @@ were (a message, two counts, a list of thread counts), and that a `general.name`
 bytes could be written past the buffer of an answer that is full to the last vector, which is in
 [plan.md](plan.md#embeddings). The tests added after it (a server with a model without a vector, the
 refusal of `qwen2` by the x86 engine as a failure of T-TOKFILE) were read by no one else.
+
+<a id="d110"></a>**D110 - Text with other models: `gen`, the tokenizer of Llama 3, Q5_0 and Q5_1 (2026-12-28, on request).**
+The first two steps of [Other models](plan.md#other-models): a real file of each of the three
+architectures of [D106](#d106) through the engine and compared with llama.cpp, and text in and out. The
+files are small ones anybody can get: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M`, Qwen3 0.6B as `Q8_0`.
+Before this step the first was refused, the second ran through `fwd` but not through `tokenize`, and
+nothing generated text with any of them.
+
+- **Q5_0 and Q5_1** are read, in both builds. They are what `llama-quantize` writes in the place of Q4_K
+  and Q5_K where a row is no multiple of 256; Qwen2.5 0.5B is 896 wide, so most of its matrices are Q5_0.
+  A product with them is computed with floats: the rows are opened, once for a batch, and the activations
+  are not quantized. That is exact and needed no new kernel; an integer kernel is a matter of speed
+  ([plan.md](plan.md#other-models), step 4). `dequant.s` lies before the kernels, so its last jump, of the
+  same length, goes to a new file behind them, [`src/zzblk.s`](../src/zzblk.s).
+- **The tokenizer `llama-bpe`** beside `qwen4` and `qwen2`: the flag of [D109](#d109) became a kind
+  (`tk_kind`). It has no marks among the letters, takes a piece that is a token whole, and up to three
+  digits are one piece. Llama.cpp knows more names for the same rules (`llama3`, `llama-v3`); they are
+  refused until a file that has one is seen. The AArch64 port refuses a tokenizer it does not have since
+  this step; before, it read such a file with the rules of `qwen4`.
+- **`gen`** is a loop of its own beside the pass, not `gen.s`: that one is built on the state of the
+  language model, its drafts and its checkpoints, and calls `model.s` by name. It is greedy, takes the text
+  without a chat template, computes logits for the last token alone, and ends behind a token that ends a
+  text. Which tokens those are is not one number: Llama 3.2 names 128009 and also ends with others. So the
+  three keys are looked up, and nine names: of the names llama.cpp ends a text at, about thirty, those that
+  the files of the three families have. `</s>` is one of them, which in the Qwen files is no special token;
+  llama.cpp ends there all the same.
+- **The token before a text** is put there where the file asks for it. The file of Llama 3.2 has no key
+  about it; llama.cpp does it for `llama-bpe` all the same, and so does the engine. `tokenize` prints the
+  ids of the text alone, as before.
+- **Refused:** a file that asks for a token before every text and names none of its vocabulary, a text
+  without a token to begin with, more tokens than the context, adapters.
+- **Not built:** sampling, a chat template and the server for these models (step 3), and Q4_0 and Q4_1.
+
+**The bounds were written before the measurements, and one had to be replaced.** For files with float
+weights both programs compute the same products: every cosine between their logits (each less its mean) at
+least 0.9999, the same most likely token except where the first two of llama.cpp lie less than 0.05 apart,
+and 48 generated tokens the same up to such a place, behind which nothing is compared. For quantized files the first bound was a cosine of
+0.99 at least and 0.998 in the mean, and 19 of 20 most likely tokens the same. Two files failed it:
+Qwen2.5 with a least cosine of 0.9893 (mean 0.9983), Llama 3.2 with a mean of 0.99798 (least 0.9911). That
+bound took llama.cpp for the truth, but it quantizes its activations too, and by another rule. So a
+measure was added that stands apart from both: the logits llama.cpp gives for the same weights as floats
+(`llama-quantize --allow-requantize <file> <file> F16`). The bound for it, again before it was measured:
+inferasm at most 1.25 times as far from them as llama.cpp with the quantized file is, by the mean of
+1 - cosine. That 19 of 20 tokens are the same stayed. For the generated text of a quantized file the limit
+stood in the program alone, not in this record: it may leave that of llama.cpp where the first two lie less
+than 1 apart. That is wide; the widest place in the table below is 0.27.
+
+**Verified.** On the development server, against llama.cpp (`tests/dense_ref.py`; three texts of 197 or 212
+tokens together, five beginnings):
+
+| File | Tokens of 39 texts | Cosine, least | Cosine, mean | Same most likely token | 48 tokens after five beginnings |
+|---|---|---|---|---|---|
+| Qwen2.5 0.5B, F16 | all the same | 0.9999921 | 0.9999987 | 212 of 212 | all the same |
+| Llama 3.2 1B, F16 | all the same | 0.9999991 | 0.9999998 | 197 of 197 | all the same |
+| Qwen3 0.6B, F16 | all the same | 0.9999967 | 0.9999998 | 212 of 212 | all the same |
+| Qwen2.5 0.5B, Q4_K_M | all the same | 0.9893048 | 0.9982758 | 206 of 212 | two the same, three leave it where the two largest lie 0.05 to 0.08 apart |
+| Llama 3.2 1B, Q4_K_M | all the same | 0.9910968 | 0.9979813 | 192 of 197 | two the same, three leave it at 0.01 to 0.27 |
+| Qwen3 0.6B, Q8_0 | all the same | 0.9980005 | 0.9995043 | 206 of 212 | three the same, two leave it at 0.05 to 0.08 |
+
+The three F16 files were made from the quantized ones and hold their weights rounded to half precision, which
+changes a matrix by about 0.0002 of its size. How far each program is,
+with the quantized file, from the logits of those weights as floats (the mean of 1 - cosine):
+
+| File | inferasm | llama.cpp |
+|---|---|---|
+| Qwen2.5 0.5B, Q4_K_M | 0.001184 | 0.001499 |
+| Llama 3.2 1B, Q4_K_M | 0.001506 | 0.001462 |
+| Qwen3 0.6B, Q8_0 | 0.001088 | 0.001085 |
+
+So what separates the two programs with a quantized file is the quantizing of the activations, of which each
+has its own; neither is much nearer to the weights. Qwen2.5 comes out nearer with
+inferasm, as is to be expected where the activations of most products are not quantized at all.
+
+- **Both builds alike:** the AArch64 build under emulation gives the same six tokens and the same text as the
+  x86-64 build for the three quantized files, and the same ids from `tokenize`.
+- **Without a model:** T-DNGEN, new: the tokens of `gen` against the pass in NumPy, the token before a text,
+  the ends of one, the limits, in both builds and through the macOS layer. T-DEQUANT with the two types,
+  T-DENSE with two models of them, T-TOKFILE with the kind `llama-bpe`, T-GGUF with 63 files more; the
+  port runs 130 of its files now, 49 before. The 30 checks of
+  `make check-nomodel` and the 13 commands of `make check-a64` pass.
+- **Faults put in,** one at a time, 53 of them, in both builds: 50 are seen by the check named for the part. Of
+  the other three one changes the speed alone, and two take away a comparison that no output depends on (an id
+  beyond the tokens has an empty text).
+- **T-STUB** failed in three runs, beside other checks or right behind them, at the time between the first two chunks of a slow
+  stream (0.21 to 0.27 s, for 0.28 at least). The program it runs differs from that of the commit before in its
+  build id alone. The first chunk had reached the test late and the second in time, so the bound is now on the
+  time since the request; an interval of 200 ms in the place of 300 is still seen.
+- **A fault these found while it was written:** a mask of `src/zzblk.s` held its bits in the wrong order; the
+  file of Qwen2.5 gave noise, and T-DEQUANT, extended to the two types, showed 605 of 2,304 values wrong.
+
+**Not verified.** Speed: none was measured, and nothing was done for it. The checks with the language model, which
+need the service stopped: the code before the kernels lies where it lay, instruction by instruction
+(T-PLACE); what changed in it are one constant, one register and the targets of a jump and a call. The macOS build with a real model. Larger models of the
+three families within the limits, and files made by other quantizers.
+
+*Reviewed the same day* by four readers who had not written it (the x86-64 code, the AArch64 code, the tests,
+the documents), each with a second one who tried to refute what the first had found. They found no wrong
+output and no access outside a buffer, and 33 points, some of them twice, all confirmed and all dealt with:
+
+- **In the code.** `-b 1` could not be told from no `-b` and read the text 128 tokens at a time, in `embed` and
+  the server of embeddings too: `cmd_nums` now keeps which options the line had (`dn_opts`). Four names that
+  end a text in llama.cpp with the Qwen files were missing. The port took a number of 20 digits for `gen` as
+  none, and looked at the first entry only of a key that a file has twice.
+- **In the tests.** Eight faults the readers put into the code went unseen, four of them in the port as well:
+  no room for the new tokens, a block too many of Q5_0, a wrong bit in the set of element types, ids that come
+  all at the end, the last instead of the first of equal logits, `add_bos_token` of another type, an end token
+  that comes first, three digits at the end of a text. Each has a case now that sees it.
+- **In the documents.** Old counts, commands and exceptions in five pages, and four statements of this record:
+  the names llama.cpp ends at, the weights of the F16 files, a limit that was not written here, and
+  that the token before a text was compared id for id. It is not: `tokenize` does not print it, and
+  `dense_ref.py` took it from llama.cpp. A build without it left llama.cpp's text at the first token.
+
+Two more read those corrections. They found nothing wrong in the code, and six points: a test that could
+fail on a loaded machine (it now looks at the first id of 9,000), two comments of the port, and three
+statements of the documents. What was changed after them, tests, comments and documents, was read by no one else.

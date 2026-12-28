@@ -143,8 +143,14 @@ hp_ttab:
     HP_AT  HPK_STR, "tokenizer.ggml.model", hp_tmod
     HP_AT  HPK_STR, "tokenizer.ggml.pre", hp_tpre
     .byte 0
-hp_ttab2:                               # of a file whose tokenizer.ggml.pre is "qwen2" (hp_tok)
+hp_ttab2:                               # of a file whose tokenizer.ggml.pre is in hp_pres
     HP_AT  HPK_STR, "tokenizer.ggml.model", hp_tmod
+    .byte 0
+hp_pres:                                # tokenizer.ggml.pre of the tokenizers of other models:
+    .byte 5, TK_QWEN2                   # its length, the kind, the name
+    .ascii "qwen2"
+    .byte 9, TK_LLAMA
+    .ascii "llama-bpe"
     .byte 0
 hp_kpre:    .asciz "tokenizer.ggml.pre"
 
@@ -168,24 +174,34 @@ hp_check:
 # compares the metadata with hp_ttab, then goes on as find_kv.
 hp_tok:
     push rsi
-    lea rsi, [rip+hp_kpre]          # "qwen2", the tokenizer of the Qwen3 files: taken too, and
-    call find_kv                    # tok.s is told (tk_plain, ztok.s)
+    lea rsi, [rip+hp_kpre]          # a tokenizer of another model: taken too, and tok.s is
+    call find_kv                    # told which (tk_kind, ztok.s)
     test rax, rax
-    jz 1f
+    jz 3f
     cmp dword ptr [rax+K_TYPE], 8
-    jne 1f
-    mov rax, [rax+K_VAL]
-    cmp qword ptr [rax], 5
-    jne 1f
-    cmp dword ptr [rax+8], 0x6e657771
-    jne 1f
-    cmp byte ptr [rax+12], '2'
-    jne 1f
-    mov qword ptr [rip+tk_plain], 1
+    jne 3f
+    mov r8, [rax+K_VAL]             # length (u64), bytes
+    lea rdi, [rip+hp_pres]
+1:  movzx edx, byte ptr [rdi]
+    test edx, edx
+    jz 3f
+    cmp rdx, [r8]
+    jne 2f
+    lea rsi, [r8+8]
+    mov ecx, edx
+    lea r9, [rdi+2]
+    xchg rdi, r9
+    repe cmpsb
+    mov rdi, r9
+    jne 2f
+    movzx eax, byte ptr [rdi+1]
+    mov [rip+tk_kind], rax
     lea rsi, [rip+hp_ttab2]
-    jmp 2f
-1:  lea rsi, [rip+hp_ttab]
-2:  call hp_cmp
+    jmp 4f
+2:  lea rdi, [rdi+rdx+2]
+    jmp 1b
+3:  lea rsi, [rip+hp_ttab]
+4:  call hp_cmp
     pop rsi
     jmp find_kv
 

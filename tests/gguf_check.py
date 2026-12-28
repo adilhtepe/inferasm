@@ -4,8 +4,8 @@ into a scratch directory and expects inferasm to stop on each with its message a
 status 1, never with a signal. Usage: gguf_check.py <inferasm> <scratch dir> [commands]
 With a third argument (commands, comma-separated, e.g. "list") only the files read with
 those commands are tried: for a build that does not have the others yet (the AArch64
-port); the others are counted as not run, and so are the files that another kind of
-tokenizer wrote, which the port does not know."""
+port); the others are counted as not run. A file of a tokenizer the engine does not have is
+refused by the port with a message of its own (KIND)."""
 import atexit
 import os
 import shutil
@@ -81,9 +81,9 @@ case("string array past the end", LIST,
 case("tensor count past the end", LIST, gguf(tensors=[F32_1], n_tensors=1000), TRUNC)
 case("tensor name past the end", LIST, gguf(tensors=[struct.pack("<Q", 1 << 50) + b"ab"]), TRUNC)
 case("five dimensions", LIST, gguf(tensors=[tinfo("a", [1, 1, 1, 1, 1], 0, 0)]), NDIM)
-case("type Q4_1", LIST, gguf(tensors=[tinfo("a", [32], 3, 0)], data=b"\0" * 64), TYPE)
-case("internal type 15", LIST, gguf(tensors=[tinfo("a", [256], 15, 0)], data=b"\0" * 160), TYPE)
-case("type 99", LIST, gguf(tensors=[tinfo("a", [32], 99, 0)], data=b"\0" * 64), TYPE)
+for kind in [*range(66), 99, 128, 1 << 31, (1 << 32) - 1]:     # every type the engine does not read (README: which it does)
+    if kind not in (0, 1, 6, 7, 8, 12, 13, 14, 20, 30):
+        case(f"type {kind}", LIST, gguf(tensors=[tinfo("a", [256], kind, 0)], data=b"\0" * 2048), TYPE)
 case("data past the end", LIST, gguf(tensors=[tinfo("a", [64], 0, 0)], data=b"\0" * 32), DATA)
 case("offset past the end", LIST, gguf(tensors=[tinfo("a", [8], 0, 1 << 40)], data=b"\0" * 32), DATA)
 case("offset wraps", LIST, gguf(tensors=[tinfo("a", [8], 0, (1 << 64) - 32)], data=b"\0" * 32), DATA)
@@ -304,22 +304,28 @@ for key in ["general.note_ff9v7y", B[:-1], B + "s", B + ".x", B + "\0", B + "\0x
 # A file without them goes on (all the cases of TOK above).
 M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
 EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
+KIND = "tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer"     # what the port says
 for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
-                           (Q, "qwen4", ["qwen3", "qwen35", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", ""])]:
+                           (Q, "qwen4", ["qwen3", "qwen35", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", "llama-bp", "llama-bpe2", ""])]:
     for other in others:
-        case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=False)
-    case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=False)
+        case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=KIND)
+    case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=KIND)
     case(f"{key} a second time", TOK, gguf([kv(key, STR, s(built)), EMPTY, kv(key, STR, s("other"))]),
-         has(key, "other", built), port=False)
+         has(key, "other", built), port=KIND)
     case(f"the {key} of the model alone", TOK, gguf([kv(key, STR, s(built)), EMPTY]), "tokens of the model file is empty")
+    case(f"a key that ends before {key} does", TOK, gguf([kv(key[:-1], STR, s("other")), EMPTY]),
+         "tokens of the model file is empty")
     case(f"a key that goes on behind {key}", TOK, gguf([kv(key + "x", STR, s("other")), EMPTY]),
          "tokens of the model file is empty")
-# "qwen2", the tokenizer of the Qwen3 files, is taken too since D109 (the port has no such check).
+# "qwen2", the tokenizer of the Qwen3 files, is taken too since D109, "llama-bpe" since D110.
 case("the tokenizer qwen2", TOK, gguf([kv(Q, STR, s("qwen2")), EMPTY]), "tokens of the model file is empty")
 case("the tokenizer qwen2 with the model's kind", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen2")), EMPTY]),
      "tokens of the model file is empty")
 case("the tokenizer qwen2 of another kind of model", TOK, gguf([kv(M, STR, s("llama")), kv(Q, STR, s("qwen2")), EMPTY]),
-     has(M, "llama", "gpt2"), port=False)
+     has(M, "llama", "gpt2"), port=KIND)
+case("the tokenizer llama-bpe", TOK, gguf([kv(Q, STR, s("llama-bpe")), EMPTY]), "tokens of the model file is empty")
+case("the tokenizer llama-bpe and then another", TOK, gguf([kv(Q, STR, s("llama-bpe")), kv(Q, STR, s("other")), EMPTY]),
+     "tokens of the model file is empty")
 case("both tokenizer keys of the model", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen4")), EMPTY]),
      "tokens of the model file is empty")
 
@@ -333,6 +339,8 @@ for i, (name, cmd, (body, size), want, port) in enumerate(cases):
     if ONLY is not None and (cmd[0] not in ONLY or not port):
         skipped += 1
         continue
+    if ONLY is not None and isinstance(port, str):
+        want = port
     path = os.path.join(TMP, f"g{i}.gguf")
     with open(path, "wb") as f:
         f.write(body)
@@ -355,5 +363,5 @@ tried = len(cases) - skipped
 if not tried:
     sys.exit(f"T-GGUF: no file is read with {sorted(ONLY)}: nothing was tried")
 print(f"T-GGUF: {tried - fails}/{tried} files handled as expected"
-      + (f"; {skipped} not run (commands other than {', '.join(sorted(ONLY))}, other tokenizers)" if skipped else ""))
+      + (f"; {skipped} not run (commands other than {', '.join(sorted(ONLY))})" if skipped else ""))
 sys.exit(1 if fails else 0)

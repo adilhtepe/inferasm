@@ -1,6 +1,14 @@
 // Reference tool for checking inferasm: runs the llama.cpp build of the fork on a token list.
 //
 //   ref <model.gguf> tokens "<text>"                 print the token ids of a text
+//   ref <model.gguf> special "<text>" "<text>" ...   the same as a prompt gets them, a line a
+//                                                    text: with the token before every text,
+//                                                    where the model has one, and without
+//                                                    special tokens in it
+//   ref <model.gguf> greedy <n> <id> <id> ...        at most n most likely tokens after the ids,
+//                                                    one a line, with the distance from its
+//                                                    logit to the second; ends behind a token
+//                                                    that ends a text
 //   ref <model.gguf> logits <out.bin> <id> <id> ...  decode the ids one batch, write the logits
 //                                                    of every position (f32, n_tokens x n_vocab)
 //   ref <model.gguf> argmax <chunk> <id> <id> ...    decode the ids in batches of <chunk>, print
@@ -12,6 +20,7 @@
 //                                                    only; k counts the nodes of that name,
 //                                                    from 0) with <dir>/index.txt: name, type,
 //                                                    shape
+// REF_THREADS in the environment: the threads (24 without it).
 // Build: see the Makefile target build/ref.
 #include "llama.h"
 #include "ggml.h"
@@ -50,15 +59,18 @@ int main(int argc, char ** argv) {
     llama_backend_init();
     llama_log_set([](enum ggml_log_level, const char *, void *) {}, nullptr);
     auto mp = llama_model_default_params();
-    mp.vocab_only = cmd == "tokens";
+    mp.vocab_only = cmd == "tokens" || cmd == "special";
     llama_model * model = llama_model_load_from_file(argv[1], mp);
     if (!model) { fprintf(stderr, "ref: cannot load the model\n"); return 1; }
     const llama_vocab * vocab = llama_model_get_vocab(model);
 
-    if (cmd == "tokens") {
-        std::vector<llama_token> ids(strlen(argv[3]) + 16);
-        int n = llama_tokenize(vocab, argv[3], strlen(argv[3]), ids.data(), ids.size(), false, true);
+    if (cmd == "tokens" || cmd == "special") {
+        const bool prompt = cmd == "special";
+        for (int a = 3; a < (prompt ? argc : 4); a++) {
+        std::vector<llama_token> ids(strlen(argv[a]) + 16);
+        int n = llama_tokenize(vocab, argv[a], strlen(argv[a]), ids.data(), ids.size(), prompt, !prompt);
         for (int i = 0; i < n; i++) printf("%d%c", ids[i], i + 1 < n ? ' ' : '\n');
+        }
         return 0;
     }
 
@@ -67,7 +79,8 @@ int main(int argc, char ** argv) {
     auto cp = llama_context_default_params();
     cp.n_ctx = cmd == "argmax" ? 16384 : 4096;
     cp.n_batch = 2048;
-    cp.n_threads = cp.n_threads_batch = 24;
+    const char * threads = getenv("REF_THREADS");
+    cp.n_threads = cp.n_threads_batch = threads ? atoi(threads) : 24;
     if (cmd == "dump") {
         g_dir = argv[3];
         g_index = fopen((g_dir + "/index.txt").c_str(), "w");
@@ -98,6 +111,24 @@ int main(int argc, char ** argv) {
                 printf("pos %zu: argmax %d (%.4f) nll %.6f\n", at + i, best, l[best], nll);
             }
             fflush(stdout);
+        }
+        return 0;
+    }
+    if (cmd == "greedy") {
+        const int n_vocab = llama_vocab_n_tokens(vocab);
+        int left = atoi(argv[3]);
+        llama_token next = 0;
+        llama_batch b = llama_batch_get_one(ids.data(), ids.size());
+        while (left-- > 0) {
+            if (llama_decode(ctx, b) != 0) { fprintf(stderr, "ref: decode failed\n"); return 1; }
+            const float * l = llama_get_logits_ith(ctx, -1);
+            next = 0;
+            for (int v = 1; v < n_vocab; v++) if (l[v] > l[next]) next = v;
+            float second = -INFINITY;
+            for (int v = 0; v < n_vocab; v++) if (v != next && l[v] > second) second = l[v];
+            printf("%d %.4f\n", next, l[next] - second);
+            if (llama_vocab_is_eog(vocab, next)) break;
+            b = llama_batch_get_one(&next, 1);
         }
         return 0;
     }

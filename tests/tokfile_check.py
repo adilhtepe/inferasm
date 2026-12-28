@@ -95,10 +95,10 @@ def cls(cp):
     return 0
 
 
-def code(ch, plain=False):
+def code(ch, kind="qwen4"):
     """One character for the expression below: ASCII letters, ', blank, CR and LF as they
     are; another letter a, a mark \\x01, a number 0, other whitespace a tab, the rest #.
-    plain: the tokenizer "qwen2", for which a mark is of the rest."""
+    kind: the tokenizer; for "qwen2" and "llama-bpe" a mark is of the rest."""
     c = cls(ord(ch))
     if ch in "' \r\n":
         return ch
@@ -108,7 +108,7 @@ def code(ch, plain=False):
     if c & 1:
         return ch if ord(ch) < 128 else "a"
     if c & 2:
-        return "#" if plain else "\x01"
+        return "\x01" if kind == "qwen4" else "#"
     if c & 4:
         return "0"
     return "#"
@@ -119,12 +119,15 @@ def code(ch, plain=False):
 PIECE = re.compile(r"'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD]"
                    r"|[^\r\nA-Za-z0]?[A-Za-z\x01]+|0| ?[^\sA-Za-z\x010]+[\r\n]*"
                    r"|\s*[\r\n]+|\s+(?!\S)|\s+|.", re.S)
+PIECE_LLAMA = re.compile(PIECE.pattern.replace("|0|", "|0{1,3}|"), re.S)     # "llama-bpe": up to three numbers
+assert PIECE_LLAMA.pattern != PIECE.pattern
 
 
-def pieces(text, plain=False):
-    coded, at, out = "".join(code(ch, plain) for ch in text), 0, []
+def pieces(text, kind="qwen4"):
+    coded, at, out = "".join(code(ch, kind) for ch in text), 0, []
+    expression = PIECE_LLAMA if kind == "llama-bpe" else PIECE
     while at < len(text):
-        end = PIECE.match(coded, at).end()
+        end = expression.match(coded, at).end()
         out.append(text[at:end].encode())
         at = end
     return out
@@ -167,8 +170,8 @@ def merged_fast(part, ranks):
     return [sym for sym in syms if sym is not None]
 
 
-def bpe(piece, tokens, ranks, plain=False):
-    if piece in tokens and not plain:           # the rule of "qwen4": such a piece is not merged
+def bpe(piece, tokens, ranks, kind="qwen4"):
+    if piece in tokens and kind != "qwen2":     # the rule of the two others: such a piece is not merged
         return [tokens[piece]]
     syms = merged_fast(piece, ranks)
     if len(piece) <= SLOW:
@@ -182,8 +185,8 @@ def bpe(piece, tokens, ranks, plain=False):
     return out
 
 
-def encode(text, tokens, ranks, plain=False):
-    return [i for piece in pieces(text, plain) for i in bpe(piece, tokens, ranks, plain)]
+def encode(text, tokens, ranks, kind="qwen4"):
+    return [i for piece in pieces(text, kind) for i in bpe(piece, tokens, ranks, kind)]
 
 
 # The byte-to-character encoding of GPT-2: the printable bytes are their own code points,
@@ -449,8 +452,8 @@ def main():
     # A run of digits is no piece, so these are never merged; and two merges inside and
     # over the end of the characters of the over-long text.
     front += [(b"1", b"2"), (b"12", b"3"), (b"\xed", b"\x95"), (b"\x9c", b"\xea")]
-    # A letter with a mark behind it, for the two tokenizers: one piece and so one token for
-    # "qwen4", two pieces for "qwen2".  (Behind the others, so that no id before them changes.)
+    # A letter with a mark behind it, for the kinds of tokenizers: one piece and so one token
+    # for "qwen4", two pieces for the others.  (Behind the others, so that no id before them changes.)
     MARKED = "G\u0331"
     assert not any(MARKED[1] in t if isinstance(t, str) else MARKED[1].encode() in t for t in TEXTS)
     merges = merges + [(b"\xcc", b"\xb1"), (b"G", b"\xcc\xb1")]
@@ -573,39 +576,39 @@ def main():
                 elif run.stdout != first:
                     failures += 1
                     print(f"T-TOKFILE: {label}: not the ids of {args[0]}")
-        # The same vocabulary in a file that names the tokenizer "qwen2" (the Qwen3 files): a mark is
-        # no letter, and a piece that is a token is merged like any other.  A binary that has not
-        # this tokenizer says so and is left out (the AArch64 port).
-        body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
-                + strings("tokenizer.ggml.merges", lines)
-                + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(b"qwen2"))
-        path.write_bytes(body + bytes(-len(body) % 32))
-        other, plain_in = 0, [b for b in args]
+        # The same vocabulary in a file that names another tokenizer.  "qwen2" (the Qwen2 and Qwen3
+        # files): a mark is no letter, and a piece that is a token is merged like any other.
+        # "llama-bpe" (Llama 3): a mark is no letter, and up to three numbers are one piece.
         marked = f"{MARKED} x{MARKED}x {MARKED}{MARKED}"
-        assert tokens[MARKED.encode()] in encode(marked, tokens, ranks)
-        assert tokens[MARKED.encode()] not in encode(marked, tokens, ranks, plain=True)
-        for n, text in enumerate(texts + [marked]):
-            if not isinstance(text, str):
-                continue
-            want = encode(text, tokens, ranks, plain=True)
-            other += want != encode(text, tokens, ranks)
-            for binary in list(plain_in):
-                label = f"{binary}: qwen2, text {n} ({text[:30]!r})"
-                run = subprocess.run([binary, "-t", "1", "tokenize", text.encode(), str(path)], capture_output=True,
-                                     timeout=120)
-                if run.returncode == 1 and b"qwen2" in run.stderr and not run.stdout:
-                    plain_in.remove(binary)
+        numbers = ("1 12 123 1234 12345 123456 1234567 x12y123z1234 -123.4567 \u00b2\u00b31 \u0661\u0662\u0663\u0664 "
+                   "1\u03012345 12 345\n6789\t1\r\n\u216712\u216b\u00bd4 0")
+        kind_note = ""
+        for kind in ("qwen2", "llama-bpe"):
+            body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
+                    + strings("tokenizer.ggml.merges", lines)
+                    + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))
+            path.write_bytes(body + bytes(-len(body) % 32))
+            assert tokens[MARKED.encode()] in encode(marked, tokens, ranks)
+            assert tokens[MARKED.encode()] not in encode(marked, tokens, ranks, kind)
+            other = 0
+            for n, text in enumerate(texts + [marked, numbers, numbers[:-1] + "12", numbers[:-1] + "123"]):
+                if not isinstance(text, str):
                     continue
-                got = [int(v) for v in run.stdout.split()] if run.returncode == 0 else None
-                if got != want:
-                    failures += 1
-                    print(f"T-TOKFILE: {label}: status {run.returncode}, {got and got[:8]} for {want[:8]}")
-        assert other >= 10, f"only {other} texts tell the two tokenizers apart"
-        if args[0] not in plain_in:             # the x86 engine has the kind since D109
-            failures += 1
-            print(f"T-TOKFILE: {args[0]} refuses the tokenizer qwen2")
-        plain_note = (f"; {other} of them other tokens with the tokenizer qwen2, as in Python, in "
-                      f"{len(plain_in)} of {len(args)} binaries")
+                want = encode(text, tokens, ranks, kind)
+                other += want != encode(text, tokens, ranks)
+                for binary in args:
+                    label = f"{binary}: {kind}, text {n} ({text[:30]!r})"
+                    run = subprocess.run([binary, "-t", "1", "tokenize", text.encode(), str(path)], capture_output=True,
+                                         timeout=120)
+                    got = [int(v) for v in run.stdout.split()] if run.returncode == 0 else None
+                    if got != want:
+                        failures += 1
+                        print(f"T-TOKFILE: {label}: status {run.returncode}, {got and got[:8]} for {want[:8]}")
+            assert other >= 5, f"only {other} texts tell {kind} from qwen4"
+            if kind == "llama-bpe":
+                assert encode(numbers, tokens, ranks, kind) != encode(numbers, tokens, ranks, "qwen2")
+                assert tokens[b"123"] in encode(numbers, tokens, ranks, kind), "no text has a token of three digits"
+            kind_note += f"; {other} of them other tokens with the tokenizer {kind}, as in Python"
         # The same vocabulary without the token of one byte: refused when it is loaded.
         for byte in (0, ord("~"), 255):
             kept = [t for t, r in zip(file_tokens, raw) if r != bytes([byte])]
@@ -634,7 +637,7 @@ def main():
     assert refused == 3 * len(args)
     print(f"T-TOKFILE: {len(texts)} texts; {referenced} tokenized as the tokenizer in Python does"
           + (f"; all the same in {len(args)} binaries" if len(args) > 1 else "")
-          + plain_note + "; 3 vocabularies without a byte refused")
+          + kind_note + "; 3 vocabularies without a byte refused")
     found = hashlib.sha256(b"".join(outputs)).hexdigest()
     if bits and found != bits:
         print(f"T-TOKFILE: not the ids of the x86 engine (sha256 {found})")

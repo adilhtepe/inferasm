@@ -9,6 +9,7 @@
 .section .rodata
 .balign 16
 iq4nl_tab:  .byte -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113
+q5_bit:     .byte 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128
 e_dqtype:   .asciz "inferasm: no dequantizer for this tensor type\n"
 
 .text
@@ -34,8 +35,109 @@ dequant:
     b.eq dq_q6_k
     cmp edi, #GT_IQ4_NL
     b.eq dq_iq4_nl
+    cmp edi, #GT_Q5_0
+    b.eq dq_q5_0
+    cmp edi, #GT_Q5_1
+    b.eq dq_q5_1
     LA rsi, e_dqtype
     b die
+
+# (src/ has the two in zzblk.s.)
+# The 16 fifth bits of a half of a block, as bytes of 0 or 255 -> v1.  \at = where the
+# two bytes that hold them lie.  v18 = q5_bit.  Changes t0, t1, v2.
+.macro Q5_BITS at
+    ldrb t0w, [rsi, #\at]
+    ldrb t1w, [rsi, #\at+1]
+    dup v1.8b, t0w
+    dup v2.8b, t1w
+    ins v1.d[1], v2.d[0]
+    cmtst v1.16b, v1.16b, v18.16b
+.endm
+# Four integers \v as floats, times v6, and with \min = 1 plus v7.
+.macro Q5_FLOAT v, min
+    scvtf \v\().4s, \v\().4s
+    fmul \v\().4s, \v\().4s, v6.4s
+    .if \min
+    fadd \v\().4s, \v\().4s, v7.4s
+    .endif
+.endm
+# 16 signed bytes v0 as floats, times v6, and with \min = 1 plus v7, to rdx.
+# Clobbers v0-v3.
+.macro Q5_OUT min
+    sxtl2 v2.8h, v0.16b
+    sxtl v0.8h, v0.8b
+    sxtl2 v1.4s, v0.8h
+    sxtl v0.4s, v0.4h
+    sxtl2 v3.4s, v2.8h
+    sxtl v2.4s, v2.4h
+    Q5_FLOAT v0, \min
+    Q5_FLOAT v1, \min
+    Q5_FLOAT v2, \min
+    Q5_FLOAT v3, \min
+    stp q0, q1, [rdx], #32
+    stp q2, q3, [rdx], #32
+.endm
+
+# block of 32: f16 d, u32 the fifth bits, u8 the lower four, value i and i + 16 in byte i
+#   x = d * (q - 16),  q = 5 bits: with the fifth bit q - 16 is the lower four, without it
+#   the lower four with the upper half of the byte set
+dq_q5_0:
+    lsr rcx, rcx, #5
+    cbz rcx, 2f
+    LA t0, q5_bit
+    ldr q18, [t0]
+    movi v16.16b, #15
+    movi v17.16b, #0xf0
+1:  ldr h6, [rsi]
+    fcvt s6, h6
+    dup v6.4s, v6.s[0]
+    ldur q0, [rsi, #6]
+    and v0.16b, v0.16b, v16.16b
+    Q5_BITS 2
+    bic v1.16b, v17.16b, v1.16b
+    orr v0.16b, v0.16b, v1.16b
+    Q5_OUT 0
+    ldur q0, [rsi, #6]
+    ushr v0.16b, v0.16b, #4
+    Q5_BITS 4
+    bic v1.16b, v17.16b, v1.16b
+    orr v0.16b, v0.16b, v1.16b
+    Q5_OUT 0
+    add rsi, rsi, #22
+    subs rcx, rcx, #1
+    b.ne 1b
+2:  ret
+
+# block of 32: f16 d, f16 m, then as above      x = d * q + m
+dq_q5_1:
+    lsr rcx, rcx, #5
+    cbz rcx, 2f
+    LA t0, q5_bit
+    ldr q18, [t0]
+    movi v16.16b, #15
+    movi v17.16b, #16
+1:  ldr h6, [rsi]
+    fcvt s6, h6
+    dup v6.4s, v6.s[0]
+    ldr h7, [rsi, #2]
+    fcvt s7, h7
+    dup v7.4s, v7.s[0]
+    ldur q0, [rsi, #8]
+    and v0.16b, v0.16b, v16.16b
+    Q5_BITS 4
+    and v1.16b, v17.16b, v1.16b
+    orr v0.16b, v0.16b, v1.16b
+    Q5_OUT 1
+    ldur q0, [rsi, #8]
+    ushr v0.16b, v0.16b, #4
+    Q5_BITS 6
+    and v1.16b, v17.16b, v1.16b
+    orr v0.16b, v0.16b, v1.16b
+    Q5_OUT 1
+    add rsi, rsi, #24
+    subs rcx, rcx, #1
+    b.ne 1b
+2:  ret
 
 dq_f32:
     mov rdi, rdx

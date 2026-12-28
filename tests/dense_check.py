@@ -8,7 +8,8 @@ the feed-forward part of every block add, the stream after every block, the logi
 them are compared with a pass written here in NumPy in double precision from the definition
 of the architecture (RMS norm, grouped-query attention with rotary positions, SwiGLU), on
 the weights as gguf-py dequantizes them. A product with a quantized matrix takes the
-activation quantized as the kernels define it (see tests/kfile_check.py), so the bound is
+activation quantized as the kernels define it (see tests/kfile_check.py), but not with one of
+Q5_0 or Q5_1, whose rows are opened to floats and multiplied as such, so the bound is
 for rounding, not for the loss of the type.  Where an activation lies at a half, f32 and f64
 can round it to different sides; the bound is then twice what such a choice moves (Model.sides).
 With the seeds as they are no such value goes the other way.
@@ -36,9 +37,12 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from kfile_check import TYPES, blocks, integers, string
 from lora_check import gguf as lora_file
+from gguf import GGMLQuantizationType
 from gguf.quants import dequantize
 
 FLOATS = {"f32": (0, 4), "f16": (1, 2), "bf16": (30, 2)}
+# Types whose products are computed with floats: kind -> type, bytes and values per block, scales.
+OPENED = {"q50": (GGMLQuantizationType.Q5_0, 22, 32, (0,)), "q51": (GGMLQuantizationType.Q5_1, 24, 32, (0, 2))}
 U16, U32, I32, F32, STR, ARR, U64 = 2, 4, 5, 6, 8, 9, 10
 
 
@@ -62,10 +66,11 @@ def tensor(kind, dims, seed, scale=None, offset=0.0):
         else:
             raw = x
         return FLOATS[kind][0], raw.tobytes(), x
-    ggml, size, per, scales = TYPES[kind]
-    raw = blocks(seed, kind, rows * dims[0] // per)
+    types = OPENED if kind in OPENED else TYPES
+    ggml, size, per, scales = types[kind]
+    raw = blocks(seed, kind, rows * dims[0] // per, types)
     for at in scales:                       # smaller scales: values of about 1 / sqrt(row)
-        s = raw[:, at:at + 2].copy().view(np.float16) * np.float16(0.02 if kind != "q8" else 0.05)
+        s = raw[:, at:at + 2].copy().view(np.float16) * np.float16(0.02 if kind != "q8" and kind not in OPENED else 0.05)
         raw[:, at:at + 2] = s.astype(np.float16).view(np.uint8)
     raw = raw.reshape(rows, -1)
     return int(ggml), raw.tobytes(), dequantize(raw, ggml).reshape(rows, dims[0])
@@ -160,7 +165,7 @@ class Model:
     # The definition, in double precision.
     def mul(self, name, x):
         w, kind = self.w[name]
-        if kind not in FLOATS:
+        if kind not in FLOATS and kind not in OPENED:
             b = x.reshape(len(x), -1, TYPES[kind][2] if kind != "q8" else 32)
             d = np.abs(b).max(axis=2, keepdims=True) / 127
             b = b / np.where(d > 0, d, 1)
@@ -247,6 +252,8 @@ MODELS = {
     "qwen3-q8": Model("qwen3", KL=32, qknorm=True, kinds={"": "q8"}, own_output=False, FF=160),
     "llama-k": Model("llama", D=256, FF=512, H=4, KV=2, vocab=300, kinds=K),
     "qwen3-k": Model("qwen3", D=512, FF=768, H=4, KV=2, KL=64, qknorm=True, vocab=300, kinds=K),
+    "qwen2-q50": Model("qwen2", D=224, FF=608, H=14, KV=2, bias="qkv", kinds={"": "q50", "v": "q8", "o": "q8", "output": "q8"}),
+    "llama-q51": Model("llama", D=96, FF=288, H=2, KV=1, own_output=False, kinds={"": "q51", "down": "q50"}),
     "wide-heads": Model("qwen3", FF=32, KL=64, qknorm=True, eps=1e-6, tokens=17),
     "wide-stream": Model("llama", D=128, FF=32, H=2, KL=16, bias="v", tokens=17),
     "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
@@ -443,7 +450,7 @@ def main():
                                 continue
                             error = distance(have, want)
                             worst = max(worst, error.max())
-                            if not error.max() <= BOUND and any(k not in FLOATS for _, k in model.w.values()):
+                            if not error.max() <= BOUND and any(k not in FLOATS and k not in OPENED for _, k in model.w.values()):
                                 if moved is None:
                                     moved = model.sides(ids, ref)
                                     print(f"  {name}: from {n} of block {b} on, activations at a half are rounded to either side")

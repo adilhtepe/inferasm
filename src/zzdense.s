@@ -3,9 +3,9 @@
 #
 # hp_check (zhparam.s), the first thing model_init does, comes here.  A file whose
 # general.architecture is none of dn_archs goes on to the pass of model.s; one of dn_archs
-# never returns there: its command runs in this file.  So far that is `fwd`, with the
-# output and the form of the dump file it has in main.s, and the options -t, -b and -l; those
-# about the weights and about drafts change nothing here.
+# never returns there: its command runs in this file.  Those are `fwd`, with the output and
+# the form of the dump file it has in main.s, `gen`, `embed` and `serve` (of embeddings), and
+# the options -t, -b and -l; those about the weights and about drafts change nothing here.
 #
 # The products, the norms, the exponential, the angles and the threads are those of the
 # other files; what is here is the order of the pass, the rotation, the attention and the
@@ -53,11 +53,14 @@ dn_scst:    .skip 8                 # so many bytes apart
 dn_lcur:    .skip 8                 # the block whose attention the threads compute
 em_eos:     .skip 8                 # embeddings: the token that ends every text, -1 = none
 em_ids:     .skip 8                 # the tokens of a text
-em_on:      .skip 8                 # 1: the pass is for an embedding, and computes no logits
+em_on:      .skip 8                 # 1: the pass computes no logits (an embedding; gen, whose dn_last does)
 em_most:    .skip 8                 # the server: tokens a text may have
 em_req:     .skip 8                 # its request,
 em_text:    .skip 8                 # a text of it,
 em_lfd:     .skip 8                 # and the socket it listens on
+dn_opts:    .skip 8                 # the options of the line, a bit each (main.s), from cmd_nums
+gn_nend:    .skip 8                 # gen: how many tokens end a text,
+gn_end:     .skip DN_NEND*4         # and which (u32)
     .skip 10*4096-(.-dn_v)          # whole pages, so that the variables of the program end
                                     # where they did within one (zzio.s says why)
 
@@ -65,7 +68,7 @@ em_lfd:     .skip 8                 # and the socket it listens on
 .balign 32
 .include "dense.inc"
 .balign 32
-.globl dn_check, dn_batch, dn_open
+.globl dn_check, dn_batch, dn_open, dn_opts
 
 # \reg = the vector of token r12 in \base.
 .macro TOK reg, base
@@ -110,6 +113,10 @@ dn_check:
     mov rdi, [rbp+8]
     call str_eq
     je dn_fwd
+    lea rsi, [rip+dm_gen]
+    mov rdi, [rbp+8]
+    call str_eq
+    je dn_gen
     lea rsi, [rip+em_word]
     mov rdi, [rbp+8]
     call str_eq
@@ -813,19 +820,8 @@ dn_fwd:
     imul rsi, r13
     shl rsi, 2
     add rsi, [rip+dn_lg]
-    vmovss xmm0, [rsi]
-    xor edx, edx
-    mov eax, 1
-9:  cmp rax, rbx
-    jae 11f
-    vmovss xmm1, [rsi+rax*4]
-    vucomiss xmm1, xmm0
-    jbe 10f
-    vmovaps xmm0, xmm1
-    mov rdx, rax
-10: inc rax
-    jmp 9b
-11: push rdx
+    call dn_best
+    push rdx
     lea rsi, [rip+dm_pos]
     call out_cstr
     mov rax, [rip+dn_past]
@@ -860,9 +856,8 @@ dn_fwd:
 # ends every text (the vector is read there).  Other poolings are not built.
 em_word:    .asciz "embed"
 em_kadd:    .asciz "tokenizer.ggml.add_eos_token"
-em_keos:    .asciz "tokenizer.ggml.eos_token_id"
 em_word2:   .asciz "serve"
-em_cmd:     .asciz ": of the commands that run a model the architecture has fwd, embed and, for a model of embeddings, serve\n"
+em_cmd:     .asciz ": of the commands that run a model the architecture has fwd, gen, embed and, for a model of embeddings, serve\n"
 em_post:    .asciz "POST /v1/embeddings"
 em_kname:   .asciz "general.name"
 em_dflt:    .asciz "embedding"
@@ -904,7 +899,6 @@ em_e_ctx:   .asciz "inferasm: embed: the text has more tokens than the context_l
 em_e_nan:   .asciz "inferasm: embed: the model gives no vector for the text: its values are no numbers, or all 0\n"
 em_e_bos:   .asciz "inferasm: embed: the model file puts a token before every text (tokenizer.ggml.add_bos_token), which is not built\n"
 em_e_voc:   .asciz "inferasm: embed: the tokenizer of the model file has more tokens than the model has rows for\n"
-em_kbos:    .asciz "tokenizer.ggml.add_bos_token"
 .balign 8
 em_1e9:     .double 1000000000.0
 em_abs:     .quad 0x7fffffffffffffff
@@ -945,10 +939,8 @@ dn_embed:
     jz die
     mov r12, rax
     mov [rip+dn_ctx], rax
-    cmp qword ptr [rip+batch_n], 1  # without -b: as many tokens a batch as there may be
-    ja 5f
-    mov qword ptr [rip+batch_n], TMAX
-5:  push r12
+    call dn_whole
+    push r12
     call dn_init
     pop r12
     call em_model
@@ -995,17 +987,11 @@ dn_embed:
 # says to add one and names none.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 em_end:
     mov qword ptr [rip+em_eos], -1
-    lea rsi, [rip+em_kbos]
-    call find_kv
-    test rax, rax
-    jz 1f
-    cmp dword ptr [rax+K_TYPE], 7
-    jne 1f
-    mov rax, [rax+K_VAL]
-    cmp byte ptr [rax], 0
+    call dn_adds_bos
+    test eax, eax
     lea rsi, [rip+em_e_bos]
-    jne die
-1:  lea rsi, [rip+em_kadd]
+    jnz die
+    lea rsi, [rip+em_kadd]
     call find_kv
     test rax, rax
     jz 9f
@@ -1014,7 +1000,7 @@ em_end:
     mov rax, [rax+K_VAL]
     cmp byte ptr [rax], 0
     je 9f
-    lea rsi, [rip+em_keos]
+    lea rsi, [rip+dm_keos]
     call find_kv
     test rax, rax
     jz 8f
@@ -1165,10 +1151,8 @@ em_serve:
     mov [rip+em_lfd], rax
     call em_end
     mov qword ptr [rip+dn_ctx], EM_CTX
-    cmp qword ptr [rip+batch_n], 1
-    ja 2f
-    mov qword ptr [rip+batch_n], TMAX
-2:  call dn_init
+    call dn_whole
+    call dn_init
     call em_model
     mov rax, [rip+dn_v+V_CTX*8]
     mov ecx, EM_CTX
@@ -1682,6 +1666,248 @@ em_answer:
     lea rdi, [rip+st_400]
     jmp .Lem_say
 
+# rsi = the logits of a token -> rdx = the most likely next one, of equal ones the first.
+# Clobbers rax, rcx, xmm0, xmm1.
+dn_best:
+    mov rcx, [rip+dn_dim+DM_V*8]
+    vmovss xmm0, [rsi]
+    xor edx, edx
+    mov eax, 1
+1:  cmp rax, rcx
+    jae 3f
+    vmovss xmm1, [rsi+rax*4]
+    vucomiss xmm1, xmm0
+    jbe 2f
+    vmovaps xmm0, xmm1
+    mov rdx, rax
+2:  inc rax
+    jmp 1b
+3:  ret
+
+# A text is read as many tokens at a time as there may be, unless the line has -b: then
+# batch_n stays, 1 too.
+dn_whole:
+    test dword ptr [rip+dn_opts], 1 << O_B
+    jnz 1f
+    mov qword ptr [rip+batch_n], TMAX
+1:  ret
+
+# `inferasm gen <n> <text> <files...>`, from dn_check: at most n tokens after a text, the
+# most likely one every time, and behind them the text they stand for.  The text gets no
+# chat template, and the names of special tokens in it are text.  Does not return.
+dn_gen:
+    cmp qword ptr [rip+lora_count], 0
+    lea rsi, [rip+de_lora]
+    jne die
+    call dn_first
+    mov rbx, rax                    # the token before the text, -1 = none
+    mov rsi, [rbp+16]
+    call parse_u64
+    mov r13, rax                    # r13 = tokens to generate
+    cmp rax, DN_MAXC
+    ja .Ldn_ctx
+    mov rsi, [rbp+24]
+    xor edx, edx
+1:  cmp byte ptr [rsi+rdx], 0
+    je 2f
+    inc rdx
+    jmp 1b
+2:  push rsi
+    push rdx
+    lea rdi, [rdx+r13+2]            # a token has a byte at the least
+    shl rdi, 2
+    call alloc
+    pop rdx
+    pop rsi
+    mov r14, rax                    # r14 = the ids
+    mov rdi, rax
+    cmp rbx, -1
+    je 3f
+    mov [rdi], ebx
+    add rdi, 4
+3:  lea rcx, [rdx+1]
+    call tok_encode
+    mov r12, rax
+    cmp rbx, -1
+    je 4f
+    inc r12
+4:  test r12, r12                   # r12 = the tokens of the text
+    lea rsi, [rip+de_none]
+    jz die
+    lea rax, [r12+r13]
+    cmp rax, DN_MAXC
+    ja .Ldn_ctx
+    mov [rip+dn_ctx], rax
+    call dn_whole
+    push r12
+    push r13
+    push r14
+    call dn_init
+    call dn_ends
+    pop r14
+    pop r13
+    pop r12
+    mov rax, [rip+dn_v+V_CTX*8]
+    test rax, rax
+    jz 6f
+    cmp [rip+dn_ctx], rax
+    ja .Ldn_ctx
+6:  mov qword ptr [rip+dn_fd], -1
+    mov qword ptr [rip+em_on], 1    # dn_batch computes no logits: dn_last does, for one token
+    mov rbx, r14
+7:  mov rdi, rbx                    # the text, a batch at a time
+    mov rsi, [rip+batch_n]
+    cmp rsi, r12
+    cmova rsi, r12
+    sub r12, rsi
+    lea rbx, [rbx+rsi*4]
+    call dn_batch
+    test r12, r12
+    jnz 7b
+    mov r14, rbx                    # r14 = the first new token, rbx = behind the last
+8:  test r13, r13
+    jz 10f
+    call dn_last
+    mov rsi, [rip+dn_lg]
+    call dn_best
+    mov [rbx], edx
+    mov r12, rdx
+    mov rax, rdx
+    call out_u64
+    mov al, ' '
+    call out_char
+    call out_flush
+    lea rsi, [rip+gn_end]           # an end of the text?  It is printed, not said
+    mov rcx, [rip+gn_nend]
+9:  test rcx, rcx
+    jz 91f
+    dec rcx
+    cmp [rsi+rcx*4], r12d
+    jne 9b
+    jmp 10f
+91: add rbx, 4
+    dec r13
+    jz 10f
+    lea rdi, [rbx-4]
+    mov esi, 1
+    call dn_batch
+    jmp 8b
+10: mov al, 10
+    call out_char
+11: cmp r14, rbx
+    jae 12f
+    mov edi, [r14]
+    add r14, 4
+    cmp rdi, [rip+tok_n]            # (the matrix may have more rows than there are tokens)
+    jae 11b
+    call tok_piece
+    mov rsi, rax
+    call out_bytes
+    jmp 11b
+12: mov al, 10
+    call out_char
+    jmp exit_ok
+
+# The logits of the last token of the batch before, which computed none, to dn_lg.
+# Clobbers all caller-saved registers.
+dn_last:
+    mov rsi, [rip+dn_t]
+    dec rsi
+    imul rsi, [rip+dn_st]
+    add rsi, [rip+dn_x]
+    mov qword ptr [rip+dn_t], 1
+    mov rdi, [rip+dn_gt+G_OUT*8]
+    mov rdx, [rip+dn_lg]
+    jmp dn_mul
+
+# Does the file put a token before every text?  Its key says so; without one a "llama-bpe"
+# file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
+# Clobbers rcx, rdx, rsi, rdi, r8, r9.
+dn_adds_bos:
+    lea rsi, [rip+dm_kabos]
+    call find_kv
+    test rax, rax
+    jz 1f
+    cmp dword ptr [rax+K_TYPE], 7   # a bool
+    jne 1f
+    mov rax, [rax+K_VAL]
+    cmp byte ptr [rax], 0
+    setne al
+    movzx eax, al
+    ret
+1:  xor eax, eax
+    cmp qword ptr [rip+tk_kind], TK_LLAMA
+    sete al
+    ret
+
+# rsi = a key of the metadata -> rax = the id it holds, a u32 or an i32, or -1 without one
+# or for one the tokenizer does not have.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+dn_tokid:
+    call find_kv
+    test rax, rax
+    jz 1f
+    mov ecx, [rax+K_TYPE]
+    sub ecx, 4
+    cmp ecx, 1
+    ja 1f
+    mov rax, [rax+K_VAL]
+    mov eax, [rax]
+    cmp rax, [rip+tok_n]
+    jb 2f
+1:  mov rax, -1
+2:  ret
+
+# The token before every text -> rax, -1 = none.  Stops the program when the file says
+# there is one and names none.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+dn_first:
+    call dn_adds_bos
+    test eax, eax
+    mov rax, -1
+    jz 1f
+    lea rsi, [rip+dm_kbos]
+    call dn_tokid
+    cmp rax, -1
+    lea rsi, [rip+de_bos]
+    je die
+1:  ret
+
+# The tokens that end a text -> gn_end, their number -> gn_nend: those the file names and
+# those with a text of dm_ends.  Clobbers all caller-saved registers.
+dn_ends:
+    push rbx
+    lea rbx, [rip+dm_keos]
+1:  mov rsi, rbx                    # dm_keos and dm_kend, one after the other
+    call dn_tokid
+    call .Ldn_end
+    call .Ldn_skip
+    jnz 1b
+    lea rbx, [rip+dm_ends]
+2:  mov rsi, rbx
+    xor edx, edx
+3:  inc rdx
+    cmp byte ptr [rsi+rdx], 0
+    jne 3b
+    call tok_find
+    call .Ldn_end
+    call .Ldn_skip
+    jnz 2b
+    pop rbx
+    ret
+.Ldn_end:                           # rax = one of them, or -1
+    cmp rax, -1
+    je 1f
+    mov rcx, [rip+gn_nend]
+    lea rdx, [rip+gn_end]
+    mov [rdx+rcx*4], eax
+    inc qword ptr [rip+gn_nend]
+1:  ret
+.Ldn_skip:                          # rbx to the text behind the one at rbx: ZF = none
+    inc rbx
+    cmp byte ptr [rbx-1], 0
+    jne .Ldn_skip
+    cmp byte ptr [rbx], 0
+    ret
+
 # Compute the next tokens.  rdi = ids (u32), rsi = how many, 1 .. TMAX, for which dn_ctx
 # has room behind dn_past.  Leaves the logits of token i at dn_lg + i * vocabulary * 4
 # and adds the tokens to dn_past.  Clobbers all caller-saved registers.
@@ -1848,7 +2074,12 @@ dn_mul:
     mov r14, rdx
     mov r15, rcx
     call mv_begin
-    xor r12d, r12d
+    lea rax, [rip+kern_float]       # rows for the float kernel of a length mv_begin does not
+    cmp [rip+mv_kern], rax          # ask it for (no multiple of 256, or a type of zzblk.s):
+    jne 11f                         # its form for several activations opens them once
+    lea rax, [rip+kern_float_m]
+    mov [rip+mv_kern_m], rax
+11: xor r12d, r12d
 1:  mov rdi, r12
     mov rsi, r13
     call mv_act

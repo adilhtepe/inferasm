@@ -13,14 +13,15 @@ files, prints their tensor table (`inferasm-a64 list`), dequantizes every elemen
 (`test-linear`) through the float kernel and through integer kernels for Q8_0, Q4_K,
 Q5_K and Q6_K rows as the model file holds them, LoRA adapters (`--lora`,
 `--lora-scaled`, `test-lookup`) and the tokenizer (`tokenize`). Since 2026-12-27 it runs models from the
-ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd`, A9). It has no kernels for
+ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd`, A9), and since
+2026-12-28 from a text to a text (`gen`, [D110](decisions.md#d110)). It has no kernels for
 the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B. It has no
 server, and so no decisions ([usage.md](usage.md#decisions), [D108](decisions.md#d108)):
 they are read off that model, through the server's path of a request; `inferasm-a64 decide`
 ends with the usage text. Of the embeddings ([usage.md](usage.md#embeddings),
 [D109](decisions.md#d109)) it has the two parts that both builds share: it reads the
 files of an embedding model (`pooling_type` is in the table) and runs them through `fwd`,
-and its tokenizer has the kind `qwen2` of these files (`tokenize`, T-TOKFILE). It has
+and its tokenizer has the kinds `qwen2` of these files and `llama-bpe` ([D110](decisions.md#d110); `tokenize`, T-TOKFILE), and refuses another. It has
 neither the command `embed` nor a server for it: `inferasm-a64 embed` ends with the usage
 text.
 
@@ -86,17 +87,20 @@ What fits a machine like this one are the models of A9: one of a billion weights
   | comments after `#` | `//` after an instruction (`#` begins an immediate) |
 
 - **Messages, exit statuses and output are those of `src/`,** byte for byte, so the
-  checks of the engine are the checks of the port. There are three exceptions while the port
+  checks of the engine are the checks of the port. There are four exceptions while the port
   is not whole. The usage text names what the build has, and anything it has not (a
   command, or an option before the command such as `-s`) ends with that text and exit
   status 1. And since [D90](decisions.md#d90) `src/` reads its options in any order and
   strictly, while the port still reads `-t`, then `-b`, then the adapters, and the numbers
-  of `-t` and `-b` up to the first character that is no digit: `-b 2 -t 2` ends with the
+  of `-t`, `-b`, `dequant`, `test-lookup` and `test-linear-at` up to the first character that is no digit: `-b 2 -t 2` ends with the
   usage text here and runs there, `-t 2x` runs here and ends with the usage text there. The
   port also takes up to 64 threads where `src/` takes 48.
   The third is the ids of `fwd`: where `src/` ends with the usage text (a character that is
   no digit, an empty number, an id from 2^32 on), the port says `inferasm: fwd takes token
   ids with commas between them` or `inferasm: a token id is not in the vocabulary`.
+  The fourth is a file whose tokenizer the engine does not have: `src/` names the key and what the file
+  has there, the port says `inferasm: tokenizer.ggml.model or tokenizer.ggml.pre of the model file names
+  a tokenizer this engine does not have`; both refuse the same files.
 - **Floats.** The vectors are 128 bits wide (`v0` to `v7` stand for `xmm0` to `xmm7`;
   where `src/` uses the 256 bits of a `ymm` register, two of them). Every operation is
   the one of `src/`, in its order, and none is fused into a multiply-add, although the
@@ -157,7 +161,7 @@ ARMv8.2 with the dot product (`-march=armv8.2-a+dotprod`): the thread pool of A3
 uses the atomic instructions of ARMv8.1, the integer kernels of A4 `sdot`.
 
 Where the port must write what the x86 engine writes (T-EXP, T-MATH, T-LINEAR, T-KFILE,
-T-LORA, T-TOKFILE, T-DENSE), `make check-a64`
+T-LORA, T-TOKFILE, T-DENSE, T-DNGEN), `make check-a64`
 on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
 machine it cannot be built, and the checksums of its output that the Makefile records
 stand for it. The x86 engine chooses its kernels when it starts
@@ -176,7 +180,7 @@ has, and the port must write the bits of each.
 | A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | Open |
 | A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | Open |
 | A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | Open |
-| A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd` | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only) | T-DENSE against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, under emulation. Generating text needs the steps of [plan.md](plan.md#other-models) in both builds |
+| A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only) | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, under emulation. A chat template, sampling and a server for these models are open in both builds ([plan.md](plan.md#other-models)); `embed` is not in the port |
 
 A9 does not depend on A4 (b) and A6 to A8, and it is the shorter way to an ARM build
 that is of use: it needs no private form of the weights, and its models fit the memory of
@@ -629,5 +633,18 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
   every level on the laptop too.
 - Faults put into `a64/dense.s`, each in a copy of its own, and what T-DENSE says is in [D106](decisions.md#d106).
 - All twelve commands of `make check-a64` pass, run side by side.
+
+2026-12-28 ([D110](decisions.md#d110)), text with these models, on the development server under
+`qemu-aarch64-static`:
+
+- T-DNGEN, new: four models, the tokens and the text of the x86 engine, which are those of the pass
+  in NumPy; 9,000 tokens in one run; the same command lines refused.
+- T-GGUF: 130 of its 257 files, the ones read with `list` and `tokenize`. The port looks at every entry
+  of the two keys of the tokenizer, as `src/` does.
+- T-DEQUANT with Q5_0 and Q5_1 and with files that end where their tensor ends, T-DENSE with two models
+  of the two types, T-TOKFILE with the kind `llama-bpe`.
+- Three real files (Qwen2.5 0.5B, Llama 3.2 1B, Qwen3 0.6B): the ids of `tokenize`, and six tokens and
+  their text from `gen`, as the x86 engine gives them.
+- All thirteen commands of `make check-a64` pass, run side by side.
 
 Not checked: the binary on a processor. Everything above ran in an emulator.

@@ -26,7 +26,7 @@ s_alignment:    .ascii "general.alignment"
 
 # Every length, count and offset read from the file is checked against its end before
 # it is used, so a damaged or hostile file stops the program with a message.
-.equ FILE_TYPES, 0x40107103         # ggml types a file may hold: 0, 1, 8, 12, 13, 14, 20, 30
+.equ FILE_TYPES, 0x401071c3         # ggml types a file may hold: 0, 1, 6, 7, 8, 12, 13, 14, 20, 30
 
 # rdi = path (zero-terminated). One call per file of a split model.
 gguf_load:

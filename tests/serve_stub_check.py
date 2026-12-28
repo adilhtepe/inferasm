@@ -432,7 +432,10 @@ def alive(program):
     a.right("a slow stream", lambda c: c == 0, lambda e: 4 <= e <= 8)
     times = [t for t, p in a.pieces if chunk(0, "").encode()[-40:] in p][:5]
     gaps = [y - x for x, y in zip([0] + times, times)]
-    check(times and all(0.28 < g < 0.60 for g in gaps[:4]), "a slow stream: a chunk every 300 ms", gaps)
+    # None early, by the time since the request: one that reaches this program late makes the time
+    # to the next one shorter, not the engine's interval.
+    check(len(times) > 3 and all(t > 0.28 * n for n, t in enumerate(times, 1)) and all(g < 0.60 for g in gaps[:4]),
+          "a slow stream: a chunk every 300 ms", gaps)
     b = Client(s, user(words(2, 6000)), 6)
     b.right("a slow request without stream", lambda c: c < 60)
     check(b.pieces and b.pieces[0][0] > 1.5, "a slow request without stream: nothing early", b.pieces[:1])

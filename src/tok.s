@@ -37,7 +37,7 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 
 .text
 .globl find_kv, tok_init, tok_find, tok_piece, tok_encode
-.globl cls_at                       # ztok.s
+.globl cls_at, pretok_len           # ztok.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, r9.
 find_kv:
@@ -866,7 +866,7 @@ tok_encode:
     jae 3f
     test r15, r15                   # no room left: the caller sees a full buffer
     jz 3f
-    call pretok_len
+    call tk_len                     # pretok_len; with the tokenizer llama-bpe digits by three (ztok.s)
     mov rsi, r12
     mov rdx, rax
     call bpe_piece                  # returns the length of the piece

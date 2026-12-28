@@ -2,7 +2,7 @@
 # src/zzdense.s routine by routine, with the tables of src/dense.inc, and writes its bits
 # (T-DENSE), but where qdot.s says that a Q8_0 product has others.
 #
-# Differences: the command `fwd` of main.s comes here itself (there is no other forward
+# Differences: the commands `fwd` and `gen` of main.s come here themselves (there is no other forward
 # pass yet, A6), and the variables are read with LDV, two instructions of which the second
 # loads.
 .include "defs.inc"
@@ -40,6 +40,9 @@ dn_lg:      .skip 8                 // the logits, a vocabulary a token
 dn_sc:      .skip 8                 // scores, a context a thread,
 dn_scst:    .skip 8                 // so many bytes apart
 dn_lcur:    .skip 8                 // the block whose attention the threads compute
+dn_nolg:    .skip 8                 // 1: dn_batch computes no logits (em_on of src/)
+gn_nend:    .skip 8                 // gen: how many tokens end a text,
+gn_end:     .skip DN_NEND*4         // and which (u32)
 
 .section .rodata
 .balign 32
@@ -114,6 +117,10 @@ dn_check:
     b 1b
 5:  STV rdi, dn_arch, t0
     STV rdx, dn_alen, t0
+    LA rsi, dm_gen
+    ldr rdi, [rbp, #8]
+    bl str_eq
+    b.eq dn_gen
     b dn_fwd
 9:  ret
 
@@ -808,20 +815,8 @@ dn_fwd:
     mul rsi, rbx, r13
     LDV t0, dn_lg
     add rsi, t0, rsi, lsl #2
-    ldr s0, [rsi]
-    mov rdx, #0
-    mov rax, #1
-9:  cmp rax, rbx
-    b.hs 11f
-    ldr s1, [rsi, rax, lsl #2]
-    fcmp s1, s0
-    b.le 10f
-    b.vs 10f
-    fmov s0, s1
-    mov rdx, rax
-10: add rax, rax, #1
-    b 9b
-11: PUSH rdx
+    bl dn_best
+    PUSH rdx
     LA rsi, dm_pos
     bl out_cstr
     LDV rax, dn_past
@@ -848,6 +843,253 @@ dn_fwd:
 .Ldn_ctx:
     LA rsi, de_ctx
     b die
+
+# rsi = the logits of a token -> rdx = the most likely next one, of equal ones the first.
+# Clobbers rax, rcx, v0, v1.
+dn_best:
+    LDV rcx, dn_dim+DM_V*8
+    ldr s0, [rsi]
+    mov rdx, #0
+    mov rax, #1
+1:  cmp rax, rcx
+    b.hs 3f
+    ldr s1, [rsi, rax, lsl #2]
+    fcmp s1, s0
+    b.le 2f
+    b.vs 2f
+    fmov s0, s1
+    mov rdx, rax
+2:  add rax, rax, #1
+    b 1b
+3:  ret
+
+# `inferasm gen <n> <text> <files...>`, from dn_check: at most n tokens after a text, the
+# most likely one every time, and behind them the text they stand for.  The text gets no
+# chat template, and the names of special tokens in it are text.  Does not return.
+dn_gen:
+    LDV t0, lora_count
+    cbz t0, 1f
+    LA rsi, de_lora
+    b die
+1:  bl dn_first
+    mov rbx, rax                    // the token before the text, -1 = none
+    ldr rsi, [rbp, #16]
+    bl parse_u64
+    mov r13, rax                    // r13 = tokens to generate
+    cmp rax, #DN_MAXC
+    b.hi .Ldn_ctx
+    ldr r15, [rbp, #24]
+    mov r12, #0
+1:  ldrb t0w, [r15, r12]
+    cbz t0w, 2f
+    add r12, r12, #1
+    b 1b
+2:  add rdi, r12, r13               // a token has a byte at the least
+    add rdi, rdi, #2
+    lsl rdi, rdi, #2
+    bl alloc
+    mov r14, rax                    // r14 = the ids
+    mov rdi, rax
+    cmn rbx, #1
+    b.eq 3f
+    str ebx, [rdi], #4
+3:  mov rsi, r15
+    mov rdx, r12
+    add rcx, r12, #1
+    bl tok_encode
+    mov r12, rax
+    cmn rbx, #1
+    b.eq 4f
+    add r12, r12, #1
+4:  cbz r12, .Ldn_none              // r12 = the tokens of the text
+    add rax, r12, r13
+    cmp rax, #DN_MAXC
+    b.hi .Ldn_ctx
+    STV rax, dn_ctx, t0
+    LDV t0, batch_set               // without -b: as many tokens a batch as there may be
+    cbnz t0, 5f
+    mov t0, #TMAX
+    STV t0, batch_n, t1
+5:  stp r12, r13, [sp, #-32]!
+    str r14, [sp, #16]
+    bl dn_init
+    bl dn_ends
+    ldr r14, [sp, #16]
+    ldp r12, r13, [sp], #32
+    LDV rax, dn_v+V_CTX*8
+    cbz rax, 6f
+    LDV t0, dn_ctx
+    cmp t0, rax
+    b.hi .Ldn_ctx
+6:  mov t1, #-1
+    STV t1, dn_fd, t0
+    mov t1, #1                      // dn_batch computes no logits: dn_last does, for one token
+    STV t1, dn_nolg, t0
+    mov rbx, r14
+7:  mov rdi, rbx                    // the text, a batch at a time
+    LDV rsi, batch_n
+    cmp rsi, r12
+    csel rsi, r12, rsi, hi
+    sub r12, r12, rsi
+    add rbx, rbx, rsi, lsl #2
+    bl dn_batch
+    cbnz r12, 7b
+    mov r14, rbx                    // r14 = the first new token, rbx = behind the last
+8:  cbz r13, 10f
+    bl dn_last
+    LDV rsi, dn_lg
+    bl dn_best
+    str edx, [rbx]
+    mov r12, rdx
+    mov rax, rdx
+    bl out_u64
+    mov eax, #' '
+    bl out_char
+    bl out_flush
+    LA rsi, gn_end                  // an end of the text?  It is printed, not said
+    LDV rcx, gn_nend
+9:  cbz rcx, 91f
+    sub rcx, rcx, #1
+    ldr t0w, [rsi, rcx, lsl #2]
+    cmp t0w, r12d
+    b.ne 9b
+    b 10f
+91: add rbx, rbx, #4
+    subs r13, r13, #1
+    b.eq 10f
+    sub rdi, rbx, #4
+    mov rsi, #1
+    bl dn_batch
+    b 8b
+10: mov eax, #10
+    bl out_char
+11: cmp r14, rbx
+    b.hs 12f
+    ldr edi, [r14], #4
+    LDV t0, tok_n
+    cmp rdi, t0                     // (the matrix may have more rows than there are tokens)
+    b.hs 11b
+    bl tok_piece
+    mov rsi, rax
+    bl out_bytes
+    b 11b
+12: mov eax, #10
+    bl out_char
+    b exit_ok
+.Ldn_none:
+    LA rsi, de_none
+    b die
+
+# The logits of the last token of the batch before, which computed none, to dn_lg.
+# Clobbers all caller-saved registers.
+dn_last:
+    LDV rsi, dn_t
+    sub rsi, rsi, #1
+    LDV t0, dn_st
+    mul rsi, rsi, t0
+    LDV t0, dn_x
+    add rsi, rsi, t0
+    mov t1, #1
+    STV t1, dn_t, t0
+    LDV rdi, dn_gt+G_OUT*8
+    LDV rdx, dn_lg
+    b dn_mul
+
+# Does the file put a token before every text?  Its key says so; without one a "llama-bpe"
+# file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
+# Clobbers what find_kv does, t0.
+dn_adds_bos:
+    PUSH x30
+    LA rsi, dm_kabos
+    bl find_kv
+    POP x30
+    cbz rax, 1f
+    ldr t0w, [rax, #K_TYPE]
+    cmp t0w, #7                     // a bool
+    b.ne 1f
+    ldr rax, [rax, #K_VAL]
+    ldrb t0w, [rax]
+    cmp t0w, #0
+    cset eax, ne
+    ret
+1:  LDV t0, tk_kind
+    cmp t0, #TK_LLAMA
+    cset eax, eq
+    ret
+
+# rsi = a key of the metadata -> rax = the id it holds, a u32 or an i32, or -1 without one
+# or for one the tokenizer does not have.  Clobbers what find_kv does, t0.
+dn_tokid:
+    PUSH x30
+    bl find_kv
+    POP x30
+    cbz rax, 1f
+    ldr t0w, [rax, #K_TYPE]
+    sub t0w, t0w, #4
+    cmp t0w, #1
+    b.hi 1f
+    ldr rax, [rax, #K_VAL]
+    ldr eax, [rax]
+    LDV t0, tok_n
+    cmp rax, t0
+    b.lo 2f
+1:  mov rax, #-1
+2:  ret
+
+# The token before every text -> rax, -1 = none.  Stops the program when the file says
+# there is one and names none.  Clobbers what find_kv does, t0.
+dn_first:
+    PUSH x30
+    bl dn_adds_bos
+    mov t0w, eax
+    mov rax, #-1
+    cbz t0w, 1f
+    LA rsi, dm_kbos
+    bl dn_tokid
+    cmn rax, #1
+    b.ne 1f
+    LA rsi, de_bos
+    b die
+1:  POP x30
+    ret
+
+# The tokens that end a text -> gn_end, their number -> gn_nend: those the file names and
+# those with a text of dm_ends.  Clobbers all caller-saved registers.
+dn_ends:
+    stp x30, rbx, [sp, #-16]!
+    LA rbx, dm_keos
+1:  mov rsi, rbx                    // dm_keos and dm_kend, one after the other
+    bl dn_tokid
+    bl .Ldn_end
+    bl .Ldn_skip
+    b.ne 1b
+    LA rbx, dm_ends
+2:  mov rsi, rbx
+    mov rdx, #0
+3:  add rdx, rdx, #1
+    ldrb t0w, [rsi, rdx]
+    cbnz t0w, 3b
+    bl tok_find
+    bl .Ldn_end
+    bl .Ldn_skip
+    b.ne 2b
+    ldp x30, rbx, [sp], #16
+    ret
+.Ldn_end:                           // rax = one of them, or -1
+    cmn rax, #1
+    b.eq 1f
+    LDV rcx, gn_nend
+    LA rdx, gn_end
+    str eax, [rdx, rcx, lsl #2]
+    add rcx, rcx, #1
+    STV rcx, gn_nend, t0
+1:  ret
+.Ldn_skip:                          // rbx to the text behind the one at rbx: Z = none
+    ldrb t0w, [rbx], #1
+    cbnz t0w, .Ldn_skip
+    ldrb t0w, [rbx]
+    cmp t0w, #0
+    ret
 
 # Compute the next tokens.  rdi = ids (u32), rsi = how many, 1 .. TMAX, for which dn_ctx
 # has room behind dn_past.  Leaves the logits of token i at dn_lg + i * vocabulary * 4
@@ -898,6 +1140,8 @@ dn_batch:
     STV t1, dn_il, t0
     LDV r8, dn_gt+G_ONORM*8
     bl dn_norms
+    LDV t0, dn_nolg
+    cbnz t0, 4f
     LDV rdi, dn_gt+G_OUT*8
     LDV rsi, dn_x
     LDV rdx, dn_lg
@@ -915,7 +1159,7 @@ dn_batch:
     LDV t0, dn_t
     cmp r12, t0
     b.lo 3b
-    LDV t1, dn_t
+4:  LDV t1, dn_t
     LDV rax, dn_past
     add rax, rax, t1
     STV rax, dn_past, t0
@@ -1012,7 +1256,13 @@ dn_mul:
     mov r14, rdx
     mov r15, rcx
     bl mv_begin
-    mov r12, #0
+    LDV rax, mv_kern                // rows for the float kernel of a length mv_begin does not
+    LA t0, kern_float               // ask it for (no multiple of 256, or Q5_0 and Q5_1): its
+    cmp rax, t0                     // form for several activations opens them once
+    b.ne 11f
+    LA rax, kern_float_m
+    STV rax, mv_kern_m, t0
+11: mov r12, #0
 1:  mov rdi, r12
     mov rsi, r13
     bl mv_act

@@ -2,12 +2,13 @@
 """T-DEQUANT on a file written here: `inferasm dequant` against gguf-py, bit for bit.
 
 Writes one GGUF file with a tensor of every element type a model file may hold (F32, F16,
-BF16, Q8_0, Q4_K, Q5_K, Q6_K, IQ4_NL), each of random blocks: every byte random, the
+BF16, Q8_0, Q4_K, Q5_K, Q6_K, IQ4_NL, Q5_0, Q5_1), each of random blocks: every byte random, the
 float16 scales any finite value (zero, negative and subnormal among them; an infinite or
 NaN scale can give a NaN that an operation makes, whose sign a processor chooses).
 `inferasm dequant <tensor> <n>` must
 write the values gguf-py's dequantizer gives, and stop at <n> rounded down to whole
-blocks of 256, or at the end of the tensor. No model needed.
+blocks of 256, or at the end of the tensor. Each type also in a file that ends with its
+tensor, at the end of a page. No model needed.
 
 Usage: dequant_file_check.py <inferasm> [<second inferasm> ...]   (every binary is checked the same way)
 """
@@ -27,7 +28,8 @@ from gguf.quants import dequantize
 # name -> (ggml type, elements per block, bytes per block, where the float16 scales lie in a block)
 KINDS = {"f32": (0, 1, 4, ()), "f16": (1, 1, 2, (0,)), "bf16": (30, 1, 2, ()),
          "q8_0": (8, 32, 34, (0,)), "q4_k": (12, 256, 144, (0, 2)), "q5_k": (13, 256, 176, (0, 2)),
-         "q6_k": (14, 256, 210, (208,)), "iq4_nl": (20, 32, 18, (0,))}
+         "q6_k": (14, 256, 210, (208,)), "iq4_nl": (20, 32, 18, (0,)),
+         "q5_0": (6, 32, 22, (0,)), "q5_1": (7, 32, 24, (0, 2))}
 ELEMENTS = 256 * 9
 
 
@@ -84,8 +86,29 @@ def main():
             payload += data.tobytes()
         with open(path, "wb") as f:
             f.write(bytes(header) + bytes(-len(header) % 32) + bytes(payload))
+        # A tensor whose last byte is the last of the file and of a page, and whose values fill
+        # whole pages: the engine's memory for them ends where the mapped file begins, which is
+        # read-only, so a block too many is a signal.
+        ends = {}
+        for kind, (code, elems, size, _) in KINDS.items():
+            count = next(c for c in range(8, 1 << 12) if c * size % 32 == 0 and c * elems % 1024 == 0)
+            data = np.concatenate([blocks(rng, kind) for _ in range(2)])[:count]
+            assert len(data) == count
+            head = lambda offset: struct.pack("<4sIQQ", b"GGUF", 3, 1, 0) + string("t") + struct.pack("<IQIQ", 1, count * elems, code, offset)
+            start = -(-len(head(0)) // 32) * 32
+            offset = -(start + count * size) % 4096
+            ends[kind] = os.path.join(tmp, kind + ".gguf"), count * elems, reference(kind, data).astype("<f4").tobytes()
+            with open(ends[kind][0], "wb") as f:
+                f.write(head(offset).ljust(start + offset, b"\0") + data.tobytes())
+            assert os.path.getsize(ends[kind][0]) % 4096 == 0
         for binary in binaries:
             bad = 0
+            for kind, (file, count, ref) in ends.items():
+                run = subprocess.run([binary, "dequant", "t", str(count), file], capture_output=True)
+                if run.returncode != 0 or run.stdout != ref:
+                    bad += 1
+                    print(f"T-DEQUANT: {binary}: {kind} to the end of the file: status {run.returncode}, {len(run.stdout)} bytes "
+                          f"(expected {len(ref)}), {run.stderr[:80]!r}")
             for kind in KINDS:
                 # the whole tensor (asked for more), a part, and a count that is not whole blocks
                 for asked, count in ((ELEMENTS + 1000, ELEMENTS), (512, 512), (700, 512)):

@@ -32,9 +32,9 @@ mv_big:     .quad 1 << 19          # bytes: from this on four chunks per thread 
     NAMED e_seg, "inferasm: too many segments in one product\n"
 # per ggml type: elements per block, bytes per block (0 = type not supported)
 .balign 4
-blk_elems:  .long 1, 1, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 256, 256, 256, 256, 256, 256, 0, 0, 32
+blk_elems:  .long 1, 1, 0, 0, 0, 0, 32, 32, 32, 0, 0, 0, 256, 256, 256, 256, 256, 256, 0, 0, 32
             .long 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 32, 32, 32, 32
-blk_bytes:  .long 4, 2, 0, 0, 0, 0, 0, 0, 34, 0, 0, 0, 144, 176, 210, 144, 176, 210, 0, 0, 18
+blk_bytes:  .long 4, 2, 0, 0, 0, 0, 22, 24, 34, 0, 0, 0, 144, 176, 210, 144, 176, 210, 0, 0, 18
             .long 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 34, 26, 22, 18
 
 .equ PAD_FLG, 174

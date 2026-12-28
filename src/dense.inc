@@ -178,6 +178,28 @@ dm_split:   .asciz "split.count"
 dm_total:   .asciz "split.tensors.count"
 .equ DM_ARCHLEN, 20
 dm_fwd:     .asciz "fwd"
+dm_gen:     .asciz "gen"
+/* What generation reads of the tokenizer: the token before every text, and the ends of a text.  A file
+   names one or two of these by their number; the others are found by their text, as in llama.cpp, whose
+   list is longer: here are the names that the Llama 3, Qwen2 and Qwen3 files have. */
+dm_kabos:   .asciz "tokenizer.ggml.add_bos_token"
+dm_kbos:    .asciz "tokenizer.ggml.bos_token_id"
+dm_keos:    .asciz "tokenizer.ggml.eos_token_id"
+dm_kend:    .asciz "tokenizer.ggml.eot_token_id"
+            .asciz "tokenizer.ggml.eom_token_id"
+            .byte 0
+dm_ends:    .asciz "<|eot_id|>"
+            .asciz "<|eom_id|>"
+            .asciz "<|end_of_text|>"
+            .asciz "<|im_end|>"
+            .asciz "<|endoftext|>"
+            .asciz "</s>"
+            .asciz "<|fim_pad|>"
+            .asciz "<|repo_name|>"
+            .asciz "<|file_sep|>"
+            .byte 0
+.equ DN_NEND, 12                    /* as many as the two lists and eos_token_id have */
+.equ DN_MAXC, 1 << 20               /* the most tokens gen makes room for */
     NAMED dm_pre, "inferasm: "
 dm_pos:     .asciz "pos "
 dm_amax:    .asciz ": argmax "
@@ -193,12 +215,13 @@ de_split:   .asciz ": not all files of a model that is split were given\n"
 de_miss:    .asciz ": the model has no such tensor\n"
 de_dims:    .asciz ": the tensor has another shape than the metadata say\n"
 de_extra:   .asciz ": the engine does not use this tensor in the architecture\n"
-de_cmd:     .asciz ": of the commands that run a model the architecture has only fwd so far\n"
     NAMED de_lora, "inferasm: adapters are not applied to a model of this architecture\n"
     NAMED de_ids, "inferasm: fwd takes token ids with commas between them\n"
     NAMED de_tok, "inferasm: a token id is not in the vocabulary\n"
     NAMED de_ctx, "inferasm: more tokens than the context_length of the model\n"
     NAMED de_dump, "inferasm: cannot write the dump file\n"
+    NAMED de_none, "inferasm: the text has no token\n"
+    NAMED de_bos, "inferasm: the model file puts a token before every text and names none of its vocabulary\n"
 .balign 8
 dc_ln2:     .double 0.6931471805599453
 dc_iln2:    .double 1.4426950408889634

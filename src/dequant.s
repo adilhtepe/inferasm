@@ -35,8 +35,8 @@ dequant:
     je dq_q6_k
     cmp edi, GT_IQ4_NL
     je dq_iq4_nl
-    lea rsi, [rip+e_dqtype]
-    jmp die
+    lea r8, [rip+e_dqtype]
+    jmp dq_more                     # the types that came later (zzblk.s), or the message r8
 
 dq_f32:
     mov rdi, rdx

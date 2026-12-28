@@ -97,11 +97,17 @@
 .equ K_TYPE, 16         # gguf value type
 .equ K_VAL, 24          # pointer to the value
 .equ K_SHIFT, 5
+# The kinds of tokenizers, by tokenizer.ggml.pre of the file (tk_kind)
+.equ TK_QWEN4, 0         # "qwen4", or a file that names none
+.equ TK_QWEN2, 1
+.equ TK_LLAMA, 2         # "llama-bpe"
 .equ MAX_KVS, 1024
 
 # ggml tensor types used by the model
 .equ GT_F32, 0
 .equ GT_F16, 1
+.equ GT_Q5_0, 6
+.equ GT_Q5_1, 7
 .equ GT_Q8_0, 8
 .equ GT_Q4_K, 12
 .equ GT_Q5_K, 13
@@ -176,3 +182,6 @@
 .equ TS_JS, 88                      # a reader of JSON for the value (56 bytes, see jc_step),
 .equ TS_NBUF, 144                   # and the address of a name of the table that begins so
 .equ TS_SIZE, 400                   # (256 bytes from TS_NBUF on: the name itself lay there)
+
+# The place of -b in opt_tab (main.s), and so its bit in the set of the options read.
+.equ O_B, 1

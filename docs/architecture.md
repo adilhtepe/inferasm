@@ -209,7 +209,7 @@ Points worth knowing:
   against the end of the file and the shapes the engine is built for, a dimension of 0 is
   refused, the metadata is compared with the engine's numbers, and a file that does not
   pass stops the program with a message ([D80](decisions.md#d80),
-  [D90](decisions.md#d90); T-GGUF writes 189 files, 121 of which must be refused for what they state).
+  [D90](decisions.md#d90); T-GGUF writes 257 such files, and others that must pass).
 
 ### A decision
 
@@ -341,9 +341,10 @@ they are announced as soon as the router has chosen them.
 ## Other models
 
 Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
-the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. Two
-commands run it: `fwd`, and since [D109](decisions.md#d109) `embed`, with a server of its own
-for a model that was trained for embeddings ([An embedding](#an-embedding)).
+the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. Three
+commands run it: `fwd`; since [D109](decisions.md#d109) `embed`, with a server of its own
+for a model that was trained for embeddings ([An embedding](#an-embedding)); and since
+[D110](decisions.md#d110) `gen`.
 
 ```mermaid
 flowchart LR
@@ -369,17 +370,30 @@ have `rope_freqs.weight` (`DN_FREQS`). What a file may
 have or not is taken where it is there: biases of q, k and v, an output matrix of its own
 (else the lookup table serves).
 
+**Text.** `gen` ([D110](decisions.md#d110)) is a loop beside the pass (`dn_gen`): the tokens of the
+text in batches, then one token at a time. `dn_batch` leaves the output norms and computes no
+logits (`em_on`); `dn_last` forms them for the last token alone, `dn_best` takes the largest. The
+tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.pre` is read):
+
+| Kind | Marks among the letters | A piece that is a token | Digits in one piece |
+|---|---|---|---|
+| `qwen4` | yes | taken whole | 1 |
+| `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
+| `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
+
+`tok.s` lies before the kernels and has the size it had: nine of its calls go to
+[`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
+file behind the kernels ([`src/zzblk.s`](../src/zzblk.s)). `mv_begin` has no integer kernel for
+these two, so their rows are opened to floats, once for a batch, and multiplied with the
+activations as they are (`kern_float_m`); all other quantized rows get quantized activations.
+
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
 of the file is put behind it, the tokens go through `dn_batch` from an empty context, and the
 vector is the output norm at the last token, scaled to the length 1 in double precision
 (`em_run`). The product with the output matrix, which gives the logits, is left out: for
 Qwen3-Embedding-0.6B that matrix (the lookup table, 151,669 rows of 1,024) has a third as
-many weights as the 28 blocks together. The tokenizer is the engine's own with a flag
-(`tk_plain`, set where `tokenizer.ggml.pre` is read): the kind `qwen2` of the Qwen3 files
-counts a mark as no letter and merges a piece that is a token like any other. `tok.s`
-lies before the kernels and has the size it had: eight of its calls go to
-[`src/ztok.s`](../src/ztok.s). `serve` with such a file is a loop of its own in
+many weights as the 28 blocks together. `serve` with such a file is a loop of its own in
 `zzdense.s` (`em_serve`, with a reader of requests of its own, `em_handle`), one request at
 a time. It shares the JSON routines, the comparison of routes, the sending of an answer and
 the buffer of answers with the main server, and none of its state: no conversations, no

@@ -19,8 +19,8 @@ sym_rank_p: .skip 8                 # sym_new of tok.s, or for a long piece the 
 sym_new_p:  .skip 8                 # tok_long
 sym_map:    .skip 8                 # the memory of tok_long, 0 = none
 sym_len:    .skip 8                 # its bytes
-.globl tk_plain
-tk_plain:   .skip 8                 # 1: the tokenizer of the file is "qwen2" (hp_tok, zhparam.s), not "qwen4"
+.globl tk_kind
+tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, zhparam.s)
 
 .text
     NAMED e_tokn0, "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
@@ -29,17 +29,19 @@ tk_plain:   .skip 8                 # 1: the tokenizer of the file is "qwen2" (h
     NAMED e_toklong, "inferasm: a piece of text without a break has 4 GiB or more\n"
 
 .balign 16
-.globl tok_none, mrg_none, tok_ready, tok_long, tok_short, tk_cls, tk_whole
+.globl tok_none, mrg_none, tok_ready, tok_long, tok_short, tk_cls, tk_whole, tk_len
 
-# The tokenizer "qwen2" of the Qwen3 files (llama.cpp names the kinds) differs from "qwen4"
-# in two things.  Its expression has no marks beside the letters: a combining character is
-# what a punctuation mark is.  And a piece that is a token is not taken whole: it is
-# merged like any other piece.
+# The kinds of tokenizers (llama.cpp names them).  "qwen2", of the Qwen2 and Qwen3 files,
+# differs from "qwen4" in two things.  Its expression has no marks beside the letters: a
+# combining character is what a punctuation mark is.  And a piece that is a token is not
+# taken whole: it is merged like any other piece.  "llama-bpe", of the Llama 3 files, has
+# no marks beside the letters either; it takes a whole piece as "qwen4" does; and up to
+# three digits (characters of the class of numbers) are one piece, not each its own.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
 tk_cls:
     call cls_at
-    cmp qword ptr [rip+tk_plain], 0
+    cmp qword ptr [rip+tk_kind], TK_QWEN4
     je 1f
     and edx, ~2                     # CL_M of tok.s
 1:  ret
@@ -47,10 +49,37 @@ tk_cls:
 # In bpe_piece (tok.s), in the place of its first call of tok_find (is the whole piece a
 # token?), with its input and output: -> rax = -1 with "qwen2".
 tk_whole:
-    cmp qword ptr [rip+tk_plain], 0
-    je tok_find
+    cmp qword ptr [rip+tk_kind], TK_QWEN2
+    jne tok_find
     mov rax, -1
     ret
+
+# In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:
+# with "llama-bpe" a piece that begins with a digit gets up to two more.  (No other piece
+# has a digit in it, so only the first character has to be looked at.)
+tk_len:
+    call pretok_len
+    cmp qword ptr [rip+tk_kind], TK_LLAMA
+    jne 3f
+    push rbx
+    push rax
+    mov r8, r12
+    call cls_at
+    pop rax
+    test dl, 4                      # CL_N of tok.s
+    jz 2f
+    add r8, rax                     # (pretok_len gave the one digit)
+    mov ebx, 2
+1:  call cls_at                     # (at the end of the text: another class)
+    test dl, 4
+    jz 11f
+    add r8, rcx
+    dec ebx
+    jnz 1b
+11: mov rax, r8
+    sub rax, r12
+2:  pop rbx
+3:  ret
 
 # Reached by a jump from tok_init when the array of tokens (tok_none) or of merges
 # (mrg_none) has no element: stops the program with the message.  No return.

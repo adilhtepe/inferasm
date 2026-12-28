@@ -22,7 +22,7 @@ if os.environ.get("GGUF_PY") and os.path.isdir(os.environ["GGUF_PY"]):
 from gguf import GGUFReader
 
 # ggml type -> (elements per block, bytes per block)
-BLOCK = {0: (1, 4), 1: (1, 2), 8: (32, 34), 12: (256, 144), 13: (256, 176), 14: (256, 210),
+BLOCK = {0: (1, 4), 1: (1, 2), 6: (32, 22), 7: (32, 24), 8: (32, 34), 12: (256, 144), 13: (256, 176), 14: (256, 210),
          20: (32, 18), 30: (1, 2)}
 
 
@@ -90,8 +90,8 @@ def main():
     first = [("token_embd.weight", 14, [256, 7]), ("blk.0.norm.weight", 0, [64]),
              ("blk.0.ffn_gate_exps.weight", 12, [256, 5, 3]), ("blk.0.q8.weight", 8, [64, 9]),
              ("blk.0.half.weight", 1, [3, 5]), ("blk.0.conv.weight", 0, [2, 3, 4, 5])]
-    second = [("blk.1.q5.weight", 13, [512, 3]), ("blk.1.bf16.weight", 30, [10, 4]),
-              ("blk.1.iq4.weight", 20, [96, 2]), ("a name with spaces and \u00e7", 0, [1])]
+    second = [("blk.1.q5.weight", 13, [512, 3]), ("blk.1.bf16.weight", 30, [10, 4]), ("blk.1.q50.weight", 6, [32, 5]),
+              ("blk.1.iq4.weight", 20, [96, 2]), ("blk.1.q51.weight", 7, [64, 3]), ("a name with spaces and \u00e7", 0, [1])]
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         paths = [os.path.join(tmp, "one.gguf"), os.path.join(tmp, "two.gguf")]
@@ -99,6 +99,7 @@ def main():
         write(paths[1], scalars, first, 32)
         want = reference(paths)
         assert len(want) == len(first) + len(second)
+        assert {t[1] for t in first + second} == set(BLOCK)
         for binary in binaries:
             run = subprocess.run([binary, "list", *paths], capture_output=True)
             got = run.stdout.decode(errors="replace").splitlines()

@@ -9,12 +9,14 @@
 #   inferasm tokenize <text> <files...>          the token ids of a text
 #   inferasm fwd <dump file or -> <id,id,...> <files...>   the argmax after every token (dense.s: the
 #                                             architectures of src/dense.inc; the engine's own is A6)
+#   inferasm gen <n> <text> <files...>           at most n tokens after a text, and the text they
+#                                             stand for (dense.s, the same architectures)
 #   inferasm test-pool                           the thread pool against itself (a64/pooltest.s; not in src/)
 # Options before the command, in this order: -t <threads> (1 to 64; 2 if not given, the
-# cores of the machine the port was begun for), -b <activations of test-linear, tokens per batch of fwd> (1 to 128),
+# cores of the machine the port was begun for), -b <activations of test-linear, tokens per batch of fwd and gen> (1 to 128),
 # then any number of --lora <adapter.gguf> and --lora-scaled <adapter.gguf> <scale>.
 # A number is read up to the first character that is no digit (parse_u64); src/main.s
-# refuses such a word, and takes its options in any order.
+# refuses such a word, as the port does for gen, and takes its options in any order.
 # Every other command of src/main.s ends with the usage text, and so does any other option
 # (-s, -l, -k, ...: not read yet).  The usage text names what this build has, so it is
 # not the one of src/main.s.  docs/arm64.md says what is ported and what is next.
@@ -32,6 +34,7 @@ s_usage:    .ascii "usage: inferasm [-t <threads>] [-b <activations>] [--lora <a
             .ascii "       inferasm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
             .ascii "       inferasm tokenize <text> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen <new tokens> <text> <model.gguf> [<second split file>]\n"
             .asciz "       inferasm test-pool\n"
 s_list:     .asciz "list"
 s_dequant:  .asciz "dequant"
@@ -42,6 +45,7 @@ s_tpool:    .asciz "test-pool"
 s_tlookup:  .asciz "test-lookup"
 s_tokenize: .asciz "tokenize"
 s_fwd:      .asciz "fwd"
+s_gen:      .asciz "gen"
 e_arch:     .asciz "inferasm: the AArch64 port does not run a model of this architecture yet (docs/arm64.md)\n"
 s_lora:     .asciz "--lora"
 s_lora_scaled: .asciz "--lora-scaled"
@@ -58,6 +62,8 @@ f_50:       .float 50.0
 .bss
 .globl batch_n                      // dense.s
 .lcomm batch_n, 8
+.globl batch_set
+.lcomm batch_set, 8                 // 1: the line has -b
 .lcomm test_first, 8
 .lcomm test_count, 8
 
@@ -102,6 +108,9 @@ _start:
     b.hi .Lusage
     LA t0, batch_n
     str rax, [t0]
+    mov t1, #1
+    LA t0, batch_set
+    str t1, [t0]
     add rbp, rbp, #16
     sub rbx, rbx, #2
 2:
@@ -185,6 +194,10 @@ _start:
     LA rdi, s_fwd
     bl str_eq
     b.eq .Lcmd_fwd
+    ldr rsi, [rbp, #8]
+    LA rdi, s_gen
+    bl str_eq
+    b.eq .Lcmd_gen
 .Lusage:
     LA rsi, s_usage
     b die
@@ -558,6 +571,33 @@ tm_copy:                            // x to where the results go
     mov r12, #4
     bl load_files
     bl dn_check                     // (dense.s) does not return when it knows the architecture
+    LA rsi, e_arch
+    b die
+
+# gen <n> <text> <files...>: the n most likely tokens after a text.
+.Lcmd_gen:
+    cmp rbx, #5
+    b.lo .Lusage
+    ldr rsi, [rbp, #16]             // a whole number below 2^64, as opt_num of src/ takes it
+    ldrb ecx, [rsi]
+    cbz ecx, .Lusage
+    mov rax, #0
+    mov t0, #10
+1:  ldrb ecx, [rsi], #1
+    cbz ecx, 2f
+    sub ecx, ecx, #'0'
+    cmp ecx, #9
+    b.hi .Lusage
+    umulh t1, rax, t0
+    cbnz t1, .Lusage
+    mul rax, rax, t0
+    adds rax, rax, rcx
+    b.cs .Lusage
+    b 1b
+2:  mov r12, #4
+    bl load_files
+    bl tok_init
+    bl dn_check                     // (does not return when it knows the architecture)
     LA rsi, e_arch
     b die
 

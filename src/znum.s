@@ -39,10 +39,11 @@ num_tab:
 .globl cmd_nums
 
 # From _start (main.s), before the commands are told apart: rbp = argv less the options, rbx
-# = its words.  -> the carry flag: a number of the command is not one the command takes
+# = its words, r13d = the options read, a bit each.  -> the carry flag: a number of the command is not one the command takes
 # (the usage text follows).  A word that is missing is not looked at: the commands count
 # their words.  Clobbers rax, rcx, rdx, rsi, rdi, r8.
 cmd_nums:
+    mov [rip+dn_opts], r13d         # (zzdense.s asks whether there was a -b)
     push r12
     lea r12, [rip+num_tab]
 1:  cmp byte ptr [r12], 0
