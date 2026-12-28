@@ -3,8 +3,7 @@
 
 Run from the repository root:  python3 tools/figures.py
 The numbers of the charts are in this file; docs/plan.md and docs/decisions.md own them.
-The figures of README.md are drawn a second time in Turkish, for README.tr.md, into
-docs/img/tr/; a text without a translation in TR stops the program.
+They are drawn a second time in Turkish, into docs/img/tr/ (README.tr.md shows five of them); a text without a translation in TR stops the program.
 """
 import os
 import re
@@ -108,6 +107,68 @@ TR = {
         "Kopya taslaklar: son dört token bağlamda daha önce geçtiyse, orada onları izleyen token'lar önerilir;",
     "proposed, up to 15 in one pass. This is what makes edits and rewritten files run at 45 tokens per second and more.":
         "bir geçişte en çok 15 tane. Düzenlemelerin ve yeniden yazılan dosyaların saniyede 45 token ve üzerinde koşması bundandır.",
+    # budget
+    "Where the time of one pass goes": "Bir geçişin süresi nereye gidiyor",
+    "One pass of the model (one new token): about 47 ms": "Modelin bir geçişi (bir yeni token): yaklaşık 47 ms",
+    "feed-forward": "ileri besleme", "mixers": "harmanlayıcılar", "other": "öteki",
+    "The same pass, seen from the memory bus": "Aynı geçiş, bellek yolundan bakınca",
+    "31.7 ms: reading the 2.9 GB of weights a pass touches, at 91.5 GB/s":
+        "31,7 ms: bir geçişin dokunduğu 2,9 GB ağırlığı 91,5 GB/s ile okumak",
+    "15 ms: the bus is not full": "15 ms: yol dolu değil",
+    "The arithmetic is not the limit: a kernel that only reads the rows is as fast as the kernel that multiplies them.":
+        "Sınır aritmetik değil: satırları yalnız okuyan bir rutin, onları çarpan rutinle aynı hızdadır.",
+    "What is left to win is the time in which the bus waits: about 490 products per pass, each with a start and an end,":
+        "Kazanılacak ne kaldıysa yolun beklediği süredir: geçiş başına yaklaşık 490 çarpım, her birinin başı ve sonu,",
+    "and the work of the main thread between them.": "ve aralarında ana iş parçacığının işi.",
+    "Shares from the section timers of the engine (plain decoding after a short prompt). Bus speed measured with a program that only reads memory.":
+        "Paylar motorun bölüm sayaçlarından (kısa bir istemden sonra düz üretim). Yolun hızı, yalnız bellek okuyan bir programla ölçüldü.",
+    # steps
+    "How the speed was reached": "Bu hıza nasıl gelindi",
+    "How the speed was reached: generation of new text, tokens per second": "Bu hıza nasıl gelindi: yeni metin üretimi, saniyede token",
+    "first correct version: f32 arithmetic, 1 thread": "ilk doğru sürüm: f32 aritmetiği, 1 iş parçacığı",
+    "integer kernels on quantized rows, 24 threads": "nicemlenmiş satırlarda tamsayı rutinleri, 24 iş parçacığı",
+    "expert products as two jobs": "uzman çarpımları iki iş olarak",
+    "vector exp, delta rule and attention heads on threads": "vektörel exp; delta kuralı ve dikkat başları iş parçacıklarında",
+    "row jobs per socket, private copy of the weights": "soket başına satır işleri, ağırlıkların özel kopyası",
+    "speculative decoding with the draft head": "taslak başlığıyla spekülatif üretim",
+    "attention rework, prefetching by idle threads, fixed shares": "yeni dikkat kodu, boştakilerin önden okuması, sabit paylar",
+    "cheaper drafts: helper cores, state and Q8_0 rows once per pass": "ucuz taslak: yardımcı çekirdek, durum ve Q8_0 geçişte bir kez",
+    "Qwen's updated draft block, from a file of its own": "Qwen'in güncellenmiş taslak bloğu, ayrı bir dosyadan",
+    "the draft head as a matrix of its own, half on each socket": "taslak başlığı ayrı bir matris, her sokette yarısı",
+    "the draft head on a list of tokens, Turkish among them": "taslak başlığı bir token listesinde, Türkçe de içinde",
+    "a third draft while first drafts are mostly right": "ilk taslaklar çoğunlukla tutarken üçüncü bir taslak",
+    "the delta rule of a batch in quarters of heads": "bir yığının delta kuralı, başların çeyrekleri hâlinde",
+    "a further draft only after one at least 0.95 probable": "yeni taslak yalnız en az 0,95 olası bir taslaktan sonra",
+    "the lookup tables in memory, the state placed at start": "arama tabloları bellekte, durum açılışta yerleştirilir",
+    "kernels by the step, one state version, a 4-bit draft head": "adım adım rutinler, tek durum sürümü, 4 bitlik taslak başlığı",
+    "thresholds for the drafts that follow the text, -s auto": "metne uyan taslak eşikleri, -s auto",
+    "Each row is a state of the engine that passed the same checks. Ranges: prose to code, timed at the client. Source: docs/plan.md.":
+        "Her satır, motorun aynı testlerden geçmiş bir hâlidir. Aralıklar: düz yazıdan koda, istemcide ölçüldü. Kaynak: docs/plan.md.",
+    # cache
+    "What the kernels and the thread pool know about the processor": "Hesap rutinlerinin ve iş parçacığı havuzunun işlemci hakkında bildikleri",
+    "The processor as the engine sees it (Xeon E5-2697 v2, one of two sockets)": "Motorun gözünden işlemci (Xeon E5-2697 v2, iki soketten biri)",
+    "One core": "Bir çekirdek",
+    "AVX for floats (8 wide), SSE-width integers (16 bytes)": "ondalıklar için AVX (8'li), tamsayılar SSE genişliğinde (16 bayt)",
+    "no AVX2, no FMA, no gather; F16C for half floats": "AVX2, FMA ve gather yok; yarım ondalıklar için F16C",
+    "L1 data: 32 KB": "L1 veri: 32 KB", "one activation and": "bir aktivasyon ve", "the row in flight": "işlenmekte olan satır",
+    "L2: 256 KB": "L2: 256 KB", "512 sets of 8 lines;": "8 satırlık 512 küme;", "a thread's next slice": "iş parçacığının sıradaki dilimi",
+    "L3: 30 MB, shared by the 12 cores, inclusive": "L3: 30 MB, 12 çekirdeğin ortak önbelleği, kapsayıcı",
+    "replaced in about a millisecond while weights stream through": "ağırlıklar akarken yaklaşık bir milisaniyede baştan yenilenir",
+    "Memory": "Bellek", "4 channels of DDR3-1600 per socket": "soket başına 4 kanal DDR3-1600",
+    "91.5 GB/s for both sockets, measured": "iki soket birlikte 91,5 GB/s, ölçüldü",
+    "The stream prefetcher stops at every 4 KB page:": "Akış ön yükleyicisi her 4 KB'lık sayfada durur:",
+    "   the kernels ask for the weights 1.5 KB ahead.": "   rutinler ağırlıkları 1,5 KB önden ister.",
+    "The adjacent-line prefetcher couples lines in pairs of 128 bytes:": "Komşu satır ön yükleyicisi satırları 128 baytlık çiftler yapar:",
+    "   every word several threads write has a pair of its own.": "   birkaç iş parçacığının yazdığı her sözcüğün kendi çifti vardır.",
+    "Slices 1024 bytes apart fall into 32 of the 512 sets of L2:": "1024 bayt aralıklı dilimler L2'nin 512 kümesinden 32'sine düşer:",
+    "   attention gathers them into one block first.": "   dikkat onları önce tek blokta toplar.",
+    "Two hardware threads of a core share its caches:": "Bir çekirdeğin iki donanım iş parçacığı önbelleklerini paylaşır:",
+    "   one thread per core is faster than two (48 threads: 13 to 41% slower).":
+        "   çekirdek başına bir tane, ikiden hızlıdır (48 iş parçacığı: %13–41 yavaş).",
+    "A pass reads 2.9 GB of weights, a hundred times the L3 cache of a socket: nearly every byte comes from memory,":
+        "Bir geçiş 2,9 GB ağırlık okur, bir soketin L3 önbelleğinin yüz katı: neredeyse her bayt bellekten gelir.",
+    "so the design goal is one sentence: keep all eight memory channels busy all the time, and waste none of what they deliver.":
+        "Bu yüzden tasarımın hedefi tek cümledir: sekiz bellek kanalını hep dolu tut, getirdiklerinin hiçbirini boşa harcama.",
 }
 LANGUAGE = "en"
 
@@ -118,6 +179,8 @@ def words(s):
         return s
     if re.fullmatch(r"[\d.]+( to [\d.]+)?", s):
         return s.replace(".", ",").replace(" to ", " – ")
+    if re.fullmatch(r"\d+%", s):
+        return "%" + s[:-1]
     return TR[s]
 
 
@@ -418,9 +481,7 @@ def cache():
 
 
 if __name__ == "__main__":
-    for f in (overview, speed, block, numa, budget, speculative, steps, cache):
-        f()
-    LANGUAGE = "tr"
-    for f in (overview, speed, block, numa, speculative):
-        f()
+    for LANGUAGE in ("en", "tr"):
+        for f in (overview, speed, block, numa, budget, speculative, steps, cache):
+            f()
     print("wrote", ", ".join(sorted(os.listdir("docs/img")) + ["tr/" + n for n in sorted(os.listdir("docs/img/tr"))]))

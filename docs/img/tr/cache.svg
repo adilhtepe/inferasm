@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 420" width="960" height="420" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" role="img" aria-label="Hesap rutinlerinin ve iş parçacığı havuzunun işlemci hakkında bildikleri">
+<title>Hesap rutinlerinin ve iş parçacığı havuzunun işlemci hakkında bildikleri</title>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6b7280"/></marker></defs>
+<rect x="0.5" y="0.5" width="959" height="419" rx="12" fill="#ffffff" stroke="#cbd5e1"/>
+<text x="30" y="36" font-size="17" fill="#1f2937" text-anchor="start" font-weight="600">Motorun gözünden işlemci (Xeon E5-2697 v2, iki soketten biri)</text>
+<rect x="40" y="60" width="420" height="92" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+<text x="250.0" y="82" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">Bir çekirdek</text>
+<text x="250.0" y="101" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">ondalıklar için AVX (8'li), tamsayılar SSE genişliğinde (16 bayt)</text>
+<text x="250.0" y="117" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">AVX2, FMA ve gather yok; yarım ondalıklar için F16C</text>
+<rect x="40" y="166" width="200" height="86" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="140.0" y="188" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">L1 veri: 32 KB</text>
+<text x="140.0" y="207" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">bir aktivasyon ve</text>
+<text x="140.0" y="223" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">işlenmekte olan satır</text>
+<rect x="260" y="166" width="200" height="86" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="1.5"/>
+<text x="360.0" y="188" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">L2: 256 KB</text>
+<text x="360.0" y="207" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">8 satırlık 512 küme;</text>
+<text x="360.0" y="223" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">iş parçacığının sıradaki dilimi</text>
+<rect x="40" y="266" width="420" height="76" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="1.5"/>
+<text x="250.0" y="288" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">L3: 30 MB, 12 çekirdeğin ortak önbelleği, kapsayıcı</text>
+<text x="250.0" y="307" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">ağırlıklar akarken yaklaşık bir milisaniyede baştan yenilenir</text>
+<rect x="500" y="60" width="420" height="92" rx="8" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+<text x="710.0" y="82" font-size="15" fill="#1f2937" text-anchor="middle" font-weight="600">Bellek</text>
+<text x="710.0" y="101" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">soket başına 4 kanal DDR3-1600</text>
+<text x="710.0" y="117" font-size="12.5" fill="#6b7280" text-anchor="middle" font-weight="normal">iki soket birlikte 91,5 GB/s, ölçüldü</text>
+<text x="500" y="184" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal">Akış ön yükleyicisi her 4 KB'lık sayfada durur:</text>
+<text x="500" y="203" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">   rutinler ağırlıkları 1,5 KB önden ister.</text>
+<text x="500" y="226" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal">Komşu satır ön yükleyicisi satırları 128 baytlık çiftler yapar:</text>
+<text x="500" y="245" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">   birkaç iş parçacığının yazdığı her sözcüğün kendi çifti vardır.</text>
+<text x="500" y="268" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal">1024 bayt aralıklı dilimler L2'nin 512 kümesinden 32'sine düşer:</text>
+<text x="500" y="287" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">   dikkat onları önce tek blokta toplar.</text>
+<text x="500" y="310" font-size="12.5" fill="#1f2937" text-anchor="start" font-weight="normal">Bir çekirdeğin iki donanım iş parçacığı önbelleklerini paylaşır:</text>
+<text x="500" y="329" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">   çekirdek başına bir tane, ikiden hızlıdır (48 iş parçacığı: %13–41 yavaş).</text>
+<text x="40" y="372" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">Bir geçiş 2,9 GB ağırlık okur, bir soketin L3 önbelleğinin yüz katı: neredeyse her bayt bellekten gelir.</text>
+<text x="40" y="390" font-size="12.5" fill="#6b7280" text-anchor="start" font-weight="normal">Bu yüzden tasarımın hedefi tek cümledir: sekiz bellek kanalını hep dolu tut, getirdiklerinin hiçbirini boşa harcama.</text>
+</svg>
