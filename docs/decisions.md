@@ -4964,3 +4964,11 @@ part of T-STUB (a window of 80 ms in which the case was a check) and in this rec
 author alone. Left as they are: `pf_done` is safe because nothing gives way between its two places, not by
 a fiber of its own; a batch that is run again does not ask whether the client is still there; and a request
 that gives way and begins again counts as a wrong guess.
+
+*Installed in the service the same day*, when the user had said so (20:34, the way its start script says, half
+a minute without the service; the binary that was checked, byte for byte). The service had no request of its
+own in the minutes after. Of twelve made-up requests through its bridge with one answer of 8 tokens, sent while
+no other engine ran, the first took 148 ms, six were one round of 85 to 87 ms, and the last five came
+with their prompt in 32 to 34 ms by the server's line
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)). What its own requests
+give is not read yet.

@@ -404,7 +404,9 @@ In the order they were made, each kept only after the same checks passed:
     the short answers of the service's log in their order are written at 150 tokens a
     second where they were at 94, an answer of 9 tokens that comes with its prompt takes
     34 ms by the server's line and 24 to 27 ms of the request where its round took 90,
-    and a request asked again is answered without a pass. Not installed in the service.
+    and a request asked again is answered without a pass. Installed in the service the same
+    day: of twelve made-up requests through its bridge with one answer, the last five came
+    with their prompt, 8 tokens in 32 to 34 ms; its own requests are not read yet.
     Text of other kinds was not timed again. The text is the same, token for token.
 
 ## What did not help

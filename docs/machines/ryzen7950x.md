@@ -239,7 +239,22 @@ With the sources of [D113](../decisions.md#d113) under this step the build is `a
 service's log once more with it: 94.3 tokens a second with the build of D112 and 151.7 with it, 43 answers with
 their prompt, the answers the same.
 
-**Not installed.** The service runs the build of D112. Installing this one is the user's to say.
+**Installed in the service** at 20:34 the same day, when the user had said so, the way its start script says;
+the container was healthy 34 s later. The binary is the one that was checked here, byte for byte, and the build
+of D112 is kept at `~/inferasm-hedef/inferasm-d112`. The service had no request of its own in the minutes after,
+so these are made-up requests through its bridge (`kopru.py karar`, prompts of 173 to 185 tokens, answers of 8
+tokens), not its traffic:
+
+| Twelve requests in a row with one answer, no other engine on the machine | By the server's line |
+|---|---|
+| The first answer | 148 ms |
+| The next six, one round each | 85 to 87 ms, 92 to 94 tokens a second |
+| The last five, with their prompt | 32 to 34 ms, 235 to 250 tokens a second |
+
+Three requests were sent before those. The first answer took 136 ms; while the other two ran, an engine
+that is not of this step used some 15 of the processors: their prompts took 13 and 14 s, their 8 tokens 3.3
+and 4.4 s, and two health requests of the bridge passed their limit of 5 s. What the service's own requests
+give with this build is not read yet.
 
 ## Checks
 

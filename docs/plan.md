@@ -36,8 +36,9 @@ positions that are all right 98, so that is not reached for new text. The live s
 Since [D114](decisions.md#d114) (the same day, on the request of 125 tokens a second) such an answer is verified in
 the last batch of its prompt: with servers of their own, the short answers of the service's log in their order are
 written at 150 tokens a second where the build of D112 writes them at 94, and an answer of 9 tokens that comes with
-its prompt takes 34 ms. Open there: installing that build in the service, which the user decides; and the state
-behind every token of a large batch, which would make a wrong guess cost a round and not a batch.
+its prompt takes 34 ms. The service runs that build since 20:34 of the same day; its own requests are not read
+with it yet. Open there: the state behind every token of a large batch, which would make a wrong guess cost a
+round and not a batch.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
