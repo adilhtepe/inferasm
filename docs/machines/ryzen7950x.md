@@ -95,6 +95,11 @@ memory in the swap the first request took 9.7 and 10.8 s before; after was not m
 pushing the memory out takes a minute and slows the other programs. A program of its own that brought 1 GiB back from
 the swap with 16 threads took 2.3 s by page faults and 1.8 to 1.9 s when all was asked for first.
 
+The service of this machine runs the build of D111 (`1e249455a650e6ff`) since 2026-12-28, with `-t 16` in place of
+`-t 12`, in a container with a memory limit of 32 GB and no swap. Right after the start, six short made-up requests
+of 169 to 179 tokens took 0.77 to 0.85 s each: 0.59 to 0.65 s for the prompt, 0.17 to 0.19 s for 8 tokens. The same
+requests were not timed on the build before.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

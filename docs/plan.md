@@ -25,9 +25,8 @@ The Ryzen 9 7950X ([D101](decisions.md#d101), [D102](decisions.md#d102), 2026-12
 as fast with the AVX-512 kernels, generation 19 to 21% faster with threads on both chiplets
 and drafts by that machine's costs. Since [D111](decisions.md#d111) (2026-12-28) a prompt takes 18% less
 time again, and a model that has left the memory is asked for as a whole; numbers and the checks that ran in
-[machines/ryzen7950x.md](machines/ryzen7950x.md). Open there: the live service runs the build of
-[D109](decisions.md#d109) with `-t 12`; its container has no `memory.swap.max`, so its private copy goes to the swap
-(both are the owner's settings); the first request after a pause with the final build, with the model, in both states; and
+[machines/ryzen7950x.md](machines/ryzen7950x.md). The live service runs that build since the same day, with `-t 16` and
+no swap for its container. Open there: the first request after a pause with the final build, with the model; and
 the float kernel, the vector functions and the quantizing of activations, still AVX, a tenth of a prompt.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
