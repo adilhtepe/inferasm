@@ -17,7 +17,12 @@ ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd
 the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B. It has no
 server, and so no decisions ([usage.md](usage.md#decisions), [D108](decisions.md#d108)):
 they are read off that model, through the server's path of a request; `inferasm-a64 decide`
-ends with the usage text.
+ends with the usage text. Of the embeddings ([usage.md](usage.md#embeddings),
+[D109](decisions.md#d109)) it has the two parts that both builds share: it reads the
+files of an embedding model (`pooling_type` is in the table) and runs them through `fwd`,
+and its tokenizer has the kind `qwen2` of these files (`tokenize`, T-TOKFILE). It has
+neither the command `embed` nor a server for it: `inferasm-a64 embed` ends with the usage
+text.
 
 ## The machine it was begun for
 

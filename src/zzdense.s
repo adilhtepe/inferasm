@@ -51,6 +51,13 @@ dn_lg:      .skip 8                 # the logits, a vocabulary a token
 dn_sc:      .skip 8                 # scores, a context a thread,
 dn_scst:    .skip 8                 # so many bytes apart
 dn_lcur:    .skip 8                 # the block whose attention the threads compute
+em_eos:     .skip 8                 # embeddings: the token that ends every text, -1 = none
+em_ids:     .skip 8                 # the tokens of a text
+em_on:      .skip 8                 # 1: the pass is for an embedding, and computes no logits
+em_most:    .skip 8                 # the server: tokens a text may have
+em_req:     .skip 8                 # its request,
+em_text:    .skip 8                 # a text of it,
+em_lfd:     .skip 8                 # and the socket it listens on
     .skip 10*4096-(.-dn_v)          # whole pages, so that the variables of the program end
                                     # where they did within one (zzio.s says why)
 
@@ -103,9 +110,17 @@ dn_check:
     mov rdi, [rbp+8]
     call str_eq
     je dn_fwd
+    lea rsi, [rip+em_word]
+    mov rdi, [rbp+8]
+    call str_eq
+    je dn_embed
+    lea rsi, [rip+em_word2]
+    mov rdi, [rbp+8]
+    call str_eq
+    je em_serve
     mov rsi, [rip+dn_arch]
     mov rdx, [rip+dn_alen]
-    lea rdi, [rip+de_cmd]
+    lea rdi, [rip+em_cmd]
     jmp dn_stop
 9:  ret
 
@@ -838,6 +853,835 @@ dn_fwd:
     lea rsi, [rip+de_ctx]
     jmp die
 
+# ---- embeddings ----
+# A model that was trained for it gives one vector for a text: the values behind the last
+# block and the output norm at the last token, scaled to the length 1.  The file says so
+# with <architecture>.pooling_type = 3, and with tokenizer.ggml.add_eos_token which token
+# ends every text (the vector is read there).  Other poolings are not built.
+em_word:    .asciz "embed"
+em_kadd:    .asciz "tokenizer.ggml.add_eos_token"
+em_keos:    .asciz "tokenizer.ggml.eos_token_id"
+em_word2:   .asciz "serve"
+em_cmd:     .asciz ": of the commands that run a model the architecture has fwd, embed and, for a model of embeddings, serve\n"
+em_post:    .asciz "POST /v1/embeddings"
+em_kname:   .asciz "general.name"
+em_dflt:    .asciz "embedding"
+em_kinput:  .asciz "input"
+em_kfmt:    .asciz "encoding_format"
+em_kdim:    .asciz "dimensions"
+em_vfloat:  .asciz "float"
+em_j1:      .asciz "{\"object\":\"list\",\"data\":[{\"id\":\""
+em_j2:      .asciz "\",\"object\":\"model\",\"created\":0,\"owned_by\":\"inferasm\"}]}"
+em_j3:      .asciz "{\"object\":\"list\",\"data\":["
+em_j4:      .asciz "{\"object\":\"embedding\",\"index\":"
+em_j5:      .asciz ",\"embedding\":["
+em_j6:      .asciz "]}"
+em_j7:      .asciz "],\"model\":\""
+em_j8:      .asciz "\",\"usage\":{\"prompt_tokens\":"
+em_j9:      .asciz ",\"total_tokens\":"
+em_j10:     .asciz "}}"
+em_je1:     .asciz "{\"error\":{\"message\":\""
+em_je2:     .asciz "\",\"type\":\"invalid_request_error\"}}"
+em_m_in:    .asciz "input must be a text or a list of texts that is not empty"
+em_m_fmt:   .asciz "encoding_format must be float or base64"
+em_m_dim:   .asciz "dimensions must be the width of the model: shorter vectors are not built"
+em_m_ctx:   .asciz "a text has more tokens than this server reads for one"
+em_m_none:  .asciz "a text has no token"
+em_m_many:  .asciz "the vectors of so many texts do not fit one answer"
+em_m_nan:   .asciz "the model gives no vector for a text: its values are no numbers, or all 0"
+em_vb64:    .asciz "base64"
+em_j5b:     .asciz ",\"embedding\":\""
+em_j6b:     .asciz "\"}"
+em_b64:     .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+em_l1:      .asciz "inferasm: embeddings: "
+em_l2:      .asciz " texts, "
+em_l3:      .asciz " tokens in "
+em_l4:      .asciz " ms\n"
+em_e_pool:  .asciz "inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows\n"
+em_e_eos:   .asciz "inferasm: embed: the model file adds an end token to every text and names none of its vocabulary\n"
+em_e_none:  .asciz "inferasm: embed: the text has no token\n"
+em_e_ctx:   .asciz "inferasm: embed: the text has more tokens than the context_length of the model\n"
+em_e_nan:   .asciz "inferasm: embed: the model gives no vector for the text: its values are no numbers, or all 0\n"
+em_e_bos:   .asciz "inferasm: embed: the model file puts a token before every text (tokenizer.ggml.add_bos_token), which is not built\n"
+em_e_voc:   .asciz "inferasm: embed: the tokenizer of the model file has more tokens than the model has rows for\n"
+em_kbos:    .asciz "tokenizer.ggml.add_bos_token"
+.balign 8
+em_1e9:     .double 1000000000.0
+em_abs:     .quad 0x7fffffffffffffff
+em_one:     .double 1.0
+em_huge:    .double 1.0e300
+
+# `inferasm embed <text> <files...>`, from dn_check: the vector of the text, as a JSON
+# array on one line.  Does not return.
+dn_embed:
+    cmp qword ptr [rip+lora_count], 0
+    je 1f
+    lea rsi, [rip+de_lora]
+    jmp die
+1:  call em_end
+    mov rsi, [rbp+16]
+    xor edx, edx
+2:  cmp byte ptr [rsi+rdx], 0
+    je 3f
+    inc rdx
+    jmp 2b
+3:  push rdx
+    lea rdi, [rdx*4+8]              # a token has a byte at the least; one more for the end
+    call alloc
+    mov [rip+em_ids], rax
+    pop rdx
+    mov rdi, rax
+    mov rsi, [rbp+16]
+    lea rcx, [rdx+1]
+    call tok_encode
+    mov rdi, [rip+em_ids]
+    mov rcx, [rip+em_eos]
+    cmp rcx, -1
+    je 4f
+    mov [rdi+rax*4], ecx
+    inc rax
+4:  test rax, rax
+    lea rsi, [rip+em_e_none]
+    jz die
+    mov r12, rax
+    mov [rip+dn_ctx], rax
+    cmp qword ptr [rip+batch_n], 1  # without -b: as many tokens a batch as there may be
+    ja 5f
+    mov qword ptr [rip+batch_n], TMAX
+5:  push r12
+    call dn_init
+    pop r12
+    call em_model
+    mov rax, [rip+dn_v+V_CTX*8]
+    test rax, rax
+    jz 6f
+    cmp r12, rax
+    lea rsi, [rip+em_e_ctx]
+    ja die
+6:  mov rdi, [rip+em_ids]
+    mov rsi, r12
+    call em_run
+    test rax, rax
+    lea rsi, [rip+em_e_nan]
+    jz die
+    mov rbx, rax                    # the vector
+    xor r12d, r12d
+    mov al, '['
+    call out_char
+7:  test r12, r12
+    jz 8f
+    mov al, ','
+    call out_char
+8:  vcvtss2sd xmm0, xmm0, dword ptr [rbx+r12*4]
+    sub rsp, 32
+    mov rdi, rsp
+    call em_num
+    mov rsi, rsp
+    mov rdx, rdi
+    sub rdx, rsi
+    call out_bytes
+    add rsp, 32
+    inc r12
+    cmp r12, [rip+dn_v+V_D*8]
+    jb 7b
+    mov al, ']'
+    call out_char
+    mov al, 10
+    call out_char
+    jmp exit_ok
+
+# The token that ends every text -> em_eos, -1 when the file adds none.  Before dn_init:
+# the keys of the tokenizer are not among its numbers.  Stops the program when the file
+# says to add one and names none.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+em_end:
+    mov qword ptr [rip+em_eos], -1
+    lea rsi, [rip+em_kbos]
+    call find_kv
+    test rax, rax
+    jz 1f
+    cmp dword ptr [rax+K_TYPE], 7
+    jne 1f
+    mov rax, [rax+K_VAL]
+    cmp byte ptr [rax], 0
+    lea rsi, [rip+em_e_bos]
+    jne die
+1:  lea rsi, [rip+em_kadd]
+    call find_kv
+    test rax, rax
+    jz 9f
+    cmp dword ptr [rax+K_TYPE], 7   # a bool
+    jne 9f
+    mov rax, [rax+K_VAL]
+    cmp byte ptr [rax], 0
+    je 9f
+    lea rsi, [rip+em_keos]
+    call find_kv
+    test rax, rax
+    jz 8f
+    mov ecx, [rax+K_TYPE]           # a u32 or an i32
+    sub ecx, 4
+    cmp ecx, 1
+    ja 8f
+    mov rax, [rax+K_VAL]
+    mov eax, [rax]
+    mov [rip+em_eos], rax
+9:  ret
+8:  lea rsi, [rip+em_e_eos]
+    jmp die
+
+# Behind dn_init: is it a model for embeddings, and is its end token one of the
+# vocabulary?  Stops the program if not.
+em_model:
+    cmp qword ptr [rip+dn_v+V_POOL*8], 3
+    lea rsi, [rip+em_e_pool]
+    jne die
+    mov rax, [rip+em_eos]
+    cmp rax, -1
+    je 1f
+    cmp rax, [rip+dn_dim+DM_V*8]
+    lea rsi, [rip+em_e_eos]
+    jae die
+1:  mov rax, [rip+tok_n]            # a token without a row would end a server at the request
+    cmp rax, [rip+dn_dim+DM_V*8]    # that has it
+    lea rsi, [rip+em_e_voc]
+    ja die
+    ret
+
+# The vector of a text.  rdi = its tokens, rsi = how many (1 or more, at most dn_ctx)
+# -> rax = the vector, embedding_length floats, of the length 1; it stays until the next
+# pass.  rax = 0 when the model gives none: values that are no numbers, or all 0.  The
+# tokens go through the model from an empty context, batch_n at a time; the vector is the
+# output norm of the last one, scaled in double precision.
+# Clobbers all caller-saved registers.
+em_run:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r15, rdi
+    mov r13, rsi
+    mov qword ptr [rip+dn_past], 0
+    mov qword ptr [rip+dn_fd], -1   # no dump file
+    mov qword ptr [rip+em_on], 1
+1:  mov rdi, r15
+    mov rsi, [rip+batch_n]
+    cmp rsi, r13
+    cmova rsi, r13
+    mov r14, rsi
+    call dn_batch
+    lea r15, [r15+r14*4]
+    sub r13, r14
+    jnz 1b
+    lea r12, [r14-1]                # the last token of the last batch
+    TOK rsi, dn_x
+    mov rcx, [rip+dn_v+V_D*8]
+    vxorpd xmm1, xmm1, xmm1
+    xor eax, eax
+2:  vcvtss2sd xmm0, xmm0, dword ptr [rsi+rax*4]
+    vmulsd xmm0, xmm0, xmm0
+    vaddsd xmm1, xmm1, xmm0
+    inc rax
+    cmp rax, rcx
+    jb 2b
+    vsqrtsd xmm1, xmm1, xmm1
+    vmovsd xmm2, [rip+em_one]
+    vxorpd xmm3, xmm3, xmm3
+    vucomisd xmm1, xmm3             # all zeros, or a value that is no number
+    jbe 5f
+    vucomisd xmm1, [rip+em_huge]    # or an infinite one
+    jae 5f
+    vdivsd xmm2, xmm2, xmm1
+    xor eax, eax
+3:  vcvtss2sd xmm0, xmm0, dword ptr [rsi+rax*4]
+    vmulsd xmm0, xmm0, xmm2
+    vcvtsd2ss xmm0, xmm0, xmm0
+    vmovss [rsi+rax*4], xmm0
+    inc rax
+    cmp rax, rcx
+    jb 3b
+    mov rax, rsi
+4:  pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+5:  xor eax, eax
+    jmp 4b
+
+# xmm0, between -1 and 1, in decimal with nine places at rdi -> rdi = its end.  A value
+# that is no number is written as 0.  Clobbers rax, rcx, rdx, rsi, xmm0, xmm1.
+em_num:
+    vmovq rsi, xmm0
+    vandpd xmm0, xmm0, [rip+em_abs]
+    vmulsd xmm0, xmm0, [rip+em_1e9]
+    vmovsd xmm1, [rip+em_1e9]
+    vminsd xmm0, xmm1, xmm0         # (a value that is no number stays one, and becomes 0 below)
+    vcvtsd2si rax, xmm0
+    test rax, rax
+    jns 1f
+    xor eax, eax
+1:  jz 2f
+    test rsi, rsi
+    jns 2f
+    mov byte ptr [rdi], '-'
+    inc rdi
+2:  xor edx, edx
+    mov ecx, 1000000000
+    div rcx
+    add al, '0'
+    mov [rdi], al
+    mov byte ptr [rdi+1], '.'
+    mov rax, rdx
+    mov ecx, 10
+    lea rsi, [rdi+10]
+3:  xor edx, edx
+    div rcx
+    add dl, '0'
+    mov [rsi], dl
+    dec rsi
+    lea rdx, [rdi+1]
+    cmp rsi, rdx
+    ja 3b
+    add rdi, 11
+    ret
+
+# `inferasm serve <port> <files...>` with a model for embeddings, from dn_check (main.s
+# has checked the port and read the vocabulary): GET /health, GET /v1/models and
+# POST /v1/embeddings on 127.0.0.1, one request at a time, a connection for each.  A text
+# may have EM_CTX tokens, or as many as the model's context_length if that is less.
+# Does not return: a signal ends it.
+.equ EM_CTX, 8192
+.equ EM_REQ, 16 << 20               # a request, as http.s has it
+.equ EM_RSP, 64 << 20               # an answer; a vector of 1,024 values has 13,400 bytes of it
+em_serve:
+    cmp qword ptr [rip+lora_count], 0
+    je 1f
+    lea rsi, [rip+de_lora]
+    jmp die
+1:  mov rsi, [rbp+16]               # the port (dn_init keeps no register)
+    call parse_u64
+    mov [rip+em_lfd], rax
+    call em_end
+    mov qword ptr [rip+dn_ctx], EM_CTX
+    cmp qword ptr [rip+batch_n], 1
+    ja 2f
+    mov qword ptr [rip+batch_n], TMAX
+2:  call dn_init
+    call em_model
+    mov rax, [rip+dn_v+V_CTX*8]
+    mov ecx, EM_CTX
+    test rax, rax
+    cmovz rax, rcx
+    cmp rax, rcx
+    cmova rax, rcx
+    mov [rip+em_most], rax
+    mov edi, EM_REQ
+    call alloc
+    mov [rip+em_req], rax
+    mov edi, EM_REQ
+    call alloc
+    mov [rip+em_text], rax
+    mov edi, EM_RSP
+    call alloc
+    mov [rip+rbuf], rax             # the answer is written and sent as chat.s and http.s do it
+    call rb_reset
+    mov edi, (EM_CTX+8)*4
+    call alloc
+    mov [rip+em_ids], rax
+    sub rsp, 32                     # a client that leaves must not end the server
+    mov qword ptr [rsp], 1          # SIG_IGN
+    mov qword ptr [rsp+8], 0
+    mov qword ptr [rsp+16], 0
+    mov qword ptr [rsp+24], 0
+    mov eax, 13                     # rt_sigaction, SIGPIPE
+    mov edi, 13
+    mov rsi, rsp
+    xor edx, edx
+    mov r10d, 8
+    syscall
+    add rsp, 32
+    mov r12, [rip+em_lfd]
+    mov eax, 41                     # socket(AF_INET, SOCK_STREAM, 0)
+    mov edi, 2
+    mov esi, 1
+    xor edx, edx
+    syscall
+    test rax, rax
+    js .Lem_sock
+    mov [rip+em_lfd], rax
+    sub rsp, 16
+    mov dword ptr [rsp], 1
+    mov eax, 54                     # setsockopt(SOL_SOCKET, SO_REUSEADDR)
+    mov rdi, [rip+em_lfd]
+    mov esi, 1
+    mov edx, 2
+    mov r10, rsp
+    mov r8d, 4
+    syscall
+    mov word ptr [rsp], 2           # sockaddr_in: family, port, 127.0.0.1
+    mov eax, r12d
+    xchg al, ah
+    mov [rsp+2], ax
+    mov dword ptr [rsp+4], 0x0100007f
+    mov qword ptr [rsp+8], 0
+    mov eax, 49                     # bind
+    mov rdi, [rip+em_lfd]
+    mov rsi, rsp
+    mov edx, 16
+    syscall
+    add rsp, 16
+    test rax, rax
+    js .Lem_sock
+    mov eax, 50                     # listen
+    mov rdi, [rip+em_lfd]
+    mov esi, 16
+    syscall
+    test rax, rax
+    js .Lem_sock
+    lea rsi, [rip+s_listen]
+    call out_cstr
+    mov rax, r12
+    call out_u64
+    mov al, 10
+    call out_char
+    call ver_serve                  # the build on a line of its own, then out_flush (zver.s)
+3:  mov eax, 43                     # accept
+    mov rdi, [rip+em_lfd]
+    xor esi, esi
+    xor edx, edx
+    syscall
+    test rax, rax
+    jns 31f
+    cmp rax, -4                     # a signal: again; anything else can last: a pause first
+    je 3b
+    mov eax, 7                      # poll with nothing to look at, 100 ms
+    xor edi, edi
+    xor esi, esi
+    mov edx, 100
+    syscall
+    jmp 3b
+31: mov [rip+cfd], rax
+    mov qword ptr [rip+client_gone], 0
+    mov rdi, rax
+    mov esi, 30
+    call sock_timeouts
+    call em_handle
+    mov eax, 3                      # close
+    mov rdi, [rip+cfd]
+    syscall
+    jmp 3b
+.Lem_sock:
+    lea rsi, [rip+e_sock]
+    jmp die
+
+# Read one request from the connection cfd and answer it.  Clobbers every register but
+# rsp.
+em_handle:
+    xor ebx, ebx                    # bytes read
+    xor r12d, r12d                  # the body, once the header has ended
+    mov r13, -1                     # its length
+    call rb_reset
+1:  mov edx, EM_REQ-1
+    sub rdx, rbx
+    jz .Lem_large
+    xor eax, eax                    # read
+    mov rdi, [rip+cfd]
+    mov rsi, [rip+em_req]
+    add rsi, rbx
+    syscall
+    test rax, rax
+    jle 9f                          # the client left, or sent nothing in time
+    add rbx, rax
+    mov rax, [rip+em_req]
+    mov byte ptr [rax+rbx], 0
+    test r12, r12
+    jnz 4f
+    mov rsi, rax
+    lea rdx, [rax+rbx]
+    lea rdi, [rip+h_end]
+    call mem_find
+    test rax, rax
+    jz 1b
+    lea r12, [rax+4]
+    mov rsi, [rip+em_req]           # Content-Length at the start of a header line
+    mov rdx, r12
+    lea rdi, [rip+h_clen]
+    call find_nocase
+    test rax, rax
+    jz 3f
+    lea rsi, [rax+16]
+2:  cmp byte ptr [rsi], ' '
+    je 20f
+    cmp byte ptr [rsi], 9
+    jne 21f
+20: inc rsi
+    jmp 2b
+21: movzx eax, byte ptr [rsi]
+    sub eax, '0'
+    cmp eax, 9
+    ja 3f                           # not a number: as if the header were not there
+    xor r13d, r13d
+22: movzx eax, byte ptr [rsi]
+    sub eax, '0'
+    cmp eax, 9
+    ja 4f
+    imul r13, r13, 10
+    add r13, rax
+    inc rsi
+    cmp r13, EM_REQ
+    jbe 22b
+    jmp .Lem_large
+3:  mov rax, [rip+em_req]           # no length: fine for a GET, not for a POST
+    xor r13d, r13d
+    cmp dword ptr [rax], 0x54534f50
+    jne 4f
+    lea rsi, [rip+j_411]
+    lea rdi, [rip+st_411]
+    jmp .Lem_say
+4:  mov rax, r12
+    sub rax, [rip+em_req]
+    add rax, r13
+    cmp rax, EM_REQ-1
+    ja .Lem_large
+    cmp rbx, rax
+    jb 1b
+    mov byte ptr [r12+r13], 0       # the body ends where Content-Length says
+    mov rsi, [rip+em_req]
+    lea rdi, [rip+h_get_health]
+    call route_is
+    lea rsi, [rip+j_health]
+    lea rdi, [rip+st_200]
+    je .Lem_say
+    mov rsi, [rip+em_req]
+    lea rdi, [rip+h_get_models1]
+    call route_is
+    je 5f
+    mov rsi, [rip+em_req]
+    lea rdi, [rip+em_post]
+    call route_is
+    je em_answer
+    lea rsi, [rip+j_404]
+    lea rdi, [rip+st_404]
+    jmp .Lem_say
+5:  lea rsi, [rip+em_j1]            # the one model, by the name its file gives it
+    call rb_cstr
+    call em_name
+    lea rsi, [rip+em_j2]
+    lea rdi, [rip+st_200]
+    jmp .Lem_say
+.Lem_large:
+    lea rsi, [rip+j_413]
+    lea rdi, [rip+st_413]
+.Lem_say:                           # rsi = the rest of the answer, rdi = its status
+    push rdi
+    call rb_cstr
+    pop rdi
+    call http_reply
+9:  ret
+
+# general.name of the file behind the answer, as the inside of a JSON string; "embedding"
+# when the file has none.  Clobbers all caller-saved registers.
+em_name:
+    lea rsi, [rip+em_kname]
+    call find_kv
+    test rax, rax
+    jz 1f
+    cmp dword ptr [rax+K_TYPE], 8
+    jne 1f
+    mov rsi, [rax+K_VAL]
+    mov rdx, [rsi]
+    add rsi, 8
+    jmp rb_esc
+1:  lea rsi, [rip+em_dflt]
+    jmp rb_cstr
+
+# POST /v1/embeddings: r12 = the document, zero-terminated.  The vectors of its texts in
+# the answer of the OpenAI API; what is not built is refused with status 400 and a
+# message that says what.  Clobbers every register but rsp.
+em_answer:
+    push 0                          # 1: encoding_format is base64
+    call now_ms
+    push rax                        # when the request began
+    mov rsi, r12
+    call js_valid
+    cmp eax, 1
+    je 1f
+    add rsp, 16
+    lea rsi, [rip+j_400]
+    lea rdi, [rip+st_400]
+    jmp .Lem_say
+1:  mov rsi, r12
+    call js_ws
+    mov r12, rsi
+    lea rdi, [rip+em_kfmt]          # encoding_format: float, or not there
+    call js_get
+    test rax, rax
+    jz 2f
+    cmp byte ptr [rax], 'n'
+    je 2f
+    mov rbx, rax
+    mov rsi, rax
+    lea rdi, [rip+em_vfloat]
+    call js_is_str
+    je 2f
+    mov rsi, rbx
+    lea rdi, [rip+em_vb64]
+    call js_is_str
+    lea rbx, [rip+em_m_fmt]
+    jne .Lem_no
+    mov qword ptr [rsp+8], 1        # the vectors as base64 of their floats
+2:  mov rsi, r12                    # dimensions: the width, or not there
+    lea rdi, [rip+em_kdim]
+    call js_get
+    test rax, rax
+    jz 3f
+    cmp byte ptr [rax], 'n'
+    je 3f
+    lea rbx, [rip+em_m_dim]
+    mov cl, [rax]
+    sub cl, '0'
+    cmp cl, 9
+    ja .Lem_no
+    mov rsi, rax
+    call js_num
+    vcvtsi2sd xmm1, xmm1, qword ptr [rip+dn_v+V_D*8]
+    vucomisd xmm0, xmm1
+    jne .Lem_no
+    jp .Lem_no
+3:  mov rsi, r12                    # input: a string, or an array of strings
+    lea rdi, [rip+em_kinput]
+    call js_get
+    lea rbx, [rip+em_m_in]
+    test rax, rax
+    jz .Lem_no
+    mov r13, rax                    # the text in work
+    xor r14d, r14d                  # 1: of an array
+    cmp byte ptr [rax], '"'
+    je 4f
+    cmp byte ptr [rax], '['
+    jne .Lem_no
+    mov rsi, rax
+    call js_first
+    test rax, rax
+    jz .Lem_no
+    mov r13, rax
+    mov r14d, 1
+4:  xor r15d, r15d                  # texts done
+    xor r12d, r12d                  # their tokens
+    lea rsi, [rip+em_j3]
+    call rb_cstr
+5:  sub rsp, 16                     # has the client left?  Then the rest is not computed.
+    mov eax, 45                     # recvfrom: a byte, left where it is, without waiting
+    mov rdi, [rip+cfd]
+    mov rsi, rsp
+    mov edx, 1
+    mov r10d, 0x42                  # MSG_PEEK | MSG_DONTWAIT
+    xor r8d, r8d
+    xor r9d, r9d
+    syscall
+    add rsp, 16
+    test rax, rax                   # as client_check of http.s: bytes, or none yet (-11), mean it
+    jg 51f                          # is there
+    cmp rax, -11
+    je 51f
+    add rsp, 16
+    jmp rb_reset
+51: lea rbx, [rip+em_m_in]
+    cmp byte ptr [r13], '"'
+    jne .Lem_no
+    mov rsi, r13
+    mov rdi, [rip+em_text]
+    call js_str                     # rdi = the end of the text
+    mov rsi, [rip+em_text]
+    mov rdx, rdi
+    sub rdx, rsi
+    mov rdi, [rip+em_ids]
+    mov rcx, [rip+em_most]
+    inc rcx                         # (one more than may be: a text that is too long shows)
+    call tok_encode
+    mov rdi, [rip+em_ids]
+    mov rcx, [rip+em_eos]
+    cmp rcx, -1
+    je 6f
+    mov [rdi+rax*4], ecx
+    inc rax
+6:  lea rbx, [rip+em_m_none]
+    test rax, rax
+    jz .Lem_no
+    lea rbx, [rip+em_m_ctx]
+    cmp rax, [rip+em_most]
+    ja .Lem_no
+    add r12, rax
+    mov rsi, rax
+    call em_run
+    lea rbx, [rip+em_m_nan]
+    test rax, rax
+    jz .Lem_no
+    push rax
+    lea rbx, [rip+em_m_many]        # room for this vector and the end of the answer?
+    mov rax, [rip+dn_v+V_D*8]
+    imul rax, rax, 14
+    add rax, 4096
+    add rax, [rip+rb_p]
+    sub rax, [rip+rbuf]
+    cmp rax, EM_RSP
+    pop rax
+    ja .Lem_no
+    push rax
+    test r15, r15
+    jz 7f
+    mov rdi, [rip+rb_p]
+    mov byte ptr [rdi], ','
+    inc qword ptr [rip+rb_p]
+7:  lea rsi, [rip+em_j4]
+    call rb_cstr
+    mov rax, r15
+    call rb_u64
+    pop rbx                         # the vector
+    cmp qword ptr [rsp+8], 0
+    jne 82f
+    lea rsi, [rip+em_j5]
+    call rb_cstr
+    xor ebp, ebp
+8:  mov rdi, [rip+rb_p]
+    test rbp, rbp
+    jz 81f
+    mov byte ptr [rdi], ','
+    inc rdi
+81: vcvtss2sd xmm0, xmm0, dword ptr [rbx+rbp*4]
+    call em_num
+    mov [rip+rb_p], rdi
+    inc rbp
+    cmp rbp, [rip+dn_v+V_D*8]
+    jb 8b
+    lea rsi, [rip+em_j6]
+    call rb_cstr
+    jmp 86f
+82: lea rsi, [rip+em_j5b]           # base64 of the floats as they lie in memory: three bytes
+    call rb_cstr                    # are four characters, and "=" fills the last four
+    mov rdi, [rip+rb_p]
+    mov rcx, [rip+dn_v+V_D*8]
+    shl rcx, 2                      # bytes left
+    lea r8, [rip+em_b64]
+83: cmp rcx, 3
+    jb 84f
+    movzx eax, byte ptr [rbx]
+    shl eax, 8
+    mov al, [rbx+1]
+    shl eax, 8
+    mov al, [rbx+2]
+    mov edx, eax
+    shr edx, 18
+    mov dl, [r8+rdx]
+    mov [rdi], dl
+    mov edx, eax
+    shr edx, 12
+    and edx, 63
+    mov dl, [r8+rdx]
+    mov [rdi+1], dl
+    mov edx, eax
+    shr edx, 6
+    and edx, 63
+    mov dl, [r8+rdx]
+    mov [rdi+2], dl
+    and eax, 63
+    mov al, [r8+rax]
+    mov [rdi+3], al
+    add rbx, 3
+    add rdi, 4
+    sub rcx, 3
+    jmp 83b
+84: test rcx, rcx
+    jz 85f
+    movzx eax, byte ptr [rbx]       # one byte or two are left
+    shl eax, 16
+    cmp rcx, 2
+    jb 841f
+    movzx edx, byte ptr [rbx+1]
+    shl edx, 8
+    or eax, edx
+841:mov edx, eax
+    shr edx, 18
+    mov dl, [r8+rdx]
+    mov [rdi], dl
+    mov edx, eax
+    shr edx, 12
+    and edx, 63
+    mov dl, [r8+rdx]
+    mov [rdi+1], dl
+    mov byte ptr [rdi+2], '='
+    cmp rcx, 2
+    jb 842f
+    shr eax, 6
+    and eax, 63
+    mov al, [r8+rax]
+    mov [rdi+2], al
+842:mov byte ptr [rdi+3], '='
+    add rdi, 4
+85: mov [rip+rb_p], rdi
+    lea rsi, [rip+em_j6b]
+    call rb_cstr
+86: inc r15
+    test r14, r14
+    jz 10f
+    mov rsi, r13
+    call js_next
+    mov r13, rax
+    test rax, rax
+    jnz 5b
+10: lea rsi, [rip+em_j7]
+    call rb_cstr
+    call em_name
+    lea rsi, [rip+em_j8]
+    call rb_cstr
+    mov rax, r12
+    call rb_u64
+    lea rsi, [rip+em_j9]
+    call rb_cstr
+    mov rax, r12
+    call rb_u64
+    lea rsi, [rip+em_j10]
+    call rb_cstr
+    lea rdi, [rip+st_200]
+    call http_reply
+    call rb_reset                   # the line on stderr
+    lea rsi, [rip+em_l1]
+    call rb_cstr
+    mov rax, r15
+    call rb_u64
+    lea rsi, [rip+em_l2]
+    call rb_cstr
+    mov rax, r12
+    call rb_u64
+    lea rsi, [rip+em_l3]
+    call rb_cstr
+    call now_ms
+    pop rcx
+    add rsp, 8
+    sub rax, rcx
+    call rb_u64
+    lea rsi, [rip+em_l4]
+    call rb_cstr
+    mov eax, SYS_write
+    mov edi, 2
+    mov rsi, [rip+rbuf]
+    mov rdx, [rip+rb_p]
+    sub rdx, rsi
+    syscall
+    jmp rb_reset
+.Lem_no:                            # rbx = what is wrong
+    add rsp, 16
+    call rb_reset
+    lea rsi, [rip+em_je1]
+    call rb_cstr
+    mov rsi, rbx
+    call rb_cstr
+    lea rsi, [rip+em_je2]
+    lea rdi, [rip+st_400]
+    jmp .Lem_say
+
 # Compute the next tokens.  rdi = ids (u32), rsi = how many, 1 .. TMAX, for which dn_ctx
 # has room behind dn_past.  Leaves the logits of token i at dn_lg + i * vocabulary * 4
 # and adds the tokens to dn_past.  Clobbers all caller-saved registers.
@@ -889,6 +1733,8 @@ dn_batch:
     mov dword ptr [rip+dn_il], -1
     mov r8, [rip+dn_gt+G_ONORM*8]
     call dn_norms
+    cmp qword ptr [rip+em_on], 0    # an embedding is read off the norm: no logits
+    jne 4f
     mov rdi, [rip+dn_gt+G_OUT*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_lg]
@@ -906,7 +1752,7 @@ dn_batch:
     inc r12
     cmp r12, [rip+dn_t]
     jb 3b
-    mov rax, [rip+dn_t]
+4:  mov rax, [rip+dn_t]
     add [rip+dn_past], rax
     pop r15
     pop r14

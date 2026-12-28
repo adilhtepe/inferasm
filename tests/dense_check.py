@@ -228,6 +228,7 @@ class Model:
             h = h + f
             out["l_out", i] = h
         last = self.norm(h, "output_norm.weight")
+        self.last = last                    # (tests/embed_check.py: the vector of an embedding is of these)
         out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last)
         return out
 

@@ -17,7 +17,7 @@ this page keep the name they were written with.
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
-| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); steps in [Other models](#other-models) |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)); steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -952,12 +952,15 @@ forward pass of the other models). Open:
 What [D106](decisions.md#d106) began ([architecture.md](architecture.md#other-models)), in the order that
 makes each step useful by itself. Every step is made in both builds.
 
-1. A real file: Qwen3 0.6B or Llama 3.2 1B through `fwd`, against llama.cpp. T-DENSE knows
-   only models it has written. For the usual small files in 4 bits the engine also needs Q5_0 and
-   Q5_1, which it does not read.
-2. Text in and out: the tokenizer by `tokenizer.ggml.pre` (`qwen2` has no class for marks,
-   `llama-bpe` takes digits in groups of up to three; `tok.s` splits by the rule of
-   `qwen4`), then `tokenize` and `gen` for these models. `gen.s` calls `model.s` by name; it
+1. A real file through `fwd`, against llama.cpp. Done in part with [D109](decisions.md#d109):
+   Qwen3-Embedding-0.6B, as F16 and as Q8_0, at its vectors (the output norm of the last token), and
+   by hand; `make check` has no real file of these architectures. Open: the logits of a language
+   model (Qwen3 0.6B as Q8_0 runs; nothing was compared), Llama 3.2 1B, and Q5_0 and Q5_1, which
+   the usual small files in 4 bits have and the engine does not read.
+2. Text in and out: the tokenizer by `tokenizer.ggml.pre`. `qwen2` is there in both builds
+   ([D109](decisions.md#d109): no class for marks, no rule for whole pieces), and `tokenize` reads
+   these files; `llama-bpe`, which takes digits in groups of up to three, is not. Then `gen` for
+   these models. `gen.s` calls `model.s` by name; it
    needs an interface of a few routines (feed tokens, logits, go back to a length) that both passes offer.
 3. The server: a chat template and the end tokens by architecture, and the kept conversations, which for these
    models are only keys and values, with a length.
@@ -967,6 +970,33 @@ makes each step useful by itself. Every step is made in both builds.
    in `blas.s` have that length.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
    whose stacks the products already know.
+
+### Embeddings
+
+`embed` and a server for a model trained for embeddings, since [D109](decisions.md#d109)
+([usage.md](usage.md#embeddings)). Open:
+
+- Speed. The pass reads the weights from the mapped file, on one memory node, and keeps keys and
+  values as floats (step 4 above); a long text costs far more for each token than a short one
+  (Qwen3-Embedding-0.6B as Q8_0 with 24 threads: 300 tokens/s for 25 short texts, 121 for one of 5,874 tokens, [usage.md](usage.md#embeddings)), and llama.cpp was not timed beside it. Nothing was done for it yet.
+- One request at a time, and a connection that sends nothing holds the server for up to 30 s. The
+  queue and the fibers of the main server are built on the state of its one model.
+- The language model and an embedding model in one process, behind one port: not asked for, and not
+  built. Now they are two processes on two ports, each with its own memory.
+- `deploy/install` writes the service of the language model only; a unit for an embedding server is
+  written by hand.
+- The larger models of the family (4B, 8B) have a feed-forward part wider than 8,192 (step 5
+  above). Embedding models of other families (BERT and its kind: another architecture, another
+  tokenizer, the mean of the tokens) are a pass of their own.
+- Not built: shorter vectors (`dimensions`; the model was trained so that a beginning of the
+  vector, scaled again, is a vector), lists of token ids as input, a cut for texts that are too
+  long, the rerankers of the family (they are read off logits, as a decision is).
+- The AArch64 build has the tokenizer and the pass, and neither the command nor a server.
+- The room that is kept for the end of an answer holds a `general.name` of up to about 3,900 bytes
+  in its escaped form: a longer one, in an answer that fills the 64 MiB to the last vector, would
+  be written past the buffer (found by reading, in review; no file at hand has such a name).
+- T-EMBED knows models it has written. The comparison with llama.cpp on the real files
+  (`tests/embed_ref.py`) is run by hand: it needs a `llama-server` and the files.
 
 ### Decisions from the probabilities of the options
 

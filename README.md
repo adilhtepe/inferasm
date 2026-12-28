@@ -4,9 +4,9 @@
 written entirely in x86-64 assembly.**
 
 inferasm runs Qwen4-35B-A3B (a 35-billion-parameter mixture-of-experts model, GGUF
-architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 36,300 lines of GNU
+architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 37,200 lines of GNU
 assembler (the port to AArch64 begun under `a64/` is 8,300 more), links to nothing, and
-builds into a static binary of 424 KB. On that server it
+builds into a static binary of 431 KB. On that server it
 generated text 1.4 to 2 times as fast as llama.cpp with the same model file when the two
 were measured back to back (2026-12-07), it has become faster since ([Results](#results)),
 and it produces text of the same quality. A second forward pass, for `llama`, `qwen2` and
@@ -14,7 +14,10 @@ and it produces text of the same quality. A second forward pass, for `llama`, `q
 (`fwd`) and does not generate text yet ([Other models](docs/architecture.md#other-models)).
 Since 2026-12-28 the server also takes decisions: a text, a question and its options in, a
 probability for every option out, read off one pass of the same model without generating
-text ([Decisions](docs/usage.md#decisions), [D108](docs/decisions.md#d108)).
+text ([Decisions](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). And the engine
+gives embeddings with a model that was trained for them, Qwen3-Embedding-0.6B, through that
+second pass: `inferasm embed`, and `POST /v1/embeddings` of a server started with such a
+model ([Embeddings](docs/usage.md#embeddings), [D109](docs/decisions.md#d109)).
 
 Until 2026-12-28 the program was named q4asm, after the one model it ran
 ([D107](docs/decisions.md#d107)). The engine is the same, to the place of every instruction
@@ -188,7 +191,18 @@ curl -s http://127.0.0.1:8189/v1/systemone -d '{
 }'
 ```
 
-It keeps the state of the current conversation and of up to four others (`-c`: up to 16; with
+With a model trained for embeddings in the place of the language model, the same program is
+a server for them ([docs/usage.md](docs/usage.md#embeddings)):
+
+```bash
+./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf
+```
+
+```bash
+curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
+```
+
+The server of the language model keeps the state of the current conversation and of up to four others (`-c`: up to 16; with
 `-k` in a file, across restarts), so a request that continues one of them pays only for the new
 tokens. LoRA adapters in GGUF form are loaded with `--lora`.
 Commands, options, limits and the provider entry for an agent framework are in
@@ -246,11 +260,11 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 |---|---|
 | `src/` | The engine: 37 assembly files, their shared definitions (`defs.inc`), the table of the other models (`dense.inc`), the kernels for weights as the file holds them (`kfile.inc`) and the character classes of the tokenizer (`unitab.inc`, generated). `zenv.s` finds the machine; three `zk_*.s` files assemble `kfile.inc` for AVX, AVX2 and AVX-VNNI, the fourth, `zk_zen4.s`, has the kernels for AVX-512; `macos.s` is the system-call layer of the macOS build |
 | `a64/` | The AArch64 port, as far as it goes: assembly for GNU as, the files named as those of `src/` they follow ([docs/arm64.md](docs/arm64.md)) |
-| `tests/` | The checks, in Python and C++: reference tool for llama.cpp, comparisons, server tests; the benchmarks (`bench_requests.py`, `bench_long.py`, `bench_live.py`); `darwin_emu.s`, a stand-in for the macOS kernel |
-| `data/` | `draft-ids.txt`, the tokens the draft head covers first (`-F`), and the prompts it was made from |
+| `tests/` | The checks, in Python and C++: reference tool for llama.cpp, comparisons, server tests; the benchmarks (`bench_requests.py`, `bench_long.py`, `bench_live.py`); `embed_ref.py`, which compares embeddings with llama.cpp by hand; `darwin_emu.s`, a stand-in for the macOS kernel |
+| `data/` | `draft-ids.txt`, the tokens the draft head covers first (`-F`), and the prompts it was made from; `decide-invented.json`, invented texts with labels for measuring decisions |
 | `docs/` | Documentation (below) and its figures (`docs/img/`) |
 | `SPEC.md` | The mathematics of the model's forward pass |
-| `tools/` | `membw.c` measures what the memory of a machine delivers, `figures.py` draws the figures, `elf2macho.py` turns the macOS build into a Mach-O file, `q8_convert.py` converts the BF16 matrices of a model to Q8_0, `keep_sim.py` compares rules for kept conversations on saved requests, `draft_ids.py` makes a token list for `-F`, `replay.py` and `ids_text.py` send again and print the requests saved with `-L`, `snap.sh` packs `src/`, the documents and the tests (not `a64/`) before scripted edits |
+| `tools/` | `membw.c` measures what the memory of a machine delivers, `figures.py` draws the figures, `elf2macho.py` turns the macOS build into a Mach-O file, `q8_convert.py` converts the BF16 matrices of a model to Q8_0, `keep_sim.py` compares rules for kept conversations on saved requests, `decide_eval.py` measures decisions on labelled texts through a server, `draft_ids.py` makes a token list for `-F`, `replay.py` and `ids_text.py` send again and print the requests saved with `-L`, `snap.sh` packs `src/`, the documents and the tests (not `a64/`) before scripted edits |
 | `deploy/` | `install`, the installer of the systemd user service; the unit as a template; `deploy/dl360p/` holds the unit and the `local.mk` of the development server, `deploy/mbp2019/` the installer for the MacBook |
 | `gpu/` | `q4g`, a program of its own that runs the forward pass on an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `Makefile`, `local.mk.example` | `make` builds, `make check` runs the test suite with the two paths of `local.mk`; `make inferasm-macos`, `make inferasm-a64` and `make q4g` build the other programs, `make check-a64` checks the port |
@@ -267,7 +281,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 | [docs/testing.md](docs/testing.md) | How correctness is established against llama.cpp |
 | [docs/usage.md](docs/usage.md) | Commands, options, routes, limits |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D108) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D109) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones A1 to A9 and what is checked |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
@@ -285,10 +299,10 @@ tokenizer, for the intermediate vectors of all 40 blocks, and for the logits.
 make check
 ```
 
-runs the suite in two parts. The first, `make check-nomodel`, needs no model: twenty-eight
-checks of command lines, of 189 written, damaged or hostile model files, of the reader, the
+runs the suite in two parts. The first, `make check-nomodel`, needs no model: twenty-nine
+checks of command lines, of 194 written, damaged or hostile model files, of the reader, the
 dequantizers, the exponential and the functions built on it, the float kernel, the
-integer kernels for rows as the file holds them, LoRA adapters, the tokenizer and the forward pass for other models, each on
+integer kernels for rows as the file holds them, LoRA adapters, the tokenizer, the forward pass for other models and embeddings, each on
 files the tests write; of what happens when output cannot be written; of where the code
 lies; of the Mach-O file; of requests that wait, conversations that are kept and decisions, with a
 stub in the place of the model; of the installer and the converter; of the build a program names; and of the same checks through the macOS layer. The second
@@ -323,7 +337,10 @@ same checks there on 2026-12-27. So has the build with [D104](docs/decisions.md#
 checks with the model there the same day, with the same tokens for the same input, and so has
 the build with decisions ([D108](docs/decisions.md#d108)): their logits are those of `fwd` for the
 same tokens (T-DECIDE). Their probabilities are not calibrated, and how good the answers are was
-measured on invented texts only. By design the server has one model, two
+measured on invented texts only. The build with embeddings ([D109](docs/decisions.md#d109)) has
+passed the same checks, with the same text and speed as before; its vectors for 25 texts are those
+of llama.cpp with the same file (a cosine of 0.9999997 at least with float weights, 0.9990 with
+Q8_0), and nothing was done yet for the speed of that pass. By design the server has one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; a prompt of 252,147 was read on the server in 49 minutes, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built

@@ -305,7 +305,7 @@ for key in ["general.note_ff9v7y", B[:-1], B + "s", B + ".x", B + "\0", B + "\0x
 M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
 EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
 for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
-                           (Q, "qwen4", ["qwen2", "qwen35", "default", "qwen", "qwen4x", ""])]:
+                           (Q, "qwen4", ["qwen3", "qwen35", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", ""])]:
     for other in others:
         case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=False)
     case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=False)
@@ -314,6 +314,12 @@ for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
     case(f"the {key} of the model alone", TOK, gguf([kv(key, STR, s(built)), EMPTY]), "tokens of the model file is empty")
     case(f"a key that goes on behind {key}", TOK, gguf([kv(key + "x", STR, s("other")), EMPTY]),
          "tokens of the model file is empty")
+# "qwen2", the tokenizer of the Qwen3 files, is taken too since D109 (the port has no such check).
+case("the tokenizer qwen2", TOK, gguf([kv(Q, STR, s("qwen2")), EMPTY]), "tokens of the model file is empty")
+case("the tokenizer qwen2 with the model's kind", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen2")), EMPTY]),
+     "tokens of the model file is empty")
+case("the tokenizer qwen2 of another kind of model", TOK, gguf([kv(M, STR, s("llama")), kv(Q, STR, s("qwen2")), EMPTY]),
+     has(M, "llama", "gpt2"), port=False)
 case("both tokenizer keys of the model", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen4")), EMPTY]),
      "tokens of the model file is empty")
 

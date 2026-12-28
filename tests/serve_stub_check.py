@@ -1553,6 +1553,10 @@ def routes(program):
     cases = [(get % b"/health", HEALTH), (get % b"/v1/models", MODELS), (get % b"/models", MODELS),
              (get % b"/models?x=1", MODELS), (get % b"/v1/health", lost), (get % b"/chat/completions", lost),
              (post % (b"/models", b"Content-Length: 2\r\n") + b"{}", lost),
+             (post % (b"/v1/embeddings", b"Content-Length: 2\r\n") + b"{}",
+              refusal("501 Not Implemented", "the model this server has loaded gives no embeddings; a server that "
+                                             "is started with an embedding model does")),
+             (get % b"/v1/embeddings", lost),
              (post % (b"/v1/chat/completions", b"") + b"{}",
               refusal("411 Length Required", "a POST needs a Content-Length")),
              (post % (b"/chat/completions", b"Content-Length: 16777217\r\n"), large),

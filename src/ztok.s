@@ -19,6 +19,8 @@ sym_rank_p: .skip 8                 # sym_new of tok.s, or for a long piece the 
 sym_new_p:  .skip 8                 # tok_long
 sym_map:    .skip 8                 # the memory of tok_long, 0 = none
 sym_len:    .skip 8                 # its bytes
+.globl tk_plain
+tk_plain:   .skip 8                 # 1: the tokenizer of the file is "qwen2" (hp_tok, zhparam.s), not "qwen4"
 
 .text
     NAMED e_tokn0, "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
@@ -27,7 +29,28 @@ sym_len:    .skip 8                 # its bytes
     NAMED e_toklong, "inferasm: a piece of text without a break has 4 GiB or more\n"
 
 .balign 16
-.globl tok_none, mrg_none, tok_ready, tok_long, tok_short
+.globl tok_none, mrg_none, tok_ready, tok_long, tok_short, tk_cls, tk_whole
+
+# The tokenizer "qwen2" of the Qwen3 files (llama.cpp names the kinds) differs from "qwen4"
+# in two things.  Its expression has no marks beside the letters: a combining character is
+# what a punctuation mark is.  And a piece that is a token is not taken whole: it is
+# merged like any other piece.
+#
+# In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
+tk_cls:
+    call cls_at
+    cmp qword ptr [rip+tk_plain], 0
+    je 1f
+    and edx, ~2                     # CL_M of tok.s
+1:  ret
+
+# In bpe_piece (tok.s), in the place of its first call of tok_find (is the whole piece a
+# token?), with its input and output: -> rax = -1 with "qwen2".
+tk_whole:
+    cmp qword ptr [rip+tk_plain], 0
+    je tok_find
+    mov rax, -1
+    ret
 
 # Reached by a jump from tok_init when the array of tokens (tok_none) or of merges
 # (mrg_none) has no element: stops the program with the message.  No return.

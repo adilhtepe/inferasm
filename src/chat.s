@@ -160,6 +160,7 @@ def_top_k:  .long 20
 .globl max_new                                              # zpark.s
 .globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start    # zzsys.s
 .globl tc_force, content, id_im_start, id_im_end, id_think, id_ethink     # zzsys.s
+.globl rb_esc                       # zzdense.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 

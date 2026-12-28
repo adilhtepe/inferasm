@@ -45,7 +45,8 @@ dn_archs:
 .equ V_ROT, 9                       /* width that rope turns: a whole head */
 .equ V_CTX, 10                      /* tokens the model was trained for */
 .equ V_VOC, 11
-.equ V_N, 12
+.equ V_POOL, 12                     /* how the vectors of the tokens become one of the text: 3 = the last one's */
+.equ V_N, 13
 
 .equ DK_INT, 1                      /* kinds of keys: a whole number, */
 .equ DK_F32, 2                      /* a float32, */
@@ -71,6 +72,7 @@ dn_keys:                            /* after "<architecture>." */
     DN_KEY "rope.dimension_count", DK_INT, V_ROT
     DN_KEY "context_length", DK_INT, V_CTX
     DN_KEY "vocab_size", DK_INT, V_VOC
+    DN_KEY "pooling_type", DK_INT, V_POOL
     DN_KEY "expert_count", DK_ZERO
     DN_KEY "expert_used_count", DK_ZERO
     DN_KEY "rope.scaling.type", DK_NONE

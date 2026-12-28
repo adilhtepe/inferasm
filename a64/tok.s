@@ -21,6 +21,7 @@
 .section .rodata
 k_tokens:   .asciz "tokenizer.ggml.tokens"
 k_merges:   .asciz "tokenizer.ggml.merges"
+k_pre:      .asciz "tokenizer.ggml.pre"
 e_tokmeta:  .asciz "inferasm: the model file has no usable tokenizer.ggml.tokens / merges\n"
 e_toklim:   .asciz "inferasm: the tokenizer of the model file is larger than the tables of this engine\n"
 e_tokn0:    .asciz "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
@@ -31,6 +32,7 @@ e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\
 .bss
 .balign 64
 .globl tok_n
+.lcomm tk_plain, 8                  // 1: the tokenizer of the file is "qwen2", not "qwen4"
 .lcomm tok_n, 8                     // vocabulary size
 .lcomm tok_tab, 8                   // per token: pointer (8), length (8)
 .lcomm mrg_tab, 8                   // per merge: pointer to left + right bytes (8), lengths (4, 4)
@@ -145,7 +147,28 @@ tok_init:
     stp rbp, r12, [sp, #48]
     stp r13, r14, [sp, #64]
     str r15, [sp, #80]
-    LA rsi, k_tokens
+    LA rsi, k_pre                   // the tokenizer "qwen2" of the Qwen3 files, see tk_cls
+    bl find_kv
+    cbz rax, 0f
+    ldr t0, [rax, #K_TYPE]
+    cmp t0, #8
+    b.ne 0f
+    ldr t1, [rax, #K_VAL]
+    ldr t0, [t1]
+    cmp t0, #5
+    b.ne 0f
+    ldr t0w, [t1, #8]
+    mov t2w, #0x7771
+    movk t2w, #0x6e65, lsl #16      // "qwen"
+    cmp t0w, t2w
+    b.ne 0f
+    ldrb t0w, [t1, #12]
+    cmp t0w, #'2'
+    b.ne 0f
+    mov t0, #1
+    LA t1, tk_plain
+    str t0, [t1]
+0:  LA rsi, k_tokens
     bl find_kv
     cbz rax, .Lmeta
     ldr t0, [rax, #K_TYPE]
@@ -616,11 +639,33 @@ cls_at:
 #   'x contractions | [^\r\n L N]? [L M]+ | N | " "? [^ \s L M N]+ [\r\n]* |
 #   \s* [\r\n]+ | \s+ (?!\S) | \s+
 # Returns rax.  Clobbers rcx, rdx, r8-r11, t0-t4.
+// The tokenizer "qwen2" (llama.cpp names the kinds) differs from "qwen4" in two things: its
+// expression has no marks beside the letters, and a piece that is a token is not taken
+// whole.  tok_init sets tk_plain when tokenizer.ggml.pre of the file says "qwen2".
+// tk_cls: cls_at for pretok_len, with its input and output.
+tk_cls:
+    str x30, [sp, #-16]!
+    bl cls_at
+    LA t0, tk_plain
+    ldr t0, [t0]
+    cbz t0, 1f
+    bic edx, edx, #CL_M
+1:  ldr x30, [sp], #16
+    ret
+// tk_whole: the first tok_find of bpe_piece (is the whole piece a token?), with its input
+// and output: -> rax = -1 with "qwen2".
+tk_whole:
+    LA t0, tk_plain
+    ldr t0, [t0]
+    cbz t0, tok_find
+    mov rax, #-1
+    ret
+
 pretok_len:
     stp x30, rbx, [sp, #-32]!
     stp r14, r15, [sp, #16]
     mov r8, r12
-    bl cls_at
+    bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     mov ebx, eax                    // first character
     mov r15d, ecx
     mov r14d, edx
@@ -661,14 +706,14 @@ pretok_len:
     tst r14d, t0w
     b.ne 3f
     add r8, r12, r15                // one other character, then letters / marks
-    bl cls_at
+    bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     tst edx, #CL_L | CL_M
     b.ne .Lrun_lm
 3:  tst r14d, #CL_L | CL_M
     b.eq .Lalt3
     mov r8, r12
 .Lrun_lm:
-4:  bl cls_at
+4:  bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     tst edx, #CL_L | CL_M
     b.eq .Lret_r8
     add r8, r8, rcx
@@ -684,17 +729,17 @@ pretok_len:
     cmp ebx, #' '
     b.ne 5f
     add r8, r8, #1
-5:  bl cls_at
+5:  bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     tst edx, t4w
     b.ne .Lalt5
 6:  add r8, r8, rcx
-    bl cls_at
+    bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     tst edx, t4w
     b.eq 6b
 7:  tst edx, #CL_NL
     b.eq .Lret_r8
     add r8, r8, rcx
-    bl cls_at
+    bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     b 7b
 .Lalt5:
     tst r14d, #CL_SP
@@ -702,7 +747,7 @@ pretok_len:
     mov r8, r12
     mov r14, #0                     // end of the last CR / LF of the run
     mov rbx, #0                     // start of the last character of the run
-8:  bl cls_at
+8:  bl tk_cls                       // cls_at; with the tokenizer qwen2 a mark is no letter
     tst edx, #CL_SP
     b.eq 9f
     mov rbx, r8
@@ -751,7 +796,7 @@ bpe_piece:
     str r13, [sp, #32]
     mov r12, rsi
     mov r13, rdx
-    bl tok_find
+    bl tk_whole                     // tok_find; not with the tokenizer qwen2
     cmn rax, #1
     b.ne .Lemit1
     mov t0, #MAX_SYM

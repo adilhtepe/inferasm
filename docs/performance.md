@@ -45,6 +45,11 @@ were kept; a request with three questions 3.3 s and 1.15 s. 272 questions of
 `tools/decide_eval.py`, eight kinds in turn, took 0.44 s each; 18,282 of their 29,094
 prompt tokens were not read again.
 
+An embedding ([usage.md](usage.md#embeddings), [D109](decisions.md#d109)) comes from the
+second forward pass, which nothing was done for yet: Qwen3-Embedding-0.6B as Q8_0, with 24
+threads and other work on the machine, reads 300 tokens/s of short texts and 121 of a text
+of 5,874 tokens (F16: 235 and 109).
+
 ## The limit is the memory bus
 
 ![Where the time of one pass goes](img/budget.svg)

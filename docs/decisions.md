@@ -4352,3 +4352,113 @@ reads as a pin: `sy_pin` clears those bits now, and for chat requests the same i
 [plan.md](plan.md#any-machine-without-the-model)); the new cases of T-STUB raced the thread that reads the
 stub's output; the bound of the answers counted descriptions that only a score repeats. Corrected, and
 each has a case that fails without it. Those last corrections were not read by a third agent.
+
+<a id="d109"></a>**D109 - Embeddings, with a model trained for them (2026-12-28, on request).**
+Asked for: embeddings, from a model that was trained for them and not from the middle of the language
+model (the mean over the tokens behind a block of Qwen4-35B-A3B merged at least 21 of 176 real pairs that
+are apart, [plan.md](plan.md#decisions-from-the-probabilities-of-the-options)). The first model is
+Qwen3-Embedding-0.6B in its GGUF files, through the second forward pass ([D106](#d106)).
+
+- **What the vector is was read off the file and the card, not assumed.** The files
+  (`Qwen3-Embedding-0.6B-f16.gguf`, `...-Q8_0.gguf` of the repository `Qwen/Qwen3-Embedding-0.6B-GGUF`)
+  say `general.architecture` `qwen3`, 28 blocks, a width of 1,024, `qwen3.pooling_type` 3 (the last
+  token), `tokenizer.ggml.pre` `qwen2`, `tokenizer.ggml.add_eos_token` true with
+  `tokenizer.ggml.eos_token_id` 151643 (`<|endoftext|>`), and have no output matrix. The card says the
+  same in its words: the vector of the last token, scaled to the length 1; a query is written as
+  `Instruct: ...\nQuery:...` by the caller, a document as it is. So the engine puts the end token behind
+  the text, takes the output norm at that token and scales it; it adds no instruction. The card's
+  two files of settings name different end tokens (`config.json` 151643, `tokenizer_config.json`
+  `<|im_end|>`); the GGUF file decides, and llama.cpp reads it the same way (the tokens below).
+- **The tokenizer `qwen2`** is the engine's own with two differences, as llama.cpp has them: no marks
+  among the letters of its expression, and a piece that is a token is merged like any other. `tok.s`
+  lies before the kernels and did not grow: eight of its calls go to [`src/ztok.s`](../src/ztok.s)
+  now, and `hp_tok` takes `qwen2` beside `qwen4`. The AArch64 port has the same kind.
+- **One key more in the table of the dense pass**, `pooling_type` ([`src/dense.inc`](../src/dense.inc)),
+  which both builds read; the file was refused for it before. Only 3 is computed with; another value
+  runs `fwd` as before and is refused by `embed`.
+- **`embed` and a server of its own.** `inferasm embed <text> <files>`, and `inferasm serve <port>
+  <files>` with such a model: `GET /health`, `GET /v1/models`, `POST /v1/embeddings` in the form of the
+  OpenAI API, a text or a list, floats or base64, `usage` ([usage.md](usage.md#embeddings)). It is not
+  the server of the language model with a route more: that one is built on the state of one model, and
+  two models in one process were not asked for. There `POST /v1/embeddings` is answered with status 501
+  and the reason, and `embed` with the files of the language model ends with a message.
+- **No logits.** The vector is read off the output norm, so the product with the output matrix is left
+  out for an embedding: for this model that matrix has a third as many weights as the 28 blocks
+  together. What it saves was not timed.
+- **Refused, not passed over:** a file with another pooling or none, one that puts a token before every
+  text, a tokenizer with more tokens than the model has rows, a text longer than the context or than
+  8,192 tokens, and a text for which the model gives values that are no numbers.
+- **Not built, and said so where it would be asked for:** shorter vectors (`dimensions`), lists of
+  token ids, poolings other than the last token, a cut for long texts, more than one request at a time,
+  a service through `deploy/install`, and in the AArch64 build the command and the server (it has the
+  tokenizer and `fwd` for these files). The pass is the one of [D106](#d106), written for generality:
+  nothing was done for its speed ([plan.md](plan.md#embeddings)).
+
+**The bound was written before the measurement:** against llama.cpp with the same file, on 25
+invented texts (Turkish and English, short and long, queries with their instruction, one with combining marks), the tokens the
+same id for id, and the cosine of the two vectors at least 0.9999 with the file of float weights and
+at least 0.995 with the Q8_0 file, where both programs quantize the activation of every product and
+not by the same rule ([D106](#d106) measured 2 to 5% between their logits for that reason).
+
+**Verified.** On the development server, build `10bca58d444b814b`:
+
+- **Tokens.** For the 25 texts the ids of `tokenize` are those of llama.cpp (`/tokenize` of its
+  server, the same file), and the engine puts the end token 151643 behind them as llama.cpp does.
+- **Vectors, against llama.cpp** (`tests/embed_ref.py`, the cosine of the two programs' vectors):
+
+  | File | Least | Mean | Bound |
+  |---|---|---|---|
+  | F16 | 0.9999997 | 0.9999998 | 0.9999 |
+  | Q8_0 | 0.9989848 | 0.9995222 | 0.995 |
+
+  Both bounds hold. With float weights what is left is the last digits of single precision. With Q8_0
+  the difference is the quantizing of the activations, which each program does by its own rule: the
+  Q8_0 vectors of either program lie as far from its own F16 vectors (least 0.9982, mean 0.9991, the
+  same for both programs) as from the other's F16 vectors, and nearer to the other program's Q8_0
+  vectors than to any F16 ones. So the bound of 0.995 was wider than needed, and a Q8_0 file costs
+  about 0.001 of cosine in either program.
+- **Vectors, against transformers**, through the example of the model's card (two queries with
+  their instruction, two documents; the card gives the four similarities 0.7646, 0.1414, 0.1355 and
+  0.6000): the F16 file gives the same four digits, the Q8_0 file differs by at most 0.0034.
+- **Speed** (24 threads, other work on the machine): Q8_0 300 tokens/s for the 25 texts in one request
+  and 121 for a text of 5,874 tokens, F16 235 and 109; 25 ms and 37 ms for a text of 6 tokens. llama.cpp
+  was not timed.
+- **The language model is as it was.** The checks with the model pass on this build, one at a time,
+  with the service stopped: T-DECIDE, T-ISA, T-TOK, T-CHAT, T-FWD, T-BATCH, T-TWO, T-SPEC, T-SRV,
+  T-AGAIN. Against the build of [D108](#d108), the two in turn, the first round left out, in million
+  cycles of the whole run:
+
+  | | D108 | D109 | |
+  |---|---|---|---|
+  | `-s 0 gen 300` | 39,943 40,212 40,452 40,369 | 40,301 39,920 40,139 39,928 | -0.4% |
+  | `-s gain -M -F gen 300` | 26,697 26,575 | 26,399 26,520 | -0.7% |
+  | `-b 128 fwd`, 512 tokens | 14,792 14,830 | 14,623 14,879 | -0.4% |
+
+  The same text, the same 192 drafts with 140 accepted, the same checksums of the state and the same
+  most likely tokens; the differences lie within what one build differs from itself ([D108](#d108)).
+  `embed` with the files of the language model ends with its message, and T-STUB has the status 501.
+- **Without a model:** T-EMBED, against the definition in NumPy (three models the test writes; the
+  vectors, the same bytes for every batch, thread count and level of kernels, the server, what is
+  refused), also through the macOS layer; T-TOKFILE with the kind `qwen2` in both builds, 29 of 86
+  texts with other tokens than `qwen4`; the 29 checks of `make check-nomodel` and the twelve of
+  `make check-a64`. Of 24 faults put into the embedding code T-EMBED finds 23; the one it cannot see
+  is the logits computed again, which changes no output.
+
+**Not verified.** A second reference program for the Q8_0 file. The limit of 8,192 tokens and an answer of 64 MiB with
+the real model (the reviewers ran both with a small one). The two larger models of the family, which
+the pass does not take. The macOS build with the real model, and the AArch64 build beyond the
+tokenizer and `fwd` on written files, under emulation. Retrieval quality on a benchmark: what was
+measured is that the vectors are those of the references, not how good those are for Turkish texts.
+
+*Reviewed the same day* by two agents that had not written it. The first, on the code, found no fault of
+memory in the server (it ran requests of up to 16 MiB, broken and half-sent ones, 78,200 texts) and
+these: a vector of values that are no numbers was written as 1 and -1; a file whose tokenizer is
+larger than the model let a request end the server; `add_bos_token` was passed over; the logits were
+computed and never read; the OpenAI client's default `base64` was refused; a client that had left
+kept the server busy with its list; a `Content-Length` that is no number counted as 0; and nine
+faults the tests would not have seen. All corrected or built, with cases in T-EMBED. The second
+read those corrections and found none wrong in the code, four statements of the documents that
+were (a message, two counts, a list of thread counts), and that a `general.name` of about 3,900
+bytes could be written past the buffer of an answer that is full to the last vector, which is in
+[plan.md](plan.md#embeddings). The tests added after it (a server with a model without a vector, the
+refusal of `qwen2` by the x86 engine as a failure of T-TOKFILE) were read by no one else.

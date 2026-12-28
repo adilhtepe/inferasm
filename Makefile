@@ -337,6 +337,11 @@ check-tokfile: $(Q)
 .PHONY: check-dense
 check-dense: $(Q)
 	python3 tests/dense_check.py --bits $(A64_DENSE_BITS) $(Q)
+# T-EMBED: embeddings (`embed`, and `serve` with a model for them) on small models the test
+# writes, against the definition in NumPy of T-DENSE; no model needed.
+.PHONY: check-embed
+check-embed: $(Q)
+	python3 tests/embed_check.py $(Q)
 # T-Q8CONVERT: tools/q8_convert.py on files the test writes: the rule against exact
 # fractions, the overlay and the whole file against each other in the engine, damaged
 # files.  No model needed.
@@ -396,7 +401,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-q8convert check-isa-file check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-embed check-q8convert check-isa-file check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -422,7 +427,7 @@ check-make: $(Q)
 # The checks that need no model, no llama.cpp tree and no server.  They need Python with
 # NumPy and gguf-py (GGUF_PY or an installed gguf package) and, for T-MACHO, llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-embed check-q8convert check-isa-file check-hc check-qsa check-serve-stub check-keep check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

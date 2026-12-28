@@ -37,6 +37,7 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 
 .text
 .globl find_kv, tok_init, tok_find, tok_piece, tok_encode
+.globl cls_at                       # ztok.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, r9.
 find_kv:
@@ -518,7 +519,7 @@ pretok_len:
     push r14
     push r15
     mov r8, r12
-    call cls_at
+    call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     mov ebx, eax                    # first character
     mov r15d, ecx
     mov r14d, edx
@@ -558,14 +559,14 @@ pretok_len:
     test r14b, CL_L | CL_N | CL_NL
     jnz 3f
     lea r8, [r12+r15]               # one other character, then letters / marks
-    call cls_at
+    call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     test dl, CL_L | CL_M
     jnz .Lrun_lm
 3:  test r14b, CL_L | CL_M
     jz .Lalt3
     mov r8, r12
 .Lrun_lm:
-4:  call cls_at
+4:  call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     test dl, CL_L | CL_M
     jz .Lret_r8
     add r8, rcx
@@ -580,17 +581,17 @@ pretok_len:
     cmp ebx, ' '
     jne 5f
     inc r8
-5:  call cls_at
+5:  call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     test dl, CL_L | CL_M | CL_N | CL_SP | CL_END
     jnz .Lalt5
 6:  add r8, rcx
-    call cls_at
+    call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     test dl, CL_L | CL_M | CL_N | CL_SP | CL_END
     jz 6b
 7:  test dl, CL_NL
     jz .Lret_r8
     add r8, rcx
-    call cls_at
+    call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     jmp 7b
 .Lalt5:
     test r14b, CL_SP
@@ -598,7 +599,7 @@ pretok_len:
     mov r8, r12
     xor r14d, r14d                  # end of the last CR / LF of the run
     xor ebx, ebx                    # start of the last character of the run
-8:  call cls_at
+8:  call tk_cls                     # cls_at; with the tokenizer qwen2 a mark is no letter (ztok.s)
     test dl, CL_SP
     jz 9f
     mov rbx, r8
@@ -651,7 +652,7 @@ bpe_piece:
     push r13
     mov r12, rsi
     mov r13, rdx
-    call tok_find
+    call tk_whole                   # tok_find; not with the tokenizer qwen2 (ztok.s)
     cmp rax, -1
     jne .Lemit1
     cmp r13, MAX_SYM

@@ -71,7 +71,9 @@
 
 .section zcode,"ax",@progbits
 sy_path:    .asciz "POST /v1/systemone"
+sy_path2:   .asciz "POST /v1/embeddings"
 sy_word:    .asciz "decide"
+sy_word2:   .asciz "embed"
 sy_arr:     .asciz "["
 sy_syms:    .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 sy_kstate:  .asciz "state"
@@ -141,6 +143,8 @@ sy_e3:      .asciz "\"}"
 sy_e4:      .asciz "inferasm: decide: "
 st_422:     .asciz "422 Unprocessable Content"
 st_500:     .asciz "500 Internal Server Error"
+st_501:     .asciz "501 Not Implemented"
+sy_j501:    .asciz "{\"error\":{\"message\":\"the model this server has loaded gives no embeddings; a server that is started with an embedding model does\",\"type\":\"invalid_request_error\"}}"
 sy_m_need:  .asciz "the request needs \\\"state\\\" and a non-empty object \\\"questions\\\""
 sy_m_reas:  .asciz "reasoning \\\"on\\\" and \\\"auto\\\" are not built: the answer is read off without generating text"
 sy_m_reasv: .asciz "reasoning must be \\\"off\\\", \\\"on\\\" or \\\"auto\\\""
@@ -162,8 +166,10 @@ sy_m_room:  .asciz "the answers do not fit in 16 MiB"
 sy_m_sym:   .asciz "the tokenizer of the model has no token of its own for every answer symbol"
 sy_m_nan:   .asciz "the logit of an option is not a number"
 sy_m_file:  .asciz "inferasm: decide: the file is not one JSON object\n"
+sy_m_embed: .asciz "inferasm: embed: the model of these files gives no embeddings: the command is for a model trained for them (docs/usage.md, Embeddings)\n"
 sy_m_long:  .asciz "inferasm: decide: the prompt of a question is too long\n"
 sy_u1:      .asciz "       inferasm decide <request file> <model.gguf> [<second split file>]\n"
+sy_u2:      .asciz "       inferasm embed <text> <embedding model.gguf>\n"
 sy_c1:      .asciz "inferasm: decide: question "
 sy_c2:      .asciz ": the symbols are the tokens "
 sy_c3:      .asciz " behind the "
@@ -174,7 +180,7 @@ sy_one:     .double 1.0
 sy_most:    .double 9.0e18
 
 .balign 16
-.globl sy_route, sy_valid, sy_enter, sy_msgs, sy_render, sy_pin, sy_stop, sy_cmd, sy_usage
+.globl sy_route, sy_valid, sy_enter, sy_msgs, sy_render, sy_pin, sy_stop, sy_cmd, sy_usage, sy_lost, sy_lost2
 # What the command alone uses: a program without main.s and the model (tests/serve_stub.s)
 # links this file too, and has no command.
 .weak load_files, read_text, s_toolcall, tok_init, model_init, model_localize, s_usage_tm, err_cstr
@@ -214,6 +220,27 @@ sy_enter:
     jne chat_complete
     xor esi, esi
     jmp sy_complete
+
+# In handle (http.s), where it answers a request for a route it has not, in the place of
+# the load of that answer and of its status: a request for embeddings is told that this
+# server's model gives none (a server of an embedding model has the route: zzdense.s).
+# sy_lost: -> rsi = the answer.  sy_lost2: -> rdi = the status.  Clobber rax, rcx.
+sy_lost:
+    mov rsi, [rip+req]
+    lea rdi, [rip+sy_path2]
+    call route_is
+    lea rsi, [rip+j_404]
+    jne 1f
+    lea rsi, [rip+sy_j501]
+1:  ret
+sy_lost2:
+    mov rsi, [rip+req]
+    lea rdi, [rip+sy_path2]
+    call route_is
+    lea rdi, [rip+st_404]
+    jne 1f
+    lea rdi, [rip+st_501]
+1:  ret
 
 # ZF clear when the request that runs is a decision.  Clobbers rax, rcx.
 sy_is:
@@ -1550,6 +1577,8 @@ sy_complete:
 sy_usage:
     lea rsi, [rip+sy_u1]
     call err_cstr
+    lea rsi, [rip+sy_u2]
+    call err_cstr
     lea rsi, [rip+s_usage_tm]
     ret
 
@@ -1560,9 +1589,22 @@ sy_usage:
 sy_cmd:
     lea rdi, [rip+sy_word]
     call str_eq
-    jne 1f
+    jne 3f
     cmp rbx, 4
     jae 2f
+3:  mov rsi, [rbp+8]                # inferasm embed <text> <files...>: the command of the models
+    lea rdi, [rip+sy_word2]         # for embeddings, which runs behind model_init (dn_check,
+    call str_eq                     # zzdense.s) and does not come back from there
+    jne 1f
+    cmp rbx, 4
+    jb 1f
+    add rsp, 8
+    mov r12d, 3
+    call load_files
+    call tok_init
+    call model_init
+    lea rsi, [rip+sy_m_embed]
+    jmp die
 1:  mov rsi, [rbp+8]
     lea rdi, [rip+s_toolcall]
     ret

@@ -116,6 +116,7 @@ On that server this takes about 5 s when the file is in the page cache, and 15 t
 | `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
 | `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 | `POST /v1/systemone` | a probability for every option of every question about a text, without generating text ([Decisions](#decisions)) |
+| `POST /v1/embeddings` | status 501: the language model gives no embeddings; a server started with an embedding model answers it ([Embeddings](#embeddings)) |
 
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
@@ -484,6 +485,113 @@ that name twice.
 The AArch64 build has no decisions: it has neither the forward pass of this model nor a
 server ([arm64.md](arm64.md)).
 
+## Embeddings
+
+A model that was trained for it gives one vector for a text. The engine runs such a model
+through its second forward pass ([Other models](architecture.md#other-models)); the one
+that was tried is Qwen3-Embedding-0.6B in its GGUF files
+([D109](decisions.md#d109)). The language model of the server gives no embeddings: there
+`POST /v1/embeddings` is answered with status 501 and a message that says so.
+
+```bash
+./inferasm embed "What is the capital of China?" Qwen3-Embedding-0.6B-f16.gguf
+./inferasm serve 8190 Qwen3-Embedding-0.6B-f16.gguf
+curl -s localhost:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
+```
+
+**What the vector is**, as the file says and the card of the model describes it: the text
+is tokenized, the end token of the file is put behind it (`tokenizer.ggml.add_eos_token`,
+`tokenizer.ggml.eos_token_id`: `<|endoftext|>` for this model), the tokens go through the
+model, and the output norm of the last block at that last token is the vector
+(`qwen3.pooling_type` 3, the last token), scaled to the length 1. It has
+`embedding_length` values, 1,024 for this model. No logits are computed. A file that names
+another pooling, or none, is refused, and so is one that puts a token before every text
+(`tokenizer.ggml.add_bos_token`) or whose tokenizer has more tokens than the model has
+rows. A text for which the model gives values that are no numbers, or all 0, gets a
+message and no vector.
+
+**The text is the caller's.** The card asks for a query in the form
+`Instruct: <what is searched for>\nQuery:<the query>` and for a document as it is; the
+engine adds nothing to a text but the end token. The names of control tokens in a text are
+text.
+
+**The command** `embed <text> <files>` writes the vector as a JSON array on one line, nine
+decimals a value. `-t` and `-b` are taken (without `-b` the tokens go 128 a batch); the
+options about drafts, kept conversations and adapters have no meaning here, and an adapter
+is refused.
+
+**The server**, `serve <port> <files>` with such a model, listens on 127.0.0.1 and answers
+one request at a time:
+
+| Route | Answer |
+|---|---|
+| `GET /health` | `{"status":"ok"}` |
+| `GET /v1/models` | the one model, by `general.name` of its file |
+| `POST /v1/embeddings` | the OpenAI answer: `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[...]}, ...],"model":"...","usage":{"prompt_tokens":n,"total_tokens":n}}` |
+
+`input` is a text or a list of texts; `model` is read past. With `"encoding_format":
+"base64"`, which the OpenAI client of Python asks for by itself, a vector is the base64
+of its floats (4 bytes each, little-endian) in the place of the array. Refused with
+status 400 and a message: an `input` of another form (lists of token ids are not built),
+an `encoding_format` other than `float` and `base64`, `dimensions` other than the width
+of the model (the shorter vectors the card speaks of are not built), a text of more than
+8,192 tokens or of more than the model's `context_length`, a text without a token, and
+more vectors than fit an answer of 64 MiB. A request is at most 16 MiB.
+
+The server answers one request at a time and has no queue: a second client waits until
+the first is answered, and a connection that sends nothing holds it for up to 30 s. When
+the client of a list has left, the texts that are left are not computed; a client that
+closes its side of the connection before the answer counts as one that left, as with the
+main server. Nothing is kept
+between requests. A line on stderr says how many texts and tokens a request had and how
+long it took.
+
+**The tokenizer** of these files is the one llama.cpp calls `qwen2`: the expression of the
+engine's own (`qwen4`) without the marks among the letters, and a piece that is a token is
+merged like any other. The engine takes it from `tokenizer.ggml.pre` of the file.
+`tokenize <text> <file>` shows the ids.
+
+**How near it is to the references** (development server, 2026-12-28,
+`tests/embed_ref.py`): for 25 invented texts, Turkish and English, queries with their
+instruction among them, one with combining marks and one of 282 tokens, the tokens are
+those of llama.cpp, id for id, and the cosine between the two programs' vectors is
+
+| File | Least | Mean | Bound, written before |
+|---|---|---|---|
+| `Qwen3-Embedding-0.6B-f16.gguf` | 0.9999997 | 0.9999998 | 0.9999 |
+| `Qwen3-Embedding-0.6B-Q8_0.gguf` | 0.9989848 | 0.9995222 | 0.995 |
+
+With float weights the two differ in the last digits of single precision. With the Q8_0
+file both programs quantize the activation of every product, each by its own rule: either
+one's Q8_0 vectors lie as far from its own F16 vectors (least 0.9982, mean 0.9991, the
+same for both) as from the other's, and nearer to each other than to those. The example
+of the model's card, two queries and two documents, whose similarities the card gives as
+0.7646, 0.1414, 0.1355 and 0.6000 with transformers: the F16 file gives these four digits,
+the Q8_0 file differs by at most 0.0034.
+
+**How fast it is** on the development server (2026-12-28, 24 threads, other work on the
+machine, the best of three requests to the server):
+
+| | F16 | Q8_0 |
+|---|---|---|
+| The 25 texts in one request, 766 tokens | 3.3 s, 235 tokens/s | 2.6 s, 300 tokens/s |
+| One text of 6 tokens | 37 ms | 25 ms |
+| One text of 5,874 tokens | 54 s, 109 tokens/s | 49 s, 121 tokens/s |
+
+With `-t 8` it was 91 and 125 tokens/s for the 25 texts and 41 and 47 for the long one. A
+long text costs more for each token: every token attends to all before it, and the pass
+that does it was written for generality, not for speed
+([plan.md](plan.md#embeddings)). The server is ready 0.1 s after its start: the weights
+stay in the mapped file. The speed of llama.cpp with the same files was not measured.
+
+**Not built:** the AArch64 build tokenizes these files (`tokenize`) and computes their
+logits (`fwd`), and has neither the command nor a server ([arm64.md](arm64.md)); other
+poolings than the last token; shorter vectors; lists of token ids as input; more than one
+request at a time; a truncation of long texts (they are refused). Embedding models of
+other families (BERT and its kind) are not read at all, and the two larger models of this
+family have rows longer than the pass takes
+([plan.md](plan.md#other-models)).
+
 ## Options (before the command, in any order)
 
 Since 2026-12-25 ([D90](decisions.md#d90)) the options may stand in any order. The first
@@ -631,6 +739,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `render <request file> <files>` | the prompt a chat request becomes, as text (tests) |
 | `toolcall <request file> <text file> <files>` | the `tool_calls` element for a tool-call text of the model (tests) |
 | `decide <request file> <files>` | the answer of `POST /v1/systemone` to the document of the file ([Decisions](#decisions)) |
+| `embed <text> <files>` | the vector of the text, with a model trained for embeddings ([Embeddings](#embeddings)) |
 | `[-b N] bench-mv <tensor> <n> <files>` | the product of every tensor with the shape and type of the named one, n rounds, then the timers: bytes and cycles per element type (speed work); with `-b N` each product has N activations, as in a batch of N tokens |
 | `list`, `dequant`, `test-linear`, `test-exp` | checks of the early milestones |
 | `test-math <file of f32>` | the functions of `math2.s` and `vec.s` on the numbers of a file (at least 40), as raw f32; the order is above the command in `main.s` (T-MATH) |
@@ -654,15 +763,18 @@ types named below:
 ./inferasm fwd - 1,2,3 <model.gguf>
 ```
 
-It prints the most likely next token after every token, as ids: there is no tokenizer for these models
-yet. With a file name in the place of `-` it writes the embeddings, what both halves of
+It prints the most likely next token after every token, as ids. `tokenize` reads the vocabulary of the
+files whose tokenizer is `qwen2` (the Qwen3 files); that of the Llama files (`llama-bpe`) is not built, and no command
+generates text with these models. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
 timers are not printed. The types are those `list` reads: files with Q5_0 or Q5_1 matrices are refused, which `llama-quantize` writes
 in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`; its `Q8_0` file has none). The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
 part and of all heads together, 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
 16, a vocabulary of 1,048,576. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
 and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
-None of these files has been run yet, only small ones that the test writes (T-DENSE).
+Of real files, Qwen3-Embedding-0.6B (F16 and Q8_0) was compared with llama.cpp, at its vectors
+([Embeddings](#embeddings), [D109](decisions.md#d109)), and Qwen3 0.6B as Q8_0 runs through `fwd`; its logits were not
+compared with a reference. The others have not been run: T-DENSE knows small models that it writes.
 
 ## What the program refuses
 
@@ -676,7 +788,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2` or `tokenizer.ggml.pre` is not `qwen4`. Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is neither `qwen4` nor `qwen2` (the Qwen3 files, [Embeddings](#embeddings)). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
@@ -690,7 +802,8 @@ the tensor stands before each:
 
 | When | Message |
 |---|---|
-| `fwd-route` and `bench-mv`. The commands that read the vocabulary (`gen`, `serve` and others) stop before that, at the tokenizer: `... has tokenizer.ggml.pre = qwen2, this engine is built for qwen4` | `inferasm: qwen3: of the commands that run a model the architecture has only fwd so far` |
+| A command that runs a model and is not built for these architectures: `gen`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, embed and, for a model of embeddings, serve` (the AArch64 build: `... has only fwd so far`) |
+| `embed`, or `serve`, with a file of these architectures that is no embedding model (the message begins with `embed:` for both) | `inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows` |
 | A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
 | A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
 | A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |

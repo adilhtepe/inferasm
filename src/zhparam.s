@@ -143,6 +143,10 @@ hp_ttab:
     HP_AT  HPK_STR, "tokenizer.ggml.model", hp_tmod
     HP_AT  HPK_STR, "tokenizer.ggml.pre", hp_tpre
     .byte 0
+hp_ttab2:                               # of a file whose tokenizer.ggml.pre is "qwen2" (hp_tok)
+    HP_AT  HPK_STR, "tokenizer.ggml.model", hp_tmod
+    .byte 0
+hp_kpre:    .asciz "tokenizer.ggml.pre"
 
 .globl hp_check, hp_tok
 
@@ -164,8 +168,24 @@ hp_check:
 # compares the metadata with hp_ttab, then goes on as find_kv.
 hp_tok:
     push rsi
-    lea rsi, [rip+hp_ttab]
-    call hp_cmp
+    lea rsi, [rip+hp_kpre]          # "qwen2", the tokenizer of the Qwen3 files: taken too, and
+    call find_kv                    # tok.s is told (tk_plain, ztok.s)
+    test rax, rax
+    jz 1f
+    cmp dword ptr [rax+K_TYPE], 8
+    jne 1f
+    mov rax, [rax+K_VAL]
+    cmp qword ptr [rax], 5
+    jne 1f
+    cmp dword ptr [rax+8], 0x6e657771
+    jne 1f
+    cmp byte ptr [rax+12], '2'
+    jne 1f
+    mov qword ptr [rip+tk_plain], 1
+    lea rsi, [rip+hp_ttab2]
+    jmp 2f
+1:  lea rsi, [rip+hp_ttab]
+2:  call hp_cmp
     pop rsi
     jmp find_kv
 

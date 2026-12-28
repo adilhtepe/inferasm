@@ -341,8 +341,9 @@ they are announced as soon as the router has chosen them.
 ## Other models
 
 Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
-the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. So far
-one command runs it, `fwd`.
+the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. Two
+commands run it: `fwd`, and since [D109](decisions.md#d109) `embed`, with a server of its own
+for a model that was trained for embeddings ([An embedding](#an-embedding)).
 
 ```mermaid
 flowchart LR
@@ -367,6 +368,22 @@ says already is one line there. The flags are which elements rope turns together
 have `rope_freqs.weight` (`DN_FREQS`). What a file may
 have or not is taken where it is there: biases of q, k and v, an output matrix of its own
 (else the lookup table serves).
+
+<a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
+file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
+of the file is put behind it, the tokens go through `dn_batch` from an empty context, and the
+vector is the output norm at the last token, scaled to the length 1 in double precision
+(`em_run`). The product with the output matrix, which gives the logits, is left out: for
+Qwen3-Embedding-0.6B that matrix (the lookup table, 151,669 rows of 1,024) has a third as
+many weights as the 28 blocks together. The tokenizer is the engine's own with a flag
+(`tk_plain`, set where `tokenizer.ggml.pre` is read): the kind `qwen2` of the Qwen3 files
+counts a mark as no letter and merges a piece that is a token like any other. `tok.s`
+lies before the kernels and has the size it had: eight of its calls go to
+[`src/ztok.s`](../src/ztok.s). `serve` with such a file is a loop of its own in
+`zzdense.s` (`em_serve`, with a reader of requests of its own, `em_handle`), one request at
+a time. It shares the JSON routines, the comparison of routes, the sending of an answer and
+the buffer of answers with the main server, and none of its state: no conversations, no
+fibers, no queue. The main server answers the route with status 501.
 
 **Nothing is passed over.** A key of the architecture that is not in the table stops the
 program, one of a family the table does not name (`general.`, `tokenizer.` and three more) too, and so does a tensor without a place, with a message that names it. A model that
