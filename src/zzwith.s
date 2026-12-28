@@ -8,37 +8,41 @@
 # (pf_shift, pf_bt in fwd_batch), and the model's own choice at each of them is compared
 # with the draft behind it, as in a round of gen_next.
 #
-# A batch of more than 16 tokens can only be committed whole (fwd_commit).  So:
+# A batch of more than 16 tokens keeps one state, its last (fwd_commit takes all of it).
+# For this batch the model keeps a second one: the state behind the prompt's last token
+# (pf_cut tells where that is; zzpart.s lays the batch out for it and fwd_part takes it).  So:
 # - when every draft was right, the batch is committed, and the tokens wait for gen_begin
 #   (pf_begin), which hands them out first;
-# - when one was wrong, the state goes back to the checkpoint taken before the batch
-#   (ck_end; gen_rewind), and the batch is run once more: the prompt's tokens, the tokens
-#   that are known now (the drafts that were right and the model's own token where one
-#   was wrong) and, if a kept answer begins like that, the rest of it as drafts.  After
-#   two such batches the third has no drafts.
+# - when one was wrong, the prompt's tokens are committed (fwd_part; of a batch of up to
+#   16 tokens also the drafts that were right), and a batch of the answer alone follows:
+#   the tokens that are known now and not in the state (the drafts that were right and
+#   the model's own token where one was wrong) and, if a kept answer begins like that,
+#   the rest of it as drafts.  After two batches with drafts the third has none.
 # The time the request reports for its prompt ends where the last batch has done its
 # share for the prompt: what the answer's tokens took of it, by their number, and the
-# batches that were run again, count as time of the answer (pf_ms, taken from t_prompt in
+# batches of the answer alone, count as time of the answer (pf_ms, taken from t_prompt in
 # pf_begin), so the tokens a second the server writes are not better than they are.
 #
 # In every case the text is the model's own: a token is handed out only when the model
 # chose it at its position, and each position is chosen once (the reader of a JSON answer
 # takes its tokens in their order).
 #
-# The same prompt again: after such a batch there is no state of the prompt's end to go
-# back to, only the checkpoint before the batch.  So the logits of the prompt's end and
+# The same prompt again: after a batch that was right there is no state of the prompt's
+# end to go back to, only the checkpoint before the batch.  So the logits of the prompt's end and
 # behind every token of the answer are kept (pk_mem), with the prompt and the answer.  When
 # the very same prompt comes while the sequence still ends with that answer, the model's
 # choices are made again from the kept logits, and when they are the answer, it is handed
 # out without a pass (pf_same).
 #
-# Only where the choice is certain to be the one gen_next would make later and a wrong
-# guess is rare: temperature 0, no tools under a grammar, no reasoning, no decision, the
-# other fiber without a request, a last batch of the prompt that has room for the drafts
-# (TMAX tokens in all), a kept answer that followed the answers before it at least twice and more than
-# twice as often as any other (pf_sure), and guesses that were right four times in five
-# lately (pf_ema).  Else the prompt is read as before
-# (gen_feed) and the answer is a round of its own.
+# Only where the choice is certain to be the one gen_next would make later: temperature
+# 0, no tools under a grammar, no reasoning, no decision, the other fiber without a
+# request, a last batch of the prompt that has room for the drafts (TMAX tokens in all),
+# a kept answer to expect (am_find), and answers that were kept ones, given before, two
+# times in three lately (pf_ema).  A wrong guess costs less than the round it replaces
+# when a kept answer begins with what the model chose: the second batch has its rest as
+# drafts.  When none does, the second batch is a pass that a round would not have cost;
+# that is what a server whose short answers are new every time would pay, so there the
+# prompt is read as before (gen_feed) and the answer is a round of its own.
 #
 # chat.s, gen.s and model.s reach this file through instructions that replace
 # instructions of the same length (docs/agent-engineering.md, Code placement).  Linked
@@ -58,16 +62,16 @@ pf_owner:   .skip 8                 # 1 + the fiber that asked for them
 pf_nohead:  .skip 8                 # 1 + the fiber for which the last chunk of gen_feed is not the end
                                     # of the prompt, 0 = none
 pf_done:    .skip 8                 # 1: the checkpoint of the prompt's end was taken before its last batch
+pf_pn:      .skip 8                 # where the prompt ends in the sequence (pk_keep)
 pf_valid:   .skip 8                 # 1 + the fiber whose tokens wait for gen_begin
 pf_m:       .skip 8                 # the drafts of the first batch (pf_take)
-pf_guess:   .skip 8                 # 1 + the place of the answer that was expected last, 0 = none
-pf_ema:     .skip 8                 # how often it was the answer lately, of 256 (a quarter of the
-                                    # way to 0 or 256 with every answer)
+pf_ema:     .skip 8                 # how often the answer was a kept one lately, of 256 (a quarter
+                                    # of the way to 0 or 256 with every answer)
 pf_n:       .skip 8                 # the tokens that wait,
 pf_pend:    .skip 8                 # the end token behind them when it is chosen already, else -1,
 pf_logits:  .skip 8                 # and the logits behind the last of them
 pf_ms:      .skip 8                 # what the answer cost while the prompt was read: its share of the
-                                    # last batch by its tokens, and every batch that was run again
+                                    # last batch by its tokens, and every batch of the answer alone
 pf_t0:      .skip 8                 # when the batch at hand began (now_ms)
 pf_tok:     .skip AM_TOK_MAX*4      # the answer as far as it is known
 pf_d:       .skip AM_TOK_MAX*4      # the drafts of the batch
@@ -81,9 +85,7 @@ pk_ids:     .skip PK_MAX*4          # the prompt
             .skip 6*4096-(.-pf_zero)    # whole pages, as the other z files
 
 .section zcode,"ax",@progbits
-.globl pf_feed, pf_ckend, pf_begin, pf_head, pf_shift, pf_bt, pf_same
-
-pf_gone:    .asciz "inferasm: the checkpoint before the last batch of a prompt is gone\n"
+.globl pf_feed, pf_ckend, pf_begin, pf_head, pf_shift, pf_bt, pf_same, pf_cut
 
 # From gen_feed (gen.s), in the place of its mov eax, 1 (r13 = tokens left, rbx = tokens of
 # the chunk): -> eax = 1, the last chunk gets the logits of its last token; or 2 for the
@@ -126,6 +128,28 @@ pf_bt:
     mov rax, [rip+pf_left]
     inc rax
     mov [rip+bt], rax
+    ret
+
+# For the model, when it lays out a batch of rax tokens (zzpart.s, and the stub of T-STUB):
+# -> rax = how many of them stand before the drafts, when the fiber that runs asked for
+# logits behind them: the state behind that many is what fwd_part will be asked for.
+# 0: nobody asked.  Clobbers the flags.
+pf_cut:
+    push rcx
+    mov rcx, [rip+fb_cur]
+    inc rcx
+    cmp rcx, [rip+pf_owner]
+    jne 1f
+    mov rcx, [rip+pf_more]
+    test rcx, rcx
+    jz 1f
+    cmp rcx, rax
+    jae 1f
+    sub rax, rcx
+    pop rcx
+    ret
+1:  xor eax, eax
+    pop rcx
     ret
 
 # From chat_complete (chat.s), in the place of its call of ck_end behind the prompt: the
@@ -194,40 +218,17 @@ pf_begin:
 8:  pop rax
 9:  ret
 
-# Is the kept answer am_find gave (r8 = its order, am_other) sure enough for a batch that
-# is run again when it is wrong?  By what it followed: the two answers before when one of
-# those that fit followed them at all, else the answer before.  At least twice, and more
-# than twice as often as the best of the others.  -> CF set: no.  Clobbers rax, rcx, rdx.
-pf_sure:
-    mov rax, r8
-    shr rax, 56                     # how often it followed the two answers before,
-    mov rdx, [rip+am_other]
-    mov rcx, rdx
-    shr rcx, 8                      # and the best of the others
-    mov rdx, rax
-    or rdx, rcx
-    jnz 1f
-    mov rax, r8                     # nobody followed those two: the answer before alone
-    shr rax, 48
-    movzx eax, al
-    movzx ecx, byte ptr [rip+am_other]
-1:  cmp rax, 2
-    jb 9f
-    add rcx, rcx
-    cmp rcx, rax                    # CF: twice the other is below it
-    cmc
-9:  ret
-
 # From chat_complete, in the place of its call of gen_feed for the rest of the prompt:
 # rsi = ids, rdx = count (1 or more), result as gen_feed (0; 1: the client left, the
 # sequence holds the batches done so far; -1: the context cannot hold them).  The prompt
 # is read as gen_feed reads it; where the head of the file allows it, the last batch
 # brings the answer along, see there.  Afterwards cur_logits are the logits of the
 # prompt's end (in pe_logits already).  Clobbers all caller-saved registers.
-.equ PF_OFTEN, 205                  # of 256: the answer was the expected one four times in five lately
-                                    # (a batch that is run again costs several times what one saves)
+.equ PF_OFTEN, 170                  # of 256: the answer was a kept one two times in three lately
 .equ PF_A, 0                        # drafts that were right so far (in the frame)
 .equ PF_PEND, 8                     # the end token the model chose, or -1
+.equ PF_C, 16                       # tokens of the answer that the sequence holds
+.equ PF_T, 24                       # tokens of the batch at hand
 pf_feed:
     push rbx
     push rbp
@@ -235,7 +236,7 @@ pf_feed:
     push r13
     push r14
     push r15
-    sub rsp, 16
+    sub rsp, 32
     mov r12, rsi                    # the tokens to read
     mov r13, rdx                    # and their number
     mov qword ptr [rip+pf_done], 0
@@ -265,29 +266,22 @@ pf_feed:
     mov eax, offset CK_STEP
     cmp eax, CK_STEP_M+1
     jne .Lplain
-    call am_early                   # the answer before this one counts,
-    mov rax, [rip+pf_guess]         # and whether it was the one expected then
-    test rax, rax
-    jz 10f
-    mov rcx, [rip+pf_ema]
+    call am_early                   # the answer before this one counts: was it one of the
+    mov rcx, [rip+pf_ema]           # kept answers, given before?
     mov rdx, rcx
     shr rdx, 2
     sub rcx, rdx
-    cmp rax, [rip+am_prev]
+    cmp qword ptr [rip+am_prev], 0
+    je 11f
+    cmp qword ptr [rip+am_new], 0
     jne 11f
     add rcx, 64
 11: mov [rip+pf_ema], rcx
-10: mov qword ptr [rip+pf_guess], 0
     lea r10, [rip+pf_tok]
     xor r9d, r9d
     call am_find                    # the kept answer that is expected
     test rsi, rsi
     jz .Lplain
-    mov rax, [rip+am_place]
-    inc rax
-    mov [rip+pf_guess], rax
-    call pf_sure
-    jc .Lplain
     cmp qword ptr [rip+pf_ema], PF_OFTEN
     jb .Lplain
     xor ebp, ebp
@@ -354,35 +348,44 @@ pf_feed:
     jb 6b
     call ck_end
 7:  mov r15, [rip+seq_n]            # where the batch begins
+    lea rax, [r15+r14]
+    mov [rip+pf_pn], rax            # and where the prompt ends
     xor ebp, ebp                    # tokens of the answer that are known
     xor ebx, ebx                    # batches run
     mov r13, [rip+pf_m]             # drafts
     mov qword ptr [rsp+PF_PEND], -1
+    mov qword ptr [rsp+PF_C], 0
     mov qword ptr [rip+pf_ms], 0
 .Lagain:
     call now_ms
     mov [rip+pf_t0], rax
-    lea rdi, [rip+seq]              # the batch in place: the prompt's tokens, the known
-    lea rdi, [rdi+r15*4]            # ones, the drafts
+    lea rdi, [rip+seq]              # the batch in place: the prompt's tokens (r14: the first
+    lea rdi, [rdi+r15*4]            # time), the known ones the sequence does not hold, the drafts
     mov rsi, r12
     mov rcx, r14
     rep movsd
+    mov rax, [rsp+PF_C]
     lea rsi, [rip+pf_tok]
+    lea rsi, [rsi+rax*4]
     mov rcx, rbp
+    sub rcx, rax
     rep movsd
     lea rsi, [rip+pf_d]
     mov rcx, r13
     rep movsd
     add [rip+sp_drafts], r13
-    mov [rip+pf_more], r13          # logits from the last token before the drafts on
-    mov rax, [rip+fb_cur]
+    mov rsi, rbp
+    sub rsi, [rsp+PF_C]
+    add rsi, r14
+    add rsi, r13
+    mov [rsp+PF_T], rsi
+    mov [rip+pf_more], r13          # logits from the last token before the drafts on, and
+    mov rax, [rip+fb_cur]           # the state behind it (pf_cut)
     inc rax
     mov [rip+pf_owner], rax
     mov qword ptr [rip+head_last], 1
     lea rdi, [rip+seq]
     lea rdi, [rdi+r15*4]
-    lea rsi, [r14+rbp]
-    add rsi, r13
     call fwd_run
     mov qword ptr [rip+head_last], 0
     mov qword ptr [rip+pf_owner], 0
@@ -401,8 +404,9 @@ pf_feed:
 9:  mov rax, [rsp+PF_A]             # the model's choice behind the last known token, and
     cmp rax, r13                    # behind every draft that was right
     jae .Lwhole
-    lea rax, [rax+r14-1]
-    add rax, rbp
+    add rax, [rsp+PF_T]
+    sub rax, r13
+    dec rax
     imul rax, [rip+ws_size]
     add rax, [rip+ws_base]
     add rax, [rip+o_logits]
@@ -430,41 +434,63 @@ pf_feed:
     mov [rsi+rbp*4], eax
     inc rbp
     jmp .Lback
-.Lend:                              # the answer ends here: the batch without drafts
+.Lend:                              # the answer ends here: no more drafts
     mov [rsp+PF_PEND], rax
     call pf_known
     mov ebx, 2
 .Lback:
-    call now_ms                     # the batch was for the answer alone
-    sub rax, [rip+pf_t0]
+    mov rdi, r14                    # what the batch leaves: the state behind the prompt's
+    cmp qword ptr [rsp+PF_T], 16    # tokens (zzpart.s keeps it in a batch of more than 16
+    ja 1f                           # tokens); a smaller one has the state behind every token:
+    mov rax, rbp                    # also behind the known tokens that were in it, which are
+    sub rax, [rsp+PF_C]             # all but the model's own token where a draft was wrong
+    cmp qword ptr [rsp+PF_PEND], -1
+    jne 2f
+    dec rax
+2:  add rdi, rax
+    add [rsp+PF_C], rax
+1:  push rdi
+    call fwd_part
+    pop rdi
+    add [rip+seq_n], rdi
+    push rdi
+    call now_ms                     # of the batch's time, the commit with it, the share of the
+    sub rax, [rip+pf_t0]            # tokens that were not the prompt's
+    mov rcx, [rsp+8+PF_T]
+    mov r8, rcx
+    sub r8, r14
+    mul r8
+    div rcx
     add [rip+pf_ms], rax
-    mov rdi, r15                    # the state before the batch
-    call gen_rewind
-    cmp rax, r15
-    jne .Lgone
+    pop rdi
+.ifdef PT_CHECK
+    call pt_check
+.endif
+    add r15, rdi
+    xor r14d, r14d                  # the prompt is read
     inc rbx
     xor r13d, r13d
     cmp rbx, 2
-    jae .Lagain
+    jae 3f
     cmp rbp, AM_TOK_MAX
-    jae .Lagain
-    lea r10, [rip+pf_tok]           # a kept answer that begins with what is known
-    mov r9, rbp
+    jae 3f
+    lea r10, [rip+pf_tok]           # a kept answer that begins with what is known: the rest
+    mov r9, rbp                     # of it as drafts
     call am_find
     test rsi, rsi
-    jz .Lagain
+    jz 3f
     call pf_take
     mov r13, rax
-    lea rax, [r14+rbp]              # (what is known fits: it was in the batch before)
+3:  mov rax, rbp                    # the next batch: what is known and not held, the drafts
+    sub rax, [rsp+PF_C]
     add rax, r13
-    cmp rax, TMAX
-    jbe .Lagain
-    xor r13d, r13d                  # no room for these drafts
-    jmp .Lagain
+    jnz .Lagain
+    mov rax, [rip+cur_logits]       # none: the answer ended where the sequence is (the end
+    mov [rip+pf_logits], rax        # is chosen, nobody chooses in these again)
+    jmp .Lheld
 .Lwhole:                            # every draft was right (or there was none): the batch
     call mtp_fill                   # is committed as gen_feed commits one
-    lea rdi, [r14+rbp]
-    add rdi, r13
+    mov rdi, [rsp+PF_T]
     mov rbx, rdi
     call fwd_commit
     mov rdi, rbx
@@ -475,15 +501,17 @@ pf_feed:
     call pf_known
     call now_ms                     # of the batch's time, the share of the answer's tokens
     sub rax, [rip+pf_t0]
-    mul rbp
-    lea rcx, [r14+rbp]
-    div rcx
+    mov r8, rbx
+    sub r8, r14
+    mul r8
+    div rbx
     add [rip+pf_ms], rax
-    lea rax, [r14+rbp-1]            # for gen_begin: the logits behind the last token,
+    lea rax, [rbx-1]                # for gen_begin: the logits behind the last token,
     imul rax, [rip+ws_size]
     add rax, [rip+ws_base]
     add rax, [rip+o_logits]
     mov [rip+pf_logits], rax
+.Lheld:
     mov [rip+pf_n], rbp             # the tokens (pf_tok),
     mov rax, [rsp+PF_PEND]
     mov [rip+pf_pend], rax          # an end that is chosen already
@@ -496,7 +524,7 @@ pf_feed:
     mov [rip+cur_logits], rax
     xor eax, eax
 .Lout:
-    add rsp, 16
+    add rsp, 32
     pop r15
     pop r14
     pop r13
@@ -507,7 +535,7 @@ pf_feed:
 .Lplain:
     mov rsi, r12
     mov rdx, r13
-    add rsp, 16
+    add rsp, 32
     pop r15
     pop r14
     pop r13
@@ -515,9 +543,6 @@ pf_feed:
     pop rbp
     pop rbx
     jmp gen_feed
-.Lgone:
-    lea rsi, [rip+pf_gone]
-    jmp die
 
 # The logits at rsi as the vector rdi of pk_mem (0 .. AM_TOK_MAX + 1), which is allocated
 # the first time.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11.
@@ -540,7 +565,7 @@ pk_put:
     rep movsd
     ret
 
-# After a batch that brought the answer (rbp tokens in pf_tok, r15 + r14 tokens of prompt
+# After the batches that brought the answer (rbp tokens in pf_tok, pf_pn tokens of prompt
 # in seq, [rsp+8+PF_PEND]): what pf_same needs to give it again.  The logits behind its
 # last token are in the workspace when no end was chosen in them yet.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11.
@@ -548,7 +573,7 @@ pk_keep:
     mov qword ptr [rip+pk_owner], 0
     test rbp, rbp
     jz 9f
-    lea rax, [r15+r14]
+    mov rax, [rip+pf_pn]
     cmp rax, PK_MAX
     ja 9f
     cmp qword ptr [rsp+8+PF_PEND], -1
@@ -556,7 +581,7 @@ pk_keep:
     mov rsi, [rip+pf_logits]
     mov rdi, rbp
     call pk_put
-1:  lea rcx, [r15+r14]
+1:  mov rcx, [rip+pf_pn]
     mov [rip+pk_n], rcx
     lea rsi, [rip+seq]
     lea rdi, [rip+pk_ids]
@@ -712,3 +737,161 @@ pf_alone:
     jne 9f
     cmp qword ptr [rip+pq_n], 0
 9:  ret
+
+.ifdef PT_CHECK
+# Only in the program of T-PART (make build/part/inferasm, --defsym PT_CHECK=1): after
+# fwd_part took the first rdi tokens of the first batch (the one with tokens of the prompt,
+# r14; they lie in the sequence from r15 on), is the state the one that reading these
+# tokens leaves, and the position the one behind them?  The state goes
+# back to the checkpoint before the batch, gen_feed reads the tokens in batches of their
+# own, and the two states are compared byte for byte: the state sets, the hidden state
+# the draft head pairs with, the two last tokens, and of the raw indexer keys those of
+# the last 16 positions (a draft writes the key of its position over that of the
+# position 32 before, in both kinds of batch, model.s, qsa_pool); and the checksum of
+# the pooled keys.  A difference ends the program.  Then a line on stderr:
+#   inferasm: part <tokens taken> of <tokens of the batch> at <position>
+# Keeps every register but rax; the logits of the batch are gone afterwards.
+.section zvars
+pt_a:       .skip 8                 # the state fwd_part left,
+pt_b:       .skip 8                 # the one gen_feed leaves
+pt_h:       .skip 8                 # state_hash of the first
+pt_line:    .skip 96
+.section zcode
+pt_diff:    .asciz "inferasm: T-PART: the state fwd_part left is not the one the same tokens leave in batches of their own\n"
+pt_ck:      .asciz "inferasm: T-PART: no checkpoint before the batch\n"
+pt_s1:      .asciz "inferasm: part "
+pt_s2:      .asciz " of "
+pt_s3:      .asciz " at "
+pt_check:
+    test r14, r14
+    jnz 1f
+    ret
+1:  push rcx
+    push rdx
+    push rsi
+    push rdi
+    push r8
+    push r9
+    push r10
+    push r11
+    push rbx
+    push r12
+    mov rbx, rdi                    # the tokens
+    cmp qword ptr [rip+pt_a], 0
+    jne 2f
+    mov rdi, [rip+state_size]
+    call alloc
+    mov [rip+pt_a], rax
+    mov rdi, [rip+state_size]
+    call alloc
+    mov [rip+pt_b], rax
+2:  lea rax, [r15+rbx]               # the position fwd_part left
+    cmp rax, [rip+n_past]
+    jne .Lpt_diff
+    mov rdi, [rip+pt_a]
+    call state_save
+    call state_hash
+    mov [rip+pt_h], rax
+    mov rdi, r15
+    call gen_rewind
+    cmp rax, r15
+    jne .Lpt_ck
+    mov r12, [rip+cur_logits]
+    lea rsi, [rip+seq]
+    lea rsi, [rsi+r15*4]
+    mov rdx, rbx
+    call gen_feed
+    mov [rip+cur_logits], r12
+    test rax, rax
+    jnz .Lpt_diff
+    lea rax, [r15+rbx]
+    cmp rax, [rip+seq_n]
+    jne .Lpt_diff
+    cmp rax, [rip+n_past]
+    jne .Lpt_diff
+    call state_hash
+    cmp rax, [rip+pt_h]
+    jne .Lpt_diff
+    mov rdi, [rip+pt_b]
+    call state_save
+    mov rsi, [rip+pt_a]             # the state sets
+    mov rdi, [rip+pt_b]
+    mov ecx, offset SET_SIZE
+    repe cmpsb
+    jne .Lpt_diff
+    xor r8d, r8d                    # the keys of the eleven blocks: 32 of 512 bytes each
+3:  xor r9d, r9d
+4:  mov rax, [rip+n_past]           # a slot is compared when its position is one of the
+    sub rax, r9                     # last 16
+    dec rax
+    js 5f
+    and eax, 31
+    shl eax, 9
+    push rsi
+    push rdi
+    add rsi, rax
+    add rdi, rax
+    mov ecx, 512
+    repe cmpsb
+    pop rdi
+    pop rsi
+    jne .Lpt_diff
+5:  inc r9d
+    cmp r9d, 16
+    jb 4b
+    add rsi, 32*512
+    add rdi, 32*512
+    inc r8d
+    cmp r8d, 11
+    jb 3b
+    mov rcx, [rip+state_size]       # the hidden state and the two last tokens: the rest
+    sub rcx, offset SET_SIZE
+    sub rcx, 11*32*512
+    repe cmpsb
+    jne .Lpt_diff
+    lea rdi, [rip+pt_line]
+    lea rsi, [rip+pt_s1]
+    call 8f
+    mov rax, rbx
+    call fmt_u64
+    lea rsi, [rip+pt_s2]
+    call 8f
+    mov rax, [rsp+10*8+8+PF_T]      # (ten pushes and the return address above the frame)
+    call fmt_u64
+    lea rsi, [rip+pt_s3]
+    call 8f
+    mov rax, r15
+    call fmt_u64
+    mov byte ptr [rdi], 10
+    lea rsi, [rip+pt_line]
+    lea rdx, [rdi+1]
+    sub rdx, rsi
+    mov eax, SYS_write
+    mov edi, 2
+    syscall
+    pop r12
+    pop rbx
+    pop r11
+    pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    ret
+8:  mov al, [rsi]                   # a string to the line
+    test al, al
+    jz 9f
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    jmp 8b
+9:  ret
+.Lpt_diff:
+    lea rsi, [rip+pt_diff]
+    jmp die
+.Lpt_ck:
+    lea rsi, [rip+pt_ck]
+    jmp die
+.endif

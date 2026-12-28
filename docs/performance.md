@@ -424,8 +424,8 @@ In the order they were made, each kept only after the same checks passed:
     round of such an answer is still a pass of its own, and about 75 ms of a pass on the
     Ryzen 9 7950X belong to none of its positions. The last batch of the prompt pays them
     anyway: the answer that is expected is put behind the prompt's last tokens and verified
-    there, at about 5 ms a position. A wrong guess runs the batch again, so it is done only
-    while guesses were right four times in five. Measured there only
+    there, at about 5 ms a position. A wrong guess ran the batch again, so it was done only
+    while guesses were right four times in five (until step 54). Measured there only
     ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)):
     the short answers of the service's log in their order are written at 150 tokens a
     second where they were at 94, an answer of 9 tokens that comes with its prompt takes
@@ -436,6 +436,20 @@ In the order they were made, each kept only after the same checks passed:
     tokens at 22:35, came at 82 tokens a second, the last 60 at 133 (the guess right for
     seven in ten; the record of the machine).
     Text of other kinds was not timed again. The text is the same, token for token.
+54. **A wrong guess keeps the prompt's batch** ([D116](decisions.md#d116)). A batch of more
+    than 16 tokens kept one state, its last, so a wrong guess of step 53 read the prompt's
+    last tokens again: 170 to 450 ms in the service, where a round costs 92. The batch now
+    keeps the state behind the prompt's last token as well, by its layout alone (one more
+    state set, written where the delta rule's rows pass through memory anyway), and a
+    wrong guess is the prompt committed and one short pass. So the guess is made whenever
+    the server's short answers are kept ones. Measured there only, beside an import that
+    kept the machine busy
+    ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)): in
+    the order of the service's 199 answers of that evening a wrong guess takes 131 ms in
+    the middle where it took 179, 126 of the 139 answers that are guessed right come with
+    their prompt where 47 did, and at the middle of each kind of answer the order is written at 121 tokens
+    a second where the build of step 53 writes it at 82. Not installed in the service. The
+    text is the same, token for token.
 
 ## What did not help
 

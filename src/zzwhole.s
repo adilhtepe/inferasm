@@ -61,11 +61,12 @@ am_tab:     .skip AM_N*AM_SIZE
 am_succ:    .skip AM_N*AM_N         # u8 [a][b]: how often answer b followed answer a; a
                                     # row is halved when one of its counts reaches 255
 am_succ2:   .skip AM_N*AM_N*AM_N    # u8 [a][b][c]: how often c followed a and then b
+am_new:     .skip 8                 # 1: the answer kept last was not in the table before (zzwith.s)
             .skip 10*4096-(.-am_zero)   # whole pages, as the other z files
 
 .section zcode,"ax",@progbits
 .globl am_begin, am_look, am_add
-.globl am_early, am_find, am_rest, am_other, am_place, am_prev, AM_TOK     # zzwith.s
+.globl am_early, am_find, am_rest, am_other, am_place, am_prev, am_new, AM_TOK     # zzwith.s
 
 # From gen_begin (gen.s), in the place of its store of -1 to pend_x: that store; then the
 # answer the fiber wrote before this one is kept, if it had 2 to AM_TOK tokens.
@@ -157,6 +158,7 @@ am_keep:
     jb 4b
     inc dword ptr [rdi+AM_CNT]      # given again
     mov [rdi+AM_STAMP], r9d
+    mov qword ptr [rip+am_new], 0
     jmp 12f
 5:  add rdi, AM_SIZE
     inc r10d
@@ -179,6 +181,7 @@ am_keep:
     push rax
     mov [r8+AM_STAMP], r9d
     mov dword ptr [r8+AM_CNT], 1
+    mov qword ptr [rip+am_new], 1
     mov [r8+AM_LEN], ecx
     xor eax, eax
 9:  mov edx, [rsi+rax*4]

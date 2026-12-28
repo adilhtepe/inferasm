@@ -344,7 +344,7 @@ WSF logits, VOCAB_MAX*4
 .lcomm tk_cx, TMAX*8                # its sequence: mcx or mcx1
 .lcomm tk_sa, TMAX*8                # the K and the V cache of its sequence in the current
 .lcomm tk_sb, TMAX*8                # full-attention block (attn_tok)
-.lcomm bt_big, 8                    # the batch keeps only its last state (more than N_SETS - 1 tokens)
+.lcomm bt_big, 8                    # the batch keeps only its last state (more than N_SETS - 1 tokens; and one more, zzpart.s)
 .lcomm cur_co, 8                    # 8 * index of the current block: offset in st_a .. st_p
 .lcomm at_top, 8                    # full_attn: the highest position of the batch + 1
 .lcomm ws0, 8                       # TMAX workspaces
@@ -399,6 +399,7 @@ WSF logits, VOCAB_MAX*4
 .lcomm dump_logits_only, 8
 .globl head_last
 .globl bt                           # zzwith.s
+.globl lay_solo, tk_e, tk_wr, tk_rd, sets, bt_tok, prev1, prev2, N_SETS, HCD, O_RING, O_nv   # zzpart.s
 .lcomm head_last, 8                 # 0: all logits, 1: last only, 2: no logits (intermediate prefill)
 .lcomm bt_save, 8
 .lcomm ws_shift, 8
@@ -2894,7 +2895,7 @@ delta_job_b:
     mov rcx, [rcx+rax*8]
     add rax, r10
     cmp rax, rcx                    # the last tokens of the sequence: nobody reads their state
-    sete al                         # in this pass
+    sete al                         # in this pass (but the drafts behind a prompt, zzpart.s)
     movzx eax, al
     or rax, [rip+djb_all]
     mov [rsp+DJB_LNT], rax
@@ -3361,8 +3362,8 @@ qsa_pool:
     and eax, 31                     # rejected has written the slot of its position, which
     shl eax, 9                      # with 4 slots is the slot of a committed key of the
     TKC rdi, st_r                   # pool still open.  With 32 it is that of a position at
-    add rdi, rax                    # least 17 back from the last committed one (a batch is
-    lea rsi, [rbp+O_kr]             # the token and at most 15 drafts), whose pool is done.
+    add rdi, rax                    # least 16 back from the last committed one (a batch has
+    lea rsi, [rbp+O_kr]             # at most 16 drafts, zzwith.s), whose pool is done.
     mov ecx, 128
     rep movsd
     mov rax, r13
@@ -4804,7 +4805,8 @@ mtp_draft_end:
 # Run a batch of tokens at positions n_past .. n_past + count - 1 through the trunk.
 # Leaves logits (head_last 0: all, 1: last, or the last few when zzwith.s asks, 2: none) in the token's
 # workspace (ws_base + t * WS_SIZE + O_logits) and
-# the state after token t in state set t + 1; nothing is committed (see fwd_commit).
+# the state after token t in state set t + 1; nothing is committed (see fwd_commit);
+# a batch of more than 16 tokens keeps its last state, and the one zzpart.s asks for.
 # rdi = token ids (u32), rsi = count (1 .. TMAX).  Clobbers all caller-saved registers.
 fwd_batch:
     push rbx
@@ -4819,7 +4821,7 @@ fwd_batch:
     mov [rip+bt], rsi
     mov rax, [rip+ws0]
     mov [rip+ws_base], rax
-    call lay_solo
+    call pf_lay                     # call lay_solo: and the state behind a prompt (zzpart.s)
 .Lfb_run:
     mov qword ptr [rip+djf_pend], 0 # (delta_fix: set by lin_attn for this pass)
     mov qword ptr [rip+mv_jobno], 0 # the products are numbered from here (blas.s, mv_run)
@@ -5001,7 +5003,8 @@ fwd_batch2:
 # The layout of a batch.  lay_seg: the rdx tokens from index r8 of the batch on are the
 # next tokens of the sequence r9 (mcx or mcx1): token j of them reads set j and writes
 # set j + 1 of the sequence (two sets in turn when there are more than N_SETS - 1; then
-# the whole batch is committed).  lay_solo: the batch is bt tokens of the sequence in mcx.
+# the whole batch is committed, or the part of it that pf_lay of zzpart.s keeps the state
+# of).  lay_solo: the batch is bt tokens of the sequence in mcx.
 # Clobber rax, rcx, rdx, r8, r9, r10, r11.
 lay_solo:
     lea r9, [rip+mcx]

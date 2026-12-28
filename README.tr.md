@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-479 KB'lık tek bir statik program.**
+493 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -221,7 +221,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-42.700 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+43.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -253,7 +253,9 @@ okuma gerektirmemiş bir token'dır. Model zaten bağlamında olan bir metni tek
 geçişte 15 taslağa kadar doğrulanır. Sunucunun daha önce verdiği kısa bir yanıt, örneğin bir
 kararın JSON nesnesi, bütün olarak önerilir ve tek geçiş sürer
 ([D112](docs/decisions.md#d112)), ya da kendine ait hiçbir geçiş gerektirmez: isteminin son
-partisinde doğrulanır ([D114](docs/decisions.md#d114)). Her konumda son sözü modelin kendi seçimi söyler.
+partisinde doğrulanır ([D114](docs/decisions.md#d114)); o parti istemin ardındaki durumu da
+saklar, böylece tutmayan bir tahmin istemin son partisini yeniden değil, kısa bir geçişi
+gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kendi seçimi söyler.
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
@@ -366,7 +368,7 @@ Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları v
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 43 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 44 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -391,7 +393,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D114 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D116 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

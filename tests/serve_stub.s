@@ -18,10 +18,12 @@
 # every id before it, and that state and cache belong together.  A pass checks its state
 # (its length, and that all of it was copied); where it finds a fault, or where logits are
 # read that were not asked for (head_last), the answer has a '!'.  A pass of more than 16
-# tokens spoils the state until it is committed or the state is restored, as model.s does.
+# tokens spoils the state until it is committed or the state is restored, as model.s does;
+# it can be committed whole, or as far as pf_cut of zzwith.s said when the pass began (fwd_part).
 # With a script, the state is instead the number of tokens since the last </think>, which ends
 # every prompt here, and the maximum is the script's token of that number (its fourth token with
-# the lowest bit turned when the sequence has the byte 1: an answer that depends on the text).  The tokens 128 to
+# the lowest bit turned when the sequence has the byte 1, and only its first five to ten tokens when it has
+# a byte 2 to 7: answers that depend on the text).  The tokens 128 to
 # 143, which no text of a check has, are then 4096 times 'y' each, and 144 to 159 64 times:
 # an answer of a megabyte in some hundred tokens (each looks through the whole text of the
 # call so far, tool_expect).
@@ -54,6 +56,8 @@ s_cache:    .quad 0                 # h after every token
 s_pend:     .quad 0                 # h after every token of the last batch
 n_past:     .quad 0
 ws_base:    .quad 0
+s_last:     .quad 0                 # the tokens of its last batch
+s_cut:      .quad 0                 # and of how many of them the batch kept the state (pf_cut), 0 = of none
 .equ MX_N, (. - mx)/8
 mx1:        .fill MX_N, 8, 0
 
@@ -391,6 +395,10 @@ pass:
     div qword ptr [rip+ws_size]
     mov [rip+first_head], rax
     call pf_bt
+    mov [rip+s_last], r13           # as zzpart.s asks zzwith.s when it lays out a batch
+    mov rax, r13
+    call pf_cut
+    mov [rip+s_cut], rax
     mov rsi, [rip+s_state]
     mov r14, [rsi]                  # h
     xor ebp, ebp                    # 1: a fault
@@ -418,10 +426,21 @@ pass:
     cmp eax, 1                      # the byte 1 in a text: bit 62, which stays
     jne 50f
     bts r14, 62
-50: cmp eax, 260
+50: cmp eax, 2                      # a byte 2 to 7: the bits 56 to 61 hold 3 more than it, and stay
+    jb 55f
+    cmp eax, 7
+    ja 55f
+    mov ecx, 63
+    shl rcx, 56
+    not rcx
+    and r14, rcx
+    lea rcx, [rax+3]
+    shl rcx, 56
+    or r14, rcx
+55: cmp eax, 260
     jne 53f
-    shr r14, 62
-    shl r14, 62
+    shr r14, 56
+    shl r14, 56
     jmp 53f
 52: rol r14, 7
     xor r14, rax
@@ -450,10 +469,17 @@ pass:
     jz 54f
     mov r8d, 257                    # <|im_end|>
     mov rax, r14
-    btr rax, 62
+    shl rax, 8
+    shr rax, 8
     cmp rax, [rip+script_n]
     jae 6f
-    mov r8d, [rcx+rax*4]
+    mov rdx, r14                    # after a text with a byte 2 to 7 the answer ends behind so many
+    shr rdx, 56                     # tokens: 5 to 10
+    and edx, 63
+    jz 56f
+    cmp rax, rdx
+    jae 6f
+56: mov r8d, [rcx+rax*4]
     cmp rax, 3                      # after a text with the byte 1 the fourth token is another
     jne 6f
     bt r14, 62
@@ -528,8 +554,24 @@ mtp_draft:
     or eax, 1                       # every second letter becomes the next one
 3:  ret
 
+# Of a batch of more than 16 tokens model.s has the state behind all of them (fwd_commit)
+# and the one behind the tokens pf_cut named (fwd_part, zzpart.s), and ends the program
+# when another is asked for; here the state stays spoiled then, and the next pass says so.
+.globl fwd_part
+fwd_part:
+    cmp qword ptr [rip+s_last], 16
+    jbe 1f
+    cmp rdi, [rip+s_cut]
+    je 1f
+    jmp 2f
 fwd_commit:
-    mov rsi, [rip+s_pend]
+    cmp qword ptr [rip+s_last], 16
+    jbe 1f
+    cmp rdi, [rip+s_last]
+    je 1f
+2:  add [rip+n_past], rdi
+    ret
+1:  mov rsi, [rip+s_pend]
     mov rax, [rsi+rdi*8-8]
     add [rip+n_past], rdi
     mov rcx, [rip+n_past]

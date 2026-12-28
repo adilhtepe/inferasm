@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 479 KB.**
+static binary of 493 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -219,7 +219,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 42,700 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 43,100 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -251,7 +251,9 @@ that cost no read of its own. When the model repeats text that is already in its
 to 15 drafts are verified in one pass. A short answer the server has given before, such as
 the JSON object of a decision, is offered whole and takes one pass
 ([D112](docs/decisions.md#d112)), or none of its own: it is verified in the last batch of
-its prompt ([D114](docs/decisions.md#d114)). The model's own choice decides at every position.
+its prompt ([D114](docs/decisions.md#d114)), which also keeps the state behind the prompt, so
+that a wrong guess costs a short pass and not the prompt's last batch again
+([D116](docs/decisions.md#d116)). The model's own choice decides at every position.
 
 ![Speculative decoding](docs/img/speculative.svg)
 
@@ -366,7 +368,7 @@ All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 43 assembly files and what they include |
+| `src/` | The engine: 44 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |
@@ -390,7 +392,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D114) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D116) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

@@ -5,7 +5,7 @@
 # (nm_gainkey: inferasm.gain.cal; q4asm.gain.cal).  A third routine, nm_hphead, writes the
 # head of the messages of zhparam.s, which names the program and could not grow where it lay.
 #
-# Linked last but for zzsys.s and zzwhole.s, all of it in the section zcode, behind the code of every
+# Linked behind the files that were measured (the z files behind it in the alphabet follow), all of it in the section zcode, behind the code of every
 # other file (docs/agent-engineering.md, Code placement): nothing moves.  zenv.s, main.s and
 # zhparam.s reach it through instructions that replace instructions of the same length.
 .include "defs.inc"

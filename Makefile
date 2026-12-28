@@ -240,6 +240,19 @@ check-again: $(Q) need-model
 	python3 tests/again_check.py $(PORT) $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
 check-two: $(Q) need-model
 	python3 tests/two_check.py $(Q) $(GGUF)
+# T-PART: the state behind a prompt that a batch with drafts keeps (src/zzpart.s) is the state the
+# prompt's tokens leave in batches of their own, byte for byte.  A program of its own: the engine
+# with the comparison in src/zzwith.s (PT_CHECK), which the engine does not have (it names the
+# engine's build: the sources are the same).
+build/part/zzwith.o: src/zzwith.s $(INC) build/build-id.inc
+	@mkdir -p build/part
+	as --64 -I src --defsym PT_CHECK=1 -o $@ $<
+build/part/inferasm: $(OBJ) build/part/zzwith.o
+	@$(ID_SAME)
+	ld $(LDFLAGS) -o $@ $(filter-out build/zzwith.o,$(OBJ)) build/part/zzwith.o
+.PHONY: check-part
+check-part: build/part/inferasm $(Q) need-model
+	python3 tests/part_check.py $(PORT) build/part/inferasm $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
 # T-DECIDE: the answers of `decide` and of POST /v1/systemone against the logits of `fwd` for the
 # same tokens, and the fixed part of a question that is not read again.  Starts its own server.
 .PHONY: check-decide
@@ -455,7 +468,7 @@ check-nomodel: check-place check-version check-live check-args check-gguf check-
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check
 # loads the model.
-check: check-nomodel need-model need-refs build/ref check-isa check-tok check-chat check-fwd check-batch check-two check-spec check-srv check-again check-decide
+check: check-nomodel need-model need-refs build/ref check-isa check-tok check-chat check-fwd check-batch check-two check-spec check-srv check-again check-part check-decide
 # The programs under the name of before D107 go too: a tree that was built then has them.
 clean:
 	rm -rf build inferasm inferasm-macos inferasm-macemu inferasm-a64 q4asm q4asm-macos q4asm-macemu q4asm-a64

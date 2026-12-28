@@ -1299,7 +1299,7 @@ def with_prompt(program):
             n, ids = len(s.text), len(tokens(user(text)))       # (n: the lines so far; only new ones are read)
             _, choice, _ = ask(s, text, max_tokens=40, **{"temperature": 0, **more})
             # (the lines of the passes come through a pipe: the answer may be here before them)
-            s.wait(lambda: any(p[1] + p[2] >= ids + (len(say) if want else 1) for p in s.passes(n)), f"with the prompt: {what}: its passes")
+            s.wait(lambda: any(p[1] + p[2] >= ids + (len(want) if want else 1) for p in s.passes(n)), f"with the prompt: {what}: its passes")
             time.sleep(0.05)
             made = [(p[1], p[2]) for p in s.passes(n)]
             if want:
@@ -1307,7 +1307,9 @@ def with_prompt(program):
             return made, any(p[0] < ids < p[0] + p[1] for p in made)
 
         first = [one(f"request {i}", words(900 + i, 20 + 11 * i), say_text) for i in range(14)]
-        check(not first[0][1] and not first[1][1], "with the prompt: the first answers are rounds of their own", first[:2])
+        check(not any(f[1] for f in first[:5]) and first[5][1],
+              "with the prompt: the first five answers are rounds of their own (three kept answers are not two in three lately), the sixth comes with its prompt",
+              [f[1] for f in first])
         check(all(f[1] for f in first[9:]), "with the prompt: an answer that was expected often comes with its prompt", [f[1] for f in first])
         check(all(len([p for p in f[0] if p[0] == f[0][-1][0]]) == 1 for f in first[9:]), "with the prompt: in one batch", first[9:])
         # the same request again: the answer from the logits that were kept, without a pass
@@ -1320,23 +1322,84 @@ def with_prompt(program):
         made, with_it = one("the same request with tokens drawn", words(913, 20 + 11 * 13), None, temperature=1, seed=3)
         check(made, "with the prompt: the same request with tokens drawn: read again", made)
         one("and once more as it was", words(913, 20 + 11 * 13), say_text)
-        # a text the model answers otherwise: the batch is run again from its checkpoint, with what is known
-        made, with_it = one("another answer", "\u0001" + words(950, 30), other)
-        runs = [p for p in made if p[0] == made[0][0]]
-        check(with_it and len(runs) == 2 and runs[0][1] - runs[1][1] == len(say) - 4,
-              "with the prompt: a wrong guess runs the batch again with the four tokens that are known", made)
+        # a text the model answers otherwise: the prompt's tokens stay (src/zzpart.s), and the tokens that are
+        # known now, three drafts that were right and the model's own, are a batch of their own
+        def sized(seed, n, mark):
+            """A text with the mark in front whose prompt has n tokens (a byte is one)."""
+            text = mark + words(seed, 30)
+            return text + "x" * (n - len(tokens(user(text))))
+
+        def wrong(what, text, want, then):
+            """A request whose answer is not the expected one -> its passes from the batch with the prompt's end on."""
+            n, ids = len(s.text), len(tokens(user(text)))
+            made, with_it = one(what, text, want)
+            if then:        # (its later batches may come through the pipe behind the answer)
+                s.wait(lambda: len([p for p in s.passes(n) if p[1] >= ids]) >= len(then), f"with the prompt: {what}: its batches behind the prompt")
+                made = [(p[1], p[2]) for p in s.passes(n)]
+            at = [k for k, p in enumerate(made) if p[0] < ids < p[0] + p[1]]
+            check(with_it and len(at) == 1 and made[at[0]][0] + made[at[0]][1] == ids + len(say) and made[at[0] + 1:at[0] + 1 + len(then)] ==
+                  [(ids + a, b) for a, b in then] and not [p for p in made[at[0] + 1:] if p[0] < ids],
+                  f"with the prompt: {what}: the prompt is not read again, and then the batches {then} behind it", (ids, made))
+            return made[at[0]:] if at else []
+
+        wrong("another answer", "\u0001" + words(950, 30), other, [(0, 4)])
         later = [one(f"after it, {i}", words(960 + i, 50), say_text) for i in range(5)]
-        check(not later[0][1] and later[-1][1], "with the prompt: after a wrong guess not at once, then again", [f[1] for f in later])
-        for i in range(3):
-            one(f"the other answer again, {i}", "\u0001" + words(970 + i, 30), other)
+        check(all(f[1] for f in later), "with the prompt: after one wrong guess the next answers come with their prompts", [f[1] for f in later])
+        # the other answer is a kept one now: what is known begins it, and the rest of it are the drafts of the next batch
+        made = wrong("the other answer again", "\u0001" + words(970, 30), other, [(0, len(say))])
+        check(len(made) == 2, "with the prompt: the other answer again: two batches in all", made)
+        n = len(s.text)                # and the same request once more: from the logits both batches left, without a pass
+        _, choice, _ = ask(s, "\u0001" + words(970, 30), max_tokens=40, temperature=0)
+        time.sleep(0.1)
+        check(choice["message"].get("content") == other and choice["finish_reason"] == "stop" and not s.passes(n),
+              "with the prompt: the other answer again, the same request once more: the answer, and no pass", (choice, s.passes(n)))
+        def usual_again(seed):
+            """The usual answer twice, so that it is the one expected next and guesses hold."""
+            for i in range(2):
+                one(f"the usual answer, {seed + i}", words(seed + i, 30), say_text)
+
+        # a batch of up to 16 tokens has the state behind every token: the three drafts that were right stay too
+        usual_again(1000)
+        made = wrong("the other answer behind 3 tokens of prompt", sized(971, 131, "\u0001"), other, [(3, len(say) - 3)])
+        check(len(made) == 2 and made[0] == (128, 3 + len(say)), "with the prompt: the other answer behind 3 tokens of prompt: two batches in all", made)
+        usual_again(1010)
+        made = wrong("the other answer behind 7 tokens of prompt", sized(972, 135, "\u0001"), other, [(0, len(say))])
+        check(len(made) == 2 and made[0] == (128, 7 + len(say)), "with the prompt: the other answer behind 7 tokens of prompt: two batches in all", made)
+        # an answer that ends where the expected one goes on: the drafts before the end are known, and nothing else is read
+        short = say_text[:5]
+        usual_again(1020)
+        made = wrong("an answer that ends early", "\u0002" + words(973, 30), short, [(0, 5)])
+        check(len(made) == 2, "with the prompt: an answer that ends early: the batch of its five tokens is the last", made)
+        usual_again(1030)
+        usual_again(1040)
+        text = sized(974, 131, "\u0002")
+        made, with_it = one("an answer that ends early behind 3 tokens of prompt", text, short)
+        check(with_it and made[-1] == (128, 3 + len(say)),
+              "with the prompt: an answer that ends early behind 3 tokens of prompt: its batch is the last, the sequence holds the five tokens", made)
+        n = len(s.text)
+        body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(975, 20))],
+                                                "max_tokens": 40, "temperature": 0})).end(60).partition(b"\r\n\r\n")[2]
+        time.sleep(0.1)
+        made = [(p[1], p[2]) for p in s.passes(n)]
+        check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == 131 + 5,
+              "with the prompt: and the same conversation goes on from behind that answer", (body[:200], made))
         usual = [one(f"and the usual one, {i}", words(980 + i, 30), say_text) for i in range(9)]
-        check(not usual[2][1] and usual[8][1], "with the prompt: after wrong guesses the next answers are rounds of their own, until guesses hold again",
-              [u[1] for u in usual])
+        check(all(u[1] for u in usual[4:]), "with the prompt: the usual answers come with their prompts again", [u[1] for u in usual])
+        # guesses that are wrong but whose answers are kept ones do not stop such batches; answers that were never given do:
+        # after two of them (texts with the bytes 3 and 4: six and seven tokens) the next answer is a round of its own
+        turns = [one(f"the other answer and the usual one in turn, {i}", ("\u0001" if i % 2 == 0 else "") + words(1045 + i, 30),
+                     other if i % 2 == 0 else say_text) for i in range(6)]
+        check(all(t[1] for t in turns), "with the prompt: the other answer and the usual one in turn, all with their prompts", [t[1] for t in turns])
+        for i, mark in enumerate("\u0003\u0004"):
+            one(f"an answer that was never given, {i}", mark + words(1060 + i, 30), say_text[:6 + i])
+        after = [one(f"after two answers that were never given, {i}", words(1064 + i, 30), say_text) for i in range(4)]
+        check(not after[0][1] and all(a[1] for a in after[1:]),
+              "with the prompt: after two answers that were never given the next one is a round of its own, then they come with their prompts",
+              [a[1] for a in after])
         # where the tokens are drawn the prompt is read alone (the stub's answer is then by chance)
         made, with_it = one("temperature 1", words(990, 30), None, temperature=1, seed=5)
         check(not with_it, "with the prompt: not when the tokens are drawn", made)
         made, with_it = one("after that", words(991, 30), say_text)
-        check(not [e for e in s.err if "gone" in e], "with the prompt: the checkpoint before a batch was always there", s.err[-3:])
         s.stop("with the prompt")
         # two requests at a time: while a long prompt is read whose last batch is to bring the answer, a
         # short request comes; its prompt's end gets its logits (an answer with '!' else), and both get theirs

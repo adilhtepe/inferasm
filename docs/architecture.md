@@ -564,15 +564,19 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   last batch of the prompt reads them anyway. So an answer that is expected is put behind
   the prompt's last tokens (`src/zzwith.s`, [D114](decisions.md#d114)): the output layer is
   computed for the prompt's last position and for every draft, and the model's choice at
-  each is compared with the draft behind it. A batch of more than 16 tokens can only be
-  committed whole, so a wrong draft sends the state back to a checkpoint taken before the
-  batch, and the batch is run again with the tokens that are known by then. That costs a
-  batch, so it is done only at temperature 0, without tools or reasoning, with the other
-  fiber idle, for an answer that followed the answers before it at least twice and more
-  than twice as often as any other, and while such guesses were right four times in five
-  lately, and where the last batch has room for the drafts. The same prompt again is
-  answered from the logits kept of that batch, without a pass. What the answer's tokens took of the batch counts as time of the answer in what
-  the server reports.
+  each is compared with the draft behind it. A batch of more than 16 tokens keeps one state,
+  its last; this one keeps a second, the state behind the prompt's last token
+  (`src/zzpart.s`, [D116](decisions.md#d116)): that token writes the state set 2 and the
+  first draft reads it, and the job of the delta rule ends a group of tokens there, so its
+  rows pass through that set. When a draft was wrong, the prompt's tokens are committed
+  from it and the tokens that are known by then are a batch of their own behind them, with
+  the rest of a kept answer that begins like that as its drafts. It is done at temperature
+  0, without tools or reasoning, with the other fiber idle, while the server's short
+  answers were kept ones, given before, two times in three lately, and where the last
+  batch has room for the drafts. The same
+  prompt again is answered from the logits kept of those batches, without a pass. What the
+  answer's tokens took of the batch counts as time of the answer in what the server
+  reports.
 
 The verifying pass computes every position with the same arithmetic, in the same order, as
 a pass for a single token would. The token the sampler picks at a position is the token

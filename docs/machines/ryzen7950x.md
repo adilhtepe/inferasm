@@ -311,6 +311,57 @@ three requests of the bridge timed out (23:07:10, 23:07:12, 23:10:52). The servi
 other answers that evening: ten of 25 to 37 tokens, 0.5 to 1.6 s each but for two beside the load (5.1 and
 8.6 s), and before, at 22:35, one of 265 and one of 410 tokens at 48 tokens a second.
 
+## The fifth time, 2026-12-28 (D116)
+
+The service's own requests had shown what a wrong guess costs with the build of D114 (the tables above): the
+last batch of the prompt again, 170 to 450 ms. With [D116](../decisions.md#d116) that batch keeps the state
+behind the prompt's last token, a wrong guess commits the prompt and reads the tokens that are known in a
+batch of their own, and the guard asks whether the answers were kept ones, not whether the guess was right.
+
+Measured as the fourth time (a server of its own for each build, `-t 16 -s gain -F`, the lowest priority, the
+same kind of requests, every prompt a new one), in the order of the 199 answers of 8 and 9 tokens that the
+service gave between 22:35:18 and 22:38:02: the build of D114 (`a80c6e77a3ede969`) and then the new one,
+each only while the service had no request (`build/run_quiet.sh` waits until it had none for 3 minutes and
+ends its server when one comes; neither run was ended). The machine was not idle: from 23:15 on it ran an
+import into its map database, load averages of 16 to 38 without these servers. So single answers took up to
+17.7 s in both builds, the sums of the servers' lines say nothing (53.5 and 30.2 tokens a second in the second
+pair), and what is compared is the middle of each kind of answer. An answer is sorted by the drafts of its
+line, as above. The answers were the same in all four runs (143 of 9 tokens, 56 of 8).
+
+| The 199 answers, second pair (23:49 to 23:59), the build `d675bed31da72134` | Build of D114 | This build |
+|---|---|---|
+| With the prompt, the guess right | 47: 40 ms (quartiles 34 to 61) | 126: 41 ms (34 to 59) |
+| One round, the guess right | 92: 94 ms (91 to 102) | 13: 99 ms (97 to 195) |
+| The guess wrong | 60: 179 ms (153 to 193) | 60: 131 ms (124 to 154) |
+| Every answer at the middle of its kind | 106.9 ms an answer, 81.6 tokens a second | 71.9 ms, 121.2 |
+| Without the 18 answers of each run that took more than 600 ms or stood behind a prompt of more than 2 s | 78.8 tokens a second | 104.1 |
+| A prompt, in the middle | 706 ms | 710 ms |
+
+The first pair (23:21 to 23:36) ran the first form of this step (`36d72b51af0217b3`), whose guard asked for
+guesses that were right one time in three: 123 answers with their prompt and right at 34 ms in the middle
+(the build of D114: 47 at 37 ms), 16 in a round at 91.5 ms (92 at 94 ms), the 60 wrong ones at 124 ms (182 ms);
+at the middle of each kind 65.9 ms an answer and 132.3 tokens a second against 104.1 ms and 83.8.
+
+What it says: a wrong guess costs 124 to 131 ms where it cost 179 to 187, and no more with more tokens of the
+prompt in the batch; an answer that comes with its prompt costs what it did (the second state is not seen in
+it); and of the 139 answers whose guess is right 126 go that way where 47 did, since a guess that may be wrong
+is no longer held back. The 13 that are still a round of their own are the first five of a server and those whose last
+batch has no room for the drafts. What the same order gives on this machine when it does nothing else is not
+measured.
+
+*What these runs cost the service.* The first check of this step (T-PART, from 23:05:21 to 23:11:24, three
+runs with the model) ran beside the service's requests, as recorded above: three prompts of 39 to 82 s, whose
+clients had left, and three requests of its bridge that timed out. Since then every run with the model here
+waits for the service to be idle and ends when it gets a request (`build/run_quiet.sh`,
+`build/checks_quiet.sh`, not parts of the repository).
+
+*And the machine.* T-BATCH of this step ended with its run that copies the lookup tables (`-P`: 17 GB of
+memory of its own) while the import held the rest: from 00:13 to 00:22 the machine went 45 GB into its swap,
+the load average rose to 136 and four fifths of the processors' time waited for the disk. The service had no
+request in those minutes; what else ran on the machine was slowed. The run was ended by its process ids at
+00:22 and is not made again here; the check runner now waits for 22 GB that can be had without the swap and
+ends a check when fewer than 6 are left.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
@@ -338,3 +389,15 @@ T-BATCH, T-ISA and T-SPEC with both; T-SRV with both but for the two checks of t
 `make -k check-nomodel` with the first but for T-MACHO, and with the second but for T-MACHO, T-DNCHAT (no
 jinja2) and the two checks of T-STUB that count chunks in 1.5 s (8 where 7 are allowed, as with the build of
 D112; the whole of T-STUB passed in two of three runs after that). Not run: T-TOK, T-FWD, T-CHAT, T-CTX.
+
+In the night after it the build of [D116](../decisions.md#d116) (`d675bed31da72134`), beside the import into the
+map database and the service's requests, which came every seven minutes: T-PART (new), T-AGAIN, T-TWO,
+T-DECIDE and T-ISA pass; `make -k check-nomodel` but for T-MACHO, T-DNCHAT and the two counts of T-STUB, as
+before, with T-PLACE under GNU ld 2.46; T-BATCH but for its run with the lookup tables copied, which was ended
+(above); T-SPEC for six of its seven prompts, 77 comparisons and none wrong: for the prompt beyond 2051
+tokens the run without drafts did not end within the 600 s the check gives one command (the machine was 44 GB
+into its swap, load averages of 37 to 60). T-SRV was begun then and ended at once; it is not run with this
+build. A check stands still here while the service has requests and goes on 20 s after the last
+(`build/checks_pause.sh`); T-SPEC stood still once, for 20 s. Not run: T-TOK, T-FWD, T-CHAT, T-CTX. The build
+that is published has the sources of [D115](../decisions.md#d115) under it (`da14184d4b57701c`) and was not
+checked here when this was written.

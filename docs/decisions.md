@@ -5070,3 +5070,140 @@ and so passed a build with a wrong correction for Q5_1. It takes the types now, 
 **Not done.** Files with rows of more than 8,192 values are still refused (step 5). The AArch64 build does the
 same operations and gives the same bits, and has neither the two memory nodes nor blocks of cells opened for
 several tokens: nothing was timed there, for there is no such machine.
+
+<a id="d116"></a>**D116 - A wrong guess keeps the prompt's batch (2026-12-29, on request: 125 tokens a second on the Ryzen 9 7950X).**
+The service's own requests with [D114](#d114) came at 82 tokens a second where its orders had been replayed
+at 150: its guess of the next answer was right seven times in ten, the guard of D114 (four right guesses in
+five lately) held 137 of 199 answers back to a round of their own, and a wrong guess that was made cost 170 to
+450 ms, the more the more tokens of the prompt stood in the batch that was run again. D114 had named the
+cause under "Not done": a batch of more than 16 tokens has one state, its last.
+
+*What such a batch does with the state* (`src/model.s`). A state set is 63 MB: for each of the 30 linear
+blocks the conv window and the delta rule's state, and the PLE history. A batch of up to 16 tokens keeps
+the state behind every token (17 sets). A larger one would write 63 MB a token, so its tokens read and write
+the sets 0 and 1 in turn, which is right for the conv windows; the rows of the delta rule's state stay in the
+first-level cache through a group of 9 tokens and pass through a set only between two groups; and the PLE
+history is written once, for the last token, from the workspaces. So the state before the batch is gone after
+the second token, and only the last one is whole.
+
+*What was built* (`src/zzpart.s`, 164 lines; `fwd_batch` reaches it through one call in the place of its call
+of `lay_solo`). In the batch that carries the drafts of a short answer, the state behind the prompt's last
+token is kept as well, in set 2, by the layout alone:
+
+- the prompt's last token writes set 2 and the first draft reads it: the conv windows go there by themselves;
+- for the delta rule's job the tokens before the drafts end a sequence of their own (`tk_e`, which nothing
+  else reads): a group of tokens ends there, its rows are written to the set its last token writes, and the
+  drafts begin the next group, which reads them from there;
+- the PLE history of that set is the columns of the nine positions before the drafts: those of the batch are
+  in its workspaces after the pass, and with fewer than nine tokens of prompt in the batch the others are
+  copied from the committed history when the batch is laid out, since the pass may write over that one.
+
+Every token is computed as before, with the same instructions in the same order; what changed is where two
+kinds of rows pass through memory. `fwd_part` then accepts the prompt's tokens: the sets 0 and 2 change
+places, and the position, the two last tokens and the draft head's hidden state are those behind the prompt.
+The indexer needs nothing: a draft writes the key of its position, as in every round. No instruction of
+`src/model.s` moved (T-PLACE).
+
+*What a wrong guess does now* (`src/zzwith.s`). The prompt's tokens are committed, and the tokens that are
+known (the drafts that were right and the model's own token) are a batch of their own behind them, with the
+rest of a kept answer that begins like that as its drafts: the pass a wrong guess costs in a round of
+[D112](#d112) too, but with the first round saved. Nothing goes back to a checkpoint and no token of the
+prompt is read twice. A last batch of up to 16 tokens keeps every state, so there the drafts that were right
+are committed with the prompt. An answer that ends where the expected one goes on needs no further token.
+So the guard is another. Whether the guess was right no longer decides, and the rule that the expected
+answer must have followed the answers before it more than twice as often as any other is gone. What is left
+to guard against is a server whose short answers are new every time: there no kept answer begins with the
+model's token, the second batch has no drafts, and it is a pass that a round would not have cost. So such a
+batch is made while the answers were kept ones, given before, two times in three lately (a quarter of the
+way to 0 or 1 with every answer; `am_new` of `src/zzwhole.s` says whether the answer kept last was in the
+table before).
+
+*Measured* on the Ryzen 9 7950X ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)),
+the build of D114 and this one in turn, a server of its own each, in the order of the 199 answers the service
+gave at 22:35, every prompt a new one, the answers the same in every run. The machine ran an import into its
+map database meanwhile (load averages of 16 to 38), so single answers took seconds in both builds and the
+middle of each kind of answer is what compares:
+
+| The 199 answers | Build of D114 | This build |
+|---|---|---|
+| With the prompt, the guess right | 47: 40 ms | 126: 41 ms |
+| One round, the guess right | 92: 94 ms | 13: 99 ms |
+| The guess wrong | 60: 179 ms | 60: 131 ms |
+| Every answer at the middle of its kind | 107 ms an answer, 82 tokens a second | 72 ms, 121 |
+
+A pair before it, with the guard in its first form (guesses right one time in three), gave 84 and 132 tokens
+a second the same way, the answer with its prompt at 34 ms and the wrong guess at 124. The second state costs
+an answer that comes with its prompt nothing that is seen. Of the 139 answers whose guess is right, 126
+come with their prompt where 47 did; the 13 that do not are the first five of a server and those whose last
+batch has no room for the drafts. On a machine that does nothing else the order was not measured.
+
+**Verified** with the build `d675bed31da72134`, on the Ryzen 9 7950X one check at a time unless said otherwise.
+
+- *T-PART* (new, `make check-part`): a program of its own, the engine with one routine more (`pt_check`,
+  assembled into `src/zzwith.s` with `PT_CHECK`). After every commit of a part of a prompt's last batch it
+  goes back to the checkpoint before the batch, reads the same tokens in batches of their own, and compares
+  the two states byte for byte: the state sets, the draft head's hidden state, the two last tokens, the raw
+  indexer keys of the last 16 positions, the checksum of the pooled keys, and the position. The check sends
+  requests whose guess is wrong and makes their prompts longer token by token: 20 such commits, with 3, 4 and
+  8 tokens of prompt before 14 drafts (the history begins before the batch), with 9, 10, 18, 27, 28, 64 and
+  100, in a batch of 128, and in batches of up to 16 tokens with drafts that were right. No difference. The
+  engine itself then gets the same 76 requests: the answers of its `-s 0`, and request by request the drafts
+  of that program, made and accepted (818 and 714). The oracle is the engine's batch without drafts, which
+  T-BATCH ties to single passes.
+- *T-STUB*, the group of D114 with a stub that keeps the state of a large batch as far as `pf_cut` says and
+  spoils it when another part is asked for: the prompt not read again; the batch of the tokens that are
+  known, with and without a kept answer for the rest; behind 3 and behind 7 tokens of prompt; an answer that
+  ends where the expected one goes on, with and without a further batch; the same request once more without a
+  pass; the guard open through wrong guesses and closed after answers that were never given. Of 18 faults put
+  into `src/zzwith.s` it finds 18. The rest of T-STUB passes on the Ryzen but for the two counts of chunks
+  in 1.5 s that D114 records (8 where 7 are allowed, on a machine that was busy), and on the development
+  laptop likewise.
+- *The checks that were there:* T-AGAIN (the twelve answers with longer prompts all come with their prompt now,
+  the thirteenth is the guess that is wrong), T-TWO, T-DECIDE, T-ISA; T-SPEC for six of its seven prompts (77 comparisons, none wrong; for the seventh,
+  the prompt beyond 2051 tokens, the run without drafts that the others are compared with did not end within
+  the check's 600 s on the machine as it was then); T-BATCH but for its last run
+  (batches of 1, 5, 16, 48, 64 and 36, and 100: the same logits; the run with the lookup tables copied was
+  ended, see the record of the machine); `make -k check-nomodel` but for T-MACHO and T-DNCHAT (no
+  `llvm-objdump` and no jinja2 there) and the two counts of T-STUB, with T-PLACE on the list as it was under
+  GNU ld 2.46, and under 2.47 on the laptop, T-WHOLE, T-MAKE (which knows `check-part`) and T-VERSION.
+- *The measurements:* in the four runs of the 199 answers, 60 of them wrong guesses each, the answers of the
+  build of D114 and of this one were the same.
+
+Not run: T-SRV (the machine was in its swap by then, and the check was not begun again), the checks against llama.cpp (T-TOK, T-FWD), T-CHAT and T-DNCHAT (no jinja2 there), T-CTX,
+the AArch64 port, and anything on the DL360p. The first form of this step (`36d72b51af0217b3`, before the
+review) had passed T-PART, T-AGAIN and T-TWO there.
+
+*Published on other sources.* While these checks ran, [D115](#d115) went into `main` (the second forward pass:
+`src/zzdense.s`, the new `src/zzdnmul.s`, and lines of `src/zzchat.s`, `src/zzblk.s` and `src/zenv.s`). No file
+of this step is among them and the two merged without a conflict in the sources. The build that is published is
+`da14184d4b57701c`; of it T-PLACE, T-WHOLE, T-VERSION, T-ABS and the group of T-STUB for this step pass on the
+development laptop. With the model it was not checked when this was written.
+
+**Review** by a second reader that had not seen the work, of the first form of this step. It read every
+reader of the layout in `src/model.s` against the change, ran the layout of all 1,792 pairs of prompt tokens
+and drafts through a model of its own of the sets, the groups, the windows and the history, and found no
+fault in the engine part or in the loop of `pf_feed`. What it found is corrected: T-STUB no longer showed
+that the guard closes (it does now, and a guard that never closes is one of the faults it finds); `pt_check`
+left out a first batch in which the model chose the end, and compared the position only after it had read
+the tokens again (it compares the position `fwd_part` left, for every first batch); the answers of T-PART's
+program say nothing of the state `fwd_part` left, since it goes on from the second reading (the engine itself
+gets the same requests now, with `-s 3` and `-s 0`); one of T-PART's needs could be met without a draft that
+was right; the commit of a part counted as time of the prompt; and comments in `src/model.s`, `src/zzpart.s`
+and `src/zzname.s` that the change had made untrue. Left as they are: the K and V caches are not compared by
+`pt_check` (they are written at their positions by the same pass in both readings); T-PART has no answer
+that ends where the expected one goes on (two JSON objects are never one the beginning of the other), which
+only T-STUB has; and the program of T-PART names the engine's build, its sources being the same. A second
+reader then read the corrections and the guard in its second form (kept answers, not right guesses), which
+was written after the first review, and found no fault in the code. What it found is corrected in the
+checks: T-PART did not show that the engine itself commits the parts (its drafts are compared with those
+of the program with the comparison now, request by request), and a wait of T-STUB could end before the
+batches it then looks at had been written. Left as they are: `am_find` still writes `am_place` and
+`am_other`, which nothing reads since this step; a request that passes the conditions and writes no answer
+counts as an answer that was not a kept one; and the program of T-PART ends when a client leaves while it
+reads a prompt the second time.
+
+**Not done.** The build is not installed in the service: that is the user's decision each time. Which answer
+is expected is as in D112: on the four orders of the service's answers that are saved, no rule that counts
+what followed what guesses better than it by more than one answer in a hundred (the answer before, the
+most frequent one, counts smoothed toward the frequencies: 77 to 78 in a hundred where it has 77, 83 to 84
+where it has 83), so the wrong guesses that are left are the answers themselves.
