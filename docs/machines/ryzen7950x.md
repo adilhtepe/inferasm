@@ -278,6 +278,31 @@ second; a wrong guess that cost 130 ms whatever the batch would give 140. That i
 not a run. The prompts of these requests took 137.5 s and their answers 21.1 s: a request is 691 ms of prompt
 and 106 ms of answer.
 
+**Later the same evening**, read the same way at 23:41: 142 more answers of 8 and 9 tokens of that shape, in
+three runs, and this time not alone on the machine. From 23:05:21 to 23:11:24 a check of a step that is not in
+the repository yet ran with the model three times (the commands took 19 s, 2 min 16 s and 2 min 17 s). In the third run every
+kind of answer took longer than in the table above; what ran beside it is not established. An answer is sorted
+by the drafts of its line: all of them accepted and as many as its tokens, it came with its prompt; one fewer
+than its tokens, in one round.
+
+| Answers of 8 and 9 tokens | Answers | With the prompt, the guess right | One round, the guess right | With the prompt, the guess wrong | Two rounds, the guess wrong | By the server's lines |
+|---|---|---|---|---|---|---|
+| 23:08:18 to 23:08:33 | 20 | 17: 48 ms (33 to 77) | 1: 93 ms | none | 2: 155 and 162 ms | 136.4 tokens a second (178 tokens in 1.31 s) |
+| 23:10:57 to 23:11:25 | 38 | 30: 42 ms (32 to 94) | 6: 91 ms (91 to 92) | 1: 249 ms | 1: 165 ms | 143.2 (340 in 2.37 s) |
+| 23:16:17 to 23:18:26 | 84 | 57: 39 ms (30 to 222) | 17: 119 ms (94 to 282) | 3: 469 ms (431 to 850) | 7: 316 ms (211 to 440) | 85.0 (746 in 8.78 s) |
+| The three | 142 | 104: 40 ms (30 to 222) | 24: 104 ms (91 to 282) | 4 | 10 | 101.4 (1264 in 12.46 s) |
+
+The guess was right for 128 of the 142 (nine in ten) and 108 of them went with their prompt (three in four),
+where 62 of 199 did above. With the 206 such answers that the log has between 22:35:18 and 22:38:06, the evening
+is 348 answers at 89.5 tokens a second (3061 tokens in 34.2 s); a prompt of the 142 took 685 ms in the middle.
+
+What the check beside the service cost its requests: the prompts of three requests with longer answers (1459
+to 1587 tokens, answers of 29 to 33 tokens) took 82.5, 48.8 and 39.0 s, and the bridge wrote a broken connection
+at the second each of these answers was ready: who asked had left. One prompt of 415 tokens took 14.9 s, and
+three requests of the bridge timed out (23:07:10, 23:07:12, 23:10:52). The service's
+other answers that evening: ten of 25 to 37 tokens, 0.5 to 1.6 s each but for two beside the load (5.1 and
+8.6 s), and before, at 22:35, one of 265 and one of 410 tokens at 48 tokens a second.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
