@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-POOL: the thread pool of the AArch64 port against itself.
 
-`q4asm -t N test-pool` (a64/pooltest.s) runs 300 row jobs, 200 jobs of every thread,
+`inferasm -t N test-pool` (a64/pooltest.s) runs 300 row jobs, 200 jobs of every thread,
 pool_pair and part_range, and stops with a message when a row was not computed exactly
 once, a thread did not run a job exactly once, a call was lost or two shares do not follow
 one another. This script runs it with 1, 2, 3, 4, 8 and 64 threads and also asks that the
@@ -12,7 +12,7 @@ workers never take part computes every row too, and would pass without that.
 On an ARM processor this is the check of the pool's memory ordering, as far as running it
 can be one; an emulator on an x86 processor keeps the order of that processor.
 
-Usage: pool_check.py <q4asm of the port> [repeats, default 1]
+Usage: pool_check.py <inferasm of the port> [repeats, default 1]
 """
 import os
 import subprocess

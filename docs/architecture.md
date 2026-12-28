@@ -431,7 +431,7 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   drafting never pauses ([D84](decisions.md#d84)). With AVX-512 and one memory node both
   come from `env_tau` and `env_sig` in `src/zenv.s`, for a machine where a further
   position is cheap beside the pass ([D102](decisions.md#d102)). The table is the engine's unless the
-  file of `-M` brings one for its block (the key `q4asm.gain.cal`; `gn_calp` then points
+  file of `-M` brings one for its block (the key `inferasm.gain.cal`, or `q4asm.gain.cal` as before D107; `gn_calp` then points
   into the mapped file, [D85](decisions.md#d85)).
 - **Copy drafts.** When the last four tokens occurred earlier in the sequence and the
   draft head agrees with what followed them there, the following tokens are proposed: 4,
@@ -507,7 +507,7 @@ the placement of the code ([D89](decisions.md#d89)).
 ## The macOS layer
 
 The engine makes Linux system calls and nothing else. The second build target
-(`make q4asm-macos`) assembles the same sources with the symbol `MACOS`, and that changes
+(`make inferasm-macos`) assembles the same sources with the symbol `MACOS`, and that changes
 one thing: the mnemonic `syscall` becomes a macro (`defs.inc`), so that every system call
 of the engine is `call os_call`. `os_call` (`macos.s`) takes the Linux call number and
 arguments, makes the macOS call that does the same, and returns the result where Linux
@@ -533,7 +533,7 @@ number macOS gives.
 
 The numbers and layouts are those of one release, macOS 10.14.6. `tests/darwin_emu.s`
 is a stand-in for that kernel on Linux, written from the kernel's sources and not from
-the layer; the build `q4asm-macemu` runs the engine through the layer and the stand-in,
+the layer; the build `inferasm-macemu` runs the engine through the layer and the stand-in,
 so the layer can be checked where the engine is developed.
 [machines/mbp2019.md](machines/mbp2019.md) owns the table of calls, the reasons, and
 what is verified and what is not.
@@ -573,7 +573,7 @@ must be made there too. Of two tensors of one name both are counted, as both are
 
 ## Errors
 
-A failure ends the program through `die` with a message that starts with `q4asm: `
+A failure ends the program through `die` with a message that starts with `inferasm: `
 ([R4](standards.md#r4)). The exception is the server's request path, where bad input from
 a client is answered with an HTTP error and the server continues. The rule is that no
 routine returns a wrong result silently: sizes, types and block multiples are checked

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""T-TOK: q4asm tokenize against llama.cpp (build/ref <model> tokens) on a fixed text set.
+"""T-TOK: inferasm tokenize against llama.cpp (build/ref <model> tokens) on a fixed text set.
 
-usage: tok_check.py <q4asm> <build/ref> <model file 1>
+usage: tok_check.py <inferasm> <build/ref> <model file 1>
 """
 import random
 import subprocess
@@ -52,14 +52,14 @@ TEXTS = [
 
 
 def main():
-    q4asm, ref, model = sys.argv[1:4]
+    inferasm, ref, model = sys.argv[1:4]
     bad = 0
     for i, t in enumerate(TEXTS):
-        a = subprocess.run([q4asm, "-t", "1", "tokenize", t, model], capture_output=True, text=True, check=True).stdout.split()
+        a = subprocess.run([inferasm, "-t", "1", "tokenize", t, model], capture_output=True, text=True, check=True).stdout.split()
         b = subprocess.run([ref, model, "tokens", t], capture_output=True, text=True, check=True).stdout.split()
         if a != b:
             bad += 1
-            print(f"FAIL text {i}: {t[:50]!r}\n  q4asm {a[:40]}\n  ref   {b[:40]}")
+            print(f"FAIL text {i}: {t[:50]!r}\n  inferasm {a[:40]}\n  ref      {b[:40]}")
     print(f"{len(TEXTS) - bad} of {len(TEXTS)} texts tokenize as in llama.cpp")
     print("PASS" if not bad else "FAIL")
     return 1 if bad else 0

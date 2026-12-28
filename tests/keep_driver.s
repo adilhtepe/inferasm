@@ -1,5 +1,5 @@
 # The part of T-KEEP in assembly (tests/keep_check.py builds it into a program of its own,
-# with the objects of the engine): in main.o the call of expf from `q4asm test-exp` goes to
+# with the objects of the engine): in main.o the call of expf from `inferasm test-exp` goes to
 # keep_test, so the options of the command line are read as always; in gen.o the calls of
 # the model (state_save, state_restore, ctx_save, ctx_load, model_reset) go to the stand-ins
 # below, which keep one number each for the state and for the caches.  Not a part of the

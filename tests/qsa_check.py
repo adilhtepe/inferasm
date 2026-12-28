@@ -160,7 +160,7 @@ def cells(score, position):
 class Program:
     def __init__(self, binary, model):
         self.command = [binary, "-t", "4", "test-linear", "blk.3.attn_k.weight", model]
-        self.env = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+        self.env = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
 
     def start(self, orders):
         return subprocess.run(self.command, input=b"".join(orders), capture_output=True, env=self.env, timeout=120)

@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""T-DEQUANT on a file written here: `q4asm dequant` against gguf-py, bit for bit.
+"""T-DEQUANT on a file written here: `inferasm dequant` against gguf-py, bit for bit.
 
 Writes one GGUF file with a tensor of every element type a model file may hold (F32, F16,
 BF16, Q8_0, Q4_K, Q5_K, Q6_K, IQ4_NL), each of random blocks: every byte random, the
 float16 scales any finite value (zero, negative and subnormal among them; an infinite or
 NaN scale can give a NaN that an operation makes, whose sign a processor chooses).
-`q4asm dequant <tensor> <n>` must
+`inferasm dequant <tensor> <n>` must
 write the values gguf-py's dequantizer gives, and stop at <n> rounded down to whole
 blocks of 256, or at the end of the tensor. No model needed.
 
-Usage: dequant_file_check.py <q4asm> [<second q4asm> ...]   (every binary is checked the same way)
+Usage: dequant_file_check.py <inferasm> [<second inferasm> ...]   (every binary is checked the same way)
 """
 import os
 import struct

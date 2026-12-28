@@ -1,5 +1,5 @@
 # The part of T-QSA in assembly (tests/qsa_check.py builds it into a program of its own, with
-# the objects of the engine): in main.o the call of linear_at from `q4asm test-linear` goes
+# the objects of the engine): in main.o the call of linear_at from `inferasm test-linear` goes
 # to qsa_test.  Not a part of the engine.
 #
 # The model file has the tensors full_attn reads for one block (QB) and two of the test's

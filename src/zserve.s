@@ -45,12 +45,12 @@ sv_most:    .skip 8                 # not 0: in the place of SV_MOST (tests/serv
 ac_last:    .skip 8                 # now_ms of the last error of accept, 0 = none yet
 
 .text
-sv_m1:      .asciz "q4asm: a request that waited was dropped, its client had left ("
+    NAMED sv_m1, "inferasm: a request that waited was dropped, its client had left ("
 sv_m2:      .asciz " bytes)\n"
-sv_m3:      .asciz "q4asm: went on from "
+    NAMED sv_m3, "inferasm: went on from "
 sv_m4:      .asciz " tokens that were read for another request, after a wait of "
 sv_m5:      .asciz " ms\n"
-sv_m6:      .asciz "q4asm: cannot take a connection (error "
+    NAMED sv_m6, "inferasm: cannot take a connection (error "
 sv_m7:      .asciz " of accept); trying again until it can\n"
 sv_data:    .asciz "data: "
 sv_done:    .asciz "\n\ndata: [DONE]\n\n"

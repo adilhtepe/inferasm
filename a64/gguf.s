@@ -17,15 +17,15 @@
 type_sizes:                         // byte size of the scalar gguf value types 0..12
     .byte 1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8
 s_alignment:    .ascii "general.alignment"
-e_open:         .asciz "q4asm: cannot open or map the model file\n"
-e_magic:        .asciz "q4asm: not a GGUF version 3 file, or a tensor has more than 4 dimensions\n"
-e_many:         .asciz "q4asm: too many tensors or metadata entries\n"
-e_type:         .asciz "q4asm: unsupported metadata value type\n"
-e_trunc:        .asciz "q4asm: the model file ends inside its header or a tensor table entry\n"
-e_align:        .asciz "q4asm: general.alignment is not a u32 power of two\n"
-e_ttype:        .asciz "q4asm: a tensor of the model file has a type this engine does not read\n"
-e_data:         .asciz "q4asm: the data of a tensor is not whole blocks, not aligned, or past the end of the file\n"
-e_dim:          .asciz "q4asm: a tensor of the model file has a dimension of 0\n"
+e_open:         .asciz "inferasm: cannot open or map the model file\n"
+e_magic:        .asciz "inferasm: not a GGUF version 3 file, or a tensor has more than 4 dimensions\n"
+e_many:         .asciz "inferasm: too many tensors or metadata entries\n"
+e_type:         .asciz "inferasm: unsupported metadata value type\n"
+e_trunc:        .asciz "inferasm: the model file ends inside its header or a tensor table entry\n"
+e_align:        .asciz "inferasm: general.alignment is not a u32 power of two\n"
+e_ttype:        .asciz "inferasm: a tensor of the model file has a type this engine does not read\n"
+e_data:         .asciz "inferasm: the data of a tensor is not whole blocks, not aligned, or past the end of the file\n"
+e_dim:          .asciz "inferasm: a tensor of the model file has a dimension of 0\n"
 
 .text
 .globl gguf_load

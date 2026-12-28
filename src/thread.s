@@ -77,8 +77,8 @@ side_fn:    .skip 8                 # work the main thread does once it has hand
 .balign 128
 
 .section .rodata
-e_clone:    .asciz "q4asm: cannot start a worker thread\n"
-e_nthr:     .asciz "q4asm: thread count must be 1 to 48\n"
+    NAMED e_clone, "inferasm: cannot start a worker thread\n"
+    NAMED e_nthr, "inferasm: thread count must be 1 to 48\n"
 
 .text
 .globl pool_init, pool_run, pool_rows, part_range, pool_pair

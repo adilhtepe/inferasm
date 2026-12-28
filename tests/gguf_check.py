@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-GGUF: damaged and hostile model files. Writes small GGUF files (one large but sparse)
-into a scratch directory and expects q4asm to stop on each with its message and exit
-status 1, never with a signal. Usage: gguf_check.py <q4asm> <scratch dir> [commands]
+into a scratch directory and expects inferasm to stop on each with its message and exit
+status 1, never with a signal. Usage: gguf_check.py <inferasm> <scratch dir> [commands]
 With a third argument (commands, comma-separated, e.g. "list") only the files read with
 those commands are tried: for a build that does not have the others yet (the AArch64
 port); the others are counted as not run, and so are the files that another kind of
@@ -14,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 
-Q4ASM = sys.argv[1]
+INFERASM = sys.argv[1]
 ONLY = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
 os.makedirs(sys.argv[2], exist_ok=True)
 TMP = tempfile.mkdtemp(dir=sys.argv[2])     # of this run alone: two may run at a time
@@ -234,10 +234,10 @@ def sci(x):
 
 
 def has(key, found, built):
-    return f"q4asm: the model file has {key} = {found}, this engine is built for {built}\n"
+    return f"inferasm: the model file has {key} = {found}, this engine is built for {built}\n"
 
 
-NOTENSOR = "token_embd.weight: q4asm: the model has no such tensor"   # so the metadata passed
+NOTENSOR = "token_embd.weight: inferasm: the model has no such tensor"   # so the metadata passed
 BADTYPE = ", a type this engine does not read for it\n"
 case("the metadata of the model", FWD, meta(), NOTENSOR)
 for key, t, v in META:
@@ -333,7 +333,7 @@ for i, (name, cmd, (body, size), want, port) in enumerate(cases):
         if size:
             f.truncate(size)
     try:
-        r = subprocess.run([Q4ASM] + cmd + [path], capture_output=True, timeout=120)
+        r = subprocess.run([INFERASM] + cmd + [path], capture_output=True, timeout=120)
         status, err = r.returncode, r.stderr.decode(errors="replace")
     except subprocess.TimeoutExpired:
         status, err = "no end after 120 s", ""

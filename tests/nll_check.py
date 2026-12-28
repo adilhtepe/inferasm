@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Perplexity of a token list under q4asm and under llama.cpp.
+"""Perplexity of a token list under inferasm and under llama.cpp.
 
-    nll_check.py <q4asm logits dump (fwd with -l)> <ids file> <ref argmax output> [<ref argmax output> ..]
+    nll_check.py <inferasm logits dump (fwd with -l)> <ids file> <ref argmax output> [<ref argmax output> ..]
 
 Prints, per range of positions, the mean negative log-likelihood of the next token and the
-perplexity for q4asm and for each llama.cpp run (tests/ref.cpp, mode argmax), and how often
+perplexity for inferasm and for each llama.cpp run (tests/ref.cpp, mode argmax), and how often
 the most likely token is the same.
 """
 import math
@@ -50,11 +50,11 @@ for a, b in zip(edges, edges[1:]):
     span = range(a, b)
     mean = sum(mine_nll[i] for i in span) / len(span)
     print("positions %d-%d" % (a, b))
-    print("  q4asm                         nll %.4f  perplexity %.3f" % (mean, math.exp(mean)))
+    print("  inferasm                      nll %.4f  perplexity %.3f" % (mean, math.exp(mean)))
     for path, nll, top in runs:
         mean = sum(nll[i] for i in span) / len(span)
         same = sum(mine_top[i] == top[i] for i in span)
-        print("  %-28s  nll %.4f  perplexity %.3f  same top token as q4asm %d of %d" % (
+        print("  %-28s  nll %.4f  perplexity %.3f  same top token as inferasm %d of %d" % (
             path.split("/")[-1], mean, math.exp(mean), same, len(span)))
     if len(runs) >= 2:
         same = sum(runs[0][2][i] == runs[1][2][i] for i in span)

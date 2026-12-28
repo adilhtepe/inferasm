@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print the tensor table of GGUF files in the format of `q4asm list`, from gguf-py (reference)."""
+"""Print the tensor table of GGUF files in the format of `inferasm list`, from gguf-py (reference)."""
 import sys
 import os
 if os.environ.get("GGUF_PY"):       # gguf-py of a llama.cpp tree; else an installed gguf package

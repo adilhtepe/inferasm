@@ -55,7 +55,7 @@ long group. `--write` writes the list from the program instead (not from one lin
 the other order) and prints what changed against the list as it was, which is what the
 commit that renews it has to explain.
 
-Usage: place_check.py [--write] [--all] <q4asm> <list> [<directory of the objects>]
+Usage: place_check.py [--write] [--all] <inferasm> <list> [<directory of the objects>]
        (the objects are looked for in build/ beside the program)
 """
 import collections
@@ -82,7 +82,7 @@ def followed(source):
 
 
 HEAD = """\
-# T-PLACE (tests/place_check.py): where the code of q4asm lies, for the files of src/ that
+# T-PLACE (tests/place_check.py): where the code of inferasm lies, for the files of src/ that
 # are not main.s and not z*.s but for the zk_*.s, which hold kernels.  Of the program
 # linked in the order of LC_ALL=en_US.UTF-8 (math2.o before math.o).  Kinds of lines:
 #   <address> code <bytes> <file>      where the code of the file begins, and its length
@@ -94,7 +94,7 @@ HEAD = """\
 #       and a checksum of the bytes of the object.
 #   size <section> <bytes> <alignment> <file>    the constants and variables of a file
 #   page <section> <offset>            where in a page the section of the program begins
-# Written by `python3 tests/place_check.py --write q4asm tests/place.txt`; renew it only
+# Written by `python3 tests/place_check.py --write inferasm tests/place.txt`; renew it only
 # with a change that is meant to move code, and say there what moved.
 """
 SHOWN = 8           # names printed of a group, without --all
@@ -232,12 +232,12 @@ def placed(program, objdir):
         fail(f"{program} has no code symbols (stripped?)")
     objects = linked(objdir)
     if not objects:
-        fail(f"no objects in {objdir}: the check needs those the program was linked from (make q4asm)")
+        fail(f"no objects in {objdir}: the check needs those the program was linked from (make inferasm)")
     where, extent, lies, used = {}, {}, {}, set()
     for obj in objects:
         path = os.path.join(objdir, obj)
         if not os.path.exists(path):
-            fail(f"there is no {path} for src/{obj[:-2]}.s: the check needs the objects the program was linked from (make q4asm)")
+            fail(f"there is no {path} for src/{obj[:-2]}.s: the check needs the objects the program was linked from (make inferasm)")
         own = symbols(path)
         if not own:
             continue                    # no code in this build (src/macos.s)
@@ -246,7 +246,7 @@ def placed(program, objdir):
                 if all(a - offset0 + offset in at[name] for offset, _, name in own)]
         if len(fits) != 1:
             fail(f"{path}: its {len(own)} code symbols are together at {len(fits)} places of {program}, not at one: "
-                 "the object is not the one the program was linked from (make q4asm), or it has code in more "
+                 "the object is not the one the program was linked from (make inferasm), or it has code in more "
                  "than one section, which this check does not follow")
         source, text = obj[:-2] + ".s", text_of(path)
         extent[source] = (fits[0], len(text))
@@ -259,7 +259,7 @@ def placed(program, objdir):
     if len(used) != total:
         missed = sorted(name for name, addresses in at.items() if any((a, name) not in used for a in addresses))
         fail(f"{total - len(used)} code symbols of {program} are in none of the objects of {objdir} "
-             f"({', '.join(missed[:SHOWN])}): they are not the ones it was linked from (make q4asm)")
+             f"({', '.join(missed[:SHOWN])}): they are not the ones it was linked from (make inferasm)")
     return where, extent, lies
 
 

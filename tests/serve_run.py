@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Starts a q4asm server of its own, runs T-SRV (serve_check.py --hostile) against it, then
+"""Starts an inferasm server of its own, runs T-SRV (serve_check.py --hostile) against it, then
 kills it once it has been idle long enough to have written its conversations (-K), starts it
 again and checks that a conversation came back from the file of kept conversations (-k);
 then the same with SIGTERM, which makes the server write the file itself.  The server
 saves every chat request (-L): the last one saved before the first restart must be the
 document that was sent and the token ids of its prompt.
 
-    serve_run.py <port> <q4asm> <split 1> <split 2>
+    serve_run.py <port> <inferasm> <split 1> <split 2>
 """
 import json
 import os

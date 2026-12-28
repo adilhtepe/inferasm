@@ -49,9 +49,9 @@
 l_alpha_key: .ascii "adapter.lora.alpha"
 l_arch_key: .ascii "general.architecture"
 l_type_key: .ascii "adapter.type"
-l_error: .asciz "q4asm: invalid or unsupported LoRA adapter (tensor name, shape, type, rank or metadata)\n"
-l_limit: .asciz "q4asm: at most eight LoRA adapters may be loaded\n"
-l_loaded: .ascii "q4asm: LoRA adapter loaded\n"
+l_error: .asciz "inferasm: invalid or unsupported LoRA adapter (tensor name, shape, type, rank or metadata)\n"
+l_limit: .asciz "inferasm: at most eight LoRA adapters may be loaded\n"
+l_loaded: .ascii "inferasm: LoRA adapter loaded\n"
 l_loaded_end:
 
 .text

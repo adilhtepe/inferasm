@@ -9,11 +9,11 @@
 //   build/q4g [-n blocks] [-b batch] [-d dumpfile] [-p] [-r repeats] <id,id,...> <model part 1> <model part 2>
 //     -n  load and run only the first n blocks (development; the logits are then meaningless)
 //     -b  tokens per batch (default 128, up to 512)
-//     -d  write q4asm's dump format (40-byte header, floats) for bench/dump_cmp.py
+//     -d  write inferasm's dump format (40-byte header, floats) for bench/dump_cmp.py
 //     -p  wait after every stage and print where the time goes
 //     -a  print the argmax of every position and its margin over the second (checks; slow)
 //     -r  run the ids this many times, each from an empty state (timing)
-//     -k  write the state after the ids as a file of kept conversations for `q4asm serve -k`
+//     -k  write the state after the ids as a file of kept conversations for `inferasm serve -k`
 //     -M  the draft-block file the server is started with (it is part of the file's model id)
 #define _GNU_SOURCE
 #include <fcntl.h>
@@ -73,7 +73,7 @@ static int opt_en = 3, NRE = 4; static cl_kernel k_kqn4, k_kqn5;       // opt_en
 static int opt_dc = 0, dc0 = 16; static cl_kernel k_dchp, k_delta_c; static cl_mem bDP;   // opt_dc: the delta rule in chunks of opt_dc tokens (Q4G_DC)
 static int opt_dp = 3, opt_dl = 4, dl0 = 4; static cl_kernel k_dprep, k_delta_p[4], k_delta_l;   // opt_dl: delta_l with a column over opt_dl lanes (Q4G_DL; 0 = delta_r).
 // 4 lanes built with 256 registers: 512 tokens 1.585 -> 1.35 s (2026-12-13; with 128 registers 15% slower than delta_r); perplexity 11.35 / 7.31
-// against q4asm 11.31 / 7.36, inside the error; 8 lanes 1.45 s, 2 lanes 1.81 s
+// against inferasm 11.31 / 7.36, inside the error; 8 lanes 1.45 s, 2 lanes 1.81 s
 // opt_fuse: gate and up of an expert in one kernel: 1 for Q4_K stacks only (the fused Q5_K kernel runs out of registers
 // and takes 315 ms for 16 blocks instead of 223), 2 for both
 static int opt_fuse = 1, opt_d4 = 0, opt_g4 = 0, opt_att = 2, opt_mx = 1;      // development switches (Q4G_FUSE, Q4G_D4, Q4G_G4 = 0 turns one off)
@@ -773,7 +773,7 @@ static void pass(const int32_t *tok, int64_t *prev1, int64_t *prev2, float *logi
     if (dumpf) { char h[40] = {0}; strcpy(h, "logits"); int32_t v[4] = { 40, 0, pos0 + T - 1, NVOC }; memcpy(h + 24, v, 16); fwrite(h, 1, 40, dumpf); fwrite(logits, 4, NVOC, dumpf); }
 }
 
-// ---- hand-over to q4asm: a file of kept conversations (q4asm serve -k), src/gen.s keep_seq ----
+// ---- hand-over to inferasm: a file of kept conversations (inferasm serve -k), src/gen.s keep_seq ----
 // One record: the ids fed and the state after them, no checkpoints.  The draft block's caches
 // (block 40) are left zero: they only decide how often drafts are accepted, not the text.
 static uint64_t gguf_id; static void gid(const char *path) { struct stat st; if (stat(path, &st)) die("cannot stat %s", path); gguf_id = (gguf_id * 1000003ull + (uint64_t) st.st_size) ^ (uint64_t) st.st_mtime; }

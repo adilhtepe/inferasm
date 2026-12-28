@@ -1,6 +1,6 @@
 """T-LORA: check native GGUF LoRA against independent NumPy calculations.
 
-Usage: lora_check.py <q4asm> [<second q4asm> ...]
+Usage: lora_check.py <inferasm> [<second inferasm> ...]
 With several binaries every command is run by each, each result is checked against NumPy,
 and the results must be the same bit for bit (the AArch64 port against the x86 engine:
 the base matrices here are F32, which both multiply through the float kernel)."""

@@ -8,9 +8,9 @@ files own the numbers. All of it is about the first server; what was gained on a
 
 ## Where it stands
 
-![Generation speed: q4asm and llama.cpp](img/speed.svg)
+![Generation speed: inferasm and llama.cpp](img/speed.svg)
 
-| | llama.cpp server | q4asm | q4asm `-s auto` ([D81](decisions.md#d81)) |
+| | llama.cpp server | inferasm | inferasm `-s auto` ([D81](decisions.md#d81)) |
 |---|---|---|---|
 | A 430-token file written again with one name changed | 23.3 tokens/s | 71.4 | 72.2 |
 | New code | 16.3 | 36.9 | 40.1 |
@@ -25,7 +25,7 @@ files own the numbers. All of it is about the first server; what was gained on a
 | Plain decoding, no drafts | | 22 passes/s | |
 | The same behind 252,147 tokens ([D100](decisions.md#d100)) | | 18.6 tokens/s | |
 
-The q4asm columns are the server's own timers, all tokens of an answer over the time
+The inferasm columns are the server's own timers, all tokens of an answer over the time
 from the end of the prompt, measured on 2026-12-14 with another session's tests on one
 or two cores (earlier versions of this table held the client's figure, which leaves
 the first round of an answer out and is up to 1% higher). With `-s auto` the drafting
@@ -432,7 +432,7 @@ They are listed because the reasons are more useful than the attempts.
 
 The engine has timers built in (`rdtsc` around the sections of a pass). `gen` prints them:
 
-    ./q4asm -s 0 gen 300 "Write a detailed essay about ..." <split 1> <split 2>
+    ./inferasm -s 0 gen 300 "Write a detailed essay about ..." <split 1> <split 2>
 
     Mcycles: hc 5425 lin 13285 att 3869 ffn 10733 head 4598 ple 1185 (matvec 33900) total 38816 in-jobs 34513 waiting-for-others 6021
     in jobs (hc lin att ffn head ple rest): 3848 12626 3584 8961 4572 463 449
@@ -450,9 +450,9 @@ over every call of `gen_next` ([D78](decisions.md#d78)).
 
 | Command | Measures |
 |---|---|
-| `./q4asm -s 0 gen <n> <text> <files>` | plain passes, with the timers above |
-| `./q4asm gen <n> <text> <files>` | the same with drafts, and how many were accepted |
-| `./q4asm [-b N] bench-mv <tensor> <rounds> <files>` | one product, out of the caches, by weight format; with N activations |
+| `./inferasm -s 0 gen <n> <text> <files>` | plain passes, with the timers above |
+| `./inferasm gen <n> <text> <files>` | the same with drafts, and how many were accepted |
+| `./inferasm [-b N] bench-mv <tensor> <rounds> <files>` | one product, out of the caches, by weight format; with N activations |
 | `python3 tests/bench_requests.py <port> <rounds>` | three requests through the server |
 | `python3 tests/bench_live.py burst\|live <port>`, then `report` | requests that arrive while others run: a seeded set of requests, all waiting at the start (`burst`) or arriving at random moments at a multiple of the burst's requests per second (`live --load 0.75`); the time to the first piece of each answer and the gaps between the pieces as medians and 99th percentiles, tokens per second, every request's timings in `build/bench-live.jsonl` and the table made from that file (`report`). a fresh server for every run. `make check-live` checks the file against itself ([D88](decisions.md#d88)) |
 | `python3 tests/bench_long.py <port> <characters>` | a long prompt (the project's own documents, cut at that many characters) through the server, twice |

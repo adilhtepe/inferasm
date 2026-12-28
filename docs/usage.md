@@ -1,12 +1,17 @@
-# Using q4asm
+# Using inferasm
 
 Build: `make` in the directory of the Makefile (needs GNU `as` and `ld` only). The checks
 need two paths, see [testing.md](testing.md#what-the-suite-needs).
 
+Until 2026-12-28 the program was named q4asm ([D107](decisions.md#d107)). What a user or a
+file gave it under that name it still takes: the variables of the environment
+([below](#which-build-it-is)), the key of a draft block's table ([`-M`](#options-before-the-command-in-this-order)), an
+overlay of converted matrices, and an installed service ([As a service](#as-a-service)).
+
 The program finds the machine when it starts and takes the kernels, the threads and the
 form of the weights that fit it; see [The machine](#the-machine) below.
 
-For macOS 10.14: `make q4asm-macos` (on Linux), then
+For macOS 10.14: `make inferasm-macos` (on Linux), then
 [machines/mbp2019.md](machines/mbp2019.md#on-the-macbook).
 
 Model files: the two splits of Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL, given on every
@@ -14,7 +19,7 @@ command line as `<split 1> <split 2>`.
 
 ## The machine
 
-    ./q4asm env
+    ./inferasm env
 
 prints what the program found and what it takes from it. It takes no options: `env` must
 be the first word. On a laptop with a Core Ultra 5
@@ -58,13 +63,13 @@ the other puts seven threads on the two (give `-t`, or a mask within one node); 
 after the first share the second half. On a system with more than 256 possible cpus
 the cpus are not found: threads are not pinned and their number is the cores of one
 package. On a processor without CPUID leaf 0xB every hardware thread counts as a core.
-Where the system does not tell the memory, it counts as short. `q4asm env` shows each of
+Where the system does not tell the memory, it counts as short. `inferasm env` shows each of
 these.
 
 ### Which build it is
 
-    ./q4asm version
-    q4asm build 0123456789abcdef
+    ./inferasm version
+    inferasm build 0123456789abcdef
 
 The 16 digits are the beginning of a SHA-256 over the source files, in the order in which
 they are linked, and the options of the link. The same sources give the same digits, on any
@@ -77,21 +82,26 @@ order of the link follows the locale of the shell that builds, and so do the dig
 same sources and then `(macOS)`.
 
 `version` takes no options, as `env`, whose last line says the same. The server writes the
-line `q4asm: build <digits>` behind the one that says where it listens.
+line `inferasm: build <digits>` behind the one that says where it listens.
 
-Three variables of the environment are for tests and measurements:
+Three variables of the environment are for tests and measurements. Each is also taken
+under its name of before D107, `Q4ASM_ISA`, `Q4ASM_MEM` and `Q4ASM_TEST`; where both names
+of one are set, the name of now counts, wherever the two stand, and the other is not read.
+What the program says of a variable names it as it is called now, also when it was set
+under the old name: `Q4ASM_ISA=sse` ends with `inferasm: INFERASM_ISA must be ...`, and
+`env` prints `INFERASM_MEM=file` for `Q4ASM_MEM=file`:
 
 | Variable | Effect |
 |---|---|
-| `Q4ASM_ISA=avx`, `avx2`, `vnni` or `avx512` | The kernels of that level instead of the highest. A level the processor does not have is refused |
-| `Q4ASM_MEM=copy` or `file` | Every matrix in the private copy, or the expert stacks in the mapped file, whatever the memory |
-| `Q4ASM_TEST=localize` | `test-linear` and `test-linear-at` place the weights as a model run does before they compute (tests T-ISA, T-KFILE) |
+| `INFERASM_ISA=avx`, `avx2`, `vnni` or `avx512` | The kernels of that level instead of the highest. A level the processor does not have is refused |
+| `INFERASM_MEM=copy` or `file` | Every matrix in the private copy, or the expert stacks in the mapped file, whatever the memory |
+| `INFERASM_TEST=localize` | `test-linear` and `test-linear-at` place the weights as a model run does before they compute (tests T-ISA, T-KFILE) |
 
 ## Server
 
-    ./q4asm serve <port> <split 1> <split 2>
+    ./inferasm serve <port> <split 1> <split 2>
 
-`<port>` is a number from 1 to 65535. Anything else ends with `q4asm: the port of serve
+`<port>` is a number from 1 to 65535. Anything else ends with `inferasm: the port of serve
 must be a number from 1 to 65535`, before a file is opened. The server listens on
 127.0.0.1 only. At the start it copies the weights into private memory: 22.7 GiB of the
 Heretic model where every matrix is copied, as on the development server, half for each of
@@ -138,12 +148,12 @@ back to a kept conversation.
 
 Connecting an agent framework: any client of the OpenAI chat API works. For OpenClaw, add
 this provider under `models.providers` of `openclaw.json` and name
-`q4asm/qwen4-35b-a3b` where a model is chosen:
+`inferasm/qwen4-35b-a3b` where a model is chosen:
 
-    "q4asm": {
+    "inferasm": {
       "baseUrl": "http://127.0.0.1:8189/v1", "api": "openai-completions", "apiKey": "none",
       "timeoutSeconds": 5400,
-      "models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B on q4asm", "reasoning": true,
+      "models": [{"id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B on inferasm", "reasoning": true,
                   "input": ["text"], "contextWindow": 250000, "maxTokens": 8192,
                   "compat": {"supportsTools": true, "toolSchemaProfile": "llamacpp"}}]
     }
@@ -191,10 +201,10 @@ not read before there is room, so it gets nothing until then.
 
 A request that begins like the one that is being read at that moment waits for it when that
 saves 1,024 tokens or more of reading, and then goes on from a copy. The log says so:
-`q4asm: went on from P tokens that were read for another request, after a wait of W ms`.
+`inferasm: went on from P tokens that were read for another request, after a wait of W ms`.
 Those P tokens are in its `cached_tokens`.
 
-A request whose client left while it was in the queue is not begun: `q4asm: a request that
+A request whose client left while it was in the queue is not begun: `inferasm: a request that
 waited was dropped, its client had left (N bytes)`. This is also the only line of a long
 request that let a short one go first and whose client left before its next turn. The log
 line of a long request that let short ones go first counts the time of its prompt from its
@@ -208,7 +218,7 @@ take longer: one of 250,000 tokens can be stopped some fifty times.
 
 ### As a service
 
-`deploy/install` installs q4asm as a systemd user service fitted to the machine (Python 3.9
+`deploy/install` installs inferasm as a systemd user service fitted to the machine (Python 3.9
 or later, nothing else; [D94](decisions.md#d94)). It has run with stand-ins for systemd and,
 as `plan`, on the development server; `apply` has not yet met a real systemd.
 
@@ -220,8 +230,8 @@ make
 ./deploy/install rollback --restart
 ```
 
-`plan` asks the binary what the machine has (`q4asm env`) and what the model holds
-(`q4asm list`) and prints every choice with its reason: whether the lookup tables fit into
+`plan` asks the binary what the machine has (`inferasm env`) and what the model holds
+(`inferasm list`) and prints every choice with its reason: whether the lookup tables fit into
 memory (`-P`), how many conversations are kept (`-c`), the file of `-k`, the two timeouts,
 the unit's text and what would change. Most choices have a flag
 (`deploy/install --help`); the time for a stop follows from the size of the file of `-k`. Of
@@ -232,40 +242,94 @@ measured; `-s code` and `-s hermes` only when they are named. Requests are not s
 of the installed one, and `status` that of the service ([above](#which-build-it-is)); a
 program from before there was such a name is said not to have one.
 
-`apply` does what `plan` shows. It refuses when another q4asm runs, when the port is taken,
+`apply` does what `plan` shows. It refuses when another inferasm runs, when the port is taken,
 when a drop-in file replaces the unit's command line (also one that systemd has not loaded
-yet), when the unit is masked, when the weights and the work memory do not fit into memory
-(`--force-memory` overrides this), and when the disk cannot hold the file of even one
-conversation twice. When only the planned conversations do not fit it warns and goes on. It has the engine read the files (`render`) before it touches the
-unit, writes binary and draft list to `~/.local/lib/q4asm/releases/<hash>/`, keeps the unit
+yet), when the unit is masked, when the service that runs has no unit file in
+`~/.config/systemd/user` (the installer could not bring it back), when the weights and the
+work memory do not fit into memory (`--force-memory` overrides this), and when the disk
+cannot hold the file of even one conversation twice. When only the planned conversations do not fit it warns and goes on. It has the engine read the files (`render`) before it touches the
+unit, writes binary and draft list to `~/.local/lib/inferasm/releases/<hash>/`, keeps the unit
 before, and waits for the server. A server that ends, or is not the new one, is taken back
 by itself. One that is still loading when the time runs out is reported and left alone. A
 service that runs is stopped only with `--restart`; without it `apply` writes the release
-and prints the command to give. `rollback` puts the unit before back, byte for byte; a
+and prints the command to give. An installer that is interrupted (Ctrl-C, SIGTERM, a
+terminal that is closed) before it has asked for the start of the new service goes back
+the same way and hears no signal until that is done; after that start it leaves the new
+unit in place and says so. A signal that was turned off when it was started (`nohup`)
+stays off. `rollback` puts the unit before back, byte for byte; a
 second one returns. Every unit that is replaced also stays as
-`~/.local/lib/q4asm/previous/<hash>.service`, so one written by hand is not lost after
+`~/.local/lib/inferasm/previous/<hash>.service`, so one written by hand is not lost after
 several installations.
+
+**An installation of before D107**, when the program was q4asm, has the unit `q4asm.service`
+and the directories `~/.local/lib/q4asm` and `~/.local/state/q4asm`. `plan` and `status`
+name it, and `apply` moves it:
+
+```bash
+make
+./deploy/install plan                 # no --model: the options of the unit that is installed
+./deploy/install apply --restart
+./deploy/install rollback --restart   # back to q4asm.service, as it was
+```
+
+- **The settings.** Without `--model` the options are those of the old unit's command line:
+  of the process if the service runs, else of the unit with the drop-in files that replace
+  its line. `plan` shows them as a command line of the installer. An option given beside
+  them counts instead of the carried one; `--no-spec` stands for a line without `-s`. Of
+  the unit's `Environment=` lines, read in systemd's order, `Q4ASM_MEM=file` (or
+  `INFERASM_MEM=file`) becomes `--experts-in-file`. What the installer cannot say with its
+  own options is refused, and nothing is changed: an option it does not set (`-b`, `-q`,
+  `-l`, `-G`), another variable of the engine or another value, an `EnvironmentFile=`, a
+  path that does not begin with `/`, a unit that starts the engine through another program
+  (`numactl`, `env`), and, in a unit that does not run, a `%` specifier or a `$` variable
+  in the line (start the service, and the line of its process is read). Give `--model` and
+  the options then, and nothing is carried. Other lines of the unit's `[Service]` section
+  (`CPUAffinity=`, `Nice=`) are not carried and not refused: the difference that `plan`
+  prints shows them going.
+- **The conversations.** The new unit goes on with the old unit's file of `-k` where it
+  lies, when that file is of the same model files, and writes to it from then on; the
+  installer copies and moves nothing. A file that is of other model files is not taken
+  over: the new unit gets one of its own under `~/.local/state/inferasm`, and the old one
+  stays for the program of before. With `--model`, a service that has not written its file
+  yet writes it when it is stopped, and the new unit does not read it unless `--kept-file`
+  names it; `plan` says so. The old directories, their releases and their files are not
+  moved or deleted. A directory of `-L` that is carried goes on being written to.
+- **The way back.** `q4asm.service` is stopped and disabled and its file goes to
+  `~/.local/lib/inferasm/previous/`, then `inferasm.service` is put in place and started. If
+  the new server fails, or the installer is interrupted before it has started it, the old
+  unit is back byte for byte, enabled and running as it was. `rollback --restart` does the
+  same later, and a second one returns to `inferasm.service`. A service that runs is moved
+  only with `--restart`. The unit before that the installer of before D107 kept in
+  `~/.local/lib/q4asm/previous/` stays there; this installer does not go back to it.
+- **What is not moved.** The old unit must be a file in `~/.config/systemd/user` (a link to
+  a file is moved too, and `plan` says that the new unit is a plain file). One
+  that systemd has from another directory, one whose file is gone while the service runs,
+  a link that leads nowhere and a masked one are refused before anything is stopped, since
+  the installer could not bring them back. Where both unit files lie there and neither is
+  enabled or runs, the installer does not choose, unless the state is the one its own
+  interrupted change leaves. While an installer of before D107 is at work (its lock in
+  `~/.local/lib/q4asm` is held), this one refuses.
 
 Each set of model, draft block and adapters gets a file of kept conversations of its own,
 since the engine reads such a file only with the files it was written with. The installer
 does not take over an older file (`plan` names the one in use; `--kept-file` goes on with
 it) and deletes neither such files nor old releases. There is no command that uninstalls:
-`systemctl --user disable --now q4asm` ends the service. Its state is `systemctl --user
-status q4asm`, its log `journalctl --user -u q4asm`. It runs without a login only with
+`systemctl --user disable --now inferasm` ends the service. Its state is `systemctl --user
+status inferasm`, its log `journalctl --user -u inferasm`. It runs without a login only with
 `loginctl enable-linger`, which `plan` tells when it is off.
 
 | Exit status | Meaning |
 |---|---|
 | 0 | done |
-| 1 | `apply`, `rollback`: the new server failed and the unit before is back; `status`: no answer |
+| 1 | `apply`, `rollback`: the new server failed, or the installer was interrupted before it had started it, and the unit before is back; `status`: no answer |
 | 2 | wrong usage |
 | 3 | refused, nothing changed but for the installer's lock file (`plan`: `apply` would refuse) |
 | 4 | the engine does not take the files, a file could not be written, or it was interrupted; service and unit untouched |
-| 5 | no answer in time, the process lives; nothing was undone |
-| 6 | the way back failed, or a change of the unit was cut off (`status` shows what is in place) |
+| 5 | no answer in time, or interrupted while waiting for it; the process lives and nothing was undone |
+| 6 | the way back failed, the new service could not be stopped, or a change of the unit was cut off (`status` shows what is in place) |
 
-`deploy/q4asm.service` is an example of such a unit, to be filled in by hand. The server
-uses no processor time between requests. Two q4asm servers at once do not fit the memory of
+`deploy/inferasm.service` is an example of such a unit, to be filled in by hand. The server
+uses no processor time between requests. Two inferasm servers at once do not fit the memory of
 the first processor socket of the development server and both get slower.
 
 <a id="options-before-the-command-in-this-order"></a>
@@ -278,12 +342,12 @@ word that is no option is the command. Each option may stand once; `--lora` and
 usage text and exit status 1 when an option is given twice, has no value or no command
 behind it, or has a value it does not take: no number, a number with something behind it,
 or one outside the limits. A thread count outside its limits and a ninth adapter have
-messages of their own. `q4asm` without a command prints that text, which names every
+messages of their own. `inferasm` without a command prints that text, which names every
 command and every option of this page.
 
 | Option | Meaning | Default |
 |---|---|---|
-| `-t <n>` | threads, 1 to 48; 0 or a count from 49 to 4,294,967,295 ends with `q4asm: thread count must be 1 to 48`, a larger number with the usage text | one per core that is not a low-power core: 24 on the development server ([The machine](#the-machine)) |
+| `-t <n>` | threads, 1 to 48; 0 or a count from 49 to 4,294,967,295 ends with `inferasm: thread count must be 1 to 48`, a larger number with the usage text | one per core that is not a low-power core: 24 on the development server ([The machine](#the-machine)) |
 | `-b <n>` | tokens per batch for `fwd` and `bench-mv`, 1 to 128; activations of `test-linear` and `test-linear-at` (several: the product with all of them, then one product for each) | 1 |
 | `-s <n>` | most MTP drafts per round (up to 3; the third only while first drafts are mostly right, [D42](decisions.md#d42)); 0 turns speculative decoding off. `-s 4`: up to four, with thresholds of their own, and a new copy of two drafts. `-s auto`: the thresholds and the depth (up to 8) follow the share of rounds whose first draft was right, and the draft head follows the answer's tokens too ([D81](decisions.md#d81)). `-s gain`: on top of that, a draft joins a round while the share of such drafts that are right, read from a table by depth and probability, is worth what its position adds to the pass (up to 8 a round, 15 while the text follows an earlier place), and a copy is checked by the draft head until it has held for 16 tokens ([D84](decisions.md#d84)). The values of both were measured with `-M` and `-F` on the server the engine was written for; with AVX-512 and one memory node, `-s gain` counts with the costs of a Ryzen 9 7950X ([D102](decisions.md#d102)). The text is the same with every value | 3 |
 | `-s code` | LoRA coding variant of `-s gain`. With an active adapter and temperature 0, multiply the draft admission cost threshold by 1.15 and the next-step threshold by 0.78. This profile uses a built-in confidence table fitted to the rejection-ep1 adapter. For chat, a Rust, Go/Golang or JavaScript hint in the latest user message primes the existing dynamic draft rows when available. The verifier still uses the complete vocabulary. Other temperatures and runs without an adapter use the original gain thresholds. | off |
@@ -293,7 +357,7 @@ command and every option of this page.
 | `-k <file>` | `serve`: when the server is told to end (SIGTERM, SIGINT) it writes the conversations it keeps to this file, and reads them at the next start. When no chat request ran since the start, or since `-K` wrote the file, it is not written again and the log says so | off |
 | `-K <seconds>` | `serve`, with `-k`: also write the file when no connection came for that long after a request, so that a server that is killed or crashes loses only what came after. At most 2,147,483 (the server waits in milliseconds, in 31 bits) | off |
 | `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
-| `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `q4asm.gain.cal`, its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
+| `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `inferasm.gain.cal` (or `q4asm.gain.cal`, its name before D107), its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
 | `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number (after 1,000 that are taken it is not saved: error 17). When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
 | `-P` | the two lookup tables (token embeddings and the n-gram table, 11.0 GiB in the Heretic model) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
@@ -318,7 +382,7 @@ quantization, while mapped adapter matrices are read in their stored precision.
 Example with two adapters:
 
 ```sh
-./q4asm -s gain --lora first.gguf --lora-scaled second.gguf 0.5 serve 8189 model-00001-of-00002.gguf model-00002-of-00002.gguf
+./inferasm -s gain --lora first.gguf --lora-scaled second.gguf 0.5 serve 8189 model-00001-of-00002.gguf model-00002-of-00002.gguf
 ```
 
 The kept-conversation identity includes the ordered adapter files and scales. Use a
@@ -347,12 +411,13 @@ embeddings and output layer. A file of kept conversations (`-k`) written with an
 block is not read (the block's keys are part of a conversation's state).
 
 The table of `-s gain` belongs to the draft block it was counted on. A file with another block
-can bring its own as the key `q4asm.gain.cal`: an array of 52 float32, the share of drafts
+can bring its own as the key `inferasm.gain.cal`: an array of 52 float32, the share of drafts
 that are right in four rows (depth 1, 2, 3, and 4 or deeper) of thirteen classes of the
-probability the head gives. Every command that loads the file then prints `q4asm: the draft
+probability the head gives. Every command that loads the file then prints `inferasm: the draft
 block's file brings the table of -s gain`; without the key, or with a key of another form, the
 engine's table is used. The key is read from the file of `-M` only
-([D85](decisions.md#d85)).
+([D85](decisions.md#d85)). A file written before D107 has it as `q4asm.gain.cal`, which is
+taken as well; of two such keys in one file the first counts, under either name.
 
 The draft head scores 32,768 of the 248,320 tokens ([D86](decisions.md#d86); 65,536 before). More than
 40% of the tokens of Turkish prose lie above the lowest ids, so without a list
@@ -366,7 +431,7 @@ block of [D85](decisions.md#d85) was trained on, the most frequent first. The or
 the tokens of the prompts it receives that the head does not hold, so the names and
 words of a conversation can be drafted in its answers ([D57](decisions.md#d57)). `-F` does not change what a conversation keeps, so a file of
 kept conversations stays valid. Another list can be made from other texts with
-`python3 tools/draft_ids.py ./q4asm <model files> -- <text files> > ids.txt`.
+`python3 tools/draft_ids.py ./inferasm <model files> -- <text files> > ids.txt`.
 
 ## Converting BF16 matrices to Q8_0
 
@@ -378,7 +443,7 @@ converts them ([D95](decisions.md#d95)):
 ```bash
 python3 tools/q8_convert.py plan MODEL...              # what would change, sizes, errors; writes nothing
 python3 tools/q8_convert.py write OVERLAY MODEL...     # a small file with the converted matrices alone
-./q4asm serve 8189 OVERLAY MODEL...                    # the overlay goes BEFORE the model
+./inferasm serve 8189 OVERLAY MODEL...                    # the overlay goes BEFORE the model
 python3 tools/q8_convert.py verify OVERLAY MODEL...
 ```
 
@@ -388,7 +453,9 @@ result, and no message says so. MODEL... are all files of a split model, in thei
 `OUT-00001-of-0000N.gguf`); `--floats` converts F16 and F32 matrices too; `write
 --max-error P` refuses a matrix with a relative error above P per cent (2). The tool replaces
 no file, writes to `NAME.part` and compares the result before it gets its name. A file with
-a key or a tensor that is there twice is refused.
+a key or a tensor that is there twice is refused. An overlay names its rule and the files it
+was made from in three keys, `inferasm.q8.*`; one written before D107 has them as
+`q4asm.q8.*`, and `verify` takes it as it is.
 
 With an overlay the original matrices are still copied into memory when the model is loaded,
 though no product reads them, and they count when the engine decides whether the memory is
@@ -433,7 +500,7 @@ port of `serve` has limits and a message of its own.
 types named below:
 
 ```bash
-./q4asm fwd - 1,2,3 <model.gguf>
+./inferasm fwd - 1,2,3 <model.gguf>
 ```
 
 It prints the most likely next token after every token, as ids: there is no tokenizer for these models
@@ -449,20 +516,20 @@ None of these files has been run yet, only small ones that the test writes (T-DE
 ## What the program refuses
 
 A failure ends the program with a message on standard error and exit status 1. The message
-has `q4asm: ` in front; when the model lacks a tensor or a tensor has another shape than
+has `inferasm: ` in front; when the model lacks a tensor or a tensor has another shape than
 the engine's, the name of the tensor comes before that. A server that listens answers a
 bad request with an HTTP error instead and goes on. The messages a model file or the output can cause since
 [D90](decisions.md#d90):
 
 | When | Message |
 |---|---|
-| The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `q4asm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
+| The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2` or `tokenizer.ggml.pre` is not `qwen4`. Compared by the commands that read the vocabulary | `q4asm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
-| A tensor has a dimension of 0 | `q4asm: a tensor of the model file has a dimension of 0` |
-| The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `q4asm: the vocabulary of the model file has no token for one of the 256 bytes` |
-| The list of tokens or of merges is empty | `q4asm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
-| Standard output cannot be written (a full disk; a closed pipe where SIGPIPE is ignored) | `q4asm: cannot write to standard output` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2` or `tokenizer.ggml.pre` is not `qwen4`. Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = llama-bpe, this engine is built for qwen4` |
+| A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
+| The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
+| The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
+| Standard output cannot be written (a full disk; a closed pipe where SIGPIPE is ignored) | `inferasm: cannot write to standard output` |
 
 A key that the file does not have is not checked. `context_length` and
 `general.sampling.*` are not compared.
@@ -472,17 +539,17 @@ the tensor stands before each:
 
 | When | Message |
 |---|---|
-| `fwd-route` and `bench-mv`. The commands that read the vocabulary (`gen`, `serve` and others) stop before that, at the tokenizer: `... has tokenizer.ggml.pre = qwen2, this engine is built for qwen4` | `q4asm: qwen3: of the commands that run a model the architecture has only fwd so far` |
-| A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `q4asm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
-| A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `q4asm: block_count: missing from the metadata, or a value the engine does not compute with` |
-| A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `q4asm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
-| `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `q4asm: split.count: not all files of a model that is split were given` |
-| `rope_freqs.weight` holds a 0, a negative number, or one that is not finite or below 2^-10 | `q4asm: rope_freqs.weight: a value the engine does not compute with` |
-| Token ids: one that is not in the vocabulary, more of them than `context_length`. Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `q4asm: a token id is not in the vocabulary`; `q4asm: more tokens than the context_length of the model` |
-| `--lora`, with an adapter for `qwen4exp`. One made for such a model is refused before, as `invalid or unsupported LoRA adapter` | `q4asm: adapters are not applied to a model of this architecture` |
+| `fwd-route` and `bench-mv`. The commands that read the vocabulary (`gen`, `serve` and others) stop before that, at the tokenizer: `... has tokenizer.ggml.pre = qwen2, this engine is built for qwen4` | `inferasm: qwen3: of the commands that run a model the architecture has only fwd so far` |
+| A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
+| A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
+| A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
+| `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `inferasm: split.count: not all files of a model that is split were given` |
+| `rope_freqs.weight` holds a 0, a negative number, or one that is not finite or below 2^-10 | `inferasm: rope_freqs.weight: a value the engine does not compute with` |
+| Token ids: one that is not in the vocabulary, more of them than `context_length`. Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `inferasm: a token id is not in the vocabulary`; `inferasm: more tokens than the context_length of the model` |
+| `--lora`, with an adapter for `qwen4exp`. One made for such a model is refused before, as `invalid or unsupported LoRA adapter` | `inferasm: adapters are not applied to a model of this architecture` |
 
 Output is written whole or the run fails: a short write is continued, and one that a
-signal interrupted is made again. In an ordinary shell a closed pipe (`q4asm list ... |
+signal interrupted is made again. In an ordinary shell a closed pipe (`inferasm list ... |
 head -1`) ends the program with the signal SIGPIPE, status 141, without a message. The
 command `serve` is the exception: it goes on without the lines it cannot write, so a full
 disk or a journal that restarts does not end it.
@@ -495,7 +562,7 @@ disk or a journal that restarts does not end it.
   says. Longer ones take it from the oldest, which are then read again when they are asked
   for. With `-c 1` or `-c 2` two very long conversations may not fit, and with `-c 3` or
   `-c 4`, which is the default, they may not beside two long requests that run at once; the
-  server then says `q4asm: a conversation is not kept`. From `-c 5` on there is always room.
+  server then says `inferasm: a conversation is not kept`. From `-c 5` on there is always room.
 - Two requests that run at once and are longer than 262,144 tokens together take the memory
   beyond that from the kept conversations ([D104](decisions.md#d104)), never the last 262,144
   tokens of it. An answer of more than 32,768 tokens is not foreseen in this; it counts
@@ -508,7 +575,7 @@ disk or a journal that restarts does not end it.
   16 MiB), 404 (another route). Each has a JSON body with `error.message`; a client that goes on
   sending a body that is too long may see the status of a 413 alone.
 - When the server cannot take a connection (no file descriptor or no memory is left) it
-  says so once on stderr, `q4asm: cannot take a connection (error N of accept); trying
+  says so once on stderr, `inferasm: cannot take a connection (error N of accept); trying
   again until it can`, and tries again every 100 ms. While a request runs it tries too, but
   says nothing.
 - A piece of text without any break is tokenized as one whatever its length, which takes
@@ -569,12 +636,12 @@ disk or a journal that restarts does not end it.
   of names together; a tool's name of up to 509 bytes and a parameter's of up to 247, as they
   are written in the request. With a list beyond one of these the calls are sampled without the
   grammar: nothing keeps the model from a tool that is not in the list or from leaving out a
-  parameter. Stderr then says `q4asm: the tool list does not fit, the calls of this answer are
+  parameter. Stderr then says `inferasm: the tool list does not fit, the calls of this answer are
   not held to it`, with the numbers at the place where it was full. When `tool_choice` names a function, only
   that tool counts, but for the length of the names.
 - The text of a tool call, as the model writes it, is at most 1 MiB less 17 bytes. The
   answer ends at the first token that does not fit: the call is closed with the text it has, the
-  `finish_reason` is `length` instead of `tool_calls`, and stderr says `q4asm: a tool call was
+  `finish_reason` is `length` instead of `tool_calls`, and stderr says `inferasm: a tool call was
   cut after N bytes, the answer ends there`. (A call that `max_tokens` cuts keeps the
   `finish_reason` `tool_calls`.)
 - `response_format` of type `json_object` makes the answer one JSON object; `json_schema`

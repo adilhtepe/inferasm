@@ -1,6 +1,6 @@
 // membw: how fast can this machine read memory?  The number that bounds the engine.
 //
-// T threads, pinned as q4asm pins its threads (the first half on the cores of node 0, the
+// T threads, pinned as inferasm pins its threads (the first half on the cores of node 0, the
 // second half on the cores of node 1), each sum their own 768 MB of node-local memory four
 // times.  Prints the bandwidth of all threads together.
 //

@@ -10,7 +10,7 @@ and compares, for one token and for three, with every level of kernels the proce
 - li (the down product, scaled and through silu), inj and xm with a calculation in NumPy;
 - the bytes of the levels with each other.
 
-usage: hc_check.py <directory of the objects> <q4asm>
+usage: hc_check.py <directory of the objects> <inferasm>
 """
 import os
 import re
@@ -85,7 +85,7 @@ def main():
                 for level in isa:
                     done = subprocess.run([binary, "-t", "2", "test-linear", "blk.0.down.weight", path],
                                           capture_output=True,
-                                          env={**clean(), "Q4ASM_ISA": level, "Q4ASM_TEST": "localize"})
+                                          env={**clean(), "INFERASM_ISA": level, "INFERASM_TEST": "localize"})
                     what = f"T-HC: {level}, {tokens} tokens, {rows} rows"
                     if done.returncode:
                         sys.exit(f"{what}: status {done.returncode}: {done.stderr.decode()[-300:]}")

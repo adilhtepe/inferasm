@@ -67,6 +67,14 @@ t7w .req w17
 
 # System calls (asm-generic numbers).  There is no open, only openat.
 .equ SYS_openat, 56
+# NAMED label, "text" [, times]: a text of src/dense.inc that names the program.  In the
+# x86 engine such a text lies in a section of its own and leaves its old place as it was
+# (src/defs.inc, D107); the port has no code that was measured where it lies, so here it
+# is the text and nothing more.
+.macro NAMED label, text, times=1
+\label: .asciz "\text"
+.endm
+
 .equ SYS_write, 64
 .equ SYS_fstat, 80
 .equ SYS_exit, 94           // exit_group: ends all threads

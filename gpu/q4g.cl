@@ -1,7 +1,7 @@
 // q4g.cl: the kernels of gpu/q4g.c, a forward pass of qwen4exp with every layer on the iGPU.
 // The mathematics is SPEC.md's; section numbers below refer to it.  Activations of quantized
-// products are quantized as llama.cpp and q4asm do (Q8_0 scheme for Q8_0 weights, Q8_K for the
-// K formats); float sums are in this file's own order, so results equal q4asm's up to rounding.
+// products are quantized as llama.cpp and inferasm do (Q8_0 scheme for Q8_0 weights, Q8_K for the
+// K formats); float sums are in this file's own order, so results equal inferasm's up to rounding.
 //
 // Weights and int8 activations are read as 32-bit words wherever their layout allows: byte
 // loads run at half the rate on this GPU (LLM-opti/results/first-speed.jsonl, 2026-12-11).
@@ -1051,7 +1051,7 @@ __kernel void st16(__global const float *src, int n, __global half *dst, int pos
 
 inline float16 f16r16(float16 v) { half h[16]; vstore_half16_rte(v, 0, h); return vload_half16(0, h); }
 
-// Pooled key of pool b0 + i (9.2 step 2), as q4asm's qsa_pool: the mean of the four members'
+// Pooled key of pool b0 + i (9.2 step 2), as inferasm's qsa_pool: the mean of the four members'
 // raw keys (each rounded to half precision), rmsnorm, gamma, RoPE at the first member's
 // position, rounded to half precision.  kr[pos][128], pk[pool][128].  Work item (pool).
 __kernel void ipool(__global const float *kr, __global const float *gam, __global float *pk, int b0) {
@@ -1090,7 +1090,7 @@ __kernel void iscore(__global const float *iq, __global const float *pk, __globa
   sc[(long) t * np + b] = (fmax(sum16(a0), 0.0f) + fmax(sum16(a1), 0.0f) + fmax(sum16(a2), 0.0f) + fmax(sum16(a3), 0.0f)) * 0.08838834764831845f;
 }
 
-// The cells token t attends to, as q4asm's qsa_sel: every cell up to itself while it sees
+// The cells token t attends to, as inferasm's qsa_sel: every cell up to itself while it sees
 // at most 512 pools; else the members of the 512 best-scoring pools (radix select on the bit
 // patterns, ties in pool order) and the cells of the unfinished pool.  idx[t][nc], padded
 // with 0 to a multiple of 16; nsel[t].  Work item (token).

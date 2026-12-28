@@ -17,7 +17,7 @@ split model.
 
 --overlay (the default): OUT holds the converted matrices alone, under their own names.
 The engine reads several files and takes the first tensor of a name, so OUT goes BEFORE
-the model: `q4asm serve 8189 OUT MODEL...`. Behind the model it changes nothing, without
+the model: `inferasm serve 8189 OUT MODEL...`. Behind the model it changes nothing, without
 a message. The matrices it covers are still copied into memory with the others when the
 model is loaded; no product reads them. With -M the draft block (blk.40.*) comes from
 the file of -M, whatever OUT holds.
@@ -79,8 +79,12 @@ STAYS = ((re.compile(rb"blk\.\d+\.indexer\..*"), "chooses the cells attention re
          (re.compile(rb"blk\.\d+\.ffn_gate_inp\.weight"), "chooses the experts"),
          (re.compile(rb"(token_embd|per_layer_token_embd)\.weight"), "a lookup table"),
          (re.compile(rb"output\.weight"), "the output layer"))
-RULE = b"q4asm.q8.rule"             # keys of an overlay, which no other reader needs
-SOURCES, SIZES = b"q4asm.q8.source.names", b"q4asm.q8.source.sizes"
+RULE = b"inferasm.q8.rule"          # keys of an overlay, which no other reader needs
+SOURCES, SIZES = b"inferasm.q8.source.names", b"inferasm.q8.source.sizes"
+# The three under the name the program had before D107: an overlay written then is one of
+# this tool's too, and verify takes it as it is.
+OLD_RULE = b"q4asm.q8.rule"
+OLD_KEYS = {OLD_RULE, b"q4asm.q8.source.names", b"q4asm.q8.source.sizes"}
 
 
 class Refused(Exception):
@@ -464,7 +468,9 @@ def compare_overlay(path, models, tensors):
     new, faults = Model(path), []
     known = {b"general.architecture", b"general.quantization_version", RULE, SOURCES, SIZES}
     if RULE not in new.keys:
-        new.stop("not an overlay this tool wrote")
+        if OLD_RULE not in new.keys:
+            new.stop("not an overlay this tool wrote")
+        known = {b"general.architecture", b"general.quantization_version"} | OLD_KEYS
     for key in sorted(set(new.keys) - known):
         faults.append(f"the key {text(key)}, which the engine would take in the place of the model's")
     architecture = next((v for v in (m.value(b"general.architecture") for m in models) if v), None)

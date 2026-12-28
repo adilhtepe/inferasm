@@ -21,12 +21,12 @@
 .section .rodata
 k_tokens:   .asciz "tokenizer.ggml.tokens"
 k_merges:   .asciz "tokenizer.ggml.merges"
-e_tokmeta:  .asciz "q4asm: the model file has no usable tokenizer.ggml.tokens / merges\n"
-e_toklim:   .asciz "q4asm: the tokenizer of the model file is larger than the tables of this engine\n"
-e_tokn0:    .asciz "q4asm: tokenizer.ggml.tokens of the model file is empty\n"
-e_mrgn0:    .asciz "q4asm: tokenizer.ggml.merges of the model file is empty\n"
-e_tokbyte:  .asciz "q4asm: the vocabulary of the model file has no token for one of the 256 bytes\n"
-e_toklong:  .asciz "q4asm: a piece of text without a break has 4 GiB or more\n"
+e_tokmeta:  .asciz "inferasm: the model file has no usable tokenizer.ggml.tokens / merges\n"
+e_toklim:   .asciz "inferasm: the tokenizer of the model file is larger than the tables of this engine\n"
+e_tokn0:    .asciz "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
+e_mrgn0:    .asciz "inferasm: tokenizer.ggml.merges of the model file is empty\n"
+e_tokbyte:  .asciz "inferasm: the vocabulary of the model file has no token for one of the 256 bytes\n"
+e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\n"
 
 .bss
 .balign 64

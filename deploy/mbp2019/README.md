@@ -6,13 +6,13 @@ and for others with AVX2 and FMA. Nothing here has run on a Mac yet: see
 
 ## Install
 
-Copy `q4asm-mac-kit.tar.gz` to the Mac. In Terminal, in the folder it is in:
+Copy `inferasm-mac-kit.tar.gz` to the Mac. In Terminal, in the folder it is in:
 
-    tar xzf q4asm-mac-kit.tar.gz
-    bash q4asm-mac-kit/install.sh
+    tar xzf inferasm-mac-kit.tar.gz
+    bash inferasm-mac-kit/install.sh
 
-Safari may unpack a download by itself: if there is a `q4asm-mac-kit.tar`, the first command
-is `tar xf q4asm-mac-kit.tar`; if there is the folder, only the second is needed.
+Safari may unpack a download by itself: if there is an `inferasm-mac-kit.tar`, the first command
+is `tar xf inferasm-mac-kit.tar`; if there is the folder, only the second is needed.
 
 No `sudo`. It needs 8.5 GB of free disk at the start and an internet connection, and it can
 be interrupted: the same command goes on where it stopped. Where `gemma` is too slow it asks
@@ -20,11 +20,20 @@ whether to keep it (`k`) or to go on to the next model. At the end it opens the 
 `http://127.0.0.1:18080`. Everything is in `~/q4asm-mac`, but for two launch agents in
 `~/Library/LaunchAgents` and, where no browser can show the page, Firefox in `~/Applications`.
 
+Before [D107](../../docs/decisions.md#d107) the program was q4asm. The folder, the command
+`q4mac` and the two launch agents (`local.q4asm.engine`, `local.q4asm.webui`) keep the names
+they got then: a Mac that has the kit keeps its folder, its downloaded models, its chats and
+its agents when this kit is installed over it, and moving them could not be tried without the
+Mac. `q4mac` still takes the word `q4asm` where `inferasm` is meant, on its command line and
+from the settings of such an installation; the program of then, `bin/q4asm`, stays in the
+folder and is not used. A kit of before D107 installed over this one does not know the
+engine `inferasm`: where that one was chosen, give it `--model auto` and then `use q4asm`.
+
 ## What it sets up
 
 | Part | What it is |
 |---|---|
-| q4asm | The macOS build of this repository. It is installed and tests itself; its model is not downloaded (next section) |
+| inferasm | The macOS build of this repository. It is installed and tests itself; its model is not downloaded (next section) |
 | The engine of the chat | `llama-server` of llama.cpp 1.2.0, built for macOS 10.14 with AVX2 ([build-llama.sh](build-llama.sh)); the releases of llama.cpp have no program for Intel Macs any more |
 | The model | The first of [models.txt](models.txt) that gives 16 tokens/s **on that Mac**, measured there: the engine itself answers two questions, with 4 and with 8 threads (`--min` for another number) |
 | The page | Open WebUI 0.14.3 without its document search, in a Python of its own. A full installation needs packages that do not exist for macOS 10.14 |
@@ -40,17 +49,17 @@ part of a chat: that answer takes minutes, and a small model forgets things in i
 A document of many pages does not fit. Changes in the admin panel are gone after a restart;
 lasting ones go into `~/q4asm-mac/webui.env`, as `export NAME=value`.
 
-## Why q4asm does not serve the chat
+## Why inferasm does not serve the chat
 
-q4asm runs one kind of model, Qwen4-35B-A3B. Its file has 36.2 GB and the Mac 8 GB of
+inferasm runs one kind of model, Qwen4-35B-A3B. Its file has 36.2 GB and the Mac 8 GB of
 memory, so parts of it are read from the disk for every token: 3.5 to 6.2 tokens/s at the
 most ([the record](../../docs/machines/mbp2019.md)), not 16. To try it,
 with 40 GB of free disk:
 
-    ~/q4asm-mac/q4mac use q4asm
+    ~/q4asm-mac/q4mac use inferasm
 
 This downloads the model, runs the steps of T-MAC one after the other, and only then
-puts q4asm behind the same page. `~/q4asm-mac/q4mac use gemma` goes back.
+puts inferasm behind the same page. `~/q4asm-mac/q4mac use gemma` goes back.
 
 ## The models
 
@@ -91,7 +100,7 @@ wrong facts with confidence.
 
 ## Build the kit
 
-On x86-64 Linux: `make q4asm-macos`, then [build-llama.sh](build-llama.sh), then
+On x86-64 Linux: `make inferasm-macos`, then [build-llama.sh](build-llama.sh), then
 [make-kit.sh](make-kit.sh); each says how at its top. `webui.lock` holds 134 packages, each
 with the checksums of its files; `re2.py` stands in for `google-re2`, which has no package
 for macOS 10.14.
@@ -115,6 +124,22 @@ processor there has no AVX2 and other memory; its speeds say nothing about the M
 - Of the files for the Mac: `llama-server`, Python and all compiled parts of the packages ask
   for no newer macOS than 10.14 and for no function 10.14 lacks (but for weak references).
 
+On 2026-12-28, the same way, after the program got its name ([D107](../../docs/decisions.md#d107)):
+
+- The kit of before D107 installed, its settings then those that its `use q4asm` leaves (the
+  engine `q4asm`, the two files of its model with their marks), and this kit over it: the
+  engine stays and is `inferasm` now, started as `bin/inferasm` with both files; `bin/q4asm`
+  lies beside it unused; the folder, `q4mac` and the two launch agents have their names.
+- `use q4asm`, `bench q4asm` and `--model q4asm` mean `inferasm`. This kit where there was
+  none. The kit of before over this one: it stops at the engine `inferasm`, which it does
+  not know, and goes on with `--model`.
+- `make-kit.sh`: the archive with `bin/inferasm`, a Mach-O file that names its build.
+
+In these tries a stand-in took the place of inferasm wherever it would have loaded its
+model, which the server had no memory to spare for: `env` and `list` ran on the model's
+files (`list` gave the recorded checksum), `tokenize`, `gen` and `serve` did not. The chat
+ran on the smallest model of the list.
+
 **Not tried, because it needs the Mac:** that macOS starts these programs at all, launchd,
-Firefox's image and copy, the speeds, and q4asm's own steps ([T-MAC](../../docs/machines/mbp2019.md#on-the-macbook)).
+Firefox's image and copy, the speeds, and inferasm's own steps ([T-MAC](../../docs/machines/mbp2019.md#on-the-macbook)).
 If a step fails there, its message and `~/q4asm-mac/logs` say where.

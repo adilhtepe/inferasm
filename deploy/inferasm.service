@@ -1,20 +1,20 @@
-# An example of a systemd user unit for the q4asm server.  `deploy/install` writes one that
+# An example of a systemd user unit for the inferasm server.  `deploy/install` writes one that
 # fits the machine and the model: `deploy/install plan --model <file>` shows it with the
 # reason for every option and changes nothing, `deploy/install apply` installs it.
 # (By hand, where there is no Python 3: replace the four paths below, copy the file to
 # ~/.config/systemd/user/, then
-# `systemctl --user daemon-reload && systemctl --user enable --now q4asm`.)
+# `systemctl --user daemon-reload && systemctl --user enable --now inferasm`.)
 [Unit]
-Description=q4asm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:8189, OpenAI chat API)
+Description=inferasm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:8189, OpenAI chat API)
 
 [Service]
-ExecStart=/path/to/q4asm -k /path/to/state/kept.bin -K 600 serve 8189 /path/to/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf /path/to/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf
+ExecStart=/path/to/inferasm -k /path/to/state/kept.bin -K 600 serve 8189 /path/to/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00001-of-00002.gguf /path/to/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL-00002-of-00002.gguf
 # On SIGTERM, and after ten idle minutes (-K), the server writes the conversations it
 # keeps to the file of -k: a few GB, and 21.4 GB at the most with four kept ones, however
 # long they are.  TimeoutStopSec leaves time for that at 36 MB/s (300 s needed 71 MB/s);
 # when it is over the server is killed and the file stays as it was.  A shutdown of the
 # machine gives all services of the user together 120 s (user@.service): before one,
-# systemctl --user stop q4asm.
+# systemctl --user stop inferasm.
 # Optional: -M /path/to/mtp-Qwen4-35B-A3B-Q5_K.gguf takes the draft block from
 # that file, and -F /path/to/data/draft-ids.txt gives the draft head the tokens of that
 # list, Turkish among them (docs/usage.md, options).

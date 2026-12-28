@@ -2,11 +2,12 @@
 # Runs install.sh on x86-64 Linux, with stand-ins for the commands of macOS and with the
 # Linux builds of the same programs: everything but the Mac itself.
 #
-#     try.sh <bash 3.2> <folder> prepare <llama bin folder> <q4asm> <Python for Linux .tar.gz>
+#     try.sh <bash 3.2> <folder> prepare <llama bin folder> <inferasm> <Python for Linux .tar.gz>
 #     try.sh <bash 3.2> <folder> <arguments of install.sh>            from the kit
 #     try.sh <bash 3.2> <folder> q4mac <arguments>                    the installed script
 #
-# <folder>/home is the home folder.  Models put into <folder>/home/q4asm-mac/models before,
+# <folder>/home is the home folder (the installed folder is q4asm-mac, the name of before
+# D107, which stays).  Models put into <folder>/home/q4asm-mac/models before,
 # whole or in part (.part), are checked and gone on with.  FAKE_* change what the machine
 # says of itself.
 set -eu
@@ -18,7 +19,7 @@ src=$(cd "$(dirname "$0")" && pwd)
 if [ "${1:-}" = prepare ]; then
     kit=$top/kit; mkdir -p "$kit/bin"
     cp "$src"/{install.sh,fetch.py,chat_check.py,webui.py,re2.py,webui.lock,models.txt,README.md} "$kit/"
-    cp "$2/llama-server" "$kit/bin/"; cp "$3" "$kit/bin/q4asm"; cp "$4" "$kit/python.tar.gz"
+    cp "$2/llama-server" "$kit/bin/"; cp "$3" "$kit/bin/inferasm"; cp "$4" "$kit/python.tar.gz"
     (cd "$kit" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
     cat > "$top/bin/uname" <<'X'
 #!/bin/sh

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-MATH: the functions of math2.s and vec.s against NumPy.
 
-`q4asm test-math <file>` applies sigmoidf, siluf, softplusf, sincos, vec_silu, vec_sigmoid,
+`inferasm test-math <file>` applies sigmoidf, siluf, softplusf, sincos, vec_silu, vec_sigmoid,
 swiglu, vec_mul, vec_scale, rms_norm (without and with weights), rms_norm4 and f16_round
 to the floats of a file and writes the results. Four files are written here: 805 values
 between -30 and 30, so that softplusf passes its switch at 20 and sincos sees every
@@ -18,7 +18,7 @@ engine cannot be built. Without `--bits`, MATH_BITS=1 prints the checksum of the
 (of the first binary; the others wrote the same): run on the x86 engine, that is how the
 recorded one is renewed. No model needed.
 
-Usage: math_check.py [--bits <sha256>] <q4asm> [<second q4asm> ...]
+Usage: math_check.py [--bits <sha256>] <inferasm> [<second inferasm> ...]
 """
 import hashlib
 import os

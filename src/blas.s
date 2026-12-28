@@ -28,8 +28,8 @@ mv_big:     .quad 1 << 19          # bytes: from this on four chunks per thread 
                                     # tensor on each node, as warm_p has them
 
 .section .rodata
-e_wide:     .asciz "q4asm: a matrix row is longer than 8192 elements\n"
-e_seg:      .asciz "q4asm: too many segments in one product\n"
+    NAMED e_wide, "inferasm: a matrix row is longer than 8192 elements\n"
+    NAMED e_seg, "inferasm: too many segments in one product\n"
 # per ggml type: elements per block, bytes per block (0 = type not supported)
 .balign 4
 blk_elems:  .long 1, 1, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 256, 256, 256, 256, 256, 256, 0, 0, 32

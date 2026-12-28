@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Compare `q4asm dequant` with the gguf-py dequantizer, one tensor per quantization type.
+"""Compare `inferasm dequant` with the gguf-py dequantizer, one tensor per quantization type.
 
-Usage: dequant_check.py <q4asm> <first split> <second split>
+Usage: dequant_check.py <inferasm> <first split> <second split>
 Prints one line per tensor: type, element count, bit-identical or the largest difference.
 """
 import subprocess, sys

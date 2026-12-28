@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""T-LIST on a file written here: `q4asm list` against the tensor table gguf-py reads.
+"""T-LIST on a file written here: `inferasm list` against the tensor table gguf-py reads.
 
 Writes two GGUF files (as a split model has) with metadata of every value type, arrays
 among them, a `general.alignment` of 64 in one, and tensors of every element type a file
-may hold with one to four dimensions; `q4asm list <first> <second>` must print what
+may hold with one to four dimensions; `inferasm list <first> <second>` must print what
 gguf-py's reader gives for name, type, dimensions and file offset. The file with
 alignment 64 comes first, and both headers end where the two alignments give different
 offsets: a reader that ignored the key, or kept it for the next file, prints another
 table. No model needed.
 
-Usage: list_check.py <q4asm> [<second q4asm> ...]   (every binary is checked the same way)
+Usage: list_check.py <inferasm> [<second inferasm> ...]   (every binary is checked the same way)
 """
 import os
 import struct

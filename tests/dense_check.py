@@ -2,7 +2,7 @@
 """T-DENSE: the forward pass of the dense decoders (src/zzdense.s, a64/dense.s, the table of
 both in src/dense.inc) on small models the test writes.
 
-Each model is a GGUF file of one to 110 blocks with weights made from a formula. `q4asm fwd`
+Each model is a GGUF file of one to 110 blocks with weights made from a formula. `inferasm fwd`
 computes some tokens of it and writes the dump file: the embeddings, what the attention and
 the feed-forward part of every block add, the stream after every block, the logits. All of
 them are compared with a pass written here in NumPy in double precision from the definition
@@ -14,14 +14,14 @@ can round it to different sides; the bound is then twice what such a choice move
 With the seeds as they are no such value goes the other way.
 
 The same model must give the same bits with every number of tokens per batch, every number
-of threads, every level of kernels the processor has (Q4ASM_ISA) and in every binary given
+of threads, every level of kernels the processor has (INFERASM_ISA) and in every binary given
 (the AArch64 port beside the x86 engine). `--bits <sha256>` asks for the logits with that
 checksum, where the x86 engine cannot be built; DENSE_BITS=1 prints it.
 
 Then files and command lines that must be refused, each with a message that names what is
 wrong and exit status 1. No model needed.
 
-Usage: dense_check.py [--bits <sha256>] <q4asm> [<q4asm> ...]
+Usage: dense_check.py [--bits <sha256>] <inferasm> [<inferasm> ...]
 """
 import hashlib
 import os
@@ -256,13 +256,13 @@ RUNS = ((1, 1), (1, 4), (3, 2), (16, 1), (128, 4))      # tokens per batch, thre
 
 
 def levels(binary):
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
     report = subprocess.run([binary, "env"], capture_output=True, env=clean)
     line = next((l for l in report.stdout.decode(errors="replace").splitlines() if l.startswith("processor:")), None)
     if report.returncode or line is None:
         return [("", clean)]
     words = (("avx", ""), ("avx2", "AVX2"), ("vnni", "AVX-VNNI"), ("avx512", "AVX-512"))
-    return [(l, {**clean, "Q4ASM_ISA": l}) for l, word in words if word in line]
+    return [(l, {**clean, "INFERASM_ISA": l}) for l, word in words if word in line]
 
 
 def records(raw):
@@ -385,7 +385,7 @@ def refusals(folder, binary):
         r = subprocess.run([binary, "-t", "2", *[path if a == "FILE" else a for a in args]], capture_output=True)
         err = r.stderr.decode(errors="replace")
         words = (word,) if isinstance(word, str) else word      # (src/main.s refuses some itself)
-        if r.returncode != 1 or not any(w in err for w in words) or not err.startswith(("q4asm: ", "usage: ")) or r.stdout:
+        if r.returncode != 1 or not any(w in err for w in words) or not err.startswith(("inferasm: ", "usage: ")) or r.stdout:
             print(f"  FAIL {what}: status {r.returncode}, {err.strip()!r}, asked for {word!r}")
             bad += 1
     return len(out), bad

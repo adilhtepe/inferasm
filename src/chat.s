@@ -2952,7 +2952,7 @@ sp_think:   .asciz "<think>"
 sp_ethink:  .asciz "</think>"
 sp_tc:      .asciz "<tool_call>"
 sp_etc:     .asciz "</tool_call>"
-e_special:  .asciz "q4asm: the vocabulary lacks a chat control token\n"
+    NAMED e_special, "inferasm: the vocabulary lacks a chat control token\n"
 k_tools:    .asciz "tools"
 k_function: .asciz "function"
 k_type:     .asciz "type"
@@ -3092,7 +3092,7 @@ lit51: .asciz ",\"completion_tokens\":"
 lit52: .asciz ",\"total_tokens\":"
 lit53: .asciz ",\"prompt_tokens_details\":{\"cached_tokens\":"
 lit54: .asciz "}}"
-lit55: .asciz "q4asm: prompt "
+    NAMED lit55, "inferasm: prompt "
 lit56: .asciz " tokens ("
 lit57s: .asciz " cached of "
 lit57: .asciz " shared) in "
@@ -3104,8 +3104,10 @@ lg_tokens: .asciz " tokens\n"
 lit61: .asciz "."
 lit62: .asciz " tokens/s\n"
 .text
-e_reqsave: .ascii "q4asm: cannot save the request to "   # (zr_save, zreq.s)
+    MSG_IN                          # (zr_save, zreq.s)
+e_reqsave: .ascii "inferasm: cannot save the request to "
 .equ e_reqsave_n, . - e_reqsave
+    MSG_OUT
 
 # ---- Reasoning (D83) ---------------------------------------------------------------------
 # The model's template names a reasoning effort in the system line and opens the answer

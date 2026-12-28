@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-CTX: a conversation of about 250,000 tokens, near the limit of the build (MAX_CTX).
 
-    ctx_check.py <port> <q4asm> <model file> [<second split>] [server options ...]
+    ctx_check.py <port> <inferasm> <model file> [<second split>] [server options ...]
     CTX_CHARS=<characters> ctx_check.py ...     a shorter text, to try this script
 
 Starts a server of its own (-k build/check-ctx.bin) and sends one request: the project's

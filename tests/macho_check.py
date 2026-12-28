@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-MACHO: q4asm-macos is a Mach-O file that the loader of macOS 10.14.6 accepts.
+"""T-MACHO: inferasm-macos is a Mach-O file that the loader of macOS 10.14.6 accepts.
 
 tools/elf2macho.py writes the file; this check reads it with another program,
 `llvm-objdump --macho --private-headers`, and asks for what the kernel's loader asks of
@@ -21,7 +21,7 @@ a static executable (xnu-4903.270.47, bsd/kern/mach_loader.c; docs/machines/mbp2
 - no LC_MAIN, no dynamic linker and no library: the kernel starts the program itself;
 - a minimum system version of 10.14 or below.
 
-With the ELF file the Mach-O file was made from (`build/mac/q4asm.elf`) it also asks,
+With the ELF file the Mach-O file was made from (`build/mac/inferasm.elf`) it also asks,
 through `nm` and `readelf -lW`, that the entry point is env_start, and that every
 loadable segment of the ELF file but the one of its headers is in the Mach-O file at
 the same address with the same protection (at the start and at most) and the same
@@ -32,7 +32,7 @@ Where llvm-objdump is not installed the check says so and fails; the newest
 llvm-objdump-<version> of PATH stands in for it, and LLVM_OBJDUMP names any other. No
 model needed. What the check cannot show is that the kernel of the MacBook does what its sources say: that is T-MAC.
 
-Usage: macho_check.py <q4asm-macos> [<the ELF file it was made from>]
+Usage: macho_check.py <inferasm-macos> [<the ELF file it was made from>]
 """
 import os
 import re
@@ -116,7 +116,7 @@ def main():
               "otherwise): the check cannot run")
         sys.exit(1)
     if not os.path.exists(path):
-        print(f"T-MACHO: there is no file {path} (make q4asm-macos)")
+        print(f"T-MACHO: there is no file {path} (make inferasm-macos)")
         sys.exit(1)
     text = output([objdump, "--macho", "--private-headers", path])
     header, commands = headers(text)

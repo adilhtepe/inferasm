@@ -24,7 +24,7 @@ the comment above it its inputs, its outputs and the registers it clobbers. Rout
 preserve callee-saved registers say so.
 
 <a id="r4"></a>**R4 - Fail loudly.** A failure ends the program through `die` with a message
-that starts with `q4asm: `. A routine must not return a wrong result silently: assumptions
+that starts with `inferasm: ` (`q4asm: ` until [D107](decisions.md#d107)). A routine must not return a wrong result silently: assumptions
 about sizes, types and block multiples are checked where the data enters.
 
 <a id="r5"></a>**R5 - Verified before use.** Every kernel and every layer is compared with

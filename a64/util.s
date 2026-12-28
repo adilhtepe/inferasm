@@ -3,8 +3,8 @@
 .include "defs.inc"
 
 .section .rodata
-e_map:      .asciz "q4asm: cannot open or map the file\n"
-e_mem:      .asciz "q4asm: out of memory\n"
+e_map:      .asciz "inferasm: cannot open or map the file\n"
+e_mem:      .asciz "inferasm: out of memory\n"
 
 .text
 .globl str_eq, parse_u64, find_tensor, tensor_count, alloc, write_all, map_file

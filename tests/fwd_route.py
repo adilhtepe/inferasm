@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Write the experts llama.cpp chose (top 8 of its router probabilities, per position and
-block) as i32 for `q4asm fwd-route`.
+block) as i32 for `inferasm fwd-route`.
 
 usage: fwd_route.py <reference dir> <positions> <out file>
 """

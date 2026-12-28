@@ -750,12 +750,12 @@ park_load:
 .section .rodata
 keep_magic: .ascii "q4kept01"
 keep_sfx:   .asciz ".tmp"
-keep_m1:    .asciz "q4asm: kept "
+    NAMED keep_m1, "inferasm: kept "
 keep_m2:    .asciz " conversations for the next start\n"
-keep_m3:    .asciz "q4asm: read "
+    NAMED keep_m3, "inferasm: read "
 keep_m4:    .asciz " kept conversations\n"
-keep_m5:    .asciz "q4asm: the file of kept conversations does not fit this model or build and is not used\n"
-keep_m6:    .asciz "q4asm: the kept conversations could not be written\n"
+    NAMED keep_m5, "inferasm: the file of kept conversations does not fit this model or build and is not used\n"
+    NAMED keep_m6, "inferasm: the kept conversations could not be written\n"
 .text
 
 # Read (r10 = 0) or write (r10 = 1) all rdx bytes at rsi through keep_fd.
@@ -3438,9 +3438,9 @@ ct_record:
 # token ids only. Rebuild the four-token index instead of trusting offsets.
 .pushsection .rodata
 ng_tag: .ascii "q4ng0001"
-ng_saved: .asciz "q4asm: saved n-gram tokens: "
-ng_loaded: .asciz "q4asm: loaded n-gram tokens: "
-ng_bad: .asciz "q4asm: ignored invalid n-gram trailer\n"
+    NAMED ng_saved, "inferasm: saved n-gram tokens: "
+    NAMED ng_loaded, "inferasm: loaded n-gram tokens: "
+    NAMED ng_bad, "inferasm: ignored invalid n-gram trailer\n"
 ng_lf: .asciz "\n"
 .popsection
 .text

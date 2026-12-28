@@ -66,7 +66,9 @@ h_end:      .asciz "\r\n\r\n"
 h_http:     .asciz "HTTP/1.1 "
 h_hdr:      .asciz "\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\nContent-Length: "
 j_health:   .asciz "{\"status\":\"ok\"}"
-j_models:   .asciz "{\"object\":\"list\",\"data\":[{\"id\":\"qwen4-35b-a3b\",\"object\":\"model\",\"created\":0,\"owned_by\":\"q4asm\"}]}"
+    MSG_IN
+j_models:   .asciz "{\"object\":\"list\",\"data\":[{\"id\":\"qwen4-35b-a3b\",\"object\":\"model\",\"created\":0,\"owned_by\":\"inferasm\"}]}"
+    MSG_OUT
 j_404:      .asciz "{\"error\":{\"message\":\"no such route\",\"type\":\"invalid_request_error\"}}"
 j_400:      .asciz "{\"error\":{\"message\":\"the request body is not a valid JSON object\",\"type\":\"invalid_request_error\"}}"
 st_404:     .asciz "404 Not Found"
@@ -74,8 +76,8 @@ st_411:     .asciz "411 Length Required"
 st_413:     .asciz "413 Content Too Large"
 j_411:      .asciz "{\"error\":{\"message\":\"a POST needs a Content-Length\",\"type\":\"invalid_request_error\"}}"
 j_413:      .asciz "{\"error\":{\"message\":\"the request is larger than 16 MiB\",\"type\":\"invalid_request_error\"}}"
-e_sock:     .asciz "q4asm: cannot listen on that port\n"
-s_listen:   .asciz "q4asm: listening on 127.0.0.1 port "
+    NAMED e_sock, "inferasm: cannot listen on that port\n"
+    NAMED s_listen, "inferasm: listening on 127.0.0.1 port "
 
 .text
 .globl serve, sock_send, http_reply, client_check, feed_check

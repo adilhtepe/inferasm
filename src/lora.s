@@ -48,10 +48,12 @@
 l_alpha_key: .ascii "adapter.lora.alpha"
 l_arch_key: .ascii "general.architecture"
 l_type_key: .ascii "adapter.type"
-l_error: .asciz "q4asm: invalid or unsupported LoRA adapter (tensor name, shape, type, rank or metadata)\n"
-l_limit: .asciz "q4asm: at most eight LoRA adapters may be loaded\n"
-l_loaded: .ascii "q4asm: LoRA adapter loaded\n"
+    NAMED l_error, "inferasm: invalid or unsupported LoRA adapter (tensor name, shape, type, rank or metadata)\n"
+    NAMED l_limit, "inferasm: at most eight LoRA adapters may be loaded\n"
+    MSG_IN
+l_loaded: .ascii "inferasm: LoRA adapter loaded\n"
 l_loaded_end:
+    MSG_OUT
 
 .text
 # rdi = path, xmm0 = finite user scale. Registers callee-saved preserved.

@@ -35,7 +35,7 @@ Only `make -n`, `make -p` and the three checks named run; no model needed. make 
 in the C locale: what `make -p` says of a target is read here, and it says it in the
 language of the shell otherwise.
 
-Usage: make_check.py <q4asm> [<Makefile>]   (the Makefile beside tests/ otherwise; of
+Usage: make_check.py <inferasm> [<Makefile>]   (the Makefile beside tests/ otherwise; of
        another one, what check-macemu runs is still read from the Makefile of its
        directory, which is the one the make it starts reads)
 """
@@ -54,7 +54,7 @@ NOT_MACEMU = {
     "check-keep": "links the objects of the Linux build with a driver of its own",
     "check-qsa": "links the objects of the Linux build with a driver of its own",
     "check-make": "about the Makefile, not the engine",
-    "check-macenv": "starts q4asm-macemu itself, beside the Linux build",
+    "check-macenv": "starts inferasm-macemu itself, beside the Linux build",
     "check-install": "the installer is for Linux with systemd",
 }
 NOT_RUN = {
@@ -84,8 +84,8 @@ def make(makefile, *args, cwd=None):
 
 def rules(makefile):
     """{target: prerequisites}, the set of phony targets and the value of MACEMU_CHECKS,
-    from make's own reading (with Q=./q4asm)."""
-    text = make(makefile, "-pRrq", "MODEL=", "W=", "Q=./q4asm", "no-such-target").stdout
+    from make's own reading (with Q=./inferasm)."""
+    text = make(makefile, "-pRrq", "MODEL=", "W=", "Q=./inferasm", "no-such-target").stdout
     targets, phony, skip, last = {}, set(), False, None
     for line in text.splitlines():
         if line.startswith("# Not a target"):
@@ -206,12 +206,12 @@ def main():
 
     # Which checks without a model are given the program, and that check-macemu runs
     # just those through the macOS build's engine: the commands they show with
-    # Q=./q4asm-macemu, and no command with the Linux build.
+    # Q=./inferasm-macemu, and no command with the Linux build.
     linux, wanted = set(), set()
     for c in sorted(free & set(checks)):
-        lines = started(makefile, c, "./q4asm")
+        lines = started(makefile, c, "./inferasm")
         linux |= lines
-        given = "./q4asm" in targets[c] or bool(lines)
+        given = "./inferasm" in targets[c] or bool(lines)
         if given and c not in through and c not in NOT_MACEMU:
             fault(f"{c} is given the program and check-macemu does not run it (MACEMU_CHECKS), "
                   "and it is not named as left out of it")
@@ -220,22 +220,22 @@ def main():
         if c in through and c in NOT_MACEMU:
             fault(f"check-macemu runs {c}, which is named here as left out of it ({NOT_MACEMU[c]})")
         if c in through:
-            wanted |= started(makefile, c, "./q4asm-macemu")
+            wanted |= started(makefile, c, "./inferasm-macemu")
     for c in sorted(set(through) - free):
         fault(f"check-macemu runs {c}, which check-nomodel does not run with the Linux build")
-    for line in sorted(started(makefile, "check-macemu", "./q4asm")):
+    for line in sorted(started(makefile, "check-macemu", "./inferasm")):
         fault(f"check-macemu starts the Linux build: {line}")
-    macemu = started(makefile, "check-macemu", "./q4asm-macemu")
+    macemu = started(makefile, "check-macemu", "./inferasm-macemu")
     for line in sorted(wanted - macemu):
         fault(f"check-macemu does not run: {line}")
     for line in sorted(macemu - wanted):
-        fault(f"check-macemu runs what no check of MACEMU_CHECKS shows with Q=./q4asm-macemu: {line}")
+        fault(f"check-macemu runs what no check of MACEMU_CHECKS shows with Q=./inferasm-macemu: {line}")
     # Both run in one `make check-nomodel`, with -j at the same time: no scratch path of
     # build/ may be given to both.
     def scratch(lines):
         return {word for line in lines for word in line.split() if word.startswith("build/")}
     for word in sorted(scratch(linux) & scratch(macemu)):
-        fault(f"{word} is given to a check of the Linux build and to one through q4asm-macemu: "
+        fault(f"{word} is given to a check of the Linux build and to one through inferasm-macemu: "
               "the two would write the same files")
 
     # check-fwd and the dumps, in a directory that has neither sources nor dumps.
@@ -285,7 +285,7 @@ def main():
         sys.exit(1)
     print(f"T-MAKE: {len(checks)} check targets: all phony, all in `make check` but {', '.join(sorted(LEFT_OUT))}; "
           f"the {len(free & set(checks))} that need no model in check-nomodel, the {len(through)} of them that are "
-          f"given the program through q4asm-macemu too but {', '.join(sorted(NOT_MACEMU))} ({len(macemu)} commands); "
+          f"given the program through inferasm-macemu too but {', '.join(sorted(NOT_MACEMU))} ({len(macemu)} commands); "
           f"check-fwd stops without both dumps; the checksums of T-EXP, T-MATH and T-LINEAR as recorded")
 
 

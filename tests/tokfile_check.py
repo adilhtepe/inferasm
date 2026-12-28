@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-TOKFILE: `q4asm tokenize` on a vocabulary written here, against a tokenizer in Python.
+"""T-TOKFILE: `inferasm tokenize` on a vocabulary written here, against a tokenizer in Python.
 
 T-TOK compares the tokenizer with llama.cpp on the vocabulary of the model; it needs the
 model and a llama.cpp tree. This check needs neither. It writes a GGUF file that holds
@@ -35,7 +35,7 @@ other, and the outputs of all texts with a checksum. `--bits <sha256>` asks for 
 outputs with that checksum, the one recorded for the x86 engine (the Makefile passes it
 always, so one binary alone is held to it too); TOKFILE_BITS=1 prints it. No model needed.
 
-Usage: tokfile_check.py [--bits <sha256>] <q4asm> [<q4asm> ...]
+Usage: tokfile_check.py [--bits <sha256>] <inferasm> [<inferasm> ...]
 """
 import hashlib
 import heapq

@@ -1,25 +1,27 @@
-# q4asm entry point.
-#   q4asm list <files...>                     print the tensor table
-#   q4asm dequant <tensor> <max> <files...>   write the first <max> elements as raw f32
-#   q4asm test-linear <tensor> <files...>     write W x as raw f32, x[i] = ((37 i) mod 101 - 50) / 50
-#   q4asm fwd <dump|-> <ids> <files...>     run the tokens (comma-separated ids) through the
+# inferasm entry point.
+#   inferasm list <files...>                     print the tensor table
+#   inferasm dequant <tensor> <max> <files...>   write the first <max> elements as raw f32
+#   inferasm test-linear <tensor> <files...>     write W x as raw f32, x[i] = ((37 i) mod 101 - 50) / 50
+#   inferasm fwd <dump|-> <ids> <files...>     run the tokens (comma-separated ids) through the
 #                                             model, print the argmax of the logits per position;
 #                                             with a dump file, write the intermediate vectors
-#   q4asm fwd-route <dump|-> <ids> <experts> <files...>
+#   inferasm fwd-route <dump|-> <ids> <experts> <files...>
 #                                             test hook: as fwd, with the experts of every block
 #                                             taken from a file (tests/fwd_route.py)
-#   q4asm test-exp                            write exp(x) as raw f32 for x = -90, -89.99, .. 90
-#   q4asm test-math <file>                    the functions of math2.s and vec.s on the floats of a file
+#   inferasm test-exp                            write exp(x) as raw f32 for x = -90, -89.99, .. 90
+#   inferasm test-math <file>                    the functions of math2.s and vec.s on the floats of a file
 # `env` and `version` are zenv.s and zver.s; the numbers of the commands are looked at in znum.s first.
 .include "defs.inc"
 
 .section .rodata
-s_usage:    .ascii "usage: q4asm [-t <threads>] [--lora <adapter.gguf> ...] <command>; commands:\n       q4asm list <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm dequant <tensor> <max elements> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-linear <tensor> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
-            .asciz "       q4asm test-exp\n"
+    MSG_IN
+s_usage:    .ascii "usage: inferasm [-t <threads>] [--lora <adapter.gguf> ...] <command>; commands:\n       inferasm list <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm dequant <tensor> <max elements> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-linear <tensor> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
+            .asciz "       inferasm test-exp\n"
+    MSG_OUT 7
 s_lora:     .asciz "--lora"
 s_lora_scaled: .asciz "--lora-scaled"
 s_list:     .asciz "list"
@@ -48,10 +50,10 @@ s_calls:    .asciz " calls "
 s_tokenize: .asciz "tokenize"
 s_serve:    .asciz "serve"
 s_gen:      .asciz "gen"
-s_mtp1:     .asciz "q4asm: draft block from "
+    NAMED s_mtp1, "inferasm: draft block from "
 s_nl:       .asciz "\n"
-e_mtp_missing: .asciz "q4asm: the file of -M lacks a tensor of the draft block (blk.40)\n"
-e_mtp_shape: .asciz "q4asm: a tensor of the draft block in the file of -M has another shape\n"
+    NAMED e_mtp_missing, "inferasm: the file of -M lacks a tensor of the draft block (blk.40)\n"
+    NAMED e_mtp_shape, "inferasm: a tensor of the draft block in the file of -M has another shape\n"
 s_gen2:     .asciz "gen2"
 s_gen2s:    .asciz "gen2s"
 s_seqa:     .asciz "A: "
@@ -70,35 +72,39 @@ s_argmax:   .asciz ": argmax "
 f_50:       .float 50.0
 f_step:     .float 0.01
 f_m90:      .float -90.0
-e_notensor: .asciz "q4asm: no tensor of that name\n"
+    NAMED e_notensor, "inferasm: no tensor of that name\n"
 # The constants of the test commands that came with D89 stand here, at the end, and the
 # constants of this file fill a whole page more than they did before: the constants of
 # the files behind it lie where they lay in their pages (docs/agent-engineering.md).
 # What is added to them comes out of the .skip that ends them.
-s_usage_tm: .asciz "       q4asm test-math <file of f32>\n"
+    NAMED s_usage_tm, "       inferasm test-math <file of f32>\n"
 s_tmath:    .asciz "test-math"
-s_nomulti:  .ascii "q4asm: these rows have no kernel for several activations\n"
+    MSG_IN
+s_nomulti:  .ascii "inferasm: these rows have no kernel for several activations\n"
 .equ s_nomulti_n, . - s_nomulti
+    MSG_OUT
 # The usage text is written in three pieces: s_usage, these lines, and the line of
 # test-math, which stays its last.  Every command and every option of docs/usage.md is
 # named (tests/args_check.py compares).
-s_usage_2:  .ascii "       q4asm env (without options)\n"
-            .ascii "       q4asm version (without options)\n"
-            .ascii "       q4asm serve <port> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm tokenize <text> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm gen <new tokens> <text> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm gen2 <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm gen2s <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm fwd-route <dump file or -> <id,id,...> <file of experts> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm render <request file> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm toolcall <request file> <text file> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm bench-mv <tensor> <rounds> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-l] <command>\n"
-            .ascii "       q4asm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] <command>\n"
-            .asciz "       q4asm [-P] [-G] <command>; the options in any order, each once (--lora, --lora-scaled: eight in all)\n"
-e_port:     .asciz "q4asm: the port of serve must be a number from 1 to 65535\n"
+    MSG_IN
+s_usage_2:  .ascii "       inferasm env (without options)\n"
+            .ascii "       inferasm version (without options)\n"
+            .ascii "       inferasm serve <port> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm tokenize <text> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen <new tokens> <text> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen2 <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen2s <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm fwd-route <dump file or -> <id,id,...> <file of experts> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm render <request file> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm toolcall <request file> <text file> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm bench-mv <tensor> <rounds> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-l] <command>\n"
+            .ascii "       inferasm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] <command>\n"
+            .asciz "       inferasm [-P] [-G] <command>; the options in any order, each once (--lora, --lora-scaled: eight in all)\n"
+    MSG_OUT 16
+    NAMED e_port, "inferasm: the port of serve must be a number from 1 to 65535\n"
 # The options of two characters, as _start reads them.  An entry: the name, the kind, for
 # a number its lowest and its highest value, the variable the option sets (0: the count of
 # threads, which stays in a register).  The place in the table is the option's bit in the
@@ -411,7 +417,7 @@ opt_num:
     stc
 3:  ret
 
-.Lcmd_serve:                        # q4asm serve <port> <files...>
+.Lcmd_serve:                        # inferasm serve <port> <files...>
     cmp rbx, 4
     jb .Lusage
     mov rsi, [rbp+16]               # the port, before the files are loaded: 1 .. 65535 (the
@@ -452,7 +458,7 @@ read_text:
     pop rbx
     ret
 
-.Lcmd_render:                       # q4asm render <request file> <files...>: the prompt of a
+.Lcmd_render:                       # inferasm render <request file> <files...>: the prompt of a
     cmp rbx, 4                      # chat request as text, special tokens by their names
     jb .Lusage
     mov r12d, 3
@@ -483,7 +489,7 @@ read_text:
 3:  call out_flush
     jmp exit_ok
 
-.Lcmd_toolcall:                     # q4asm toolcall <request file> <text file> <files...>:
+.Lcmd_toolcall:                     # inferasm toolcall <request file> <text file> <files...>:
     cmp rbx, 5                      # the tool_calls element for a tool-call text of the model
     jb .Lusage
     mov r12d, 4
@@ -509,7 +515,7 @@ read_text:
     call out_flush
     jmp exit_ok
 
-.Lcmd_gen:                          # q4asm gen <n> <text> <files...>: greedy ids after a raw prompt
+.Lcmd_gen:                          # inferasm gen <n> <text> <files...>: greedy ids after a raw prompt
     cmp rbx, 5
     jb .Lusage
     mov r12d, 4
@@ -608,7 +614,7 @@ read_text:
     call out_char
     jmp 7f
 
-# q4asm gen2 <n> <text A> <text B> <files...>: two sequences in the model at once.  The
+# inferasm gen2 <n> <text A> <text B> <files...>: two sequences in the model at once.  The
 # prompts are processed together, 9 tokens of A and 5 of B a pass, then n greedy tokens of
 # each are generated, one of each a pass (fwd_batch2).  gen2s does the same with a pass
 # for each sequence.  Both print the ids and a checksum of each sequence's state: they
@@ -839,7 +845,7 @@ read_text:
     mov eax, edx
     ret
 
-.Lcmd_tokenize:                     # q4asm tokenize <text> <files...>: print the token ids
+.Lcmd_tokenize:                     # inferasm tokenize <text> <files...>: print the token ids
     cmp rbx, 4
     jb .Lusage
     mov r12d, 3
@@ -1036,7 +1042,7 @@ read_text:
 .Ltest_linear:
     call load_files
     mov rsi, [rbp+16]
-    call env_find_tensor            # find_tensor; with Q4ASM_TEST=localize the weights are
+    call env_find_tensor            # find_tensor; with INFERASM_TEST=localize the weights are
                                     # placed first, as a model run places them (zenv.s)
     test rax, rax
     jz .Lnotensor
@@ -1245,7 +1251,7 @@ read_text:
     call write_all
     jmp exit_ok
 
-# q4asm [-b N] bench-mv <tensor> <n> <files...>: the product of one tensor n times, placed
+# inferasm [-b N] bench-mv <tensor> <n> <files...>: the product of one tensor n times, placed
 # and stored as the server has it, then the timers (bytes and cycles per element type).
 # With -b N the product has N activations, as a segment has in a batch of N tokens.
 .Lcmd_benchmv:
@@ -1356,7 +1362,7 @@ read_text:
     call write_all
     jmp exit_ok
 
-# q4asm test-math <file>: the functions of math2.s and vec.s on the N floats x of a file
+# inferasm test-math <file>: the functions of math2.s and vec.s on the N floats x of a file
 # (N at least 40), for a check against an oracle (T-MATH).  M = N rounded down to a multiple
 # of 8, Q = N / 4 rounded down to one.  Writes, as raw f32 and in this order:
 #   sigmoidf(x[i]), siluf(x[i]), softplusf(x[i])     N values each
@@ -1548,7 +1554,7 @@ load_files:
 3:  jmp lora_load
 
 .pushsection calstr,"a",@progbits   # after .rodata: nothing there moves
-s_mtp2:     .asciz "q4asm: the draft block's file brings the table of -s gain\n"
+s_mtp2:     .asciz "inferasm: the draft block's file brings the table of -s gain\n"
 .popsection
 # -M: load the file, then every tensor of the main files whose name begins with "blk.40."
 # takes the place, type and data of the one of that name in the file (same shape); the
@@ -1608,7 +1614,7 @@ mtp_merge:
 7:  inc r12
     jmp 1b
 8:  xor r13d, r13d                  # the table of -s gain that belongs to this block, when this
-    mov rax, r15                    # file (not the main ones) has the key q4asm.gain.cal:
+    mov rax, r15                    # file (not the main ones) has the key inferasm.gain.cal:
     shl rax, K_SHIFT                # 4 x 13 floats, as gn_cal of gen.s
     lea rcx, [rip+kvs]
     add rax, rcx
@@ -1616,15 +1622,10 @@ mtp_merge:
     sub r8, r15
 82: test r8, r8
     jz 81f
-    cmp qword ptr [rax+K_KLEN], 14
-    jne 83f
-    mov rdi, [rax+K_KEY]
-    mov rcx, 0x61672e6d73613471     # "q4asm.ga"
-    cmp [rdi], rcx
-    jne 83f
-    mov rcx, 0x6c61632e6e696167     # "gain.cal"
-    cmp [rdi+6], rcx
+    call nm_gainkey                 # the key under either name of the program (zzname.s)
     je 84f
+    jmp 83f
+    .skip 32, 0xcc                  # the 41 bytes of the comparison that stood here
 83: add rax, 1 << K_SHIFT
     dec r8
     jmp 82b

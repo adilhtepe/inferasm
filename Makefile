@@ -1,4 +1,5 @@
-# q4asm: Qwen4 inference engine in x86-64 assembly (GNU as, Intel syntax, no libc)
+# inferasm: an inference engine in x86-64 assembly (GNU as, Intel syntax, no libc).  Until D107
+# the program, its builds and the targets here were named q4asm.
 SRC := $(wildcard src/*.s)
 OBJ := $(SRC:src/%.s=build/%.o)
 INC := $(wildcard src/*.inc)
@@ -23,9 +24,9 @@ BUILD_ID = { sha256sum $(SRC) $(sort $(INC)); echo "$(LDFLAGS)"; } | sha256sum |
 # the files with the kernels an instruction that moved (tests/place_check.py says what it
 # does not see).
 MAIN_SIZES := 9321 5195
-q4asm: $(OBJ)
+inferasm: $(OBJ)
 	@set -- $$(size -A build/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
-	 test "$$1 $$2" = "$(MAIN_SIZES)" || { echo "q4asm: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES): change its two .skip so that each grows by whole pages, then MAIN_SIZES (docs/agent-engineering.md, Code placement)"; exit 1; }
+	 test "$$1 $$2" = "$(MAIN_SIZES)" || { echo "inferasm: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES): change its two .skip so that each grows by whole pages, then MAIN_SIZES (docs/agent-engineering.md, Code placement)"; exit 1; }
 	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $(OBJ)
 build/%.o: src/%.s $(INC) build/build-id.inc
@@ -49,23 +50,23 @@ build-id:
 FORCE:
 # The macOS build (docs/machines/mbp2019.md): the same sources with MACOS (every system
 # call goes through src/macos.s), linked as usual and turned into a static Mach-O
-# executable for macOS 10.14.  Built here, on Linux; copy q4asm-macos to the Mac.
+# executable for macOS 10.14.  Built here, on Linux; copy inferasm-macos to the Mac.
 MACDEF := --defsym MACOS=1
-q4asm-macos: build/mac/q4asm.elf tools/elf2macho.py
+inferasm-macos: build/mac/inferasm.elf tools/elf2macho.py
 	python3 tools/elf2macho.py $< $@
 # src/main.s has another size there (its system calls are calls), guarded as above.
 MAIN_SIZES_MAC := 9330 5195
-build/mac/q4asm.elf: $(SRC:src/%.s=build/mac/%.o)
+build/mac/inferasm.elf: $(SRC:src/%.s=build/mac/%.o)
 	@set -- $$(size -A build/mac/main.o | awk '$$1 == ".text" || $$1 == ".rodata" {print $$2}'); \
-	 test "$$1 $$2" = "$(MAIN_SIZES_MAC)" || { echo "q4asm-macos: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES_MAC): change its .skip under MACOS (docs/agent-engineering.md, Code placement)"; exit 1; }
+	 test "$$1 $$2" = "$(MAIN_SIZES_MAC)" || { echo "inferasm-macos: code and constants of src/main.s are $$1 and $$2 bytes, not $(MAIN_SIZES_MAC): change its .skip under MACOS (docs/agent-engineering.md, Code placement)"; exit 1; }
 	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
 build/mac/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/mac
 	as --64 -I src $(MACDEF) -o $@ $<
 # The same build with tests/darwin_emu.s in the place of the macOS kernel: a Linux program
-# that runs the macOS layer.  `make check-... Q=./q4asm-macemu` runs a check through it.
-q4asm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
+# that runs the macOS layer.  `make check-... Q=./inferasm-macemu` runs a check through it.
+inferasm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
 	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $^
 build/macemu/%.o: src/%.s $(INC) build/build-id.inc
@@ -75,14 +76,14 @@ build/macemu/darwin_emu.o: tests/darwin_emu.s
 	@mkdir -p build/macemu
 	as --64 -o $@ $<
 # gpu/q4g: the whole forward pass on an integrated GPU, a program of its own in C and
-# OpenCL (docs/machines/laptop.md).  Not part of q4asm and not built by default; needs a
+# OpenCL (docs/machines/laptop.md).  Not part of inferasm and not built by default; needs a
 # C compiler and the OpenCL library.
 q4g: build/q4g
 build/q4g: gpu/q4g.c gpu/q4g.cl
 	@mkdir -p build
 	gcc -O2 -o $@ gpu/q4g.c -l:libOpenCL.so.1 -lm
 # The program the checks run.
-Q ?= ./q4asm
+Q ?= ./inferasm
 # Paths of the machine: W = a built llama.cpp tree that implements qwen4exp (for the
 # reference tool and gguf-py), MODEL = the path of the model's split files without
 # "-00001-of-00002.gguf", MTP = optionally a GGUF file with another draft block (-M).
@@ -99,13 +100,13 @@ A64LD ?= $(if $(A64NATIVE),ld,aarch64-linux-gnu-ld)
 A64RUN ?= $(if $(A64NATIVE),,qemu-aarch64-static)
 A64SRC := $(wildcard a64/*.s)
 A64OBJ := $(A64SRC:a64/%.s=build/a64/%.o)
-q4asm-a64: $(A64OBJ)
+inferasm-a64: $(A64OBJ)
 	$(A64LD) -static -o $@ $(A64OBJ)
 build/a64/%.o: a64/%.s a64/defs.inc src/unitab.inc src/dense.inc
 	@mkdir -p build/a64
 	$(A64AS) -march=armv8.2-a+dotprod -I a64 -I src -o $@ $<
-build/a64/run: q4asm-a64
-	printf '#!/bin/sh\nexec $(A64RUN) "$(CURDIR)/q4asm-a64" "$$@"\n' > $@
+build/a64/run: inferasm-a64
+	printf '#!/bin/sh\nexec $(A64RUN) "$(CURDIR)/inferasm-a64" "$$@"\n' > $@
 	chmod +x $@
 # The checks of the port, as far as it goes: T-GGUF for the files read with `list` and
 # `tokenize`; T-LIST and T-DEQUANT on files written by the tests; T-EXP, T-MATH, T-LINEAR,
@@ -121,15 +122,15 @@ build/a64/run: q4asm-a64
 # by its check, run on the x86 engine without --bits and with a switch that prints the
 # checksum behind the word named here; the check must pass against its own oracle, and why
 # the bits changed belongs in the commit:
-#   A64_EXP_BITS      EXP_BITS=1 python3 tests/exp_check.py ./q4asm           EXPBITS
-#   A64_MATH_BITS     MATH_BITS=1 python3 tests/math_check.py ./q4asm         MATHBITS
-#   A64_LINEAR_BITS   LINEAR_BITS=1 python3 tests/linear_check.py ./q4asm     LINEARBITS
-#   A64_KFILE_BITS    KFILE_BITS=1 python3 tests/kfile_check.py ./q4asm       KFILEBITS
-#   A64_TOKFILE_BITS  TOKFILE_BITS=1 python3 tests/tokfile_check.py ./q4asm   TOKFILEBITS
-#   A64_DENSE_BITS    DENSE_BITS=1 python3 tests/dense_check.py ./q4asm       DENSEBITS
+#   A64_EXP_BITS      EXP_BITS=1 python3 tests/exp_check.py ./inferasm           EXPBITS
+#   A64_MATH_BITS     MATH_BITS=1 python3 tests/math_check.py ./inferasm         MATHBITS
+#   A64_LINEAR_BITS   LINEAR_BITS=1 python3 tests/linear_check.py ./inferasm     LINEARBITS
+#   A64_KFILE_BITS    KFILE_BITS=1 python3 tests/kfile_check.py ./inferasm       KFILEBITS
+#   A64_TOKFILE_BITS  TOKFILE_BITS=1 python3 tests/tokfile_check.py ./inferasm   TOKFILEBITS
+#   A64_DENSE_BITS    DENSE_BITS=1 python3 tests/dense_check.py ./inferasm       DENSEBITS
 # check-kfile, check-tokfile and check-dense hold the x86 engine to the last three; check-make (T-MAKE)
 # runs the first three commands and asks for the checksums that stand here.
-A64_X86 := $(if $(A64NATIVE),,./q4asm)
+A64_X86 := $(if $(A64NATIVE),,./inferasm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
@@ -137,7 +138,7 @@ A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3
 A64_DENSE_BITS := 04d760b12a725026e82967b42377ed631f27b8c8ee0421663ed6bec348f14a6a
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
-check-a64: build/a64/run $(if $(A64NATIVE),,q4asm)
+check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/gguf_check.py build/a64/run build/gguf-tmp-a64 list,tokenize
 	python3 tests/list_check.py build/a64/run
 	python3 tests/dequant_file_check.py build/a64/run
@@ -157,9 +158,9 @@ GGUF_PY ?= $(W)/gguf-py
 export GGUF_PY
 .PHONY: need-w need-model need-refs refs check check-gguf check-fwd check-tok check-chat check-batch check-two check-spec check-srv check-again clean
 need-w:
-	@test -n "$(W)" || { echo "q4asm: set W=<llama.cpp tree> on the command line or in local.mk"; exit 1; }
+	@test -n "$(W)" || { echo "inferasm: set W=<llama.cpp tree> on the command line or in local.mk"; exit 1; }
 need-model:
-	@test -n "$(MODEL)" || { echo "q4asm: set MODEL=<prefix of the split files> on the command line or in local.mk"; exit 1; }
+	@test -n "$(MODEL)" || { echo "inferasm: set MODEL=<prefix of the split files> on the command line or in local.mk"; exit 1; }
 # Reference tool on that llama.cpp build (C++, test side only).
 build/ref: tests/ref.cpp | need-w
 	@mkdir -p build
@@ -179,7 +180,7 @@ refs: build/ref need-model
 # read them stop here when they are missing: writing them loads the model in llama.cpp,
 # which no check does by itself.
 need-refs:
-	@test -f build/ref1/logits.bin -a -f build/ref5/logits.bin || { echo "q4asm: the reference dumps build/ref1 and build/ref5 are missing: run 'make refs' once (it needs W and MODEL and loads the model in llama.cpp, about two minutes)"; exit 1; }
+	@test -f build/ref1/logits.bin -a -f build/ref5/logits.bin || { echo "inferasm: the reference dumps build/ref1 and build/ref5 are missing: run 'make refs' once (it needs W and MODEL and loads the model in llama.cpp, about two minutes)"; exit 1; }
 # T-FWD1, T-FWD5, T-FWD5B, T-FWD5F (docs/plan.md, M4), against the dumps of `make refs`.
 check-fwd: $(Q) need-model need-refs
 	rm -f build/fwd1.bin build/fwd5r.bin build/fwd5b.bin build/fwd5.bin
@@ -242,18 +243,18 @@ check-two: $(Q) need-model
 # one scratch file is sparse, 11.5 GB on paper).  Every run has a directory of its own in
 # the one named here, and removes it.
 check-gguf: $(Q)
-	python3 tests/gguf_check.py $(Q) build/gguf-tmp$(patsubst q4asm%,%,$(notdir $(Q)))
+	python3 tests/gguf_check.py $(Q) build/gguf-tmp$(patsubst inferasm%,%,$(notdir $(Q)))
 # T-HPARAM: the numbers of src/zhparam.s, which a model file is compared with, are those of
 # src/model.s (its object: constants, tables of shapes).  Of the Linux build, whatever Q
 # is.  No model needed.
 .PHONY: check-hparam
-check-hparam: q4asm
-	python3 tests/hparam_check.py q4asm build/model.o src
+check-hparam: inferasm
+	python3 tests/hparam_check.py inferasm build/model.o src
 # T-VERSION: the build that the three programs name, against the sources, and a copy of the
 # sources that is built, changed and built again.  No model needed.
 .PHONY: check-version
-check-version: q4asm q4asm-macemu q4asm-macos
-	python3 tests/version_check.py q4asm q4asm-macemu q4asm-macos
+check-version: inferasm inferasm-macemu inferasm-macos
+	python3 tests/version_check.py inferasm inferasm-macemu inferasm-macos
 # T-ARGS: command lines without a command or without the value of an option end with the
 # usage text, never with a signal (no model needed).
 .PHONY: check-args
@@ -281,7 +282,7 @@ check-exp: $(Q)
 # type against NumPy and among the choices (no model needed), then the logits of 48 tokens
 # of the model, 16 a batch, with the kernels of every level and the experts in the file
 # against the machine's own choice.
-# The check asks the program which levels the processor has (`q4asm env`) when it runs.
+# The check asks the program which levels the processor has (`inferasm env`) when it runs.
 check-isa: $(Q) need-model
 	@mkdir -p build
 	python3 tests/isa_check.py $(Q) build $(IDS48) $(GGUF)
@@ -299,13 +300,13 @@ check-hc: $(Q)
 # that calls the engine's full_attn on one written block; about ten seconds, below 1 GB; no
 # model needed.
 .PHONY: check-qsa
-check-qsa: q4asm
+check-qsa: inferasm
 	python3 tests/qsa_check.py build
 # T-KEEP: which kept conversation gives way (src/zpark.s, option -c), and the file of -k
 # written, read and damaged, in a program of its own with stand-ins for the model; no model
 # needed.  It writes some hundred MB below the directory for temporary files (TMPDIR).
 .PHONY: check-keep
-check-keep: q4asm
+check-keep: inferasm
 	python3 tests/keep_check.py build
 # T-LORA: synthetic GGUF adapter checked against NumPy.
 .PHONY: check-lora
@@ -350,55 +351,55 @@ check-ctx: $(Q) need-model
 # constants and variables of the files have the sizes, and begin at the places within a
 # page, that are recorded.  Not seen: code that moves between two symbols of a file
 # without kernels.  Of the Linux build, whatever Q is.
-# `python3 tests/place_check.py --write q4asm tests/place.txt` renews the list and prints
+# `python3 tests/place_check.py --write inferasm tests/place.txt` renews the list and prints
 # what the commit has to explain.  No model needed; reads the objects with nm and objdump.
 .PHONY: check-place
-check-place: q4asm
-	python3 tests/place_check.py q4asm tests/place.txt
+check-place: inferasm
+	python3 tests/place_check.py inferasm tests/place.txt
 # T-STUB: requests that wait at the server (src/zserve.s, and what http.s, chat.s, gen.s and
 # fiber.s do with several requests), and what src/zreq.s does, over HTTP on free ports of 127.0.0.1, with
 # tests/serve_stub.s in the place of the model and the tokenizer.  It links the objects of
 # the Linux build, whatever Q is; then, for what asks the system for more than the sockets
-# (-L, the random state), those of q4asm-macemu.  About half a minute; no model needed.
+# (-L, the random state), those of inferasm-macemu.  About half a minute; no model needed.
 .PHONY: check-serve-stub
-check-serve-stub: q4asm q4asm-macemu
+check-serve-stub: inferasm inferasm-macemu
 	python3 tests/serve_stub_check.py build
 	python3 tests/serve_stub_check.py build/macemu fast saving chance
 # T-ABS: tests/abs_check.py on the objects of the three builds (its head says what it asks
 # of them; src/macos.s has code in the macOS builds only).  No model needed.
 .PHONY: check-abs
-check-abs: q4asm q4asm-macos q4asm-macemu
+check-abs: inferasm inferasm-macos inferasm-macemu
 	python3 tests/abs_check.py build build/mac build/macemu
 # tests/io_check.py on the program (its head says what it asks of it).  No model needed.
 .PHONY: check-io
 check-io: $(Q)
 	python3 tests/io_check.py $(Q)
-# T-MACHO: q4asm-macos is a Mach-O file the loader of macOS 10.14 accepts, read with
+# T-MACHO: inferasm-macos is a Mach-O file the loader of macOS 10.14 accepts, read with
 # llvm-objdump (LLVM; the check fails where it is not installed, LLVM_OBJDUMP names it
 # where it has another name), and holds the segments of the ELF file it was made from.
 # No model needed.
 .PHONY: check-macho
-check-macho: q4asm-macos
-	python3 tests/macho_check.py q4asm-macos build/mac/q4asm.elf
+check-macho: inferasm-macos
+	python3 tests/macho_check.py inferasm-macos build/mac/inferasm.elf
 # T-MACEMU, the part that needs no model: the checks below through the macOS build's
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
 # T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
-# about src/model.s, T-VERSION starts q4asm-macemu itself, T-HC, T-QSA, T-KEEP and T-STUB link
+# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-QSA, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
-# q4asm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
+# inferasm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
-# With the model, by hand: `make check-batch check-two Q=./q4asm-macemu` (T-SRV does not
+# With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
 MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-q8convert check-isa-file check-io
 .PHONY: check-macemu
-check-macemu: q4asm-macemu
-	$(MAKE) $(MACEMU_CHECKS) Q=./q4asm-macemu
+check-macemu: inferasm-macemu
+	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
 # T-MACENV: the macOS build asks the system for its memory (hw.memsize), and the stand-in
 # answers with the MacBook's 8 GiB; the Linux build prints the machine's.  No model needed.
 .PHONY: check-macenv
-check-macenv: q4asm q4asm-macemu
-	python3 tests/macenv_check.py ./q4asm ./q4asm-macemu
+check-macenv: inferasm inferasm-macemu
+	python3 tests/macenv_check.py ./inferasm ./inferasm-macemu
 # T-INSTALL: deploy/install, the installer of the systemd user service, with stand-ins for
 # systemctl, loginctl, journalctl and the engine, and model files that are headers only;
 # what it says to the engine is also tried on the program itself.  No model, no systemd.
@@ -422,6 +423,7 @@ check-nomodel: check-place check-version check-live check-args check-gguf check-
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check
 # loads the model.
 check: check-nomodel need-model need-refs build/ref check-isa check-tok check-chat check-fwd check-batch check-two check-spec check-srv check-again
+# The programs under the name of before D107 go too: a tree that was built then has them.
 clean:
-	rm -rf build q4asm q4asm-macos q4asm-macemu q4asm-a64
+	rm -rf build inferasm inferasm-macos inferasm-macemu inferasm-a64 q4asm q4asm-macos q4asm-macemu q4asm-a64
 .PHONY: clean refs check-gguf check-fwd check-tok check-chat check-batch check-two check-spec check-srv check-again check-ctx check check-isa q4g

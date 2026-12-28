@@ -5,7 +5,7 @@ The output goes through a buffer of 64 KiB (out_flush), past the buffer for a pi
 64 KiB or more (out_bytes), and past it for results (write_all). Each of the three must
 write all of its bytes: go on after a write that took a part of them, make a write again
 that a signal interrupted, and when a write fails end the program with the message
-"q4asm: cannot write to standard output" on standard error and exit status 1. A short
+"inferasm: cannot write to standard output" on standard error and exit status 1. A short
 output with exit status 0 is the fault this check is for.
 
 The commands need no model: `test-exp` (72,004 bytes through write_all; T-EXP checks
@@ -31,7 +31,7 @@ Cases, for every binary:
           among them, fails with EINTR without writing (strace -e inject): the bytes
           expected, status 0. Left out with a line that says so otherwise.
 
-Usage: io_check.py <q4asm> [<second q4asm> ...]   (every binary is checked the same way)
+Usage: io_check.py <inferasm> [<second inferasm> ...]   (every binary is checked the same way)
 """
 import fcntl
 import os
@@ -45,7 +45,7 @@ import tempfile
 import termios
 import time
 
-MESSAGE = b"q4asm: cannot write to standard output\n"
+MESSAGE = b"inferasm: cannot write to standard output\n"
 TIMEOUT = 120
 F_SETPIPE_SZ = getattr(fcntl, "F_SETPIPE_SZ", 1031)
 INJECT = ["-e", "trace=write", "-e", "inject=write:error=EINTR:when=1+2"]
@@ -53,7 +53,7 @@ INJECT = ["-e", "trace=write", "-e", "inject=write:error=EINTR:when=1+2"]
 
 def gguf(path, names, lost=False):
     """Writes a GGUF file of F32 tensors with one element each, 32 bytes apart, and
-    returns the listing `q4asm list` owes for it: name, type, dimensions, file offset.
+    returns the listing `inferasm list` owes for it: name, type, dimensions, file offset.
     lost: the last tensor gets an offset beyond the end of the file and no line."""
     infos = b""
     for i, name in enumerate(names):
@@ -194,7 +194,7 @@ def main():
             run = subprocess.run(commands["fault"], capture_output=True, timeout=TIMEOUT)
             fault = run.stderr
             expect("whole fault", run.returncode == 1 and run.stdout == want["fault"]
-                   and fault.startswith(b"q4asm: ") and fault.count(b"\n") == 1 and fault != MESSAGE,
+                   and fault.startswith(b"inferasm: ") and fault.count(b"\n") == 1 and fault != MESSAGE,
                    f"stdout {run.stdout[:60]!r}, {told(run)}")
 
             # full

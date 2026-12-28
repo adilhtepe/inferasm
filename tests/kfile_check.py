@@ -5,11 +5,11 @@ Writes one small GGUF file with Q4_K, Q5_K, Q6_K and Q8_0 tensors of random bloc
 matrix, a matrix large enough to be handed out in chunks, and a stack of three matrices
 as the experts have. The products run on the file's form. The x86 engine chooses its
 kernels when it starts (src/zenv.s): it is run with the rows in the file's form
-(Q4ASM_MEM=file, placed as a model run places them, Q4ASM_TEST=localize: a stack stays
+(INFERASM_MEM=file, placed as a model run places them, INFERASM_TEST=localize: a stack stays
 in the mapped file, a K matrix is copied as it is, a Q8_0 matrix of whole blocks of 256
 is rewritten in the form its kernel reads) and the kernels
-of every level its processor has (Q4ASM_ISA = avx, avx2, vnni: src/kfile.inc; avx512: src/zk_zen4.s), and
-`q4asm env` must name the kernels of the level asked for. A binary without that choice
+of every level its processor has (INFERASM_ISA = avx, avx2, vnni: src/kfile.inc; avx512: src/zk_zen4.s), and
+`inferasm env` must name the kernels of the level asked for. A binary without that choice
 (the AArch64 port) is run as it is. Every result is compared with a NumPy product of the
 weights as gguf-py dequantizes them and the activation quantized as act_q8k and act_q8
 define it (d = max|x| / 127 per 256 or 32 values, q = round(x / d)); with `-b N` the
@@ -30,7 +30,7 @@ outputs with that checksum, the one of the x86 engine, where that engine cannot 
 (the blocks are made without a random-number library, so the checksum holds on every
 machine); KFILE_BITS=1 prints it. No model needed.
 
-Usage: kfile_check.py [--bits <sha256>] <q4asm> [<q4asm> ...] [thread counts, default 1 2 4]
+Usage: kfile_check.py [--bits <sha256>] <inferasm> [<inferasm> ...] [thread counts, default 1 2 4]
 """
 import hashlib
 import os
@@ -129,7 +129,7 @@ def choices(binary):
     rows).  The x86 engine with the rows in the file and the kernels of every level of its
     processor, and as it is for the Q8_0 rows; a binary that does not know `env` (the
     AArch64 port) as it is."""
-    clean = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
     report = subprocess.run([binary, "env"], capture_output=True, env=clean)
     line = next((l for l in report.stdout.decode(errors="replace").splitlines() if l.startswith("processor:")), None)
     if report.returncode or line is None:
@@ -138,11 +138,11 @@ def choices(binary):
     for level, word in (("avx", ""), ("avx2", "AVX2"), ("vnni", "AVX-VNNI"), ("avx512", "AVX-512")):
         if word not in line:
             continue
-        env = {**clean, "Q4ASM_TEST": "localize", "Q4ASM_MEM": "file", "Q4ASM_ISA": level}
+        env = {**clean, "INFERASM_TEST": "localize", "INFERASM_MEM": "file", "INFERASM_ISA": level}
         asked = subprocess.run([binary, "env"], capture_output=True, env=env).stdout.decode(errors="replace")
         if not any(l.startswith("kernels:") and l.split()[1:2] == [level] for l in asked.splitlines()):
-            sys.exit(f"T-KFILE: {binary}: Q4ASM_ISA={level} does not give the kernels of {level}")
-        found.append((f" Q4ASM_ISA={level}", env, tuple(TYPES)))
+            sys.exit(f"T-KFILE: {binary}: INFERASM_ISA={level} does not give the kernels of {level}")
+        found.append((f" INFERASM_ISA={level}", env, tuple(TYPES)))
     return found
 
 

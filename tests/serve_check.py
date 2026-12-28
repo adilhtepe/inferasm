@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-SRV: the HTTP server of q4asm, through its real interface.
+"""T-SRV: the HTTP server of inferasm, through its real interface.
 
     serve_check.py <port>            against a server that is already running
     serve_check.py <port> --hostile  as above, then the malformed-request cases

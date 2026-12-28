@@ -79,11 +79,15 @@ run_hw:     .skip 2*8               # of each fiber: tokens its caches have, or 
 park_most:  .skip 8                 # not 0: in the place of (n_park + 1) * KEEP_FULL (tests)
 
 .text
-s_current:  .asciz "q4asm: no chat request since the start or the last writing: the file of kept conversations is not written\n"
-s_tables:   .ascii "q4asm: a conversation in the file of kept conversations has ids or checkpoints that none can have: it is left out\n"
+    NAMED s_current, "inferasm: no chat request since the start or the last writing: the file of kept conversations is not written\n"
+    MSG_IN
+s_tables:   .ascii "inferasm: a conversation in the file of kept conversations has ids or checkpoints that none can have: it is left out\n"
 .equ s_tables_n, . - s_tables
-s_noroom:   .ascii "q4asm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
+    MSG_OUT
+    MSG_IN
+s_noroom:   .ascii "inferasm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
 .equ s_noroom_n, . - s_noroom
+    MSG_OUT
 
 .balign 16
 .globl park_begin, park_ahead, park_back, park_need, run_seen

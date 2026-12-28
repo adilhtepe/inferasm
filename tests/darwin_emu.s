@@ -1,5 +1,5 @@
 # darwin_emu: a stand-in for the kernel of macOS 10.14.6 on Linux, for the tests of the
-# macOS layer (src/macos.s) on the development machine.  The build `make q4asm-macemu` calls it
+# macOS layer (src/macos.s) on the development machine.  The build `make inferasm-macemu` calls it
 # where the macOS build has its `syscall` instruction.
 #
 # It is written from the kernel's sources (xnu-4903.270.47, libpthread-330.250.2), not
@@ -331,7 +331,7 @@ e_gettimeofday:
 # in 64 bits (kern_mib.c), here EMU_MEMSIZE: the 8 GiB of the MacBook this build is for
 # (docs/machines/mbp2019.md), whatever the machine below has.  So with the model the
 # program chooses under the stand-in what it chooses there (the experts stay in the file
-# and are read ahead): `make check-batch check-two Q=./q4asm-macemu` runs that code.  The
+# and are read ahead): `make check-batch check-two Q=./inferasm-macemu` runs that code.  The
 # small files of the checks without the model fit into 8 GiB and do not reach it.
 # As kern_newsysctl.c has it (sysctl, sysctl_root, sysctl_io_number, sysctl_old_user):
 # the value cannot be set (EPERM); without a buffer the length 8 is written; a buffer of 4

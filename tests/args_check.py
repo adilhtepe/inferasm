@@ -19,9 +19,13 @@ fewer: it is compared with the two lists below, which are written from that page
 Lines that are complete must run their command (`test-exp`: exit status 0 and the size
 of its output), with the options in the order of docs/usage.md and in others; `env`
 prints its eight lines, and `version` the build that the last of them names.  What an option does is not checked here, but for `-t` and `-b`
-behind other options, whose limits still hold there.  No model needed.
+behind other options, whose limits still hold there.
+The three variables of the environment are taken under the program's name, INFERASM_ISA,
+INFERASM_MEM and INFERASM_TEST, and under its name of before D107, Q4ASM_...; where both
+are set the name of now counts, in either order, and a name that is only like one of them
+changes nothing (`env` shows the choice).  No model needed.
 
-Usage: args_check.py <q4asm>
+Usage: args_check.py <inferasm>
 """
 import os
 import glob
@@ -49,11 +53,11 @@ COMMANDS = {
     "test-linear": ["tensor"], "test-exp": None, "test-math": None,
     "test-linear-at": ["tensor", "0", "1"], "test-lookup": ["tensor", "0"],
 }
-E_THREADS = b"q4asm: thread count must be 1 to 48\n"
-E_PORT = b"q4asm: the port of serve must be a number from 1 to 65535\n"
-E_ADAPTERS = b"q4asm: at most eight LoRA adapters may be loaded\n"
-E_MODEL = b"q4asm: cannot open or map the model file\n"
-E_FILE = b"q4asm: cannot open or map the file\n"
+E_THREADS = b"inferasm: thread count must be 1 to 48\n"
+E_PORT = b"inferasm: the port of serve must be a number from 1 to 65535\n"
+E_ADAPTERS = b"inferasm: at most eight LoRA adapters may be loaded\n"
+E_MODEL = b"inferasm: cannot open or map the model file\n"
+E_FILE = b"inferasm: cannot open or map the file\n"
 EXP = ["test-exp"]
 EXP_BYTES = 18001 * 4
 
@@ -68,19 +72,19 @@ def run(line):
 def fail(line, got, what):
     global failures
     failures += 1
-    print(f"T-ARGS: q4asm {' '.join(line)}: status {got.returncode}, {len(got.stdout)} bytes, "
+    print(f"T-ARGS: inferasm {' '.join(line)}: status {got.returncode}, {len(got.stdout)} bytes, "
           f"stderr {got.stderr[:60]!r}; expected {what}")
 
 
 # The usage text: what a line without words prints.
 USAGE = run([]).stderr
 total += 1
-if (not USAGE.startswith(b"usage: q4asm")
-        or not USAGE.endswith(b"       q4asm test-math <file of f32>\n")):
+if (not USAGE.startswith(b"usage: inferasm")
+        or not USAGE.endswith(b"       inferasm test-math <file of f32>\n")):
     failures += 1
     print(f"T-ARGS: the usage text begins {USAGE[:40]!r} and ends {USAGE[-40:]!r}")
 total += 1
-named = sorted(c.decode() for c in re.findall(rb"^ +q4asm ([a-z][a-z0-9-]*)", USAGE, re.M))
+named = sorted(c.decode() for c in re.findall(rb"^ +inferasm ([a-z][a-z0-9-]*)", USAGE, re.M))
 if named != sorted(COMMANDS):
     failures += 1
     print("T-ARGS: the usage text and the list of this script differ in the commands:",
@@ -219,8 +223,54 @@ pinned = b"not pinned" not in got.stdout
 build = re.search(rb"^build: +([0-9a-f]{16}.*)$", got.stdout, re.M)
 got = run(["version"])
 total += 1
-if got.returncode != 0 or got.stderr or not build or got.stdout != b"q4asm build " + build.group(1) + b"\n":
+if got.returncode != 0 or got.stderr or not build or got.stdout != b"inferasm build " + build.group(1) + b"\n":
     fail(["version"], got, "status 0 and the build that env names")
+
+# The variables of the environment under both names of the program (D107).  `env` shows what
+# they chose: the level avx, which every processor the program starts on has, in the line of
+# the kernels, and the form of the weights in its own line.
+plain = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
+AVX, FILE, COPY, AUTO = b"kernels:   avx (", b"INFERASM_MEM=file:", b"INFERASM_MEM=copy:", b"decided when a model is loaded"
+for env, want, status in (
+        ({"INFERASM_ISA": "avx"}, [AVX], 0),
+        ({"Q4ASM_ISA": "avx"}, [AVX], 0),
+        ({"INFERASM_MEM": "file"}, [FILE], 0),
+        ({"Q4ASM_MEM": "file"}, [FILE], 0),
+        ({"INFERASM_MEM": "copy", "INFERASM_ISA": "avx"}, [COPY, AVX], 0),
+        ({"Q4ASM_MEM": "copy", "INFERASM_MEM": "file"}, [FILE], 0),     # both: the name of now,
+        ({"INFERASM_MEM": "file", "Q4ASM_MEM": "copy"}, [FILE], 0),     # wherever the two stand
+        ({"Q4ASM_ISA": "sse", "INFERASM_ISA": "avx"}, [AVX], 0),        # the old one is not read then
+        ({"INFERASM_ISA": "avx", "Q4ASM_ISA": "sse"}, [AVX], 0),
+        ({"Q4ASM_MEM": "file", "INFERASM_ISA": "avx"}, [FILE, AVX], 0), # one variable under each name
+        ({"INFERASM_MEMORY": "file", "XINFERASM_MEM": "file", "INFERASM_": "file", "Q4ASM_MEMO": "file",
+          "INFERASM_Q4ASM_MEM": "file", "inferasm_mem": "file"}, [AUTO], 0),
+        ({"INFERASM_TEST": "localize"}, [AUTO], 0),
+        ({"Q4ASM_TEST": "localize"}, [AUTO], 0),
+        ({"INFERASM_ISA": "sse"}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
+        ({"Q4ASM_ISA": "sse"}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
+        ({"INFERASM_ISA": ""}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
+        ({"INFERASM_MEM": "all"}, [b"inferasm: INFERASM_MEM must be copy or file\n"], 1),
+        ({"Q4ASM_MEM": "all"}, [b"inferasm: INFERASM_MEM must be copy or file\n"], 1),
+        ({"INFERASM_TEST": "x"}, [b"inferasm: INFERASM_TEST must be localize\n"], 1),
+        ({"Q4ASM_TEST": "x"}, [b"inferasm: INFERASM_TEST must be localize\n"], 1),
+        ({"Q4ASM_TEST": "x", "INFERASM_TEST": "localize"}, [AUTO], 0),
+        ({"INFERASM_MEMORY": "copy", "Q4ASM_MEM": "file"}, [FILE], 0),  # a name that is only like the one of now
+        ({"Q4ASM_MEM": "file", "INFERASM_MEMORY": "copy"}, [FILE], 0)): # does not take the old one's place
+    got = subprocess.run([BINARY, "env"], capture_output=True, timeout=120, env={**plain, **env})
+    total += 1
+    said = got.stdout if status == 0 else got.stderr
+    if got.returncode != status or not all(w in said for w in want) or (status and (got.stdout or said != want[0])):
+        fail([f"{k}={v}" for k, v in env.items()] + ["env"], got, f"status {status} and {b' ... '.join(want)!r}")
+
+# The same with a command behind an option: the environment then lies further behind the
+# arguments, where the routine that looks for the name of now has to find it.
+for env, status in (({"Q4ASM_ISA": "sse"}, 1), ({"Q4ASM_ISA": "sse", "INFERASM_ISA": "avx"}, 0)):
+    got = subprocess.run([BINARY, "-t", "2", "test-exp"], capture_output=True, timeout=120, env={**plain, **env})
+    total += 1
+    if (got.returncode != status or (status == 0 and len(got.stdout) != EXP_BYTES)
+            or (status == 1 and (got.stdout or got.stderr != b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"))):
+        fail([f"{k}={v}" for k, v in env.items()] + ["-t", "2", "test-exp"], got,
+             "the refusal of the old name alone" if status else f"status 0 and {EXP_BYTES} bytes")
 
 # On an AMD processor with one memory node and two third-level caches (D102) the halves of the
 # threads take a cache each; where the caches have unlike numbers of cpus or of cores, the

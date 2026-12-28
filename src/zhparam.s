@@ -72,7 +72,9 @@
 .endm
 
 .section zcode,"ax",@progbits
-hp_head:    .asciz "q4asm: the model file has "
+hp_head:    .skip 27                # the texts of SAY are counted from here.  The head itself, which
+                                    # names the program, is nm_hphead's (zzname.s): 27 bytes were its
+                                    # size under the first name, and they stay (D107)
 hp_is:      .asciz " = "
 hp_for:     .asciz ", this engine is built for "
 hp_with:    .asciz " with "
@@ -232,7 +234,8 @@ hp_cmp:
     lea rax, [rip+hp_dat]
     add r12, rax
 4:  mov rdi, rsp                        # the message as far as the key
-    SAY hp_head
+    call nm_hphead                      # the head (zzname.s), in the place of SAY hp_head:
+    .byte 0x66, 0x90                    # 7 bytes as before
     mov rsi, [rbx+K_KEY]
     mov rcx, [rbx+K_KLEN]
     rep movsb
@@ -398,6 +401,7 @@ hp_say:
     movzx eax, al
     lea rsi, [rip+hp_head]
     add rsi, rax
+.globl hp_cat                       # nm_hphead (zzname.s)
 hp_cat:
     lodsb
     stosb

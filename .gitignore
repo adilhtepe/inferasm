@@ -1,4 +1,9 @@
 build/
+inferasm
+inferasm-macos
+inferasm-macemu
+inferasm-a64
+# the programs of a tree built before D107, when they had this name
 q4asm
 q4asm-macos
 q4asm-macemu

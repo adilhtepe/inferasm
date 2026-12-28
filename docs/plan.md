@@ -2,13 +2,17 @@
 
 Owner of milestones and open items. Mathematics: [SPEC.md](../SPEC.md).
 
+Until 2026-12-28 the program was named q4asm ([D107](decisions.md#d107)). The milestones
+and the list of what is open say inferasm; the records of measurements and of reviews on
+this page keep the name they were written with.
+
 | ID | Milestone | Done when | State |
 |---|---|---|---|
 | M1 | GGUF reader | T-LIST passes | Done |
 | M2 | Dequantizers for all eight tensor formats | T-DEQUANT passes | Done |
 | M3 | Core kernels | T-LINEAR and T-EXP pass from saved checkers | Kernels written; both have saved checkers since 2026-12-24 (`make check-exp`; `make check-linear`, on matrices the test writes, the types of the float kernel) |
 | M4 | Forward pass for one token and for a batch, with state | Intermediate tensors and logits match llama.cpp within the recorded bounds | Done with the recorded deviation, accepted on 2026-12-08; batched, integer kernels, threads; independent review of the first version done 2026-12-07, findings handled or listed below |
-| M5 | Tokenizer, sampler, generation, chat endpoint | Text in, text out over HTTP | Done: T-TOK, T-CHAT and T-SRV pass; `q4asm serve` answers chat requests, streams, calls tools, reuses the cached prefix. Independent review 2026-12-07, findings handled or listed below |
+| M5 | Tokenizer, sampler, generation, chat endpoint | Text in, text out over HTTP | Done: T-TOK, T-CHAT and T-SRV pass; `inferasm serve` answers chat requests, streams, calls tools, reuses the cached prefix. Independent review 2026-12-07, findings handled or listed below |
 | M6 | Same quality as llama.cpp | Agreement with llama.cpp is as good as llama.cpp's agreement with itself | Measured on 2600 tokens, see below |
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
@@ -295,7 +299,7 @@ The eight groups of engine items that were in work on 2026-12-25 are closed by
 Limits by design are not in the list: the context of 262,144 tokens, batches of at most
 128 tokens with 17 state sets, how checkpoints and kept conversations work, the three
 routes, what a request that reasons cannot have, the options and values that are refused,
-one model architecture for text and the server (M10 is to change that), AVX and F16C as the least processor, no allocator, one q4asm at a
+one model architecture for text and the server (M10 is to change that), AVX and F16C as the least processor, no allocator, one inferasm at a
 time on the server and threads that are not pinned on macOS are stated in
 [usage.md](usage.md) (Server, Options, Limits),
 [hardware.md](hardware.md#running-it-on-another-machine),
@@ -410,9 +414,19 @@ Checks:
   llama.cpp: T-FWD* compare the 40 blocks before it. It decides how many drafts are
   right, not the text ([SPEC.md](../SPEC.md), section 14, point 7).
 - T-TOK for the AArch64 port, under emulation ([arm64.md](arm64.md#milestones), A5).
+- The installer on a real systemd with an installation of before D107: T-INSTALL plays systemd
+  with a stand-in, which knows what the installer was written against and no more (a
+  `disable` of a unit without a file, a stop that goes on after its caller is gone, a unit
+  from another directory) ([D107](decisions.md#d107)).
 
 Measurements:
 
+- Plain decoding of the build of D107 against the one before: +0.8% over eight pairs of runs
+  in turn, from -0.4% to +2.2%, on a machine that others kept at a load of 17 to 25; with
+  drafts and for a prompt 0.0%. No measured instruction moved. The name of the program is
+  three bytes longer, which moves what the system puts on the stack before the program
+  starts: the same build under two names, in turn, on a quiet machine, would show whether
+  that is it ([D107](decisions.md#d107)).
 - What the empty chunks do to the requests that end without an answer
   ([D92](decisions.md#d92)): before, 210 of 2,426 in six days.
 - The build of `main` against that of `74a29ad`: whether the padding behind `src/main.s` is
@@ -437,7 +451,7 @@ Measurements:
   ([D88](decisions.md#d88)).
 - T-PPL has no run on record since 2026-12-08 ([D14](decisions.md#d14)), before the
   later changes to attention, the kernels and the context limit. In positions 2,051 to
-  2,600 q4asm agreed with llama.cpp at 96.9% where llama.cpp agrees with itself at 98.0%
+  2,600 inferasm agreed with llama.cpp at 96.9% where llama.cpp agrees with itself at 98.0%
   (M6 above).
 - Unexplained: with the model file's own draft block a shorter draft step did not make
   the run faster ([D40](decisions.md#d40)).
@@ -478,24 +492,26 @@ Checks:
   the token ids, the draft counts and the state checksum must be the Linux build's
   ([machines/mbp2019.md](machines/mbp2019.md#on-the-macbook)).
 - What the kernel answers to `hw.memsize`: only the stand-in has answered it.
-  `./q4asm-macos env` must print `memory:    8192 MiB` ([D90](decisions.md#d90)).
+  `./inferasm-macos env` must print `memory:    8192 MiB` ([D90](decisions.md#d90)).
 - What the kernel's sources cannot say: whether the system accepts an unsigned static
   executable, and whether the disk is marked solid-state, which sets the cluster of the
   read-ahead ([machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
 - The first run of the installer in `deploy/mbp2019/` ([D105](decisions.md#d105)): whether
   its programs start there, and which model reaches 16 tokens/s.
+- The kit since D107 on a Mac, new and over a kit of before: tried on the development server
+  alone, with bash 3.2 and a model of its list ([D107](decisions.md#d107)).
 
 Measurements:
 
 - Which Q8_0 kernel a processor with AVX2 and without VNNI should get: the program gives
   it the AVX2 kernel, which on the laptop needs 11% to 24% more cycles than the AVX
-  kernel in a prompt batch. `Q4ASM_ISA=avx` runs the other choice
+  kernel in a prompt batch. `INFERASM_ISA=avx` runs the other choice
   ([machines/mbp2019.md](machines/mbp2019.md#not-done), [D87](decisions.md#d87)).
 
 Documents:
 
 - The processor and its instruction sets are inferred from a photograph of the "About
-  This Mac" window; `q4asm-macos env` prints them
+  This Mac" window; `inferasm-macos env` prints them
   ([machines/mbp2019.md](machines/mbp2019.md#the-machine)).
 
 ### Needs an ARM machine
@@ -613,12 +629,12 @@ Checks:
 - The build with the AVX-512 kernels ([D103](decisions.md#d103)) has run on the Ryzen only
   ([machines/ryzen7950x.md](machines/ryzen7950x.md#checks)): not on the server, whose AVX kernels
   it leaves as they were, and not against llama.cpp.
-- T-SRV does not pass on the laptop or through `q4asm-macemu`: its time limits are the
+- T-SRV does not pass on the laptop or through `inferasm-macemu`: its time limits are the
   server's (four cases fail on them on the laptop, with the client's timeout raised). So
   `make check` as a whole has not passed there
   ([machines/laptop.md](machines/laptop.md#what-is-verified),
   [machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
-- T-CHAT, T-SPEC and the whole of T-SRV through `q4asm-macemu`
+- T-CHAT, T-SPEC and the whole of T-SRV through `inferasm-macemu`
   ([machines/mbp2019.md](machines/mbp2019.md#what-is-verified)).
 - T-LIST, T-DEQUANT and T-LINEAR on the model's own files are run by hand; `make
   check-nomodel`, and so `make check`, runs them on files the tests write
@@ -644,7 +660,7 @@ Checks:
 - No check gives `-M` or `-F` a file that does not fit ([usage.md](usage.md#options-before-the-command-in-this-order)).
 - T-SRV judges some cases by what the model answers, so another model file can fail
   them ([testing.md](testing.md#what-is-not-covered)).
-- A key `q4asm.gain.cal` in the main model files has no test: it would need a copy of
+- A key `inferasm.gain.cal` in the main model files has no test: it would need a copy of
   the model ([D85](decisions.md#d85)).
 - `bench-mv` is in no check ([usage.md](usage.md#other-commands)).
 
@@ -701,6 +717,16 @@ Robustness:
   not pinned; no machine of the project is one ([usage.md](usage.md#the-machine)).
 - On a processor without CPUID leaf 0xB every hardware thread counts as a core
   ([usage.md](usage.md#the-machine)).
+- The service of the development server is the unit `q4asm` of a build of before D107, in
+  `~/.local/lib/q4asm`. `deploy/install apply --restart` would move it to `inferasm.service`
+  with its options and its file of kept conversations; that stops the service for the time
+  it needs to write and read them, and is its owner's step ([D107](decisions.md#d107),
+  [usage.md](usage.md#as-a-service)).
+- The kit of the MacBook keeps the folder `~/q4asm-mac`, the command `q4mac` and its two
+  launch agents under their old names: a Mac that has the kit keeps what it has, and a
+  move could not be tried without the MacBook ([D107](decisions.md#d107)).
+- Two installers that are given different `--install-dir` do not exclude each other: the
+  lock is a file of the directory (found by the review of D107).
 
 Engine code:
 
@@ -762,6 +788,10 @@ x86 engine, `make check-a64` those of the port), or by reading. A change to a fi
 
 Robustness:
 
+- `dequant <tensor> <n>` with n below 256 ends with `inferasm: out of memory`: the count is
+  rounded down to whole blocks of 256, and nothing is then asked of the allocator. The
+  message should say what was asked wrongly (found 2026-12-28 by a new case of
+  T-Q8CONVERT, which asked for 64 values; by trying).
 - A model file made to collide in the tokenizer's hash tables can still make the
   loading slow; it cannot make the program write outside its memory
   ([D80](decisions.md#d80)).
@@ -854,7 +884,7 @@ Checks:
 - The JSON reader, the chat template, the reader of tool calls and the grammars have no
   check without the model files: `render` and `toolcall` load the model
   ([`src/main.s`](../src/main.s), [`tests/chat_check.py`](../tests/chat_check.py)).
-- Of what `src/zenv.s` finds and chooses, the checks compare three lines of `q4asm env`:
+- Of what `src/zenv.s` finds and chooses, the checks compare three lines of `inferasm env`:
   `processor`, `kernels` and `memory`. T-ARGS asks that the lines of weights, nodes,
   threads and cpus are there and that the count of threads is one from 1 to 48; whether
   the cpus and the nodes are right it asks only on an AMD processor with two equal
@@ -865,6 +895,10 @@ Checks:
   does).
 - [`tests/gen_unitab.py`](../tests/gen_unitab.py) is a stub of two lines: the generator
   of [`src/unitab.inc`](../src/unitab.inc) (Unicode 16.0.0) is not in the repository.
+- T-INSTALL sends a signal to the installer alone. A signal to its whole process group, as a
+  terminal sends it, is not tried: that the programs the installer starts are out of its
+  reach since D107 (a session of their own) is by reading, and so are a `disable` that fails
+  on the way back and a signal that ends the wait there ([D107](decisions.md#d107)).
 
 Documents:
 

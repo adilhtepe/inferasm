@@ -21,12 +21,13 @@
 #             node first and their second hardware threads last; half of them on each
 #             chiplet of a Ryzen that has two (env_ccd).
 #
-# Q4ASM_ISA=avx|avx2|vnni|avx512 and Q4ASM_MEM=copy|file in the environment take the choice of
+# INFERASM_ISA=avx|avx2|vnni|avx512 and INFERASM_MEM=copy|file in the environment take the choice of
 # kernels and of the copy away from this file (a level the processor does not have is
-# refused).  `q4asm env` prints what was found.  Q4ASM_TEST=localize is for the checks:
+# refused).  `inferasm env` prints what was found.  INFERASM_TEST=localize is for the checks:
 # test-linear and test-linear-at then place the weights as a model run does, without the
 # pass that ends model_localize, so that a file with a few tensors runs the kernels of the
-# choice (tests/isa_check.py).
+# choice (tests/isa_check.py).  The three are taken under their names of before D107 too,
+# Q4ASM_ISA, Q4ASM_MEM and Q4ASM_TEST (env_var, zzname.s).
 #
 # The file is linked last and is the entry point, so that no code of the files before it
 # moves: how the kernels of qdot.s lie on the cache lines was found by measuring.  The
@@ -58,9 +59,9 @@ env_xmask:  .skip 16                # what env_q8copy adds to a Q8_0 value: 128 
 env_isa:    .skip 8                 # the kernels: 0 AVX, 1 AVX2, 2 AVX2 and AVX-VNNI, 3 AVX-512
 env_hw:     .skip 8                 # the same for what the processor has
 env_vnni:   .skip 8                 # 1: the processor has AVX-VNNI (level 3 does not say so)
-env_fisa:   .skip 8                 # Q4ASM_ISA: the level + 1, or 0
-env_fmem:   .skip 8                 # Q4ASM_MEM: 1 file, 2 copy, or 0
-env_test:   .skip 8                 # Q4ASM_TEST=localize
+env_fisa:   .skip 8                 # INFERASM_ISA: the level + 1, or 0
+env_fmem:   .skip 8                 # INFERASM_MEM: 1 file, 2 copy, or 0
+env_test:   .skip 8                 # INFERASM_TEST=localize
 env_tl:     .skip 8                 # 1: test-linear is placing the weights (env_find_tensor)
 env_maxleaf: .skip 8
 env_l7d:    .skip 8                 # CPUID 7.0 edx (bit 15: cores of two kinds)
@@ -86,11 +87,11 @@ env_cpu_b:  .skip MAXCPU*2
 env_rec:    .skip MAXCPU*16
 
 .text
-v_isa:      .asciz "Q4ASM_ISA="
-v_mem:      .asciz "Q4ASM_MEM="
-v_test:     .asciz "Q4ASM_TEST="
+v_isa:      .asciz "Q4ASM_ISA="      # the names of before D107, where they lay: env_var (zzname.s)
+v_mem:      .asciz "Q4ASM_MEM="      # takes INFERASM_ and what follows the Q4ASM_ of these, and
+v_test:     .asciz "Q4ASM_TEST="     # these themselves
 s_localize: .asciz "localize"
-e_test:     .asciz "q4asm: Q4ASM_TEST must be localize\n"
+    NAMED e_test, "inferasm: INFERASM_TEST must be localize\n", 2
 s_avx:      .asciz "avx"
 s_avx2:     .asciz "avx2"
 s_vnni:     .asciz "vnni"
@@ -99,10 +100,10 @@ s_file:     .asciz "file"
 s_copy:     .asciz "copy"
 s_env:      .asciz "env"
 s_opt_t:    .asciz "-t"
-e_cpu:      .asciz "q4asm: this processor or system has no AVX with F16C\n"
-e_isa:      .asciz "q4asm: Q4ASM_ISA must be avx, avx2, vnni or avx512\n"
-e_isahw:    .asciz "q4asm: Q4ASM_ISA asks for instructions this processor does not have\n"
-e_mem:      .asciz "q4asm: Q4ASM_MEM must be copy or file\n"
+    NAMED e_cpu, "inferasm: this processor or system has no AVX with F16C\n"
+    NAMED e_isa, "inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n", 2
+    NAMED e_isahw, "inferasm: INFERASM_ISA asks for instructions this processor does not have\n", 2
+    NAMED e_mem, "inferasm: INFERASM_MEM must be copy or file\n", 2
 r_proc:     .asciz "processor: "
 r_p0:       .asciz "AVX"
 r_p1:       .asciz "AVX2"
@@ -117,8 +118,8 @@ r_k3:       .asciz "avx512 (zk_zen4.s, kfile.inc)"
 r_mem:      .asciz "\nmemory:    "
 r_mib:      .asciz " MiB"
 r_unk:      .asciz "not known"
-r_wall:     .asciz "\nweights:   Q4ASM_MEM=copy: every matrix in the private copy"
-r_wfile:    .asciz "\nweights:   Q4ASM_MEM=file: the expert stacks stay in the mapped file"
+    NAMED r_wall, "\nweights:   INFERASM_MEM=copy: every matrix in the private copy"
+    NAMED r_wfile, "\nweights:   INFERASM_MEM=file: the expert stacks stay in the mapped file"
 r_wauto:    .asciz "\nweights:   decided when a model is loaded, by its size"
 r_nodes:    .asciz "\nnodes:     "
 r_thr:      .asciz "\nthreads:   "
@@ -129,7 +130,7 @@ r_nopin:    .asciz "threads are not pinned"
 .balign 16
 .globl env_isa
 .globl env_start, env_mv_fix, env_act, env_loc_type, env_loc_pick, env_q8copy, env_pin, env_ffn
-.globl env_find_tensor, env_tab_local, env_eq
+.globl env_find_tensor, env_tab_local, env_eq, env_after
 .globl env_tstr                     # _start knows the -t that env_start put in front by this address
 
 # The entry point.  rsp = argc, argv, 0, the environment, 0.
@@ -189,7 +190,7 @@ env_start:
     jz 5f
     add r12, 8
     lea rdi, [rip+v_isa]
-    call env_after
+    call env_var                    # env_after, under either name of the program (zzname.s)
     test rax, rax
     jz 3f
     mov rsi, rax
@@ -214,7 +215,7 @@ env_start:
 21: mov [rip+env_fisa], rcx
     jmp 2b
 3:  lea rdi, [rip+v_test]
-    call env_after
+    call env_var                    # env_after, under either name of the program (zzname.s)
     test rax, rax
     jz 32f
     mov rsi, rax
@@ -227,7 +228,7 @@ env_start:
     jmp 2b
 32: mov rsi, [r12-8]
     lea rdi, [rip+v_mem]
-    call env_after
+    call env_var                    # env_after, under either name of the program (zzname.s)
     test rax, rax
     jz 2b
     mov rsi, rax
@@ -736,7 +737,7 @@ env_tau: .float 0.286, 0.252, 0.223, 0.229, 0.229, 0.205, 0.205, 0.205
          .float 0.205, 0.205, 0.205, 0.205, 0.205, 0.205, 0.205
 env_sig: .float 0.400, 0.361, 0.368, 0.368, 0.337, 0.337, 0.337
 
-# `q4asm env`: what was found.
+# `inferasm env`: what was found.
 env_report:
     lea rsi, [rip+r_proc]
     call out_cstr
@@ -912,7 +913,7 @@ env_policy:
     jmp 1b
 3:  mov [rip+env_sall], r8
     mov [rip+env_sexp], r9
-    mov rax, [rip+env_fmem]         # the expert stacks: as Q4ASM_MEM says, else copied
+    mov rax, [rip+env_fmem]         # the expert stacks: as INFERASM_MEM says, else copied
     dec rax                         # when memory is 1.5 times the whole copy and the copy
     jns 4f                          # has a use
     xor eax, eax
@@ -1090,7 +1091,7 @@ env_act:
 
 # From test-linear and test-linear-at (main.s), in the place of their call of find_tensor
 # (rsi = the name, [rbp+16] too), and from the end of model_localize in the place of its
-# call of tab_local: Q4ASM_TEST=localize.
+# call of tab_local: INFERASM_TEST=localize.
 # env_find_tensor: -> rax as find_tensor; clobbers what find_tensor clobbers, and every
 # caller-saved register when it places the weights.  env_tab_local: clobbers what
 # tab_local clobbers.  Other commands are not changed by the variable.

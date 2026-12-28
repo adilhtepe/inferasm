@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-AGAIN: a request asked again is answered as the first time, with every draft option.
 
-    again_check.py <port> <q4asm> <split 1> <split 2> -M <draft head> [-F <draft ids>]
+    again_check.py <port> <inferasm> <split 1> <split 2> -M <draft head> [-F <draft ids>]
 
 The second time the answer is in what the server generated before (the corpus), and the
 rounds copy from there; `gen` cannot reach that, so T-SPEC does not cover it.  For each of

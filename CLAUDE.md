@@ -1,4 +1,7 @@
-# q4asm
+# inferasm
+
+Until 2026-12-28 the program and the repository were named q4asm ([D107](docs/decisions.md#d107)).
+Records written before that day keep the old name; what is written now says inferasm.
 
 For planning, implementation, verification and review in this directory, read the project
 workflow guide: [docs/agent-engineering.md](docs/agent-engineering.md).

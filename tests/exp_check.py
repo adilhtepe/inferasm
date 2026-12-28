@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-EXP: `q4asm test-exp` against NumPy.
+"""T-EXP: `inferasm test-exp` against NumPy.
 
 The command writes exp(x) for the 18,001 values x = i * 0.01 - 90 (computed in single
 precision, as the engine computes them). The engine's expf holds x between -87.3365478515625
@@ -13,7 +13,7 @@ for the output with that checksum, the one of the x86 engine. Without `--bits`, 
 prints the checksum of the output (of the first binary; the others wrote the same): run
 on the x86 engine, that is how the recorded one is renewed. No model needed.
 
-Usage: exp_check.py [--bits <sha256>] <q4asm> [<second q4asm> ...]
+Usage: exp_check.py [--bits <sha256>] <inferasm> [<second inferasm> ...]
 """
 import hashlib
 import os

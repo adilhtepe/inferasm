@@ -14,8 +14,8 @@
 .lcomm mv_split, MAX_SEG*8           // per segment of the product: its rows on node 0
 
 .section .rodata
-e_wide:     .asciz "q4asm: a matrix row is longer than 8192 elements\n"
-e_seg:      .asciz "q4asm: too many segments in one product\n"
+e_wide:     .asciz "inferasm: a matrix row is longer than 8192 elements\n"
+e_seg:      .asciz "inferasm: too many segments in one product\n"
 .balign 4
 .globl blk_elems, blk_bytes
 # Elements and bytes of a block, by ggml type.  As in src/blas.s but for the private types

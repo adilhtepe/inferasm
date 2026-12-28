@@ -9,7 +9,7 @@
 .section .rodata
 .balign 16
 iq4nl_tab:  .byte -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113
-e_dqtype:   .asciz "q4asm: no dequantizer for this tensor type\n"
+e_dqtype:   .asciz "inferasm: no dequantizer for this tensor type\n"
 
 .text
 .globl dequant

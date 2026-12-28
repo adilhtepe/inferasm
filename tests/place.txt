@@ -1,4 +1,4 @@
-# T-PLACE (tests/place_check.py): where the code of q4asm lies, for the files of src/ that
+# T-PLACE (tests/place_check.py): where the code of inferasm lies, for the files of src/ that
 # are not main.s and not z*.s but for the zk_*.s, which hold kernels.  Of the program
 # linked in the order of LC_ALL=en_US.UTF-8 (math2.o before math.o).  Kinds of lines:
 #   <address> code <bytes> <file>      where the code of the file begins, and its length
@@ -10,7 +10,7 @@
 #       and a checksum of the bytes of the object.
 #   size <section> <bytes> <alignment> <file>    the constants and variables of a file
 #   page <section> <offset>            where in a page the section of the program begins
-# Written by `python3 tests/place_check.py --write q4asm tests/place.txt`; renew it only
+# Written by `python3 tests/place_check.py --write inferasm tests/place.txt`; renew it only
 # with a change that is meant to move code, and say there what moved.
 0000000000401000 code 2419 blas.s
 0000000000401000 T dot_f32 blas.s 31:22b6ae977a81
@@ -39,7 +39,7 @@
 0000000000401a60 t rb_esc chat.s
 0000000000401a74 t rb_send chat.s
 0000000000401a8f T chat_init chat.s
-0000000000401c2f t cstr_len chat.s
+0000000000401c2f T cstr_len chat.s
 0000000000401c3d t pb_guard chat.s
 0000000000401c63 t pb_cstr chat.s
 0000000000401c7a t pb_special chat.s
@@ -54,8 +54,8 @@
 000000000040230a t tool_place chat.s
 000000000040244e t val_same chat.s
 0000000000402499 t prompt_tokens chat.s
-0000000000402531 t sse_begin chat.s
-0000000000402556 t sse_end chat.s
+0000000000402531 T sse_begin chat.s
+0000000000402556 T sse_end chat.s
 00000000004025a7 t utf8_cut chat.s
 00000000004025e8 t flush_content chat.s
 000000000040264e t schema_type chat.s
@@ -85,8 +85,7 @@
 00000000004041ec t rb_usage chat.s
 0000000000404260 t req_save chat.s
 000000000040432c t req_file chat.s
-00000000004043d3 t log_request chat.s
-0000000000404574 t e_reqsave chat.s
+00000000004043d3 T log_request chat.s
 0000000000404596 t req_think chat.s
 00000000004046dd t render_think chat.s
 00000000004046ec t sys_line chat.s
@@ -139,11 +138,11 @@
 00000000004055f8 T gen_rewind gen.s 36:3fd99a0124da
 0000000000405686 T park_switch gen.s 68:af8a050fb17e
 0000000000405778 t park_save gen.s 83:cccc0ad532c2
-00000000004058e5 t park_fill gen.s 5:48e3763a97d6
-00000000004058f2 t park_load gen.s 65:bbdd1e9b3535
-0000000000405a25 t keep_io gen.s 33:ca9cd4c55d14
-0000000000405a8d t keep_head gen.s 13:4342821c46f5
-0000000000405ad9 t keep_seq gen.s 37:4eb6b76f524b
+00000000004058e5 T park_fill gen.s 5:48e3763a97d6
+00000000004058f2 T park_load gen.s 65:bbdd1e9b3535
+0000000000405a25 T keep_io gen.s 33:ca9cd4c55d14
+0000000000405a8d T keep_head gen.s 13:4342821c46f5
+0000000000405ad9 T keep_seq gen.s 37:4eb6b76f524b
 0000000000405b7a T keep_write gen.s 135:53d74aa69f38
 0000000000405dd9 T keep_read gen.s 114:390dae3928e6
 0000000000405fcd T gen_feed gen.s 81:ae419f558923
@@ -203,11 +202,6 @@
 00000000004087f8 t tensor_fit gguf.s
 0000000000408858 t skip_value gguf.s
 0000000000408916 t print_tensor gguf.s
-0000000000408987 t e_trunc gguf.s
-00000000004089cd t e_align gguf.s
-0000000000408a01 t e_ttype gguf.s
-0000000000408a49 t e_data gguf.s
-0000000000408aa4 t e_dim gguf.s
 0000000000408ae5 code 3611 http.s
 0000000000408ae5 T sock_send http.s
 0000000000408b28 T client_check http.s
@@ -220,7 +214,7 @@
 000000000040933c t sig_return http.s
 0000000000409343 t handle http.s
 00000000004095cf t sock_timeouts http.s
-0000000000409619 t side_door http.s
+0000000000409619 T side_door http.s
 00000000004097b1 T feed_check http.s
 00000000004098c4 t find_nocase http.s
 0000000000409900 code 263 io.s
@@ -365,7 +359,6 @@
 0000000000413aae t n4_seven model.s 8:6436bb6243a8
 0000000000413abe t n4_eight model.s 8:6436bb6243a8
 0000000000413b0e t dims_ok model.s 10:37d571f0225c
-0000000000413b2c t e_dims model.s bytes:70:52c873289ef3
 0000000000413b72 t gn_dims model.s 96:6e59e223d7f5
 0000000000413c32 t sfx_dims model.s 681:93053b90cf7b
 0000000000414192 t s1_name model.s 3:352edb476f54
@@ -420,7 +413,6 @@
 0000000000423867 t fnv tok.s
 000000000042388a t unmap tok.s
 0000000000423908 T tok_init tok.s
-0000000000423bad t e_toklim tok.s
 0000000000423c42 t mrg_hash tok.s
 0000000000423c7c t mrg_rank tok.s
 0000000000423d10 T tok_find tok.s

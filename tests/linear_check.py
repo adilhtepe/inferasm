@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-LINEAR on a file written here: `q4asm test-linear` against NumPy.
+"""T-LINEAR on a file written here: `inferasm test-linear` against NumPy.
 
 Writes one GGUF file with matrices of the types that are multiplied through the float
 kernel: F32, F16 and BF16 (rows whose length is not a multiple of 16, rows of a multiple
@@ -20,7 +20,7 @@ a random-number library, so the checksum holds on every machine); LINEAR_BITS=1 
 it. The rows that have integer kernels (Q8_0, Q4_K, Q5_K, Q6_K) are T-KFILE's: there the
 activation is quantized, and the reference is another. No model needed.
 
-Usage: linear_check.py [--bits <sha256>] <q4asm> [<q4asm> ...]
+Usage: linear_check.py [--bits <sha256>] <inferasm> [<inferasm> ...]
 """
 import hashlib
 import os

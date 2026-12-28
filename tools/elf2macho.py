@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turn the statically linked ELF file of the macOS build into a static Mach-O executable.
 
-    python3 tools/elf2macho.py build/mac/q4asm.elf q4asm-macos
+    python3 tools/elf2macho.py build/mac/inferasm.elf inferasm-macos
 
 The ELF file is linked for fixed addresses and needs no dynamic linker, so nothing in it
 is relocated: every loadable segment keeps its address and is written to whole pages of its

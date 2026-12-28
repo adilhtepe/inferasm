@@ -27,12 +27,12 @@ zr_ready:   .skip 8                 # 1: it is set
 
 .text
 zr_dev:     .asciz "/dev/urandom"
-zr_m1:      .asciz "q4asm: the tool list does not fit, the calls of this answer are not held to it: "
+    NAMED zr_m1, "inferasm: the tool list does not fit, the calls of this answer are not held to it: "
 zr_m2:      .asciz " whole tools, "
 zr_m3:      .asciz " parameters and "
 zr_m4:      .asciz " bytes of names were in when it was full, "
 zr_m5:      .asciz " tools were left\n"
-zr_m6:      .asciz "q4asm: a tool call was cut after "
+    NAMED zr_m6, "inferasm: a tool call was cut after "
 zr_m7:      .asciz " bytes, the answer ends there\n"
 zr_m8:      .asciz " (error "
 zr_m9:      .asciz ")\n"

@@ -44,7 +44,7 @@ MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", Path("src/defs.inc").read_text
 A_TOKEN = 11 * (2 * 1024 + 512 // 4)    # bytes of the caches a token
 VOCAB, GRAMS = 320000, 1 << 20          # the vocabulary of the driver; the n-gram tokens kept (CORP_BITS)
 NONE = 2 ** 64 - 1
-NOT_KEPT = b"q4asm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
+NOT_KEPT = b"inferasm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
 STAND_INS = ("state_save", "state_restore", "ctx_save", "ctx_load", "model_reset")
 failures = cases = 0
 
@@ -579,9 +579,9 @@ def one_by_one(binary, rng):
 
     def asked(name, orders, kept, runs, back, caches, options, says):
         done = run(binary, list(options), [*orders, struct.pack("<Q", 18), struct.pack("<Q", 6)])
-        wrote = re.sub(rb"q4asm: went on from \d+ tokens [^\n]*\n", b"", done.stderr)
-        case(f"{name}: what it says", wrote.count(b"q4asm: ") == bool(says) and says in wrote, wrote[:300])
-        wrote = re.sub(rb"q4asm: [^\n]*\n", b"", wrote)
+        wrote = re.sub(rb"inferasm: went on from \d+ tokens [^\n]*\n", b"", done.stderr)
+        case(f"{name}: what it says", wrote.count(b"inferasm: ") == bool(says) and says in wrote, wrote[:300])
+        wrote = re.sub(rb"inferasm: [^\n]*\n", b"", wrote)
         if done.returncode:
             return case(name, False, f"status {done.returncode}")
         reader = Reader(wrote)
@@ -659,7 +659,7 @@ def trailer(ids, count=None, total=None):
 
 TRAILER = trailer([])
 REFUSED = b"does not fit this model or build and is not used"
-LEFT_OUT = (b"q4asm: a conversation in the file of kept conversations has ids or checkpoints "
+LEFT_OUT = (b"inferasm: a conversation in the file of kept conversations has ids or checkpoints "
             b"that none can have: it is left out\n")
 
 
@@ -691,7 +691,7 @@ def damaged_tables(binary, rng, tmp):
         said = done.stderr.count(LEFT_OUT)
         case(name, done.returncode == 0 and done.stderr.startswith(LEFT_OUT * len(bad)) and said == len(bad),
              f"status {done.returncode}, left out {said}, expected {len(bad)}")
-        case(name, b"q4asm: read %d kept conversations\n" % len(states[0][0]) in done.stdout, f"it says {done.stdout!r}")
+        case(name, b"inferasm: read %d kept conversations\n" % len(states[0][0]) in done.stdout, f"it says {done.stdout!r}")
         case(name, b"loaded n-gram tokens: 3\n" in done.stdout, f"the n-gram tokens are not read: {done.stdout!r}")
         if done.returncode or said != len(bad):
             return
@@ -850,7 +850,7 @@ def files(binary, rng, tmp):
         want = head(n) + b"".join(c.stored() for c in many[:n]) + TRAILER
         got = path.read_bytes() if path.exists() else b""
         case(f"the file of {n} conversations, -c {count}", done.returncode == 0 and got == want
-             and b"q4asm: kept %d conversations" % n in done.stdout,
+             and b"inferasm: kept %d conversations" % n in done.stdout,
              f"status {done.returncode}, {len(got)} bytes, expected {len(want)}; it says {done.stdout!r}")
         case("no other file is left", [p.name for p in tmp.glob("kept.bin*")] == ["kept.bin"], "")
 
@@ -860,7 +860,7 @@ def files(binary, rng, tmp):
             for end in (b"", TRAILER):
                 kept = many[:n][-places:]
                 reads(f"a file of {n} conversations, {places} places", head(n) + b"".join(c.stored() for c in many[:n]) + end,
-                      count, kept, b"q4asm: read %d kept conversations\n" % len(kept))
+                      count, kept, b"inferasm: read %d kept conversations\n" % len(kept))
     reads("more conversations than any -c writes", head(N_PARK + 2) + b"".join(c.stored() for c in many), 16, [], REFUSED)
     for count in (2 ** 32, 2 ** 63, NONE):
         reads(f"a count of {count}", head(count) + many[0].stored(), None, [], REFUSED)

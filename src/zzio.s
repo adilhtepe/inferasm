@@ -23,9 +23,11 @@ out_dying:  .skip 8                 # 1: die is running (die_flush)
 out_serves: .skip 8                 # 1: the command is serve (main.s sets it)
 
 .text
-e_out:      .ascii "q4asm: cannot write to standard output\n"
+    MSG_IN
+e_out:      .ascii "inferasm: cannot write to standard output\n"
 .equ e_out_n, . - e_out
             .byte 0
+    MSG_OUT
 
 .globl out_write, die_flush, out_serves
 

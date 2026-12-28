@@ -21,10 +21,10 @@ sym_map:    .skip 8                 # the memory of tok_long, 0 = none
 sym_len:    .skip 8                 # its bytes
 
 .text
-e_tokn0:    .asciz "q4asm: tokenizer.ggml.tokens of the model file is empty\n"
-e_mrgn0:    .asciz "q4asm: tokenizer.ggml.merges of the model file is empty\n"
-e_tokbyte:  .asciz "q4asm: the vocabulary of the model file has no token for one of the 256 bytes\n"
-e_toklong:  .asciz "q4asm: a piece of text without a break has 4 GiB or more\n"
+    NAMED e_tokn0, "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
+    NAMED e_mrgn0, "inferasm: tokenizer.ggml.merges of the model file is empty\n"
+    NAMED e_tokbyte, "inferasm: the vocabulary of the model file has no token for one of the 256 bytes\n"
+    NAMED e_toklong, "inferasm: a piece of text without a break has 4 GiB or more\n"
 
 .balign 16
 .globl tok_none, mrg_none, tok_ready, tok_long, tok_short

@@ -1,4 +1,4 @@
-# q4asm - two requests at a time.
+# inferasm - two requests at a time.
 #
 # The server computes on one thread of control, and everything a request has is in
 # static memory: its connection and buffers (http.s, chat.s), its sequence with the

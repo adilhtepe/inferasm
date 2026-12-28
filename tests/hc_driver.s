@@ -1,5 +1,5 @@
 # The part of T-HC in assembly (tests/hc_check.py builds it into a program of its own, with
-# the objects of the engine): in main.o the call of linear_at from `q4asm test-linear` goes
+# the objects of the engine): in main.o the call of linear_at from `inferasm test-linear` goes
 # to hc_test.  Not a part of the engine.
 .include "defs.inc"
 .section .rodata

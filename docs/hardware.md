@@ -1,6 +1,6 @@
-# The machine q4asm is written for
+# The machine inferasm is written for
 
-q4asm is written for one server, and most of its design follows from what that server can
+inferasm is written for one server, and most of its design follows from what that server can
 and cannot do. This page describes the processor, what was taken into account for each of
 its properties, and, at the end, what the program finds and chooses when it starts on
 another machine.
@@ -95,7 +95,7 @@ This is the property that decides the speed. A program that only reads memory
 (`tools/membw.c`), with 24 threads placed as the engine places them, gets 91.5 GB/s from
 the eight memory channels.
 One pass reads 2.9 GB, so 31 passes per second is the bound for any lossless engine on this
-machine, whatever its arithmetic costs. q4asm runs a pass in about 47 ms, which is 21 passes
+machine, whatever its arithmetic costs. inferasm runs a pass in about 47 ms, which is 21 passes
 per second.
 
 The arithmetic is not what separates the two numbers: with the multiply instructions of the
@@ -247,7 +247,7 @@ every instruction on the path of a token is in `src/`.
 ## Running it on another machine
 
 Until 2026-12-24 a build was for one machine, and each machine had a branch. Now the
-program asks when it starts (`src/zenv.s`, [D87](decisions.md#d87)), and `q4asm env`
+program asks when it starts (`src/zenv.s`, [D87](decisions.md#d87)), and `inferasm env`
 prints the answers ([usage.md](usage.md#the-machine)). It needs Linux on x86-64 with AVX
 and F16C, or macOS 10.14 through the second build target; without AVX it ends with a
 message.

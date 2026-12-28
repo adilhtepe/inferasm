@@ -2,19 +2,19 @@
 
 The engine chooses its kernels and the form of its weights when it starts (src/zenv.s).
 This check makes a small model file with one matrix of every integer type (Q8_0, Q4_K,
-Q5_K, Q6_K) and a stack of experts, asks `q4asm test-linear` for W x with every choice
-that the processor allows (Q4ASM_ISA = avx, avx2, vnni, avx512; Q4ASM_MEM = copy, file) and with
-Q4ASM_TEST=localize, which places the weights as a model run does, and compares:
+Q5_K, Q6_K) and a stack of experts, asks `inferasm test-linear` for W x with every choice
+that the processor allows (INFERASM_ISA = avx, avx2, vnni, avx512; INFERASM_MEM = copy, file) and with
+INFERASM_TEST=localize, which places the weights as a model run does, and compares:
 
 - with an independent calculation in NumPy: the blocks decoded as the GGML formats define
   them, the activation quantized as the engine quantizes it (one scale for 32 values with
   Q8_0, for 256 with the K types), the sums in float64;
 - among the choices: the same bytes (but for a stack of Q8_0 experts, which a copy and
-  the file multiply in another order: there among the choices with the same Q4ASM_MEM).
+  the file multiply in another order: there among the choices with the same INFERASM_MEM).
 
 That part needs no model.  The expectation is of the integer kernels: a K matrix that was
 not placed, or whose kernel was not chosen, is multiplied in floats without quantizing
-the activation, which is 1% away and fails the comparison.  `q4asm env` must name the
+the activation, which is 1% away and fails the comparison.  `inferasm env` must name the
 kernels of every level asked for.
 
 With a directory, token ids and the model's files, the logits of those tokens (16 a
@@ -22,7 +22,7 @@ batch) are then compared, byte for byte, between the machine's own choice and th
 of every level with the experts in the file.  That part covers the kernels for several
 activations on the model; T-KFILE (tests/kfile_check.py) covers them on a written file.
 
-usage: isa_check.py <q4asm> [<directory for the dumps> <id,id,...> <split 1> <split 2>]
+usage: isa_check.py <inferasm> [<directory for the dumps> <id,id,...> <split 1> <split 2>]
 """
 import os
 import struct
@@ -156,7 +156,7 @@ def expected(kind, raw, n_in, rows):
 
 def run(binary, env, command):
     result = subprocess.run([binary, "-t", "2", *command], capture_output=True,
-                            env={**os.environ, "Q4ASM_TEST": "localize", **env})
+                            env={**os.environ, "INFERASM_TEST": "localize", **env})
     if result.returncode:
         raise SystemExit(f"T-ISA: {env} {command[:3]} failed: {result.stderr.decode().strip()}")
     return result.stdout
@@ -164,7 +164,7 @@ def run(binary, env, command):
 
 def clean():
     """The environment without the variables that take the choice from the program."""
-    return {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    return {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
 
 
 def levels(binary):
@@ -182,9 +182,9 @@ def levels(binary):
         found.append("avx512")
     for level in found:                             # the level asked for is the level taken
         asked = subprocess.run([binary, "env"], capture_output=True,
-                               env={**clean(), "Q4ASM_ISA": level}).stdout.decode()
+                               env={**clean(), "INFERASM_ISA": level}).stdout.decode()
         if not any(l.startswith("kernels:") and l.split()[1] == level for l in asked.splitlines()):
-            raise SystemExit(f"T-ISA: Q4ASM_ISA={level} does not give the kernels of {level}")
+            raise SystemExit(f"T-ISA: INFERASM_ISA={level} does not give the kernels of {level}")
     return found
 
 
@@ -203,8 +203,8 @@ def model_part(binary, isa, where, ids, files):
     if len(first) < 1 << 20:
         raise SystemExit("T-ISA: the dump of the logits is too small to be one")
     for level in isa:
-        if dump({"Q4ASM_ISA": level, "Q4ASM_MEM": "file"}, other) != first:
-            raise SystemExit(f"T-ISA: the logits with Q4ASM_ISA={level} Q4ASM_MEM=file differ "
+        if dump({"INFERASM_ISA": level, "INFERASM_MEM": "file"}, other) != first:
+            raise SystemExit(f"T-ISA: the logits with INFERASM_ISA={level} INFERASM_MEM=file differ "
                              "from those of the machine's own choice")
     print(f"T-ISA: the logits of {ids.count(',') + 1} tokens of the model, {len(first)} bytes, are "
           f"the same with the kernels of {', '.join(isa)} (experts in the file) and with the "
@@ -241,11 +241,11 @@ def main():
             # One exception to "the same bytes": a stack of Q8_0 experts that stays in the
             # file is multiplied by kern_q8, block by block, and its copy by the kernels
             # for rearranged rows, eight blocks a step; the sums are the same, their order
-            # is not.  There the bytes are compared among the choices with the same Q4ASM_MEM.
+            # is not.  There the bytes are compared among the choices with the same INFERASM_MEM.
             by_mem = label == "Q8_0 expert"
             seen = {}
             for level, mem in choices:
-                out = run(binary, {"Q4ASM_ISA": level, "Q4ASM_MEM": mem}, command + [str(base)])
+                out = run(binary, {"INFERASM_ISA": level, "INFERASM_MEM": mem}, command + [str(base)])
                 got = np.frombuffer(out, dtype="<f4")
                 if got.shape != want.shape:
                     raise SystemExit(f"T-ISA {label} {level}/{mem}: {got.size} values, expected {want.size}")
@@ -255,17 +255,17 @@ def main():
                 if seen.setdefault(key, out) != out:
                     raise SystemExit(f"T-ISA {label}: {level}/{mem} differs from the choices before it")
             auto = subprocess.run([binary, "-t", "2", *command, str(base)], capture_output=True,
-                                  env={**clean(), "Q4ASM_TEST": "localize"}).stdout
+                                  env={**clean(), "INFERASM_TEST": "localize"}).stdout
             if auto not in seen.values():           # what the machine chooses itself
                 raise SystemExit(f"T-ISA {label}: the machine's own choice differs")
         for level in {"avx", "avx2", "vnni", "avx512"} - set(isa):  # what the processor lacks
-            bad = subprocess.run([binary, "env"], capture_output=True, env={**clean(), "Q4ASM_ISA": level})
+            bad = subprocess.run([binary, "env"], capture_output=True, env={**clean(), "INFERASM_ISA": level})
             if bad.returncode != 1 or b"does not have" not in bad.stderr:
-                raise SystemExit(f"T-ISA: Q4ASM_ISA={level} was accepted")
+                raise SystemExit(f"T-ISA: INFERASM_ISA={level} was accepted")
         # Wrong settings stop the program.
-        for env in ({"Q4ASM_ISA": "sse"}, {"Q4ASM_MEM": "all"}):
+        for env in ({"INFERASM_ISA": "sse"}, {"INFERASM_MEM": "all"}):
             bad = subprocess.run([binary, "env"], capture_output=True, env={**clean(), **env})
-            if bad.returncode != 1 or b"q4asm: Q4ASM_" not in bad.stderr:
+            if bad.returncode != 1 or b"inferasm: INFERASM_" not in bad.stderr:
                 raise SystemExit(f"T-ISA: {env} was accepted")
     print(f"T-ISA: {len(cases)} products, {len(choices)} choices of kernels and weights "
           f"({', '.join(isa)} x copy, file) and the machine's own: NumPy within 2e-4, "

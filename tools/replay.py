@@ -37,7 +37,11 @@ import time
 import urllib.request
 
 mode, port = sys.argv[1], sys.argv[2]
-where = sys.argv[3] if len(sys.argv) > 3 else os.path.expanduser("~/.local/state/q4asm/requests")
+# The directory of -L: the installer's default, or, where that is not there, the one of an
+# installation of before D107, which keeps saving there until it is moved.
+where = sys.argv[3] if len(sys.argv) > 3 else next(
+    (d for d in map(os.path.expanduser, ("~/.local/state/inferasm/requests", "~/.local/state/q4asm/requests"))
+     if os.path.isdir(d)), os.path.expanduser("~/.local/state/inferasm/requests"))
 count = int(sys.argv[4]) if len(sys.argv) > 4 else 3
 files = sorted(glob.glob(where + "/*.ids"))
 ids = [struct.unpack("<%dI" % (os.path.getsize(f) // 4), open(f, "rb").read()) for f in files]

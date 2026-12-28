@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-TWO: two sequences in one pass give what each gives alone.
 
-    two_check.py <q4asm> <split 1> <split 2>
+    two_check.py <inferasm> <split 1> <split 2>
 
 For pairs of prompts: `gen2` (the prompts and then the generation in passes for both
 sequences) and `gen2s` (a pass for each sequence in turn) must print the same ids and the

@@ -6,8 +6,8 @@ sha256sum prints for the sources, in the order in which they were linked, and fo
 .inc files, and over the options of the link.  Asked is:
 
 - that `version`, the last line of `env` and the bytes of the file (which deploy/install
-  reads) name this identity: the Linux build and q4asm-macemu, which also says what it is;
-  of q4asm-macos, which does not run here, the bytes;
+  reads) name this identity: the Linux build and inferasm-macemu, which also says what it is;
+  of inferasm-macos, which does not run here, the bytes;
 - in a copy of the sources in another directory, without git: the same program byte for
   byte, also with make -j; `make build-id` prints the identity and builds nothing; a
   second make assembles and links nothing; a comment changed, a file added and one taken
@@ -18,7 +18,7 @@ sha256sum prints for the sources, in the order in which they were linked, and fo
 
 What it does not show: the versions of as and ld are not in the identity.  No model needed.
 
-Usage: version_check.py <q4asm> <q4asm-macemu> <q4asm-macos>    (built from this tree)
+Usage: version_check.py <inferasm> <inferasm-macemu> <inferasm-macos>    (built from this tree)
 """
 import hashlib
 import os
@@ -69,7 +69,7 @@ def identity(root, program):
 
 def in_bytes(program):
     with open(program, "rb") as f:
-        return re.findall(rb"q4asm build ([^\n\0]*)\n\0", f.read())
+        return re.findall(rb"inferasm build ([^\n\0]*)\n\0", f.read())
 
 
 def main():
@@ -79,13 +79,13 @@ def main():
     want = identity(os.path.join(HERE, ".."), linux)
     for program, more in ((linux, ""), (macemu, " (macOS, on the stand-in for its kernel)")):
         name = os.path.basename(program)
-        expect(f"{name} version", said(program, "version") == f"q4asm build {want}{more}\n", f"{said(program, 'version')} not {want}")
+        expect(f"{name} version", said(program, "version") == f"inferasm build {want}{more}\n", f"{said(program, 'version')} not {want}")
         expect(f"{name} env", said(program, "env").endswith(f"\nbuild:     {want}{more}\n"), said(program, "env"))
         expect(f"the bytes of {name}", in_bytes(program) == [(want + more).encode()], in_bytes(program))
-    expect("the bytes of q4asm-macos", in_bytes(macos) == [(want + " (macOS)").encode()], in_bytes(macos))
+    expect("the bytes of inferasm-macos", in_bytes(macos) == [(want + " (macOS)").encode()], in_bytes(macos))
 
     env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "GNUMAKEFLAGS")}
-    with tempfile.TemporaryDirectory(prefix="q4asm-version-") as d:
+    with tempfile.TemporaryDirectory(prefix="inferasm-version-") as d:
         d = os.path.realpath(d)
         shutil.copytree(os.path.join(HERE, "..", "src"), d + "/src")
         shutil.copy(os.path.join(HERE, "..", "Makefile"), d)
@@ -93,7 +93,7 @@ def main():
         os.mkdir(d + "/tools")
         shutil.copy(os.path.join(HERE, "darwin_emu.s"), d + "/tests")
         shutil.copy(os.path.join(HERE, "..", "tools", "elf2macho.py"), d + "/tools")
-        program = d + "/q4asm"
+        program = d + "/inferasm"
 
         def make(*words):
             got = subprocess.run(["make", *words], cwd=d, capture_output=True, text=True, env=env)
@@ -107,17 +107,17 @@ def main():
             """Builds the three programs, and asks for another identity in each."""
             old = said(program, "version")
             now = make("-s", "build-id")
-            text = make("-j4", "q4asm", "q4asm-macemu", "q4asm-macos")
-            expect(f"{what}: another identity", said(program, "version") == f"q4asm build {identity(d, program)}\n" != old,
+            text = make("-j4", "inferasm", "inferasm-macemu", "inferasm-macos")
+            expect(f"{what}: another identity", said(program, "version") == f"inferasm build {identity(d, program)}\n" != old,
                    said(program, "version") + text)
             expect(f"{what}: from make build-id, before the build", now == identity(d, program) + "\n", now)
-            for name, more in (("q4asm-macemu", " (macOS, on the stand-in for its kernel)"), ("q4asm-macos", " (macOS)")):
+            for name, more in (("inferasm-macemu", " (macOS, on the stand-in for its kernel)"), ("inferasm-macos", " (macOS)")):
                 expect(f"{what}: {name}", in_bytes(f"{d}/{name}") == [now.strip().encode() + more.encode()],
                        in_bytes(f"{d}/{name}"))
 
         expect("make build-id in a copy", make("-s", "build-id") == make("-s", "build-id") and not os.path.exists(d + "/build"),
                make("-s", "build-id"))
-        text = make("-j4", "q4asm")
+        text = make("-j4", "inferasm")
         with open(linux, "rb") as f:
             whole = f.read()
 
@@ -130,7 +130,7 @@ def main():
         if not same():
             sys.exit(1)
         when = os.stat(program).st_mtime_ns
-        text = make("-j4", "q4asm")
+        text = make("-j4", "inferasm")
         expect("again: nothing is assembled or linked", not re.search(r"^(as|ld) ", text, re.M) and
                os.stat(program).st_mtime_ns == when, text)
         with open(d + "/src/util.s") as f:
@@ -143,7 +143,7 @@ def main():
         with open(program, "rb") as f:
             expect("a file with an older time: its code is in the program", b"T-VERSION was here" in f.read())
         put("util.s", util)
-        make("-j4", "q4asm")
+        make("-j4", "inferasm")
         expect("the old sources again: the old program", same())
         put("zzz.s", "")
         step("a file more")
@@ -157,13 +157,13 @@ def main():
         os.chmod(d + "/as/as", 0o755)
         put("zzz.s", "")
         env["PATH"], path = d + "/as:" + env["PATH"], env["PATH"]
-        text = make("-j1", "q4asm")
+        text = make("-j1", "inferasm")
         env["PATH"] = path
         expect("a source that changes while make runs: no program, and it is said",
                text.startswith("make: status") and "a source changed while make ran" in text and same(), text)
         os.remove(d + "/src/zzz.s")
         put("util.s", util)
-        make("-j4", "q4asm")
+        make("-j4", "inferasm")
         expect("then make again: the old program", same())
         os.mkdir(d + "/bin")
         for tool in ("sh", "cut", "cat", "echo", "mv", "mkdir", "wc", "as", "ld", "test", "size", "awk"):

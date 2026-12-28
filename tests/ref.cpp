@@ -1,4 +1,4 @@
-// Reference tool for checking q4asm: runs the llama.cpp build of the fork on a token list.
+// Reference tool for checking inferasm: runs the llama.cpp build of the fork on a token list.
 //
 //   ref <model.gguf> tokens "<text>"                 print the token ids of a text
 //   ref <model.gguf> logits <out.bin> <id> <id> ...  decode the ids one batch, write the logits

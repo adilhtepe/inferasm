@@ -2,11 +2,11 @@
 .include "defs.inc"
 
 .section .rodata
-e_map:      .asciz "q4asm: cannot open or map the file\n"
-e_mem:      .asciz "q4asm: out of memory\n"
-# (e_write is not used since out_write, zzio.s, has the message of a failed write; it
-# stays so that the constants behind it keep their place.)
-e_write:    .asciz "q4asm: write failed\n"
+    NAMED e_map, "inferasm: cannot open or map the file\n"
+    NAMED e_mem, "inferasm: out of memory\n"
+# (e_write is not used since out_write, zzio.s, has the message of a failed write; its
+# place among the constants stays, as that of every text that names the program.)
+    NAMED e_write, "inferasm: write failed\n"
 
 .text
 .globl str_eq, parse_u64, find_tensor, tensor_count, alloc, write_all, map_file

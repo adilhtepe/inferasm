@@ -1,6 +1,6 @@
 # The model, in plain words
 
-The model q4asm was written for has the architecture `qwen4exp`, as found in the GGUF file
+The model inferasm was written for has the architecture `qwen4exp`, as found in the GGUF file
 of Qwen4-35B-A3B (three simpler architectures are computed by a pass of their own:
 [Other models](architecture.md#other-models)). This page explains what the model computes for a token, with the sizes
 that matter for an engine. It is an introduction; the exact mathematics, with the order of
@@ -16,7 +16,7 @@ every sum and a reference to the line of llama.cpp it was read from, is
 | Blocks | 40, and one more for drafts |
 | Vocabulary | 248,320 tokens |
 | Experts per block | 256, of which a token uses 8, plus one shared expert |
-| Context | block-sparse beyond 2051 tokens; q4asm allows 262,144 |
+| Context | block-sparse beyond 2051 tokens; inferasm allows 262,144 |
 | Weight formats in the file | Q8_0 (most matrices), Q4_K, Q5_K and Q6_K (experts), Q6_K (output layer), IQ4_NL (embedding tables), F32, F16 and BF16 (small tensors) |
 
 The name says 35 billion parameters with about 3 billion active per token: of the 256
@@ -78,7 +78,7 @@ small indexer scores every pool against the current token, and the token attends
 short contexts get ordinary dense attention.
 
 What this means for an engine: keys and values of every token are cached (as half floats
-in q4asm), the indexer's keys must be stored from the first token on, and the work per
+in inferasm), the indexer's keys must be stored from the first token on, and the work per
 token is bounded at about 2050 cached tokens however long the context is.
 
 ### The feed-forward half is a mixture of experts
@@ -102,9 +102,9 @@ batch, tokens that choose the same expert can share one read of it.
   (2026-12-08).
 - **The draft head** (block 40, called `nextn` in the file) is one more block with full
   attention. Given the residual after block 39 and the token chosen next, it predicts the
-  token after that. llama.cpp uses it for speculative decoding, and so does q4asm
+  token after that. llama.cpp uses it for speculative decoding, and so does inferasm
   ([architecture.md](architecture.md#speculative-decoding)). Qwen published a better one
-  on 2026-12-07; q4asm can take it from a file of its own (`-M`,
+  on 2026-12-07; inferasm can take it from a file of its own (`-M`,
   [D39](decisions.md#d39)).
 
 ## Where the bytes are
@@ -112,7 +112,7 @@ batch, tokens that choose the same expert can share one read of it.
 What one pass reads, by weight format, as the engine's timers counted it on the server
 when this page was written (2026-12-08; the sum is in
 [machines/dl360p.md](machines/dl360p.md#what-was-measured-here)). Which format the
-experts of a block have is read from the tensor table of the file (`q4asm list`):
+experts of a block have is read from the tensor table of the file (`inferasm list`):
 
 | Format | Read per pass | Used by |
 |---|---|---|
@@ -125,7 +125,7 @@ experts of a block have is read from the tensor table of the file (`q4asm list`)
 These 2.9 GB, not the 36 GB of the file, are what the speed of the engine depends on
 ([performance.md](performance.md)).
 
-## What q4asm does not reproduce bit for bit
+## What inferasm does not reproduce bit for bit
 
 The engine follows llama.cpp wherever the mathematics leaves a choice
 ([D5](decisions.md#d5)), but logits identical to the last bit are not reachable from the

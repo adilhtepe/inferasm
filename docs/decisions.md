@@ -4138,3 +4138,112 @@ these two corrections are all found. The other findings were statements of the d
 **Not verified:** a real model file, against llama.cpp; the port on an ARM processor; the
 kernels for AVX-512 in this pass; the speed, which was not measured. Files with Q5_0 or Q5_1 matrices are refused, and so are most `Q4_K_M` files of
 models whose width is no multiple of 256.
+
+
+<a id="d107"></a>**D107 - The program is inferasm (2026-12-28, on request).**
+Asked for: the engine is no longer for one model alone. Beside language models it is to take decisions
+(a text and a few options in, their probabilities out) and embeddings, under a name that says so. This
+decision is the name and nothing else: no result and no measured instruction changes with it. Before
+D107 the program, its builds and the repository were named q4asm, and every record written before this
+day keeps that name.
+
+- **What has the new name.** The program and its builds (`inferasm`, `inferasm-macos`, `inferasm-macemu`,
+  `inferasm-a64`), the targets of the Makefile, every message (`inferasm: `), the usage text, the line of
+  `version` (`inferasm build <digits>`), the variables of the environment (`INFERASM_ISA`, `INFERASM_MEM`,
+  `INFERASM_TEST`), the keys the tools write into GGUF files (`inferasm.q8.*`, `inferasm.gain.cal`), the
+  unit and the directories of the installer (`inferasm.service`, `~/.local/lib/inferasm`,
+  `~/.local/state/inferasm`), the program of the MacBook's kit, and the repository. `/v1/models` answers
+  `"owned_by":"inferasm"`; the id of the model is what it was. There is no target of the old name in the
+  Makefile: `make q4asm` finds no rule.
+- **What is still taken under the old name**, so that nothing installed or written before breaks:
+  the three variables as `Q4ASM_...` (where both names of one are set, the name of now counts, wherever
+  the two stand in the environment); the key `q4asm.gain.cal` of a draft block's file; an overlay with
+  the keys `q4asm.q8.*`, which `tools/q8_convert.py verify` takes as it is; a program that says `q4asm
+  build` (the installer reads the build of either); the directory of saved requests of an installation
+  of before (`tools/replay.py`); the word `q4asm` in the MacBook's kit; and an installed service, below.
+  A message about a variable names it as it is called now, also when it was set under the old name.
+- **What keeps its name on purpose.** `q4kept01` and `q4ng0001`, the first bytes of a file of kept
+  conversations and of its n-gram part: they name a format, and another value would have every server
+  drop the conversations it kept. `q4g`, the program for the GPU, and `q4mac`, `~/q4asm-mac` and the two
+  launch agents of the MacBook's kit: a Mac that has the kit keeps its folder, its models and its
+  agents, and moving them could not be tried without the MacBook. The records: the decisions up to D106,
+  `docs/reviews/`, the measurements on the pages of the machines and in the dated parts of
+  [plan.md](plan.md). And the service of the development server, which was not touched: it still runs
+  as the unit `q4asm` from a build of before D107 ([machines/dl360p.md](machines/dl360p.md)).
+- **No code moved** ([Code placement](agent-engineering.md#environment)). The new name is three bytes
+  longer, and the texts with the name lay among the constants and, in some files, among the code. A
+  text that names the program now lies in a section of its own, `zmsg`, behind the constants of all
+  files, and its old place keeps the bytes it had (`MSG_IN`, `MSG_OUT`, `NAMED` in
+  [`src/defs.inc`](../src/defs.inc)). What had to be new code is in [`src/zzname.s`](../src/zzname.s),
+  linked last, in the section `zcode`: `env_var`, `nm_gainkey`, `nm_hphead`, each reached through an
+  instruction that takes the place of instructions of the same length. `nm` of the builds before and
+  after: no symbol of code has another address; the constants lie where they lay; the variables of the
+  Linux build and of `inferasm-macos` lie one page further on (those of `inferasm-macemu`, which never
+  began on a page, 0x1900 and 0x1920 bytes). The list of T-PLACE was written anew for one reason: eight
+  labels of messages that lay among code (`e_reqsave`, `e_trunc`, `e_align`, `e_ttype`, `e_data`,
+  `e_dim`, `e_dims`, `e_toklim`) are in `zmsg` now and no longer symbols of `.text`; no address, size or
+  place within a page of the list changed.
+- **An installed service moves.** [`deploy/install`](../deploy/install) installs the unit `inferasm.service`
+  under `~/.local/lib/inferasm` and `~/.local/state/inferasm`, and knows the installation of before by its
+  unit `q4asm.service`. Without `--model` it takes the options from the old unit's command line and goes
+  on with its file of kept conversations where that lies; the old unit is kept for the way back, and is
+  back byte for byte when the new server fails or the installer is interrupted, or later with `rollback
+  --restart`. What it cannot say with its own options, or could not bring back, it refuses before
+  anything is stopped; it copies, moves and deletes no file of the old installation
+  ([usage.md](usage.md#as-a-service)).
+- **The kit of the MacBook** installs `bin/inferasm` and writes `inferasm` where it wrote `q4asm`; a kit
+  of before that is installed says `ENGINE=q4asm` in its settings, which the new one reads as the same
+  engine. The old program stays beside the new one in `bin/`. Tried on the development server with
+  bash 3.2 and a model of the kit's list: the old kit installed, the new one over it, and a new
+  installation; nothing of it on a Mac.
+
+**Verified.** The builds of before (`e8017c1`, build `d2c6c18b661e14ed`) and after (build
+`5e7a6ee208b27836`) on the development server, the service stopped for it:
+
+- The checks with the model, one after the other, on the build of after: T-ISA, T-TOK, T-CHAT, T-FWD,
+  T-BATCH, T-TWO, T-SPEC, T-SRV and T-AGAIN pass.
+- The same text for the same input: 300 tokens after the essay prompt with `-s 0`, and with `-s gain -M
+  -F`, have the same ids and the same state checksum in every run of both builds (192 drafts, 140
+  accepted in both); the logits of 512 tokens in batches of 128 are the same.
+- Speed, in million cycles of the whole run, the builds in turn, the first round of each left out. Other
+  programs kept the machine at a load of 17 to 25 throughout, so the runs of one build differ by up to
+  3.7% among themselves:
+
+  | | Before | After | |
+  |---|---|---|---|
+  | `-s 0 gen 300`, first window (before first in every round) | 40,033 40,146 39,780 | 40,222 40,417 40,189 | +0.7% |
+  | the same, second window (the order changing with every round) | 40,381 40,294 39,780 39,797 39,896 | 41,250 40,214 40,585 40,155 39,752 | +0.9% |
+  | `-s gain -M -F gen 300` | 26,515 26,431 26,703 | 26,549 26,613 26,521 | 0.0% |
+  | `-b 128 fwd`, 512 tokens | 14,386 14,431 14,971 | 14,740 14,507 14,549 | 0.0% |
+
+  Plain decoding is 0.8% slower on the average of the eight pairs, and between -0.4% and +2.2% in the
+  single pair: these runs do not tell that apart from their own spread. No instruction of a measured
+  kernel has another address or other bytes, and with drafts and for a prompt there is no difference. What is
+  different between the two runs besides the build is the name of the program, which is three bytes
+  longer and moves what the system puts on the stack before the program starts. Whether that is it is
+  open ([plan.md](plan.md#needs-the-server)): the same build under two names would show it.
+- Without the model, on the development server: the 28 checks of `make check-nomodel`, T-INSTALL among
+  them with 1,217 checks (368 before D107), and the twelve commands of `make check-a64`, with the
+  checksums that were recorded before.
+- That the tests find faults: 8 of 8 put into the two names of the variables (T-ARGS), 3 of 3 into the
+  old keys of an overlay (T-Q8CONVERT), 38 of 38 into the installer (T-INSTALL).
+
+**Not verified.** Anything on a Mac: the kit, `inferasm-macos` beyond T-MACHO and the emulated run of
+`inferasm-macemu`. The port on an ARM processor (under `qemu-aarch64` only). An installation of before
+moved on a real systemd: T-INSTALL plays systemd with a stand-in, and the service of the development
+server was left as it is. The model checks through `inferasm-macemu`.
+
+*Reviewed the same day* by three agents that had not written it: the engine (no fault; four comments
+that said something else than the code, corrected), the tests, tools and documents (no fault that
+blocks; a default directory in `tools/replay.py`, four missing cases and six statements, corrected), and
+the installer with the kit. That third review found the installer wanting where a move is cut or
+cannot be undone: an interrupt during the move left the service stopped with an advice that was
+refused; a unit that systemd has from another directory, or whose file is gone, was stopped and
+could not be brought back; a wrapper (`numactl`), a variable of the engine or a `%h` in the old
+unit's line was dropped or taken literally without a word. All of it is corrected, most of it by
+refusing before anything is stopped, and T-INSTALL has the cases (1,217 checks; 38 of 38 faults
+put into the corrected parts are found). A fourth agent read the corrected installer: the seven
+areas hold, but for one fault, corrected: at a terminal a second Ctrl-C reached the `systemctl`
+of the way back, which the installer started in its own process group. The programs it starts
+have a session of their own now. That has no test: T-INSTALL sends its signals to one process
+([plan.md](plan.md#any-machine-without-the-model)).

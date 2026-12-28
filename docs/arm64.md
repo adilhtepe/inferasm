@@ -7,7 +7,7 @@ page is its plan and its record. It owns the milestones of the port (A1 to A9) a
 [plan.md](plan.md) owns those of the engine.
 
 **State: milestones A1 to A3, A5 and A9 of nine, and part (a) of A4.** The port reads model
-files, prints their tensor table (`q4asm-a64 list`), dequantizes every element type
+files, prints their tensor table (`inferasm-a64 list`), dequantizes every element type
 (`dequant`), has the exponential and the functions and vector helpers built on it
 (`test-exp`, `test-math`), a thread pool, the product of a matrix with a vector
 (`test-linear`) through the float kernel and through integer kernels for Q8_0, Q4_K,
@@ -87,8 +87,8 @@ What fits a machine like this one are the models of A9: one of a billion weights
   usage text here and runs there, `-t 2x` runs here and ends with the usage text there. The
   port also takes up to 64 threads where `src/` takes 48.
   The third is the ids of `fwd`: where `src/` ends with the usage text (a character that is
-  no digit, an empty number, an id from 2^32 on), the port says `q4asm: fwd takes token
-  ids with commas between them` or `q4asm: a token id is not in the vocabulary`.
+  no digit, an empty number, an id from 2^32 on), the port says `inferasm: fwd takes token
+  ids with commas between them` or `inferasm: a token id is not in the vocabulary`.
 - **Floats.** The vectors are 128 bits wide (`v0` to `v7` stand for `xmm0` to `xmm7`;
   where `src/` uses the 256 bits of a `ymm` register, two of them). Every operation is
   the one of `src/`, in its order, and none is fused into a multiply-add, although the
@@ -138,7 +138,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 
 ## Building and running
 
-    make q4asm-a64          # the binary: static, no libc
+    make inferasm-a64          # the binary: static, no libc
     make check-a64          # the checks below
 
 On an x86-64 machine the Makefile assembles with the cross binutils
@@ -286,7 +286,7 @@ order of accesses and found no fault in it or in the products:
   above would have been three on one core. Such a thread may now run on any.
 - T-LINEAR passes when no worker computes anything (the main thread does every row), and
   with two threads a worker took part in few of its products. **T-POOL** is for the pool:
-  `q4asm-a64 test-pool` (`a64/pooltest.s`, a command `src/` has not) runs 300 row jobs,
+  `inferasm-a64 test-pool` (`a64/pooltest.s`, a command `src/` has not) runs 300 row jobs,
   200 jobs of every thread, `pool_pair` and `part_range`, and stops when a row was not
   computed exactly once, a thread did not run a job exactly once, a call was lost or two
   shares do not follow one another; `tests/pool_check.py` runs it with 1 to 64 threads
@@ -569,7 +569,7 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
 - The port was written beside an x86 engine whose kernels for K rows in the file's form
   were `src/qdotf.s`. `main` has others for the same rows, `src/kfile.inc`, assembled
   for AVX, AVX2 and AVX-VNNI, and the file of the branch is not on `main`. T-KFILE now
-  runs the x86 engine with the weights in the file's form (`Q4ASM_MEM=file`: the stacks
+  runs the x86 engine with the weights in the file's form (`INFERASM_MEM=file`: the stacks
   stay in the mapped file, the K matrices are copied as they are) and each of the three, and for the
   Q8_0 rows also as it is: 1,257 products of the x86 engine and 402 of the port. A
   product of K rows has the same bits in its four runs (the three levels and the port),
@@ -589,7 +589,7 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
 - `a64/gguf.s`: a tensor with a dimension of 0 stops the program with a message. Before,
   both builds read such a file.
 - `a64/io.s`, `a64/util.s`: standard output is written whole, or the run ends with
-  `q4asm: cannot write to standard output` and exit status 1. A short write is continued
+  `inferasm: cannot write to standard output` and exit status 1. A short write is continued
   and an interrupted one made again. The exception `src/` makes for the command `serve`
   is not here; the port has no server.
 - `a64/tok.s`: a piece of more than 65,536 bytes is merged as one, not in parts, so the

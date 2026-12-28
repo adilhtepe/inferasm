@@ -69,8 +69,8 @@
 
 .section .rodata
 s_mtp_head: .ascii "mtp.head"
-e_head:     .asciz "q4asm: no room in the tensor table for the draft head\n"
-e_list:     .asciz "q4asm: a token id in the -F file is not in the vocabulary\n"
+    NAMED e_head, "inferasm: no room in the tensor table for the draft head\n"
+    NAMED e_list, "inferasm: a token id in the -F file is not in the vocabulary\n"
 sx0:  .asciz "hc_attn_norm.weight"
 sx1:  .asciz "hc_attn_down_inject.weight"
 sx2:  .asciz "hc_attn_up.weight"
@@ -183,16 +183,16 @@ d_mout:     .asciz "moe_out"
 d_fout:     .asciz "ffn_out"
 d_logits:   .asciz "logits"
 
-e_missing:  .asciz ": q4asm: the model has no such tensor, the engine needs it\n"
-e_shape:    .asciz "q4asm: token_embd / output do not have the shape this engine is built for\n"
-e_ctx:      .asciz "q4asm: the context is capped at 262144 tokens\n"
-e_ktype:    .asciz "q4asm: a tensor of a type that is not supported\n"
-e_tok:      .asciz "q4asm: token id is outside the vocabulary\n"
-e_route:    .asciz "q4asm: the expert file is too short or names an expert above 255\n"
-e_exptype:  .asciz "q4asm: the expert gate and up tensors differ in type\n"
-e_batch:    .asciz "q4asm: batches hold 1 to 128 tokens\n"
-e_commit:   .asciz "q4asm: internal error: a long batch must be committed whole\n"
-e_dump:     .asciz "q4asm: cannot write the dump file\n"
+    NAMED e_missing, ": inferasm: the model has no such tensor, the engine needs it\n"
+    NAMED e_shape, "inferasm: token_embd / output do not have the shape this engine is built for\n"
+    NAMED e_ctx, "inferasm: the context is capped at 262144 tokens\n"
+    NAMED e_ktype, "inferasm: a tensor of a type that is not supported\n"
+    NAMED e_tok, "inferasm: token id is outside the vocabulary\n"
+    NAMED e_route, "inferasm: the expert file is too short or names an expert above 255\n"
+    NAMED e_exptype, "inferasm: the expert gate and up tensors differ in type\n"
+    NAMED e_batch, "inferasm: batches hold 1 to 128 tokens\n"
+    NAMED e_commit, "inferasm: internal error: a long batch must be committed whole\n"
+    NAMED e_dump, "inferasm: cannot write the dump file\n"
 s_blk:      .ascii "blk."
 
 .macro WSF name, size
@@ -993,7 +993,7 @@ loc_skip:
     mov eax, SYS_munmap
     syscall
     mov qword ptr [rip+mtp_tmp], 0
-11: call env_tab_local              # tab_local (not under Q4ASM_TEST=localize, zenv.s)
+11: call env_tab_local              # tab_local (not under INFERASM_TEST=localize, zenv.s)
     pop r13
     pop r12
     pop rbx
@@ -5799,7 +5799,7 @@ dims_ok:
     cmp ecx, 4
     jb 1b
     ret
-e_dims:     .asciz ": q4asm: the tensor does not have the shape this engine is built for\n"
+    NAMED e_dims, ": inferasm: the tensor does not have the shape this engine is built for\n"
 # dimensions of the tensors this engine is built for (0: checked elsewhere), in the order of
 # gn_tab and sfx_tab; read by dims_ok (not aligned: aligning would move the code of this file)
 gn_dims:

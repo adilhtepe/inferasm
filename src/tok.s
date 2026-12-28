@@ -18,7 +18,7 @@
 .section .rodata
 k_tokens:   .asciz "tokenizer.ggml.tokens"
 k_merges:   .asciz "tokenizer.ggml.merges"
-e_tokmeta:  .asciz "q4asm: the model file has no usable tokenizer.ggml.tokens / merges\n"
+    NAMED e_tokmeta, "inferasm: the model file has no usable tokenizer.ggml.tokens / merges\n"
 
 .bss
 .balign 64
@@ -302,7 +302,7 @@ tok_init:
 .Ltoklim:
     lea rsi, [rip+e_toklim]
     jmp die
-e_toklim:   .asciz "q4asm: the tokenizer of the model file is larger than the tables of this engine\n"
+    NAMED e_toklim, "inferasm: the tokenizer of the model file is larger than the tables of this engine\n"
 .skip 68, 0xcc                       # keeps the code after it where it was measured (91 bytes, less the 23 tok_init gained)
 
 # Hash slot of a pair.  rsi = left, rdx = its length, rdi = right, rcx = its length.

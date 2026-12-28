@@ -117,13 +117,13 @@ dn_check:
     b dn_fwd
 9:  ret
 
-# End the program: "q4asm: ", rdx bytes at rsi, the message rdi.
+# End the program: "inferasm: ", rdx bytes at rsi, the message rdi.
 dn_stop:
     mov rbx, rdi
     mov r12, rsi
     mov r13, rdx
     LA rsi, dm_pre
-    mov rdx, #7
+    mov rdx, #10
     mov rdi, #2
     SYSCALL SYS_write
     mov rsi, r12
@@ -739,7 +739,7 @@ dn_nexp:
     fmul d0, d1, d2
     ret
 
-# `q4asm fwd <dump file, or -> <ids> <files...>`, from dn_check: the most likely next
+# `inferasm fwd <dump file, or -> <ids> <files...>`, from dn_check: the most likely next
 # token after every token, batch_n tokens at a time.  Does not return.
 dn_fwd:
     LDV t0, lora_count

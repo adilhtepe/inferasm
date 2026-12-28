@@ -5,6 +5,10 @@ takes, what the former branch `laptop` measured, the GPU program, and what has b
 verified on it. It owns the numbers it quotes. The engine was not tuned here as it was on
 the server ([dl360p.md](dl360p.md)); this page says what is known and what is not.
 
+Until [D107](../decisions.md#d107) (2026-12-28) the program was named q4asm. What was found, measured
+or verified before that day stands on this page under that name, as it was written: `q4asm`,
+`q4asm-macemu` and `Q4ASM_ISA` in such a record are `inferasm`, `inferasm-macemu` and `INFERASM_ISA` now.
+
 Until 2026-12-24 the engine for this machine was the branch `laptop`, cut from `main` at
 `fa0f1f3` (2026-12-10). It is merged into `main` ([D87](../decisions.md#d87)): what the
 branch fixed in its source, the program now finds when it starts.
@@ -53,11 +57,11 @@ switch, off by default, that put the first threads on efficiency cores; it is go
 ## The GPU program
 
 `gpu/q4g.c` and `gpu/q4g.cl` are a program of their own in C and OpenCL, not part of
-q4asm: all 40 blocks of a batch as one chain of kernels on the integrated GPU, with one
+inferasm: all 40 blocks of a batch as one chain of kernels on the integrated GPU, with one
 wait. Build it with `make q4g` (a C compiler and the OpenCL library; the program is
 `build/q4g`, its options are at the top of `gpu/q4g.c`). The engine does not start it and
 does not choose it: it is a tool for processing a prompt, and `-k` writes the state after
-the prompt as a file of kept conversations for `q4asm serve -k`.
+the prompt as a file of kept conversations for `inferasm serve -k`.
 
 What the branch measured (Arc 130T, quiet machine, from its commits of 2026-12-11 to
 2026-12-13):

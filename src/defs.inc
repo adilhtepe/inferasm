@@ -10,6 +10,34 @@
 .endm
 .endif
 
+# A text that names the program.  Until D107 the program was q4asm, and such a text lay
+# among the constants or the code of its file.  The name of now is three bytes longer, and
+# a longer text would have moved what lies behind it.  So the text lies in a section of its
+# own, zmsg, which the linker puts behind the constants of all files, and in its old place
+# stay as many bytes as it had before (0xcc: where the place is among code, T-PLACE reads
+# them as padding):
+#
+#     MSG_IN
+#   label: .ascii / .asciz ..., with the .equ of its length where there is one
+#     MSG_OUT <how often the name stands in it; 1 if left out>
+#
+# NAMED label, "text" [, times] is the three for one .asciz without a quotation mark in it.
+# A new text needs none of this: it has no old place.
+.macro MSG_IN
+    .pushsection zmsg, "a", @progbits
+    .set .Lmsg_at, .
+.endm
+.macro MSG_OUT times=1
+    .set .Lmsg_len, . - .Lmsg_at
+    .popsection
+    .skip .Lmsg_len - 3 * \times, 0xcc
+.endm
+.macro NAMED label, text, times=1
+    MSG_IN
+\label: .asciz "\text"
+    MSG_OUT \times
+.endm
+
 .equ SYS_write, 1
 .equ SYS_open, 2
 .equ SYS_fstat, 5

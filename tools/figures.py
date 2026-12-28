@@ -62,7 +62,7 @@ class Svg:
 
 
 def overview():
-    s = Svg(960, 560, "q4asm: from a chat request to the two processor sockets")
+    s = Svg(960, 560, "inferasm: from a chat request to the two processor sockets")
     s.text(30, 36, "One program, no libraries: from the HTTP request down to the memory bus", 17, INK, "start", "600")
     y = 60
     cols = [(30, "Client", ["OpenAI chat API", "curl, SDKs, agents"], GREY),
@@ -93,7 +93,7 @@ def overview():
 
 
 def speed():
-    s = Svg(960, 400, "Generation speed: q4asm and llama.cpp")
+    s = Svg(960, 400, "Generation speed: inferasm and llama.cpp")
     s.text(30, 36, "Generation speed on the same server, tokens per second", 17, INK, "start", "600")
     rows = [("A file written again with one change", 23.3, 71.4, 72.2),
             ("New code", 16.3, 36.9, 40.1),
@@ -118,8 +118,8 @@ def speed():
     s.rect(300, 340, 14, 14, GREY, rx=2)
     s.text(320, 352, "llama.cpp server (with its own speculative decoding)", 12.5, MUTED)
     s.rect(640, 340, 14, 14, BLUE, rx=2)
-    s.text(660, 352, "q4asm; the lighter part with -s auto", 12.5, MUTED)
-    s.text(30, 382, "Three requests through the HTTP endpoint, temperature 0, 24 threads. llama.cpp measured 2026-12-07, q4asm 2026-12-14.", 12, MUTED)
+    s.text(660, 352, "inferasm; the lighter part with -s auto", 12.5, MUTED)
+    s.text(30, 382, "Three requests through the HTTP endpoint, temperature 0, 24 threads. llama.cpp measured 2026-12-07, inferasm 2026-12-14.", 12, MUTED)
     s.save("speed")
 
 

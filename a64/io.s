@@ -9,7 +9,7 @@
 .lcomm out_dying, 8                 // 1: die is running (die_flush)
 
 .section .rodata
-e_out:      .ascii "q4asm: cannot write to standard output\n"
+e_out:      .ascii "inferasm: cannot write to standard output\n"
 .equ e_out_n, . - e_out
             .byte 0
 

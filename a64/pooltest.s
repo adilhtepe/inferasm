@@ -31,11 +31,11 @@ pt_rows0:   .skip 8                 // rows of node 0 of the row job at work
 s_pool1:    .asciz "pool: "
 s_pool2:    .asciz " row jobs, "
 s_pool3:    .asciz " jobs of every thread, pool_pair, part_range: ok\nchunks:"
-e_ptrow:    .asciz "q4asm: test-pool: a row was not computed exactly once\n"
-e_ptpast:   .asciz "q4asm: test-pool: a row past the last was computed\n"
-e_ptrun:    .asciz "q4asm: test-pool: a thread did not run a job exactly once\n"
-e_ptpair:   .asciz "q4asm: test-pool: pool_pair did not make every call exactly once\n"
-e_ptpart:   .asciz "q4asm: test-pool: the shares of part_range do not follow one another\n"
+e_ptrow:    .asciz "inferasm: test-pool: a row was not computed exactly once\n"
+e_ptpast:   .asciz "inferasm: test-pool: a row past the last was computed\n"
+e_ptrun:    .asciz "inferasm: test-pool: a thread did not run a job exactly once\n"
+e_ptpair:   .asciz "inferasm: test-pool: pool_pair did not make every call exactly once\n"
+e_ptpart:   .asciz "inferasm: test-pool: the shares of part_range do not follow one another\n"
 .balign 8
 pt_chunks:  .quad 0, 1, 7, 64, (1 << 32) | 5
 

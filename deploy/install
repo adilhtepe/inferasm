@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs q4asm as a systemd user service whose options fit the machine and the model.
+"""Installs inferasm as a systemd user service whose options fit the machine and the model.
 
   deploy/install [plan] --model <file> [options]    show the machine, every choice with its
                                                     reason, the unit and what would change;
@@ -9,30 +9,50 @@
   deploy/install rollback [--restart]               put the unit before the last change back
 
 It installs a finished binary (`make` builds it) and asks that binary what the machine has
-(`q4asm env`) and what the model holds (`q4asm list`).  Binary and draft list are copied to
+(`inferasm env`) and what the model holds (`inferasm list`).  Binary and draft list are copied to
 <install directory>/releases/<hash>/; the unit names that directory, so one rename of the
 unit file changes all of it.  Model, -M and adapter files stay where they are.  Every unit
 that is replaced is kept: the last one for `rollback`, and a copy of each under
 <install directory>/previous/<hash>.service.  No release and no file of conversations is
 ever deleted.
 
+An installation of before D107, when the program was q4asm: its unit is q4asm.service, its
+directories ~/.local/lib/q4asm and ~/.local/state/q4asm.  `plan` names it and `apply` moves
+it: q4asm.service is stopped and disabled and its file kept for `rollback`, which brings it
+back under its own name, and inferasm.service takes its place.  The installer moves,
+changes and deletes nothing of its releases, its directories and its files of
+conversations; the new service goes on with the file of -k, where that is of the same
+model files, and with the directory of -L, and writes to them.  Without --model the
+options are those of its command line, each unless it is given here; with --model nothing
+is carried over but the file of conversations.  The unit that is moved is a plain file in
+the directory of the user's units: one that lies elsewhere, whose file is gone, that is a
+link without an end or masked is refused, since the installer could not bring it back.
+Options are carried only from a unit that starts the engine itself, and only those the
+installer has a word for.
+
 A service that runs is stopped and started again only with --restart.  Without it `apply`
 checks everything, writes the release, leaves the unit alone and prints the command.
 After a start the installer waits for the server.  If the process ends or starts over, or
 is not the new one, the unit before comes back by itself; if the time runs out while the
-process lives, that is reported and nothing is undone.
+process lives, that is reported and nothing is undone.  An installer that is interrupted
+(Ctrl-C, SIGTERM, a terminal that is closed) before it has started the new service goes
+back the same way; after that start it leaves the new unit and says so.  A signal that was
+turned off when the installer was started (nohup, a job in the background) stays off.
 
 Exit status:
   0  done; plan: `apply` would go on; status: the server answers
-  1  the new service failed and what was there before is back; status: no answer
+  1  the new service failed, or the installer was interrupted before it had started it,
+     and what was there before is back; status: no answer
   2  the command line is wrong
   3  refused, with the reasons; nothing was changed but for the installer's lock file
      (plan: `apply` would refuse)
   4  the engine does not take the chosen files, a file could not be written, or it was
      interrupted; the service and its unit were not touched
-  5  the time ran out and the process is still at work; the new unit is in place
-  6  the new service failed, and what was there before could not be brought back; or a
-     change of the unit was cut off (`status` shows what is in place)
+  5  the time ran out, or the installer was interrupted while it waited, and the process
+     is still at work; the new unit is in place
+  6  the new service failed, and what was there before could not be brought back or the
+     new service could not be stopped; or a change of the unit was cut off (`status`
+     shows what is in place)
 """
 import argparse
 import difflib
@@ -45,6 +65,7 @@ import pwd
 import re
 import shlex
 import shutil
+import signal
 import socket
 import stat
 import struct
@@ -54,8 +75,12 @@ import tempfile
 import time
 from types import SimpleNamespace
 
-UNIT = "q4asm.service"
-OURS = b"# Written by deploy/install of q4asm"       # how the installer's own units begin
+UNIT = "inferasm.service"
+UNIT_BEFORE = "q4asm.service"       # the unit's name before D107, when the program was q4asm
+NAMES = (UNIT, UNIT_BEFORE)
+PROGRAMS = ("inferasm", "q4asm")    # what a process of the engine is called, now and before D107
+OURS = b"# Written by deploy/install of inferasm"    # how the installer's own units begin,
+OURS_BEFORE = b"# Written by deploy/install of q4asm"   # and how they began before D107
 PROC, SYS = "/proc", "/sys"
 HERE = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 OK, FAILED, REFUSED, INVALID, WAITING, BROKEN = 0, 1, 3, 4, 5, 6
@@ -151,12 +176,12 @@ def tensor_bytes(kind, dims):
 
 
 def parse_list(text):
-    """`q4asm list`: name, type, dimensions, offset -> [(name, type, dims)]."""
+    """`inferasm list`: name, type, dimensions, offset -> [(name, type, dims)]."""
     found = []
     for line in text.split("\n")[:-1]:
         m = re.fullmatch(r"(.*)\t(\d+)\t(\d+(?:,\d+){0,3})\t\d+", line, re.S)
         if not m or int(m.group(2)) not in BLOCK:    # (a name is whatever the file says)
-            raise Stop(REFUSED, f"`q4asm list` has a line this program does not read: {line[:100]!r}")
+            raise Stop(REFUSED, f"`inferasm list` has a line this program does not read: {line[:100]!r}")
         found.append((m.group(1), int(m.group(2)), [int(d) for d in m.group(3).split(",")]))
     return found
 
@@ -295,7 +320,7 @@ def choose_memory(ram, available, w, options, levels, has_c):
                           f"by {gib(c.full - available)}")
     if c.copied and c.need > available:
         held = c.need - w.experts
-        c.warnings.append(f"--experts-in-file (Q4ASM_MEM=file) leaves the {gib(w.experts)} of experts to the page "
+        c.warnings.append(f"--experts-in-file (INFERASM_MEM=file) leaves the {gib(w.experts)} of experts to the page "
                           f"cache, which gives way: {gib(held)} are then held at most. How much slower the kernels "
                           "for it are on this machine is not measured")
     return c
@@ -334,14 +359,41 @@ def quote(word):
     return f'"{word}"' if not word or re.search(r"[\s\"'\\;]", word) else word
 
 
-def exec_words(unit):
-    """The words of the last ExecStart of a unit's text, or []."""
+def exec_raw(unit):
+    """The words of the last ExecStart of a unit's text as they stand there, or []."""
     lines = re.findall(r"^\s*ExecStart\s*=(.*)$", re.sub(r"\\\n", " ", unit), re.M)
     try:
-        words = shlex.split(lines[-1]) if lines else []
+        return shlex.split(lines[-1]) if lines else []
     except ValueError:
         return []
-    return [w.replace("%%", "%").replace("$$", "$") for w in words]
+
+
+def exec_words(unit):
+    """The same with %% and $$ read as systemd reads them.  What another % or a single $
+    would become is not known here: where that matters, exec_raw is asked."""
+    return [w.replace("%%", "%").replace("$$", "$") for w in exec_raw(unit)]
+
+
+def environment(texts):
+    """What the Environment= lines of a unit's texts leave set, read in their order as
+    systemd reads them: a later assignment counts, an empty line forgets all before it.
+    -> the variables, and the lines of EnvironmentFile=."""
+    found, files = {}, []
+    for text in texts:
+        for key, value in re.findall(r"^\s*(Environment|EnvironmentFile)\s*=(.*)$", re.sub(r"\\\n", " ", text), re.M):
+            if key == "EnvironmentFile":
+                files = files + [value.strip()] if value.strip() else []
+                continue
+            try:
+                words = shlex.split(value)
+            except ValueError:
+                words = value.split()
+            if not words:
+                found = {}
+            for word in words:
+                name, _, what = word.partition("=")
+                found[name] = what
+    return found, files
 
 
 def served(words):
@@ -359,11 +411,12 @@ def served(words):
 
 
 def build_of(path):
-    """Which build a program is, as `q4asm version` says it, read from the file without
-    starting it (src/zver.s): 16 digits, or words for a program from before there was one."""
+    """Which build a program is, as `inferasm version` says it, read from the file without
+    starting it (src/zver.s): 16 digits, or words for a program from before there was one.
+    A program of before D107 says `q4asm build`."""
     try:
         with open(path, "rb") as f:
-            found = re.search(rb"q4asm build ([0-9a-f]{16})", f.read())
+            found = re.search(rb"(?:inferasm|q4asm) build ([0-9a-f]{16})", f.read())
     except OSError:
         return "not known (the program cannot be read)"
     return found.group(1).decode() if found else "not known (the program does not name it)"
@@ -390,10 +443,9 @@ def drops(program, kept):
             "them and replaces the file after the next chat request: copy the file before that")
 
 
-def installed_build(u, unit):
-    """The same of the service's program: the one that runs, else the one the unit's text
-    names; None without either."""
-    words = exec_words(unit)
+def installed_build(u, words):
+    """The same of the service's program: the one that runs, else the first of the words
+    its unit starts; None without either."""
     path = f"{PROC}/{u.pid}/exe" if u.running else words[0] if words else None
     return build_of(path) if path else None
 
@@ -401,9 +453,14 @@ def installed_build(u, unit):
 # ---- the machine ----
 
 def run(words, timeout=60, **kw):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    """A program of the system, or the engine.  In a session of its own: a signal of the
+    terminal (Ctrl-C goes to every process of the foreground group) reaches the installer
+    alone, which decides what it means; else a second Ctrl-C would end the systemctl of the
+    way back that the installer, deaf by then, waits for."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
     try:
-        return subprocess.run(words, capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=timeout, **kw)
+        return subprocess.run(words, capture_output=True, stdin=subprocess.DEVNULL, env=env, timeout=timeout,
+                              start_new_session=True, **kw)
     except OSError as e:
         return subprocess.CompletedProcess(words, 127, b"", str(e).encode())
     except subprocess.TimeoutExpired:
@@ -418,17 +475,18 @@ def systemctl(*words, timeout=60):
     return run(["systemctl", "--user", *words], timeout)
 
 
-def unit_state(unit_path=None):
-    """What systemd says of the unit, or None without a user manager.  With the path of the
-    unit also the drop-in files beside it that systemd has not loaded yet: the installer's
-    own daemon-reload would bring them in."""
+def unit_state(unit_path=None, name=UNIT):
+    """What systemd says of the unit of that name, or None without a user manager.  With the
+    path of the unit also the drop-in files beside it that systemd has not loaded yet: the
+    installer's own daemon-reload would bring them in."""
     names = ("LoadState,ActiveState,SubState,UnitFileState,MainPID,NRestarts,Result,FragmentPath,"
              "DropInPaths,ControlGroup")
-    got = systemctl("show", UNIT, "-p", names)
+    got = systemctl("show", name, "-p", names)
     if got.returncode != 0:
         return None
     s = dict(line.split("=", 1) for line in got.stdout.decode(errors="replace").splitlines() if "=" in line)
-    u = SimpleNamespace(active=s.get("ActiveState", ""), sub=s.get("SubState", ""), pid=number(s.get("MainPID"), 0),
+    u = SimpleNamespace(name=name, loaded=s.get("LoadState", "") == "loaded",
+                        active=s.get("ActiveState", ""), sub=s.get("SubState", ""), pid=number(s.get("MainPID"), 0),
                         restarts=number(s.get("NRestarts"), 0), result=s.get("Result", ""),
                         path=s.get("FragmentPath", ""), masked=s.get("LoadState", "") == "masked",
                         enabled=s.get("UnitFileState", "") == "enabled",
@@ -442,11 +500,232 @@ def unit_state(unit_path=None):
         dropins += [p for p in (os.path.join(folder, n) for n in sorted(os.listdir(folder)))
                     if p.endswith(".conf") and p not in dropins]
     dropins = [p for p in dropins if os.path.exists(p)]     # (or moved away, and still loaded)
+    u.beside = dropins                          # in the order systemd reads them
     u.replacing = [p for p in dropins if re.search(r"^\s*ExecStart\s*=", read(p), re.M)]
     u.dropins = [p for p in dropins if p not in u.replacing]
     u.running = u.pid > 0
     u.words = read(f"{PROC}/{u.pid}/cmdline").split("\0")[:-1] if u.running else []
     return u
+
+
+def no_unit(name=UNIT):
+    """What stands for a unit's state where no user manager answers."""
+    return SimpleNamespace(name=name, loaded=False, running=False, pid=0, replacing=[], dropins=[], beside=[], words=[], path="",
+                           active="", sub="", enabled=False, masked=False, restarts=0, result="", group="")
+
+
+def unit_file(o, name):
+    return os.path.join(os.path.dirname(o.unit_path), name)
+
+
+def live(u):
+    return bool(u) and (u.enabled or u.running)
+
+
+def elsewhere(o, name, u):
+    """The file of a unit that systemd has from another place than the directory of the
+    user's units, where none of that name lies; None otherwise."""
+    there = u and u.loaded and u.path and u.path != unit_file(o, name) and os.path.exists(u.path)
+    return u.path if there and not os.path.lexists(unit_file(o, name)) else None
+
+
+def cut_off(o):
+    """What a change of the unit that was cut off leaves: the unit it began with lies in
+    place and is the unit before as well."""
+    return any(os.path.exists(previous(o, name)) and read_bytes(previous(o, name)) == read_bytes(unit_file(o, name))
+               for name in NAMES)
+
+
+def installation(o):
+    """Which unit is the service's.  It is inferasm.service; it is q4asm.service where an
+    installation of before D107 is in place: that unit's file lies there, or its service
+    runs without one, or systemd has it from another place and it is enabled or runs; and
+    inferasm.service is not there, or is neither enabled nor running while q4asm.service is
+    in use or a change was cut off (cut_off).  (A unit that systemd still has loaded,
+    without a file and without a process, is none: the next daemon-reload forgets it.)
+    -> name: the unit's name; unit: its state (None without a user manager); states: that
+    of both names; other: the state of the other unit where it is there too; both: the two
+    are there and the installer cannot tell which is meant: inferasm.service is in use, or
+    (neither) none of the two is and nothing was cut off."""
+    states = {name: unit_state(unit_file(o, name), name) for name in NAMES}
+
+    def there(name):
+        u = states[name]
+        return (os.path.lexists(unit_file(o, name)) or bool(u) and u.running
+                or bool(elsewhere(o, name, u)) and live(u))
+    f = SimpleNamespace(name=UNIT, states=states, other=None, both=False, neither=False)
+    if there(UNIT_BEFORE):
+        if not there(UNIT):
+            f.name = UNIT_BEFORE
+        elif live(states[UNIT]):
+            f.other, f.both = states[UNIT_BEFORE] or no_unit(UNIT_BEFORE), True
+        elif live(states[UNIT_BEFORE]) or cut_off(o):
+            f.name, f.other = UNIT_BEFORE, states[UNIT] or no_unit(UNIT)
+        else:
+            f.other, f.both, f.neither = states[UNIT_BEFORE] or no_unit(UNIT_BEFORE), True, True
+    f.unit = states[f.name]
+    return f
+
+
+def unplaced(o, name, u):
+    """Why the service of the unit `name` cannot be stopped for another: the installer
+    brings back a plain file in the directory of the user's units, and nothing else.
+    -> the reason, or None."""
+    path = unit_file(o, name)
+    if u.masked or os.path.islink(path) and os.path.realpath(path) == "/dev/null":
+        return (f"{name} is masked" + (f" ({path} is a link to {os.readlink(path)})" if os.path.islink(path) else "")
+                + f": it cannot run, and there is nothing to move. `systemctl --user unmask {name}` takes the mask "
+                "away; then run this again")
+    if os.path.islink(path) and not os.path.exists(path):
+        return (f"{path} is a link to {os.readlink(path)}, which is not there: the installer could not bring that "
+                "unit back. Take the link away, or put the file there")
+    if not os.path.lexists(path) and elsewhere(o, name, u):
+        return (f"{name} is {u.path}, not a file in {os.path.dirname(path)}: the installer replaces and brings back "
+                f"only a unit that lies there. Stop and disable it (`systemctl --user disable --now {name}`) and "
+                f"run this again with --model, or copy the file to {path} and `systemctl --user daemon-reload`")
+    if not os.path.lexists(path) and u.running:
+        return (f"{name} runs, process {u.pid}, and has no file at {path}: once it is stopped the installer could "
+                f"not start it again. Put its unit file back, or stop it (`systemctl --user stop {name}`) and run "
+                "this again with --model")
+    return None
+
+
+def unit_line(o, u, name):
+    """The text that holds the line a unit starts with: the unit's and the files beside it
+    that replace that line; the last ExecStart of it counts."""
+    return read(unit_file(o, name)) + "".join("\n" + read(path) for path in (u.replacing if u else []))
+
+
+def command_line(o, u, name):
+    """The words a unit starts its program with: those of the process that runs, else the
+    last ExecStart of the unit's text and of the files beside it that replace it."""
+    if u and u.running and u.words:
+        return u.words
+    return exec_words(unit_line(o, u, name))
+
+
+def two_units(o, neither=False):
+    return (f"{unit_file(o, UNIT)} and {unit_file(o, UNIT_BEFORE)} are both in place, and "
+            + ("neither is enabled or runs: the installer cannot tell which is the installation. Move the file of "
+               "the one that is not meant away" if neither else
+               "the first is enabled or runs: two units for one service. Stop and disable the one that is not meant "
+               "and move its file away") + "; the installer does not choose")
+
+
+# ---- the options of an installation of before D107 ----
+
+def not_carried(what, more="Give --model and the options that are wanted: `plan` shows what they do."):
+    raise Stop(REFUSED, f"the options of {UNIT_BEFORE} cannot be carried over: {what}", more)
+
+
+def carried(words, texts):
+    """The installer's options for the command line of an engine, `<program> [options] serve
+    <port> <files...>` (src/main.s reads the options in any order), and for the texts of its
+    unit and of the files beside it, in the order systemd reads them.  What the engine does
+    where an option is missing is said in words too, so that the new unit starts the engine
+    as the old one did; what the installer has no word for is refused."""
+    no = not_carried
+    values = {"-t": "--threads", "-s": "--spec", "-c": "--conversations", "-k": "--kept-file", "-K": "--idle-seconds",
+              "-M": "--draft-block", "-F": "--draft-ids", "-L": "--save-requests"}
+    found, adapters, i = {}, [], 1
+    while i < len(words) and words[i] != "serve":
+        word = words[i]
+        count = 1 if word in values or word == "--lora" else 2 if word == "--lora-scaled" else 0
+        if word in ("-b", "-q", "-l", "-G"):
+            no(f"its command line has {word}, which this installer does not set")
+        if not count and word != "-P":
+            no(f"its command line has the word {word!r}, which is no option this installer knows")
+        if word in found:
+            no(f"its command line has {word} twice")
+        if i + count >= len(words):
+            no(f"its command line ends inside {word}")
+        if word.startswith("--lora"):
+            adapters.append(words[i:i + count + 1])
+        else:
+            found[word] = words[i + 1] if count else True
+        i += count + 1
+    if len(words) < i + 3:
+        no("its command line is not `<program> [options] serve <port> <model files>`"
+           + (": " + " ".join(words) if words else ": it has none"))
+    # A path that does not begin at the root is meant from the directory the service runs
+    # in, which is not the one the installer runs in.
+    for what, path in [(k, found[k]) for k in ("-k", "-M", "-F", "-L") if k in found] + \
+            [(a[0], a[1]) for a in adapters] + [("the model", path) for path in words[i + 2:]]:
+        if not path.startswith("/"):
+            no(f"its command line names {what} by a path that does not begin with /: {path!r}")
+    line = ["--model", *words[i + 2:], "--port", words[i + 1]]
+    line += ["--threads", found["-t"]] if "-t" in found else []
+    line += ["--spec", found["-s"]] if "-s" in found else ["--no-spec"]
+    line += ["--conversations", found.get("-c", str(KEPT_DEFAULT))]
+    line += ["--kept-file", found["-k"], "--idle-seconds", found.get("-K", "0")] if "-k" in found else ["--no-keep"]
+    line += ["--draft-block", found["-M"]] if "-M" in found else []
+    line += ["--draft-ids", found["-F"]] if "-F" in found else ["--no-draft-ids"]
+    line += ["--save-requests", found["-L"]] if "-L" in found else []
+    line += ["--tables", "copy" if "-P" in found else "file"]
+    for adapter in adapters:
+        line += adapter
+    # The engine's variables, as the engine reads them: the name of now before the one of
+    # before D107.  The installer sets one of them, to one value.
+    env, files = environment(texts)
+    ours = {name: value for name, value in env.items() if name.startswith(("INFERASM_", "Q4ASM_"))}
+    now, before = ours.pop("INFERASM_MEM", None), ours.pop("Q4ASM_MEM", None)
+    memory = before if now is None else now
+    if files:
+        no("its unit reads variables from a file (EnvironmentFile=" + ", ".join(files) + "), which this installer "
+           "does not read")
+    if ours or memory not in (None, "file"):
+        ours.update({"INFERASM_MEM or Q4ASM_MEM": memory} if memory not in (None, "file") else {})
+        no("its unit sets " + ", ".join(f"{name}={value}" for name, value in sorted(ours.items()))
+           + ", which this installer does not set")
+    if memory == "file":
+        line += ["--experts-in-file"]
+    return line
+
+
+def carry(o):
+    """Without --model: the options of the unit of before D107, each unless it is given.
+    -> False where no such unit is in place."""
+    f = installation(o)
+    if f.name != UNIT_BEFORE:
+        return False
+    u = f.unit or no_unit(UNIT_BEFORE)
+    why = unplaced(o, UNIT_BEFORE, u)
+    if why:
+        raise Stop(REFUSED, why)
+    # The line that says what the engine does is its own.  A unit that starts another
+    # program, which then starts the engine (numactl, env), shows the engine's line in its
+    # process and the other's in its text; what that program adds is not known here.  The
+    # engine is known by its name, as other_engines knows it.
+    raw = exec_raw(unit_line(o, u, UNIT_BEFORE))
+    program = raw[0].lstrip("-@:+!") if raw else ""
+    if os.path.basename(program) not in PROGRAMS:
+        not_carried(f"its unit starts {program or 'nothing'}"
+                    + (f", and its process is {u.words[0]}" if u.running and u.words else "")
+                    + f": not the engine itself, {' or '.join(PROGRAMS)} by name. What a program that starts the "
+                    "engine adds to it is not carried")
+    if not (u.running and u.words):
+        # A unit that does not run: its line is read from the text, where systemd would
+        # put a value for a % or a $ that the installer does not know.
+        odd = [word for word in raw if re.search(r"[%$]", word.replace("%%", "").replace("$$", ""))]
+        if odd:
+            not_carried(f"its line has {' '.join(odd)}, and what systemd puts there for the % or the $ is not known "
+                        "to the installer",
+                        f"Start the service (`systemctl --user start {UNIT_BEFORE}`): the line of its process is read "
+                        "then. Or give --model and the options that are wanted.")
+    texts = [read(unit_file(o, UNIT_BEFORE))] + [read(path) for path in u.beside]
+    line = carried(command_line(o, u, UNIT_BEFORE), texts)
+    a = parser(bare=True)
+    a.carrying = True
+    got = vars(a.parse_args(line))
+    kept, spec = {"kept_file", "no_keep", "state_dir"}, {"spec", "no_spec"}
+    for name, value in got.items():
+        if (name == "command" or name in o.given or name in kept and kept & o.given
+                or name in spec and spec & o.given):
+            continue
+        setattr(o, name, value)
+    o.carried = line
+    o.kept_carried = "kept_file" in got and not kept & o.given     # the file of -k is the old line's
+    return True
 
 
 def meminfo():
@@ -475,11 +754,12 @@ def group_limit():
     return min((n for n in limits if n is not None), default=None)
 
 
-def other_engines(own):
-    """Processes named q4asm that are not the main process of our unit."""
+def other_engines(*own):
+    """Processes named inferasm, or q4asm as before D107, that are not the main process of
+    one of our units."""
     found = []
     for pid in sorted(filter(str.isdigit, os.listdir(PROC)), key=int):
-        if int(pid) != own and read(f"{PROC}/{pid}/comm").strip() == "q4asm":
+        if int(pid) not in own and read(f"{PROC}/{pid}/comm").strip() in PROGRAMS:
             uid = re.search(r"^Uid:\s+(\d+)", read(f"{PROC}/{pid}/status"), re.M)
             found.append(f"process {pid}" + (f" of user {uid.group(1)}" if uid else ""))
     return found
@@ -536,12 +816,12 @@ def stat_of(path, what):
 def listed(binary, paths, what):
     got = run([binary, "list", *paths], 300)
     if got.returncode != 0:
-        raise Stop(REFUSED, f"{what}: `q4asm list` refuses it: {said(got)}")
+        raise Stop(REFUSED, f"{what}: `inferasm list` refuses it: {said(got)}")
     return parse_list(got.stdout.decode(errors="replace"))
 
 
 def make_plan(o):
-    """Everything `plan` prints and `apply` does.  Starts `q4asm env`, `list`, `test-exp`
+    """Everything `plan` prints and `apply` does.  Starts `inferasm env`, `list`, `test-exp`
     and the usage text, `systemctl show` and `loginctl show-user`; writes nothing."""
     p = SimpleNamespace(choices=[], warnings=[], hints=[], refusals=[], facts=[])
     fact = lambda name, text: p.facts.append((name, text))
@@ -553,7 +833,7 @@ def make_plan(o):
     env = parse_env(got.stdout.decode(errors="replace")) if got.returncode == 0 else None
     if not env:
         first = (said(got).splitlines() or ["no output"])[0]
-        raise Stop(REFUSED, f"{o.binary}: `q4asm env` does not tell the machine: {first}",
+        raise Stop(REFUSED, f"{o.binary}: `inferasm env` does not tell the machine: {first}",
                    "A build from before 2026-12-24 has no such command and cannot be installed with this program.")
     usage = run([o.binary]).stderr.decode(errors="replace")
     has_c = re.search(r"(?<![\w-])-c(?![\w-])", usage) is not None
@@ -578,31 +858,51 @@ def make_plan(o):
     model_bytes = sum(s.st_size for s in stats) + sum(s.st_size for s, _, _ in adapters)
     w.adapters = sum(s.st_size for s, _, _ in adapters)
 
-    # The service as it is.
-    u = p.unit = unit_state(o.unit_path)
-    p.old = read_bytes(o.unit_path)
+    # The service as it is: under the unit's name, or under the one of before D107.
+    inst = installation(o)
+    p.cur, p.moving = inst.name, inst.name != UNIT
+    cur_path = unit_file(o, p.cur)
+    u = p.unit = inst.unit
+    p.old = read_bytes(cur_path)
+    p.leftover = read_bytes(o.unit_path) if p.moving else None
     if not u:
         p.refusals.append("no systemd user manager answers `systemctl --user show` (over ssh or su: a login of the "
                           "account itself, with XDG_RUNTIME_DIR set)")
-        u = SimpleNamespace(running=False, pid=0, replacing=[], dropins=[], words=[], path="", active="", enabled=False,
-                            masked=False)
-        p.unit = u
+        u = p.unit = no_unit(p.cur)
     old = served(u.words)
-    if u.replacing:
+    line = command_line(o, u, p.cur)            # of the unit in place, whether it runs or not
+    named = (inst.states[UNIT] or no_unit()) if p.moving else u     # the unit as it will be named
+    if inst.both:
+        p.refusals.append(two_units(o, inst.neither))
+    # A service that would be stopped must be one the installer can bring back.
+    why = unplaced(o, p.cur, u) if p.moving or u.running and not os.path.lexists(cur_path) else None
+    if why:
+        p.refusals.append(why)
+    if p.moving and os.path.islink(cur_path) and not why:
+        p.warnings.append(f"{cur_path} is a link to {os.path.realpath(cur_path)}: it is taken away, and `rollback` "
+                          "brings the text back, not the link")
+    if named.replacing:
         p.refusals.append("files beside the unit replace its command line, so a new unit would change nothing: "
-                          + ", ".join(u.replacing) + ". Move them away first; the installer does not touch them")
-    if u.dropins:
-        p.warnings.append("files beside the unit add to it and stay: " + ", ".join(u.dropins))
-    if u.masked:
+                          + ", ".join(named.replacing) + ". Move them away first; the installer does not touch them")
+    if named.dropins:
+        p.warnings.append("files beside the unit add to it and stay: " + ", ".join(named.dropins))
+    if p.moving and u.replacing + u.dropins:
+        p.warnings.append(f"files beside {UNIT_BEFORE} stay where they are and do not hold for {UNIT}: "
+                          + ", ".join(u.replacing + u.dropins)
+                          + (". Of what they set, a command line and INFERASM_MEM=file or Q4ASM_MEM=file are "
+                             "carried over, and nothing else" if o.carried else
+                             ". With --model nothing they set is carried over; a command line among them still "
+                             "says where the conversations are kept (-k below)"))
+    if named.masked:
         p.refusals.append(f"the unit is masked: `systemctl --user unmask {UNIT}` first, if it is to run")
     elif os.path.islink(o.unit_path):
         p.warnings.append(f"{o.unit_path} is a link to {os.path.realpath(o.unit_path)}: a file takes its place, and "
                           "`rollback` brings the text back, not the link")
-    if u.path and u.path != o.unit_path and not u.masked:
+    if u.path and u.path != cur_path and not u.masked:
         p.warnings.append(f"the unit in use is {u.path}; {o.unit_path} takes its place")
-    others = other_engines(u.pid)
+    others = other_engines(u.pid, named.pid)
     if others:
-        p.refusals.append("another q4asm runs (" + ", ".join(others) + "): two at once do not fit, and the "
+        p.refusals.append("another inferasm runs (" + ", ".join(others) + "): two at once do not fit, and the "
                           "installer stops none that is not its own")
     if not (u.running and old.port == o.port):
         busy = port_free(o.port)
@@ -618,8 +918,14 @@ def make_plan(o):
     capped = limit is not None and limit < available
     if capped:
         available = limit
-    now = installed_build(u, (p.old or b"").decode(errors="replace"))
+    now = installed_build(u, line)
     fact("build", build_of(o.binary) + (f"; installed now: {now}" if now else "; none is installed"))
+    if p.moving:
+        fact("before D107", f"{UNIT_BEFORE} is installed" + (f" and runs, process {u.pid}" if u.running else ", not running")
+             + ("" if u.enabled else ", not enabled") + (f"; its program is {line[0]}" if line else "")
+             + f". `apply` moves it to {UNIT}")
+    if o.carried:
+        fact("options", f"those of {UNIT_BEFORE}, since no --model is given: " + shlex.join(o.carried))
     fact("processor", f"{env.processor}; kernels {env.kernels}")
     fact("cpus", f"{env.threads} threads, " + (f"{env.nodes} memory node" + "s" * (env.nodes > 1) if env.pinned
                                                else "not pinned"))
@@ -639,7 +945,43 @@ def make_plan(o):
         p.warnings.append(f"{gib(swap)} of swap are in use: memory was short before, or idle programs lie there")
 
     # Where the state goes, then the choices that depend on memory and disk.
-    p.kept_path = None if o.no_keep else o.kept_file or os.path.join(o.state_dir, f"kept-{ident:016x}.bin")
+    head = kept_header(ident)
+
+    def fits(path):
+        try:
+            with open(path, "rb") as f:
+                return f.read(56) == head
+        except OSError:
+            return False
+    own = os.path.join(o.state_dir, f"kept-{ident:016x}.bin")
+    p.kept_path = None if o.no_keep else o.kept_file or own
+    # An installation of before D107 that is moved goes on with its conversations where they
+    # lie, when their file is of these model files and nothing was said about the place.
+    before = served(line).kept if p.moving else None
+    free = not o.carried and not {"kept_file", "no_keep", "state_dir"} & o.given
+    p.goes_on = bool(before and free and fits(before))
+    if p.goes_on:
+        p.kept_path = before
+    # The same where the options are carried: a file that is there and is not of these model
+    # files, or of another build, is not taken over.  The engine would replace it at its
+    # next writing, and the program of before could not read its conversations after that.
+    p.left = None
+    if o.kept_carried and os.path.isfile(p.kept_path) and not fits(p.kept_path):
+        p.left, p.kept_path = p.kept_path, own
+        p.hints.append(f"{p.left} is not taken over: its header is of other model files or another build. It stays "
+                       f"as it is, for the program of before; the new unit keeps its conversations in {own}")
+    elif o.kept_carried and u.running and not os.path.exists(p.kept_path):
+        p.hints.append(f"{UNIT_BEFORE} runs and has not written {p.kept_path} yet: it writes its conversations there "
+                       "when it is stopped, and the new unit goes on with that file without the installer having "
+                       "seen it")
+    elif before and free and u.running and not os.path.exists(before):
+        p.hints.append(f"{UNIT_BEFORE} runs and has not written {before} yet: it writes its conversations there when "
+                       f"it is stopped, and the new unit, which keeps its own in {p.kept_path}, does not read them. "
+                       f"--kept-file {before} goes on with them, if the model files are the same")
+    if p.moving and os.path.exists(os.path.join(dir_before(), "previous", UNIT_BEFORE)):
+        p.hints.append(f"{os.path.join(dir_before(), 'previous', UNIT_BEFORE)} is the unit before of the installer of "
+                       f"before D107. It stays there: `rollback` of this installer goes back to {UNIT_BEFORE} as it "
+                       "is now, not to that one")
     if p.kept_path and len(os.fsencode(p.kept_path)) > 999:
         p.refusals.append(f"the path of -k has more than 999 bytes, which the engine does not write to: {p.kept_path}")
     p.requests = o.save_requests
@@ -680,10 +1022,12 @@ def make_plan(o):
         what = ("threads are not pinned" if not env.pinned else
                 "the two groups of cpus differ in size (" + " and ".join(map(str, env.groups)) +
                 ") and each gets half of the threads")
-        p.warnings.append(what + ": give --threads if the number does not suit. `q4asm env` was read with the cpus "
+        p.warnings.append(what + ": give --threads if the number does not suit. `inferasm env` was read with the cpus "
                           "this program may use; the service may have others")
     spec, why = o.spec, "as asked"
-    if not spec:
+    if o.no_spec:
+        why = "as asked: no -s, the engine's own default"
+    elif not spec:
         if o.draft_block and ids is not None and env.kernels == "avx":
             spec, why = "gain", "-M and -F are set and the kernels are avx: what it was measured with (D84)"
         else:
@@ -704,8 +1048,12 @@ def make_plan(o):
         choice("kept", c.kept, c.why_kept)
     if p.kept_path:
         words += ["-k", p.kept_path, "-K", str(o.idle_seconds)]
-        choice("-k", p.kept_path, "as asked" if o.kept_file else "one file for each set of model, -M and adapter "
-               "files: the engine reads a file only with the files it was written with")
+        goes_on = (f"the file of {UNIT_BEFORE}, written with these model files: its conversations go on, and the "
+                   "file stays where it is")
+        choice("-k", p.kept_path, "one file for each set of model, -M and adapter files: the engine reads a file "
+               "only with the files it was written with" if p.left or not (o.kept_file or p.goes_on) else
+               goes_on if p.goes_on or o.kept_carried and fits(p.kept_path) else
+               f"the place that {UNIT_BEFORE} names" if o.kept_carried else "as asked")
         choice("-K", o.idle_seconds, "written after so many idle seconds too, for a server that is killed")
     else:
         choice("-k", "off", "as asked: a restart forgets the conversations")
@@ -741,7 +1089,7 @@ def make_plan(o):
     if len(adapters) > 8:
         p.refusals.append("more than eight adapters")
     if o.experts_in_file:
-        choice("Q4ASM_MEM", "file", "as asked: the experts stay in the mapped file")
+        choice("INFERASM_MEM", "file", "as asked: the experts stay in the mapped file")
     if p.kept_path or p.requests:
         choice("UMask", "0077", "these files hold the text of conversations")
 
@@ -771,14 +1119,6 @@ def make_plan(o):
                               "(--state-dir, --no-keep)")
         elif o.disk < 2 * all_:
             p.warnings.append(f"disk space is short: {text}. When it runs out the file is not written")
-        head = kept_header(ident)
-
-        def fits(path):
-            try:
-                with open(path, "rb") as f:
-                    return f.read(56) == head
-            except OSError:
-                return False
         if present:
             p.hints.append(f"{p.kept_path} ({gb(present)}) " + (
                 "will be read at the next start: its header is of these files" if fits(p.kept_path) else
@@ -787,6 +1127,9 @@ def make_plan(o):
                 p.warnings.append(drops(o.binary, p.kept_path))
         elif old.kept and old.kept != p.kept_path and fits(old.kept):
             p.hints.append(f"the running service keeps its conversations in {old.kept}, written with the same files: "
+                           "--kept-file with that path goes on with them")
+        elif before and before != p.kept_path and fits(before):
+            p.hints.append(f"{UNIT_BEFORE} keeps its conversations in {before}, written with the same files: "
                            "--kept-file with that path goes on with them")
         folder = os.path.dirname(p.kept_path)
         for name in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
@@ -818,25 +1161,25 @@ def make_plan(o):
     # The unit and its release, named by a hash of the binary, the list and the unit.
     if "$" in o.install_dir:
         raise Stop(REFUSED, "systemd takes no $ in the path of a program: --install-dir")
-    text = unit_text(o, stop, [release + "/q4asm", *words, "serve", str(o.port), *o.model])
+    text = unit_text(o, stop, [release + "/inferasm", *words, "serve", str(o.port), *o.model])
     h = hashlib.sha256()
     for part in (p.binary, ids if ids is not None else b"-", text.encode()):
         h.update(hashlib.sha256(part).digest())
     p.name = h.hexdigest()[:16]
     p.release = os.path.join(o.install_dir, "releases", p.name)
-    p.text = unit_text(o, stop, [p.release + "/q4asm", *(w.replace(release, p.release) if w.startswith(release) else w
-                                                        for w in words), "serve", str(o.port), *o.model])
+    p.text = unit_text(o, stop, [p.release + "/inferasm", *(w.replace(release, p.release) if w.startswith(release) else w
+                                                           for w in words), "serve", str(o.port), *o.model])
     p.options = words
     return p
 
 
 def unit_text(o, stop, words):
-    env = "Environment=Q4ASM_MEM=file\n" if o.experts_in_file else ""
+    env = "Environment=INFERASM_MEM=file\n" if o.experts_in_file else ""
     return f"""{OURS.decode()}, which shows with `plan` why each option is there.
 # Change it by running the installer again; `deploy/install rollback` goes back.
 [Unit]
-Description=q4asm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:{o.port}, OpenAI chat API)
-# A server that ends four times in ten minutes stays down (`systemctl --user reset-failed q4asm`).
+Description=inferasm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:{o.port}, OpenAI chat API)
+# A server that ends four times in ten minutes stays down (`systemctl --user reset-failed inferasm`).
 StartLimitIntervalSec=600
 StartLimitBurst=4
 
@@ -874,11 +1217,26 @@ def show_plan(o, p):
     rows(f"Unit {o.unit_path}", p.text.splitlines())
     changes = []
     if not os.path.isdir(p.release):
-        changes.append(f"new: {p.release}/ (q4asm, {'draft-ids.txt, ' if p.ids is not None else ''}{UNIT})")
+        changes.append(f"new: {p.release}/ (inferasm, {'draft-ids.txt, ' if p.ids is not None else ''}{UNIT})")
     for d in filter(None, (p.kept_path and os.path.dirname(p.kept_path), p.requests)):
         if not os.path.isdir(d):
             changes.append(f"new: {d}/ (mode 0700)")
-    if p.old == p.text.encode():
+    if p.moving:
+        changes.append(f"the installation of before D107 is moved: {UNIT_BEFORE} is stopped and disabled, and "
+                       + (f"its file goes from {unit_file(o, UNIT_BEFORE)} to {previous(o, UNIT_BEFORE)}, for `rollback`, "
+                          f"and a copy that stays to {copy_of(o, p.old)}" if p.old is not None else
+                          "it has no file in place that could be kept"))
+        writes = [p.kept_path if p.goes_on or o.kept_carried and not p.left else None,
+                  p.requests if o.carried and "save_requests" not in o.given else None]
+        changes.append("its programs, its releases and its files of conversations stay where they are: the installer "
+                       "moves and deletes nothing of them"
+                       + ("; the new service goes on writing to " + " and ".join(filter(None, writes)) if any(writes) else ""))
+        if p.leftover is not None:
+            changes.append(f"{o.unit_path} lies there already and is neither enabled nor running: it is replaced, and a "
+                           f"copy stays at {copy_of(o, p.leftover)}")
+        changes.append(f"new: {o.unit_path}")
+        changes += difference(p.old, p.text.encode(), UNIT)
+    elif p.old == p.text.encode():
         changes.append("the unit stays as it is")
     elif p.old is None:
         changes.append(f"new: {o.unit_path}")
@@ -888,6 +1246,9 @@ def show_plan(o, p):
         changes += difference(p.old, p.text.encode(), UNIT)
     if not p.unit.running:
         changes.append("the service is not running: it is enabled and started")
+    elif p.moving:
+        changes.append(f"the service runs, as {UNIT_BEFORE}: it is stopped, and the new one started, only with --restart, "
+                       "which ends its requests")
     else:
         changes.append("the service runs: it is stopped and started again only with --restart, which ends its requests")
     rows("What would change", changes)
@@ -938,8 +1299,49 @@ def put(path, data, mode=0o644):
     sync_dir(os.path.dirname(path))
 
 
-def previous(o):
-    return os.path.join(o.install_dir, "previous", UNIT)
+def dir_before():
+    """Where the installer of before D107 kept its releases, its lock and its unit before."""
+    return os.path.join(os.path.expanduser("~"), ".local", "lib", "q4asm")
+
+
+def previous(o, name=UNIT):
+    return os.path.join(o.install_dir, "previous", name)
+
+
+def previous_name(o, cur):
+    """The name under which the unit before is kept: it has its own, and there is one.
+    Where there are two, a change of the unit wrote the later one and has not taken the
+    earlier one away (switch does that last).  The later one is the unit before, unless it
+    is the unit in place, `cur`, itself: then that change went no further than writing it,
+    and the unit before is still the earlier one."""
+    there = [name for name in NAMES if os.path.exists(previous(o, name))]
+    if len(there) < 2:
+        return there[0] if there else UNIT
+    late, early = sorted(there, key=lambda name: os.stat(previous(o, name)).st_mtime_ns, reverse=True)
+    return early if late == cur and read_bytes(previous(o, late)) == read_bytes(unit_file(o, cur)) else late
+
+
+def one_previous(o, name):
+    """`previous` holds one unit: one of the other name gives way (its copy stays, keep)."""
+    for other in NAMES:
+        if other != name and os.path.exists(previous(o, other)):
+            os.remove(previous(o, other))
+
+
+def set_previous(o, name, data, mode):
+    """The unit before, under its own name, and no other."""
+    put(previous(o, name), data, mode)
+    one_previous(o, name)
+
+
+def restore_previous(o, name, data, mode):
+    """The unit before as it was: that one under its name, or none."""
+    if data is not None:
+        set_previous(o, name, data, mode)
+    else:
+        for other in NAMES:
+            if os.path.exists(previous(o, other)):
+                os.remove(previous(o, other))
 
 
 def copy_of(o, data):
@@ -960,13 +1362,21 @@ def mode_of(path):
 
 
 def lock(o):
+    """One run at a time: the lock of the install directory, then the one of the installer
+    of before D107, which works on the same service and knows nothing of this one.  That
+    file is only opened: nothing is written into the directory of before."""
     os.makedirs(o.install_dir, exist_ok=True)
-    f = open(os.path.join(o.install_dir, ".lock"), "w")
-    try:
-        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        raise Stop(REFUSED, "another run of the installer is at work")
-    return f
+    held = [open(os.path.join(o.install_dir, ".lock"), "w")]
+    before = os.path.join(dir_before(), ".lock")
+    if os.path.isfile(before) and not os.path.samefile(before, held[0].name):
+        held.append(open(before))
+    for f in held:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            raise Stop(REFUSED, "another run of the installer is at work" +
+                       (f" (one of before D107: {before} is held)" if f is not held[0] else ""))
+    return held
 
 
 def validate(o, p):
@@ -989,7 +1399,7 @@ def validate(o, p):
 
 def write_release(p):
     """releases/<hash>/, written under another name and renamed when it is whole."""
-    files = {"q4asm": (p.binary, 0o755), UNIT: (p.text.encode(), 0o644)}
+    files = {"inferasm": (p.binary, 0o755), UNIT: (p.text.encode(), 0o644)}
     if p.ids is not None:
         files["draft-ids.txt"] = (p.ids, 0o644)
     if os.path.isdir(p.release):
@@ -1026,13 +1436,13 @@ def ask(port, route):
         c.close()
 
 
-def wait_ready(program, port, limit, before):
-    """Follows a start.  -> ("ok" | "failed" | "waiting", text).  The engine opens its port
+def wait_ready(name, program, port, limit, before):
+    """Follows a start of the unit `name`.  -> ("ok" | "failed" | "waiting", text).  The engine opens its port
     after the weights, the tables, a first pass and the kept conversations: an answer
     shows that all of it is done.  program: what the process must be, or None."""
     start, first, told = time.monotonic(), 0, 0.0
     while True:
-        u, passed = unit_state(), time.monotonic() - start
+        u, passed = unit_state(None, name), time.monotonic() - start
         if u:
             if (u.restarts > before or u.active in ("failed", "inactive") or u.sub.startswith("auto-restart")
                     or first and u.pid != first):
@@ -1043,7 +1453,7 @@ def wait_ready(program, port, limit, before):
                 say(f"  process {first} started; it loads the weights (up to {limit} s)")
             if first and '"ok"' in ask(port, "/health"):
                 if "qwen4-35b-a3b" not in ask(port, "/v1/models"):
-                    return "failed", f"port {port} answers and is not a q4asm server: /v1/models names another model"
+                    return "failed", f"port {port} answers and is not an inferasm server: /v1/models names another model"
                 try:
                     exe = os.readlink(f"{PROC}/{first}/exe")
                 except OSError as e:
@@ -1051,17 +1461,17 @@ def wait_ready(program, port, limit, before):
                 if program and exe != os.path.realpath(program):
                     return "failed", f"process {first} is {exe}, not {program}"
                 return "ok", f"the server answers on port {port} after {passed:.0f} s"
-        if passed > limit:
-            return "waiting", (f"no answer on port {port} after {passed:.0f} s, and "
-                               + (f"process {first} still runs" if first else "systemd names no process"))
+        if passed > limit or HEARD:
+            return "waiting", (f"no answer on port {port} after {passed:.0f} s" + (", when a signal ended the wait" if HEARD else "")
+                               + ", and " + (f"process {first} still runs" if first else "systemd names no process"))
         if passed - told >= 30:
             told = passed
             say(f"  {passed:.0f} s: still loading, {gib(unit_memory(u))} of private memory")
         time.sleep(0.5)
 
 
-def journal(since):
-    got = run(["journalctl", "--user", "-u", UNIT, "--since", f"@{int(since)}", "-n", "20", "--no-pager", "-o", "cat"])
+def journal(since, name=UNIT):
+    got = run(["journalctl", "--user", "-u", name, "--since", f"@{int(since)}", "-n", "20", "--no-pager", "-o", "cat"])
     return ["  | " + line for line in got.stdout.decode(errors="replace").splitlines()]
 
 
@@ -1076,93 +1486,210 @@ def stop_seconds(*units):
     return min(longest, 3600)
 
 
-def start_unit(data, limit, stop_limit):
-    """Loads the unit that lies in place, starts it anew and follows it."""
-    for words in (("daemon-reload",), ("enable", UNIT)):
+def start_unit(o, name, data, limit, stop_limit):
+    """Loads the unit `name` that lies in place, starts it anew and follows it."""
+    for words in (("daemon-reload",), ("enable", name)):
         got = systemctl(*words)
         if got.returncode != 0:
             return "failed", f"systemctl --user {' '.join(words)}: {said(got)}"
     # The starts of a service that failed count against its limit, whoever makes them.
-    systemctl("reset-failed", UNIT)
-    before = getattr(unit_state(), "restarts", 0)
-    got = systemctl("restart", UNIT, timeout=stop_limit + 60)
+    systemctl("reset-failed", name)
+    before = getattr(unit_state(None, name), "restarts", 0)
+    o.started = name                            # from here on a process of this unit may be at work
+    got = systemctl("restart", name, timeout=stop_limit + 60)
     if got.returncode != 0:
-        return "failed", f"systemctl --user restart {UNIT}: {said(got)}"
-    words = exec_words(data.decode(errors="replace"))
+        return "failed", f"systemctl --user restart {name}: {said(got)}"
+    # The line that counts is the last: of the unit, or of a file beside it that replaces it
+    # (the unit of before D107 may have such files; one of now is not installed over them).
+    beside = getattr(unit_state(unit_file(o, name), name), "replacing", [])
+    words = exec_words(data.decode(errors="replace") + "".join("\n" + read(path) for path in beside))
     port = served(words).port
     if not port:
         return "waiting", "the unit has no `serve <port>`: started, not checked"
     # A unit written by hand may start the engine through another program, or name it with
-    # one of systemd's %: only for the installer's own the program is known.
-    return wait_ready(words[0] if data.startswith(OURS) else None, port, limit, before)
+    # one of systemd's %: only for the installer's own, with its own line, the program is known.
+    ours = data.startswith((OURS, OURS_BEFORE)) and not beside
+    return wait_ready(name, words[0] if ours else None, port, limit, before)
 
 
-def switch(o, new, limit, stop_limit, new_mode=0o644):
-    """Puts the unit `new` in place and starts it; on failure what was there comes back."""
-    old, was = read_bytes(o.unit_path), unit_state()
-    os.makedirs(os.path.dirname(o.unit_path), exist_ok=True)
-    earlier, mode = read_bytes(previous(o)), mode_of(o.unit_path)
-    earlier_mode = mode_of(previous(o))
-    keep(o, old, earlier)
-    if old is not None and old != new:
-        put(previous(o), old, mode)
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+HEARD = []                          # the signals that came while the way back was at work
+
+
+def interrupt(*_):
+    raise KeyboardInterrupt
+
+
+def deaf():
+    """From here on a signal ends nothing but a wait: the way back is not left half-way."""
+    for number in SIGNALS:
+        if signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda *_: HEARD.append(1))
+
+
+def switch(o, name, new, limit, stop_limit, new_mode=0o644):
+    """Puts the unit `new` in place under `name` and starts it; on failure what was there
+    comes back.  The unit in place may have the other name (an installation of before D107,
+    or the way back to one).  Its service is then stopped and disabled first, and its file
+    goes when the new one lies there and before that one is enabled: the two are never both
+    in use, and at no moment is there none.  An interrupt before the start of the new
+    service is a failure like another: the way back is gone, and no signal ends it."""
+    f = installation(o)
+    cur, was = f.name, f.unit
+    moved = cur != name
+    path, cur_path = unit_file(o, name), unit_file(o, cur)
+    old = read_bytes(cur_path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    back = previous_name(o, cur)
+    earlier, mode = read_bytes(previous(o, back)), mode_of(cur_path)
+    earlier_mode = mode_of(previous(o, back))
+    # A unit of the new name that lies there unused is replaced, and comes back with the rest.
+    leftover, leftover_mode = (read_bytes(path), mode_of(path)) if moved else (None, 0)
+    keep(o, old, earlier, leftover)
+    kept = old is not None and (moved or old != new)    # the unit in place becomes the unit before
+    ran = bool(was and was.running)
     since = time.time()
+    begun = down = False            # a command was given or the unit written; the service was told to stop
+    o.started = None                # the unit whose start was asked for (start_unit)
+    def settled():
+        """The new unit stays: the unit before is the one that was in place, and no other.
+        This comes last, so that a change which is cut off before leaves the way back."""
+        try:
+            if kept:
+                one_previous(o, cur)
+        except OSError as e:
+            say(f"{e.filename} could not be taken away ({e.strerror}); `rollback` goes to {previous(o, cur)} all the same")
     try:
-        o.touched = True
-        put(o.unit_path, new, new_mode)
-        state, text = start_unit(new, limit, stop_limit)
+        if kept:
+            put(previous(o, cur), old, mode)
+        o.touched = begun = True
+        if moved:
+            if ran:
+                say(f"Stopping {cur}: it writes its kept conversations first, which may take up to {stop_limit} s")
+            down = True
+            for words in (("stop", cur), ("disable", cur)):
+                got = systemctl(*words, timeout=stop_limit + 60)
+                if got.returncode != 0:
+                    raise OSError(f"systemctl --user {' '.join(words)}: {said(got)}")
+        put(path, new, new_mode)
+        if moved and os.path.lexists(cur_path):
+            os.remove(cur_path)
+            sync_dir(os.path.dirname(cur_path))
+        if ran and not moved:
+            say(f"Starting {name} anew: the process that runs writes its kept conversations first, which may take "
+                f"up to {stop_limit} s")
+        state, text = start_unit(o, name, new, limit, stop_limit)
     except KeyboardInterrupt:
-        raise Stop(WAITING, "interrupted; the new unit is in place. `deploy/install status` shows the service, "
-                            "`deploy/install rollback --restart` goes back")
+        deaf()
+        if o.started:
+            settled()
+            raise Stop(WAITING, "interrupted while the new service starts: the new unit is in place. `deploy/install "
+                                "status` shows the service" + (", `deploy/install rollback --restart` goes back" if kept else ""))
+        if not begun:
+            restore_previous(o, back, earlier, earlier_mode)
+            raise
+        state, text = "failed", None
     except OSError as e:
+        if not begun:
+            restore_previous(o, back, earlier, earlier_mode)
+            raise
         state, text = "failed", str(e)
     if state != "failed":
-        say("\n".join([text] + journal(since)))
-        u = unit_state()
+        deaf()                                  # (what is left is short, and is not left half-way)
+        settled()
+        say("\n".join([text] + journal(since, name)))
+        u = unit_state(None, name)
         if u:
             say(f"memory: {gib(unit_memory(u))} private now")
         if state == "waiting":
             raise Stop(WAITING, "The new unit stays: the process may still be loading. `deploy/install status` asks "
                                 "again, `deploy/install rollback --restart` goes back")
         return
-    say("\n".join(["The new service failed: " + text] + journal(since)))
+    deaf()                                      # (before the journal is read: that can take a while)
+    if text is None:
+        say("Interrupted before the new service was started: going back, and no signal ends that")
+    else:
+        say("\n".join(["The new service failed: " + text] + journal(since, name)))
 
     # Back.
+    stopped = down or o.started == name         # the service that ran does not run as it did
+    ending = (", and its service was started again" if ran and stopped else ", and its service runs on as it did" if ran
+              else "; the service did not run before")
     try:
+        if moved:
+            # The unit of the other name returns to its place before the new one leaves it.
+            # Its service is not started beside a process of the new one.
+            systemctl("disable", name)
+            got = systemctl("stop", name, timeout=stop_limit + 60)
+            u = unit_state(None, name)
+            if o.started == name and (u.running if u else got.returncode != 0):
+                raise Stop(BROKEN, f"the new service could not be stopped ({said(got) or 'its process still runs'}), "
+                                   f"so {cur} is not started beside it. {name} is in place and disabled; `deploy/install "
+                                   "status` shows it" + (f", `deploy/install rollback --restart` goes back to {cur}" if kept else ""))
+            if old is not None and read_bytes(cur_path) != old:
+                put(cur_path, old, mode)
+            if leftover is not None:
+                if read_bytes(path) != leftover:
+                    put(path, leftover, leftover_mode)
+            elif os.path.lexists(path):
+                os.remove(path)
+                sync_dir(os.path.dirname(path))
+            restore_previous(o, back, earlier, earlier_mode)
+            if old is None:
+                systemctl("daemon-reload")
+                systemctl("reset-failed", name)
+                raise Stop(FAILED, f"{cur} had no file in place, and its service is stopped and disabled now: the new "
+                                   "unit is removed, its release stays for a look")
+            if ran and stopped:
+                say(f"Back to {cur}")
+                state, text = start_unit(o, cur, old, limit, stop_limit)
+                if not was.enabled:
+                    systemctl("disable", cur)
+                say("  " + text)
+                if state == "failed":
+                    raise Stop(BROKEN, f"{cur} is in place again and did not start either: "
+                                       f"`journalctl --user -u {cur}`")
+            else:
+                reload = systemctl("daemon-reload")
+                systemctl("reset-failed", name)
+                if was and was.enabled:
+                    systemctl("enable", cur)
+                if reload.returncode != 0:
+                    raise Stop(BROKEN, f"{cur} is in place again; systemctl --user daemon-reload: {said(reload)}")
+            raise Stop(FAILED, f"{cur} is back in its place, byte for byte" + ending)
         if old is None:
-            systemctl("disable", UNIT)
-            systemctl("stop", UNIT, timeout=stop_limit + 60)
-            if os.path.exists(o.unit_path):
-                os.remove(o.unit_path)
+            systemctl("disable", name)
+            systemctl("stop", name, timeout=stop_limit + 60)
+            if os.path.exists(path):
+                os.remove(path)
             systemctl("daemon-reload")
-            systemctl("reset-failed", UNIT)
+            systemctl("reset-failed", name)
             raise Stop(FAILED, "There was no unit before: the new one is removed, its release stays for a look")
-        put(o.unit_path, old, mode)
-        if earlier is not None:
-            put(previous(o), earlier, earlier_mode)
-        elif old != new:
-            os.remove(previous(o))
-        if was and was.running:
+        if read_bytes(path) != old:
+            put(path, old, mode)
+        restore_previous(o, back, earlier, earlier_mode)
+        if ran and stopped:
             say("Back to the unit before")
-            state, text = start_unit(old, limit, stop_limit)
+            state, text = start_unit(o, name, old, limit, stop_limit)
             if not was.enabled:
-                systemctl("disable", UNIT)
+                systemctl("disable", name)
             say("  " + text)
             if state == "failed":
                 raise Stop(BROKEN, "the unit before is in place again and did not start either: "
-                                   f"`journalctl --user -u {UNIT}`")
+                                   f"`journalctl --user -u {name}`")
         else:
-            systemctl("stop", UNIT, timeout=stop_limit + 60)
+            if not ran:
+                systemctl("stop", name, timeout=stop_limit + 60)
             reload = systemctl("daemon-reload")
-            systemctl("reset-failed", UNIT)
+            systemctl("reset-failed", name)
             if was and not was.enabled:
-                systemctl("disable", UNIT)
+                systemctl("disable", name)
             if reload.returncode != 0:
                 raise Stop(BROKEN, f"the unit before is in place again; systemctl --user daemon-reload: {said(reload)}")
     except OSError as e:
-        raise Stop(BROKEN, f"the way back failed: {e}. The unit before is in {previous(o)}")
-    raise Stop(FAILED, "The unit before is back, byte for byte"
-               + (", and its service was started again" if was and was.running else "; the service did not run before"))
+        raise Stop(BROKEN, f"the way back failed: {e}. The unit before is in {previous(o, cur)}, and a copy of it "
+                           f"beside that")
+    raise Stop(FAILED, "The unit before is back, byte for byte" + ending)
 
 
 def apply(o):
@@ -1173,7 +1700,7 @@ def apply(o):
         raise Stop(REFUSED, f"the plan is {p.name} now, not {o.expect}: look at it again. Nothing was changed")
     if p.refusals:
         raise Stop(REFUSED, "refused, nothing was changed:", *p.refusals)
-    if p.old == p.text.encode() and p.unit.words[:1] == [p.release + "/q4asm"]:
+    if not p.moving and p.old == p.text.encode() and p.unit.words[:1] == [p.release + "/inferasm"]:
         print("This is installed and runs: nothing to do")
         return
     print("Asking the engine to read the files", flush=True)
@@ -1184,7 +1711,7 @@ def apply(o):
     held = lock(o)
     # The machine may have changed while the engine read.
     again = make_plan(o)
-    if again.refusals or again.name != p.name or again.old != p.old:
+    if again.refusals or again.name != p.name or again.old != p.old or again.cur != p.cur:
         raise Stop(REFUSED, "the machine or a file has changed since the plan was made; run it again. The service and its "
                             "unit were not touched",
                    *again.refusals)
@@ -1198,73 +1725,98 @@ def apply(o):
         if not os.path.isdir(d):
             os.makedirs(os.path.dirname(d), exist_ok=True)
             os.mkdir(d, 0o700)
-    switch(o, p.text.encode(), o.limit, stop_seconds(p.text.encode(), p.old))
-    held.close()
+    switch(o, UNIT, p.text.encode(), o.limit,
+           stop_seconds(p.text.encode(), p.old, *(read_bytes(path) for path in again.unit.beside)))
+    del held
     say("Installed. `deploy/install status` shows it, `deploy/install rollback --restart` goes back")
 
 
 def rollback(o):
-    if not os.path.exists(previous(o)):
+    f = installation(o)
+    cur, u = f.name, f.unit
+    back = previous_name(o, cur)
+    if not os.path.exists(previous(o, back)):
         raise Stop(REFUSED, f"there is no unit to go back to ({previous(o)})")
     held = lock(o)
-    new, old = read_bytes(previous(o)), read_bytes(o.unit_path)
-    if new == old:
+    cur_path = unit_file(o, cur)
+    new, old = read_bytes(previous(o, back)), read_bytes(cur_path)
+    if new == old and back == cur:
         raise Stop(REFUSED, "the unit in place is the one before already")
-    u = unit_state(o.unit_path)
     if not u:
         raise Stop(REFUSED, "no systemd user manager answers")
-    if u.masked:
+    if f.both:
+        raise Stop(REFUSED, two_units(o, f.neither))
+    why = unplaced(o, cur, u) if back != cur or u.running and old is None else None
+    if why:
+        raise Stop(REFUSED, why)
+    t = u if back == cur else f.states[back] or no_unit(back)      # the unit before, as systemd has its name
+    if t.masked:
         raise Stop(REFUSED, "the unit is masked")
-    if u.replacing:
+    if back == cur and u.replacing:
         raise Stop(REFUSED, "files beside the unit replace its command line: " + ", ".join(u.replacing))
-    others = other_engines(u.pid)
+    others = other_engines(u.pid, t.pid)
     if others:
-        raise Stop(REFUSED, "another q4asm runs: " + ", ".join(others))
-    words = exec_words(new.decode(errors="replace"))
+        raise Stop(REFUSED, "another inferasm runs: " + ", ".join(others))
+    # Files beside a unit of the other name were part of it when it ran, and are again.
+    text = new.decode(errors="replace") + "".join("\n" + read(path) for path in (t.replacing if back != cur else []))
+    words = exec_words(text)
     if not words or words[0].startswith("/") and "%" not in words[0] and not os.access(words[0], os.X_OK):
         raise Stop(REFUSED, f"the unit before starts a program that is not there: {' '.join(words[:1])}")
     s = served(words)
     if s.port and not (u.running and served(u.words).port == s.port) and port_free(s.port):
         raise Stop(REFUSED, f"port {s.port} is taken")
-    print("\n".join(difference(old, new, UNIT)))
+    if back != cur and u.running and not o.restart:
+        raise Stop(REFUSED, f"the unit before is {back}, of another name than {cur}, which runs: going back stops this "
+                            "service and starts that one, and its requests end. --restart does it")
+    print("\n".join(difference(old, new, back)))
     if words and drops(words[0], s.kept):
         print(f"warning: {drops(words[0], s.kept)}")
-    new_mode = mode_of(previous(o))
+    new_mode = mode_of(previous(o, back))
     if u.running and not o.restart:
-        mode = mode_of(o.unit_path)
+        mode = mode_of(cur_path)
         keep(o, old, new)
         o.touched = True
-        put(o.unit_path, new, new_mode)
+        put(cur_path, new, new_mode)
         if old is not None:
-            put(previous(o), old, mode)
+            put(previous(o, cur), old, mode)
         got = systemctl("daemon-reload")
         if got.returncode != 0:
             raise Stop(BROKEN, f"the unit before is in place; systemctl --user daemon-reload: {said(got)}")
         print("The unit before is in place. The service still runs as it was started; this ends that:\n"
-              f"  systemctl --user reset-failed {UNIT}; systemctl --user restart {UNIT}")
+              f"  systemctl --user reset-failed {cur}; systemctl --user restart {cur}")
         return
     sizes = [os.path.getsize(f) for f in s.files + [s.kept] if f and os.path.isfile(f)]
     limit = o.start_timeout or max(300, math.ceil(120 + sum(sizes) / READ_RATE))
-    switch(o, new, limit, stop_seconds(new, old), new_mode)
-    held.close()
-    say("The unit before is back. `rollback` once more returns to the other")
+    switch(o, back, new, limit, stop_seconds(new, old, *(read_bytes(path) for path in u.beside)), new_mode)
+    del held
+    say("The unit before is back" + (f", as {back}" if back != cur else "") + ". `rollback` once more returns to the other")
 
 
 def status(o):
-    u = unit_state(o.unit_path)
+    f = installation(o)
+    u, path = f.unit, unit_file(o, f.name)
     if not u:
         raise Stop(FAILED, "no systemd user manager answers")
-    unit = read(o.unit_path)
-    words = u.words or exec_words(unit)
+    unit = read(path)
+    words = command_line(o, u, f.name)          # of the process, else the line that would start
     s = served(words)
-    print(f"unit      {o.unit_path if unit else 'not installed'}" + (", enabled" if u.enabled else ""))
-    for path in u.replacing:
-        print(f"          its command line is replaced by {path}")
+    other = elsewhere(o, f.name, u)
+    print(f"unit      {path if unit else other or 'not installed'}" + (", enabled" if u.enabled else ""))
+    if other:
+        print(f"          systemd has it from there: the installer replaces only a unit in {os.path.dirname(path)}")
+    if f.name == UNIT_BEFORE:
+        print(f"          the unit of before D107, when the program was q4asm: `deploy/install apply` moves it to {UNIT}")
+    if f.other is not None:
+        print(f"          {unit_file(o, f.other.name)} is in place too"
+              + (", and neither is enabled or runs: which is the installation is not known" if f.neither else
+                 ": two units for one service" if f.both else ", neither enabled nor running"))
+    for beside in u.replacing:
+        print(f"          its command line is replaced by {beside}")
     more = f", process {u.pid}, {u.restarts} restarts by itself" if u.running else ""
     print(f"state     {u.active}/{u.sub}{more}")
     if words:
         print("command   " + shlex.join(words))
-        print("build     " + installed_build(u, unit))
+        print("build     " + installed_build(u, words))
     if u.running:
         text = f"memory    {gib(unit_memory(u))} private"
         for name, word in (("memory.current", "with page cache now"), ("memory.peak", "at its peak")):
@@ -1278,8 +1830,13 @@ def status(o):
     folder = os.path.join(o.install_dir, "releases")
     names = sorted(n for n in os.listdir(folder) if not n.startswith(".")) if os.path.isdir(folder) else []
     print("releases  " + (", ".join(names) or "none") + (f" in {folder}" if names else ""))
-    back = read_bytes(previous(o)) not in (None, read_bytes(o.unit_path))
-    print("rollback  " + ("possible" if back else "nothing to go back to"))
+    name = previous_name(o, f.name)
+    before = read_bytes(previous(o, name))
+    back = before is not None and (before != read_bytes(unit_file(o, f.name)) or name != f.name)
+    print("rollback  " + ("possible" + (f", to {name}" if name != f.name else "") if back else "nothing to go back to"))
+    if f.name == UNIT_BEFORE and os.path.exists(os.path.join(dir_before(), "previous", UNIT_BEFORE)):
+        print(f"          {os.path.join(dir_before(), 'previous', UNIT_BEFORE)}, the unit before of the installer of before "
+              "D107, stays there: this installer does not go back to it")
     if not (u.running and s.port and '"ok"' in ask(s.port, "/health")):
         raise Stop(FAILED, "health    no answer" + (f" on port {s.port}" if s.port else ""))
     print(f"health    answers on port {s.port}")
@@ -1304,20 +1861,32 @@ class Adapter(argparse.Action):
             number = math.nan
         if not math.isfinite(number):
             parser.error(f"{option}: the scale must be a finite number")
-        space.adapters = space.adapters + [(os.path.abspath(path), float(scale))]
+        space.adapters = (getattr(space, "adapters", None) or []) + [(os.path.abspath(path), float(scale))]
 
 
-def arguments(argv):
+class Parser(argparse.ArgumentParser):
+    carrying = False                # the words are those of a unit of before D107, not the user's
+
+    def error(self, message):
+        if self.carrying:
+            raise Stop(REFUSED, f"the options of {UNIT_BEFORE} cannot be carried over: {message}",
+                       "Give --model and the options that are wanted: `plan` shows what they do.")
+        super().error(message)
+
+
+def parser(bare=False):
+    """The command line.  bare: an option that is not given leaves nothing, so that the
+    result holds what was given and no more."""
     home = os.path.expanduser("~")
-    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
     state = os.environ.get("XDG_STATE_HOME") or os.path.join(home, ".local", "state")
     commands = ("plan", "apply", "status", "rollback")
-    a = argparse.ArgumentParser(prog="deploy/install", description=__doc__,
-                                formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
+    a = Parser(prog="deploy/install", description=__doc__,
+               formatter_class=argparse.RawDescriptionHelpFormatter, allow_abbrev=False)
     a.add_argument("command", nargs="?", choices=commands, default="plan")
-    a.add_argument("--model", nargs="+", metavar="FILE", help="the model; the first file of a split one is enough")
-    a.add_argument("--binary", default=os.path.join(HERE, "q4asm"),
-                   help="the program to install (q4asm of this tree)")
+    a.add_argument("--model", nargs="+", metavar="FILE", help="the model; the first file of a split one is enough. "
+                   "Without it, where a unit of before D107 is in place: the options of that unit")
+    a.add_argument("--binary", default=os.path.join(HERE, "inferasm"),
+                   help="the program to install (inferasm of this tree)")
     a.add_argument("--port", type=within(1, 65535), default=8189)
     g = a.add_argument_group("choices the installer makes unless they are given")
     g.add_argument("--tables", choices=("auto", "copy", "file"), default="auto", help="-P: the lookup tables in memory")
@@ -1331,9 +1900,10 @@ def arguments(argv):
                    help="tokens of a conversation the memory is reckoned with (110000; 210000 suits a client "
                         "with a window of 250,000 tokens)")
     g.add_argument("--reserve", type=float, default=4, metavar="GIB", help="memory left to other programs (4)")
-    g.add_argument("--experts-in-file", action="store_true", help="Q4ASM_MEM=file: the experts stay in the mapped file")
+    g.add_argument("--experts-in-file", action="store_true", help="INFERASM_MEM=file: the experts stay in the mapped file")
     g.add_argument("--threads", type=within(1, 48), metavar="N", help="-t")
     g.add_argument("--spec", choices=("0", "1", "2", "3", "4", "auto", "gain", "code", "hermes"), help="-s")
+    g.add_argument("--no-spec", action="store_true", help="no -s: the engine's own default, whatever the files are")
     g.add_argument("--start-timeout", type=within(1, 86400), metavar="S", help="how long to wait for the server")
     g = a.add_argument_group("files")
     g.add_argument("--draft-block", metavar="FILE", help="-M: a GGUF file with another draft block")
@@ -1342,38 +1912,63 @@ def arguments(argv):
     g.add_argument("--no-draft-ids", dest="draft_ids", action="store_const", const=None)
     g.add_argument("--lora", action=Adapter, dest="adapters", metavar="FILE", default=[])
     g.add_argument("--lora-scaled", action=Adapter, dest="adapters", nargs=2, metavar=("FILE", "SCALE"))
-    g.add_argument("--state-dir", default=os.path.join(state, "q4asm"), help="where the file of -k lies")
+    g.add_argument("--state-dir", default=os.path.join(state, "inferasm"), help="where the file of -k lies")
     g.add_argument("--kept-file", metavar="FILE", help="-k: this file instead of one named after the model files")
     g.add_argument("--no-keep", action="store_true", help="no -k: a restart forgets the conversations")
     g.add_argument("--idle-seconds", type=within(0, 2147483), default=600, metavar="S", help="-K (600)")
     g.add_argument("--save-requests", nargs="?", const="", metavar="DIR",
                    help="-L: save every request (<state>/requests)")
-    g.add_argument("--install-dir", default=os.path.join(home, ".local", "lib", "q4asm"))
+    g.add_argument("--install-dir", default=os.path.join(home, ".local", "lib", "inferasm"))
     g = a.add_argument_group("apply and rollback")
     g.add_argument("--restart", action="store_true", help="stop the service that runs and start the new one")
     g.add_argument("--force-memory", action="store_true", help="install although memory does not suffice")
     g.add_argument("--expect", metavar="RELEASE", help="stop unless the plan is still this one")
+    if bare:
+        for action in a._actions:
+            if action.option_strings and action.dest != "help":
+                action.default = argparse.SUPPRESS
+    return a
+
+
+def arguments(argv):
+    """The command line as it is given.  o.given: the options that stand in it."""
+    home = os.path.expanduser("~")
+    config = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+    a = parser()
     o = a.parse_args(argv)
-    if o.command in ("plan", "apply") and not o.model:
+    o.given = set(vars(parser(bare=True).parse_args(argv))) - {"command"}
+    o.argv, o.carried, o.kept_carried = argv, None, False
+    o.unit_path = os.path.join(config, "systemd", "user", UNIT)
+    return o, a
+
+
+def settle(o, a):
+    """What follows from the command line: the options of a unit of before D107 where no
+    model is named, the checks, whole paths."""
+    if o.spec and o.no_spec:
+        a.error("--spec and --no-spec exclude each other")
+    if o.command in ("plan", "apply") and not o.model and not carry(o):
         a.error("--model is needed")
     if o.no_keep and o.kept_file:
         a.error("--no-keep and --kept-file exclude each other")
     if not 0 <= o.reserve < 1e6:
         a.error("--reserve: a number of GiB")
-    o.argv, o.reserve = argv, int(o.reserve * GIB)
+    o.reserve = int(o.reserve * GIB)
     for name in ("binary", "draft_block", "draft_ids", "state_dir", "kept_file", "install_dir"):
         if getattr(o, name):
             setattr(o, name, os.path.abspath(getattr(o, name)))
     if o.save_requests is not None:
         o.save_requests = os.path.abspath(o.save_requests or os.path.join(o.state_dir, "requests"))
-    o.unit_path = os.path.join(config, "systemd", "user", UNIT)
-    return o
 
 
 def main(argv=None):
-    o = arguments(sys.argv[1:] if argv is None else argv)
+    o, a = arguments(sys.argv[1:] if argv is None else argv)
     o.touched = False                           # the unit's file has been, or is being, replaced
+    for number in (signal.SIGTERM, signal.SIGHUP):  # as Ctrl-C: the way back is gone, not left out
+        if signal.getsignal(number) != signal.SIG_IGN:      # (but not one that nohup has turned off)
+            signal.signal(number, interrupt)
     try:
+        settle(o, a)
         if o.command == "plan":
             p = make_plan(o)
             show_plan(o, p)

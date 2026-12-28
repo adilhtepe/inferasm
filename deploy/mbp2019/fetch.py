@@ -50,7 +50,7 @@ def fetch(url, size, part, context):
         have = 0
     if have == size:
         return True
-    request = urllib.request.Request(url, headers={"Range": "bytes=%d-" % have, "User-Agent": "q4asm-mac-kit"})
+    request = urllib.request.Request(url, headers={"Range": "bytes=%d-" % have, "User-Agent": "inferasm-mac-kit"})
     with urllib.request.urlopen(request, timeout=60, context=context) as r:
         if r.status == 206:
             if not r.headers.get("Content-Range", "").startswith("bytes %d-" % have):

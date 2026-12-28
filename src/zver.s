@@ -1,4 +1,4 @@
-# Which build the program is: `q4asm version`, the last line of `q4asm env`, and the line the
+# Which build the program is: `inferasm version`, the last line of `inferasm env`, and the line the
 # server writes after the one that says where it listens.
 #
 # The identity is the beginning (16 hex digits) of a SHA-256 over the contents of the files
@@ -8,7 +8,7 @@
 # give the same program.  The two macOS builds have the identity of the Linux build of the
 # same sources, and say behind it which they are.
 #
-# deploy/install looks for the text "q4asm build " and the 16 digits behind it in the bytes
+# deploy/install looks for the text "inferasm build " and the 16 digits behind it in the bytes
 # of a program, without starting it: they must stand in the program once and together.
 #
 # Linked behind the kernels (docs/agent-engineering.md, Code placement).  zenv.s, which
@@ -18,8 +18,9 @@
 .text
 v_version:  .asciz "version"
 v_env:      .asciz "build:     "
-v_serve:    .asciz "q4asm: build "
-v_build:    .ascii "q4asm build "
+    MSG_IN
+v_serve:    .asciz "inferasm: build "
+v_build:    .ascii "inferasm build "
 v_id:       .include "build/build-id.inc"   # .ascii "<16 digits>"
 .ifdef DARWIN_EMU
             .ascii " (macOS, on the stand-in for its kernel)"
@@ -29,6 +30,7 @@ v_id:       .include "build/build-id.inc"   # .ascii "<16 digits>"
 .endif
 .endif
             .asciz "\n"
+    MSG_OUT 2
 
 .balign 16
 .globl ver_word, ver_env, ver_serve

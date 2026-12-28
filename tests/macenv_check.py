@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """T-MACENV: the macOS build finds the memory of the machine.
 
-`q4asm env` prints what the program found when it started. The Linux build asks `sysinfo`
+`inferasm env` prints what the program found when it started. The Linux build asks `sysinfo`
 for the memory. In the macOS build that call goes to the layer (`os_sysinfo` in
 src/macos.s), which asks the system for `hw.memsize` (the `sysctl` system call); in
-`q4asm-macemu` tests/darwin_emu.s, the stand-in for the macOS kernel, answers that with
+`inferasm-macemu` tests/darwin_emu.s, the stand-in for the macOS kernel, answers that with
 8 GiB, the memory of the MacBook the build is for, so that the program chooses under the
 stand-in what it chooses there. So the Linux build must print the machine's physical
 memory as the C library tells it (`sysconf`: pages by their size), and the macOS build
@@ -15,7 +15,7 @@ What this cannot show: what the kernel of a Mac answers. The stand-in is written
 sources of that kernel (xnu-4903.270.47, bsd/kern/kern_newsysctl.c and kern_mib.c); that
 the kernel behaves as they read takes a run on the Mac. No model needed.
 
-Usage: macenv_check.py <q4asm> <q4asm-macemu>
+Usage: macenv_check.py <inferasm> <inferasm-macemu>
 """
 import os
 import re
@@ -25,7 +25,7 @@ import sys
 if len(sys.argv) != 3:
     sys.exit(__doc__)
 expected = [os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") >> 20, 8192]
-clean = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+clean = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
 failures = 0
 lines = []
 for binary, wanted in zip(sys.argv[1:], expected):

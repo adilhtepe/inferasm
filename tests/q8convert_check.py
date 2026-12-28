@@ -26,6 +26,9 @@ values, magnitudes over the whole range. Then:
 - `verify` accepts what `write` wrote, and names the fault after one byte is changed in
   the converted data, in other data, in the metadata, in a type, and when a key or a
   tensor is added or missing;
+- an overlay with its three keys under the program's name of before D107 (q4asm.q8.*) is
+  verified as one of now and holds the same tensors; one with a key it does not know, or
+  with keys of both names, is not;
 - `write` refuses, with a message and exit status 1 and without leaving a file: values
   that are not finite, scales that are not, an error above the limit, a file that exists,
   a .part that exists, too little disk space, damaged files, a key or a tensor that is
@@ -35,7 +38,7 @@ values, magnitudes over the whole range. Then:
 No model needed.  gguf-py from GGUF_PY or an installed gguf package; without it the
 comparisons with it are left out, and the last line says so.
 
-Usage: q8convert_check.py <q4asm> [<q4asm> ...]
+Usage: q8convert_check.py <inferasm> [<inferasm> ...]
 """
 import contextlib
 import functools
@@ -265,9 +268,9 @@ def good(*args, process=False):
 
 
 def engine(binary, command, files, localize=False):
-    env = {k: v for k, v in os.environ.items() if not k.startswith("Q4ASM_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
     if localize:
-        env["Q4ASM_TEST"] = "localize"
+        env["INFERASM_TEST"] = "localize"
     r = subprocess.run([binary, "-t", "2", *command, *files], capture_output=True, env=env, timeout=300)
     if r.returncode:
         fault(f"{binary} {' '.join(command)}: status {r.returncode}: {r.stderr.decode(errors='replace').strip()[-200:]}")
@@ -654,8 +657,8 @@ def main():
         check_rule(model, whole, CONVERTED)
         if set(table(overlay)) != CONVERTED:
             fault(f"the overlay holds {sorted(set(table(overlay)) ^ CONVERTED)} too much or not")
-        if parse(overlay).keys != ["general.architecture", "general.quantization_version", "q4asm.q8.rule",
-                                   "q4asm.q8.source.names", "q4asm.q8.source.sizes"]:
+        if parse(overlay).keys != ["general.architecture", "general.quantization_version", "inferasm.q8.rule",
+                                   "inferasm.q8.source.names", "inferasm.q8.source.sizes"]:
             fault(f"the overlay has the keys {parse(overlay).keys}: the engine would take them for the model's")
         check_whole([plain], [whole], model, CONVERTED)
         for name in (overlay, whole):
@@ -689,6 +692,44 @@ def main():
         good("verify", "--whole", whole, plain)
         good("verify", "--whole", path("halves.gguf"), *split)
         good("verify", "--floats", path("floats.gguf"), plain)
+
+        # an overlay of before D107, when the program was q4asm and the three keys had its
+        # name: verify takes it, the engine reads the same from it, and its keys are not mixed
+        # with those of now
+        names = (tool.RULE, tool.SOURCES, tool.SIZES)
+        tool.RULE, tool.SOURCES, tool.SIZES = b"q4asm.q8.rule", b"q4asm.q8.source.names", b"q4asm.q8.source.sizes"
+        try:
+            good("write", path("before.gguf"), plain)
+        finally:
+            tool.RULE, tool.SOURCES, tool.SIZES = names
+        if parse(path("before.gguf")).keys != ["general.architecture", "general.quantization_version", "q4asm.q8.rule",
+                                                "q4asm.q8.source.names", "q4asm.q8.source.sizes"]:
+            fault(f"the overlay written for the check of the old keys has the keys {parse(path('before.gguf')).keys}")
+        good("verify", path("before.gguf"), plain, process=True)
+        if table(path("before.gguf")) != table(overlay):
+            fault("an overlay with the keys of before D107 does not hold the tensors of one with the keys of now")
+        one = sorted(CONVERTED)[0]
+        for name in binaries:
+            if (engine(name, ["dequant", one, "256"], [path("before.gguf"), plain])
+                    != engine(name, ["dequant", one, "256"], [overlay, plain])):
+                fault(f"{name}: {one} differs with an overlay that has the keys of before D107")
+        with open(path("before.gguf"), "rb") as f:
+            mixed = f.read().replace(b"q4asm.q8.source.sizes", b"q4asm.q8.source.sizeX")
+        with open(path("mixed.gguf"), "wb") as f:
+            f.write(mixed)
+        r = run_tool("verify", path("mixed.gguf"), plain)
+        if r.returncode != 1 or "q4asm.q8.source.sizeX" not in r.stderr:
+            fault(f"verify of an old overlay with a key it does not know: status {r.returncode}: {r.stderr.strip()[-200:]}")
+        # the two sets of names do not mix: the rule under the old name and the sizes under the
+        # one of now is no overlay of either time
+        tool.RULE, tool.SOURCES = b"q4asm.q8.rule", b"q4asm.q8.source.names"
+        try:
+            good("write", path("both.gguf"), plain)
+        finally:
+            tool.RULE, tool.SOURCES, tool.SIZES = names
+        r = run_tool("verify", path("both.gguf"), plain)
+        if r.returncode != 1 or "inferasm.q8.source.sizes" not in r.stderr:
+            fault(f"verify of an overlay with keys of both names: status {r.returncode}: {r.stderr.strip()[-200:]}")
         there = set(os.listdir(tmp))
         said = good("plan", plain)
         size = os.path.getsize(overlay)

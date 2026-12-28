@@ -10,7 +10,7 @@ mask_03:    .long 3, 3, 3, 3
 const_32:   .long 32, 32, 32, 32
 bmask_0f:   .fill 16, 1, 15
 iq4nl_tab:  .byte -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113
-e_dqtype:   .asciz "q4asm: no dequantizer for this tensor type\n"
+    NAMED e_dqtype, "inferasm: no dequantizer for this tensor type\n"
 
 .text
 .globl dequant

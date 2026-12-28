@@ -1,11 +1,14 @@
 #!/bin/bash
-# Sets up a local chat on an Intel Mac with macOS 10.14: q4asm, a second engine with a
+# Sets up a local chat on an Intel Mac with macOS 10.14: inferasm, a second engine with a
 # small model that is fast enough there, and Open WebUI.  No sudo; everything is in one
 # folder of the home directory, and two launch agents start it at login.
 #
 #     bash install.sh                 set everything up; run again to go on after a break
 #     ~/q4asm-mac/q4mac status        the same script, installed: see "help"
 #
+# Until D107 the program was q4asm.  The folder, the command q4mac and the two launch agents
+# keep the names they got then, so that a Mac that has the kit keeps its folder, its models
+# and its agents; the word q4asm is still taken where inferasm is meant (now_name).
 # Written for the bash 3.2 and the BSD tools of macOS 10.14.  See README.md.
 set -u
 export LC_ALL=C                         # a point in numbers, whatever the system's language
@@ -23,9 +26,9 @@ ENGINE_LABEL=local.q4asm.engine
 WEBUI_LABEL=local.q4asm.webui
 KIT_FILES="install.sh fetch.py chat_check.py webui.py re2.py webui.lock models.txt README.md"
 ORDER="gemma gemma-q3 qwen2b qwen08b"    # by the quality of the answers
-# The first 16 digits of the SHA-256 of what q4asm's Linux build prints.
-Q4ASM_EXP_SUM=2488cfb0f3935d8b
-Q4ASM_LIST_SUM=aacc9d2c15bca941
+# The first 16 digits of the SHA-256 of what inferasm's Linux build prints.
+INFERASM_EXP_SUM=2488cfb0f3935d8b
+INFERASM_LIST_SUM=aacc9d2c15bca941
 
 # What a config file may change.
 ENGINE=gemma                            # a name of models.txt
@@ -58,7 +61,12 @@ cleanup() {
     exit "$status"
 }
 
-load_config() { [ ! -f "$CONFIG" ] || . "$CONFIG"; }
+# The name of the program's set of models.txt was q4asm until D107.  A command line may
+# still say it, and the config file of an installation of then holds it where that engine
+# was chosen: both mean inferasm.
+now_name() { if [ "$1" = q4asm ]; then printf 'inferasm\n'; else printf '%s\n' "$1"; fi; }
+
+load_config() { [ ! -f "$CONFIG" ] || . "$CONFIG"; ENGINE=$(now_name "$ENGINE"); }
 save_config() {
     {
         printf 'ENGINE=%s\nTHREADS=%s\nENGINE_PORT=%s\nWEBUI_PORT=%s\n' \
@@ -104,16 +112,25 @@ copy_kit() {
     say "checking the kit's files"
     (cd "$HERE" && shasum -a 256 -c SHA256SUMS > /dev/null) ||
         die "a file of the kit is damaged or missing; copy the kit again"
+    # models.txt comes last, right behind q4mac: the agents of an installation that is
+    # there may start q4mac at any moment, and an older q4mac does not find the engine it
+    # has stored in a newer models.txt (the sets were named anew with D107), nor a newer
+    # one in an older.  The two are put in place one after the other, when all they name
+    # is there.
     for f in $KIT_FILES; do
+        [ "$f" = models.txt ] && continue
         cp "$HERE/$f" "$ROOT/$f.new" && mv "$ROOT/$f.new" "$ROOT/$f" || die "cannot copy $f"
     done
-    for f in q4asm llama-server; do
+    # (bin/q4asm of an installation of before D107 stays where it is and is not used)
+    for f in inferasm llama-server; do
         cp "$HERE/bin/$f" "$ROOT/bin/$f.new" && chmod 755 "$ROOT/bin/$f.new" &&
             mv "$ROOT/bin/$f.new" "$ROOT/bin/$f" || die "cannot copy bin/$f"
     done
     cp "$HERE/python.tar.gz" "$ROOT/python.tar.gz" || die "cannot copy python.tar.gz"
     cp "$ROOT/install.sh" "$ROOT/q4mac.new" && chmod 755 "$ROOT/q4mac.new" &&
-        mv "$ROOT/q4mac.new" "$ROOT/q4mac" || die "cannot write $ROOT/q4mac"
+        cp "$HERE/models.txt" "$ROOT/models.txt.new" || die "cannot copy q4mac and models.txt"
+    mv "$ROOT/q4mac.new" "$ROOT/q4mac" && mv "$ROOT/models.txt.new" "$ROOT/models.txt" ||
+        die "cannot write $ROOT/q4mac and models.txt"
     : > "$ROOT/.q4mac"                  # uninstall takes a folder with this file only
     # A file that came through a browser or AirDrop is quarantined.
     xattr -dr com.apple.quarantine "$ROOT" 2>/dev/null
@@ -126,14 +143,14 @@ check_programs() {
     out=$("$ROOT/bin/llama-server" --version 2>&1) ||
         die "llama-server does not run on this system: $out"
     say "llama-server: $(printf '%s\n' "$out" | grep -m 1 version)"
-    if out=$("$ROOT/bin/q4asm" version 2>&1); then
+    if out=$("$ROOT/bin/inferasm" version 2>&1); then
         say "$out"
-        "$ROOT/bin/q4asm" env | grep -E '^(processor|kernels|memory):' || warn "q4asm env failed"
-        sum=$(Q4ASM_ISA=avx2 "$ROOT/bin/q4asm" test-exp | shasum -a 256 | cut -c1-16)
-        if [ "$sum" = "$Q4ASM_EXP_SUM" ]; then say "q4asm: its arithmetic test gives the bytes of the Linux build"
-        else warn "q4asm test-exp gives $sum, not $Q4ASM_EXP_SUM: do not use q4asm here"; fi
+        "$ROOT/bin/inferasm" env | grep -E '^(processor|kernels|memory):' || warn "inferasm env failed"
+        sum=$(INFERASM_ISA=avx2 "$ROOT/bin/inferasm" test-exp | shasum -a 256 | cut -c1-16)
+        if [ "$sum" = "$INFERASM_EXP_SUM" ]; then say "inferasm: its arithmetic test gives the bytes of the Linux build"
+        else warn "inferasm test-exp gives $sum, not $INFERASM_EXP_SUM: do not use inferasm here"; fi
     else
-        warn "q4asm does not run here; the chat does not need it.  Its message: $out"
+        warn "inferasm does not run here; the chat does not need it.  Its message: $out"
     fi
 }
 
@@ -272,9 +289,9 @@ rotate() { [ ! -f "$1" ] || [ "$(wc -c < "$1")" -lt 5000000 ] || mv -f "$1" "$1.
 serve_model() {                         # name, port, threads: becomes the engine
     local first second
     first=$ROOT/models/$(model_files "$1" | sed -n 1p)
-    if [ "$1" = q4asm ]; then
+    if [ "$1" = inferasm ]; then
         second=$ROOT/models/$(model_files "$1" | sed -n 2p)
-        exec "$ROOT/bin/q4asm" -t "$3" serve "$2" "$first" "$second"
+        exec "$ROOT/bin/inferasm" -t "$3" serve "$2" "$first" "$second"
     fi
     # After half an hour without a request the model leaves the memory; the next request
     # loads it again.
@@ -474,7 +491,8 @@ cmd_install() {
         '') [ -f "$CONFIG" ] || order=$ORDER ;;
         auto) order=$ORDER ;;
     esac
-    [ "$order" != q4asm ] || die "install first, then: $ROOT/q4mac use q4asm"
+    order=$(now_name "$order")
+    [ "$order" != inferasm ] || die "install first, then: $ROOT/q4mac use inferasm"
     step "1/7 The machine";              check_machine
     if command -v caffeinate > /dev/null; then caffeinate -i -w $$ & fi     # no sleep meanwhile
     [ -f "$CONFIG" ] || [ "$(free_mb)" -ge 8000 ] || die "8000 MiB of free disk are needed"
@@ -509,18 +527,19 @@ summary() {
 }
 
 cmd_use() {
-    local name=${1:-}
+    local name
+    name=$(now_name "${1:-}")
     [ -n "$name" ] || die "use which? $(model_names | tr '\n' ' ')"
     [ -f "$CONFIG" ] || die "not installed yet"
     model_known "$name" || die "no model $name; there are: $(model_names | tr '\n' ' ')"
-    if [ "$name" = q4asm ]; then
-        say "q4asm's model has 36.2 GB and does not fit into 8 GB of memory: expect 3.5 to 6 tokens/s"
+    if [ "$name" = inferasm ]; then
+        say "inferasm's model has 36.2 GB and does not fit into 8 GB of memory: expect 3.5 to 6 tokens/s"
         say "at the most, and minutes until the first answer.  The download can be interrupted and gone on with."
     fi
     get_model "$name" || die "$name is not complete; run the command again to go on"
     BACK="$ENGINE $THREADS"             # also for the same engine: it is stopped now
     stop_agent "$ENGINE_LABEL" || exit 1
-    if [ "$name" = q4asm ]; then try_q4asm; else bench_model "$name"; fi || die "$name does not work here"
+    if [ "$name" = inferasm ]; then try_inferasm; else bench_model "$name"; fi || die "$name does not work here"
     ENGINE=$name; save_config
     start_all
     chat_check || die "$name does not answer as it should"
@@ -528,17 +547,17 @@ cmd_use() {
     summary
 }
 
-# q4asm has never run on this kind of machine before: its parts one after the other, so
+# inferasm has never run on this kind of machine before: its parts one after the other, so
 # that a failure names the part (docs/machines/mbp2019.md, T-MAC).
-try_q4asm() {
-    local q=$ROOT/bin/q4asm a b
-    a=$ROOT/models/$(model_files q4asm | sed -n 1p); b=$ROOT/models/$(model_files q4asm | sed -n 2p)
+try_inferasm() {
+    local q=$ROOT/bin/inferasm a b
+    a=$ROOT/models/$(model_files inferasm | sed -n 1p); b=$ROOT/models/$(model_files inferasm | sed -n 2p)
     THREADS=$(sysctl -n hw.physicalcpu)
-    say "-- q4asm env";                   "$q" env || return 1
-    say "-- q4asm list";                  [ "$("$q" list "$a" "$b" | shasum -a 256 | cut -c1-16)" = "$Q4ASM_LIST_SUM" ] || return 1
-    say "-- q4asm tokenize";              "$q" tokenize "Merhaba dünya" "$a" "$b" || return 1
-    say "-- q4asm gen, one thread";       "$q" -t 1 gen 8 "Merhaba" "$a" "$b" || return 1
-    say "-- q4asm gen, $THREADS threads"; "$q" -t "$THREADS" gen 8 "Merhaba" "$a" "$b" || return 1
+    say "-- inferasm env";                   "$q" env || return 1
+    say "-- inferasm list";                  [ "$("$q" list "$a" "$b" | shasum -a 256 | cut -c1-16)" = "$INFERASM_LIST_SUM" ] || return 1
+    say "-- inferasm tokenize";              "$q" tokenize "Merhaba dünya" "$a" "$b" || return 1
+    say "-- inferasm gen, one thread";       "$q" -t 1 gen 8 "Merhaba" "$a" "$b" || return 1
+    say "-- inferasm gen, $THREADS threads"; "$q" -t "$THREADS" gen 8 "Merhaba" "$a" "$b" || return 1
 }
 
 cmd_status() {
@@ -604,8 +623,8 @@ main() {
                 restart)   stop_all && start_all ;;
                 use)       cmd_use "$@" ;;
                 bench)
-                    set -- "${1:-$ENGINE}"
-                    [ "$1" != q4asm ] || die "bench does not measure q4asm; use check"
+                    set -- "$(now_name "${1:-$ENGINE}")"
+                    [ "$1" != inferasm ] || die "bench does not measure inferasm; use check"
                     model_ready "$1" || die "$1 is not on the disk"
                     ! healthy "$ENGINE_PORT" || say "the engine is running; for a clean number stop it first"
                     bench_model "$1" ;;

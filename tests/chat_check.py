@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""T-CHAT: the chat template and the tool-call reader of q4asm, without running the model.
+"""T-CHAT: the chat template and the tool-call reader of inferasm, without running the model.
 
-    chat_check.py <q4asm> <split 1> <split 2>          (needs jinja2)
+    chat_check.py <inferasm> <split 1> <split 2>          (needs jinja2)
 
-Part 1: `q4asm render` against the chat template stored in the model file, rendered by
-jinja2 the way the Hugging Face tokenizer does (the reasoning effort q4asm takes from the
+Part 1: `inferasm render` against the chat template stored in the model file, rendered by
+jinja2 the way the Hugging Face tokenizer does (the reasoning effort inferasm takes from the
 request, off when the request names none; generation prompt added,
 tojson = json.dumps without ASCII escaping).  As llama.cpp does before it applies the
 template, tool-call arguments sent as a string are parsed first.
-Part 2: `q4asm toolcall` on tool-call texts: which parameter values become JSON and which
+Part 2: `inferasm toolcall` on tool-call texts: which parameter values become JSON and which
 stay strings (docs/decisions.md D11), and that the arguments are always valid JSON.
 """
 import json
@@ -65,10 +65,10 @@ def gguf_string(path, wanted):
     raise SystemExit("no key %s in %s" % (wanted, path))
 
 
-def q4asm(*args):
+def inferasm(*args):
     out = subprocess.run([exe] + list(args) + files, capture_output=True, timeout=300)
     if out.returncode != 0:
-        raise SystemExit("q4asm failed: " + out.stderr.decode()[-300:])
+        raise SystemExit("inferasm failed: " + out.stderr.decode()[-300:])
     return out.stdout.decode("utf-8", "surrogateescape")
 
 
@@ -105,7 +105,7 @@ EFFORT = {"max": "xhigh", "ultra": "xhigh", "xhigh": "xhigh", "high": "high", "m
 
 
 def effort_of(request):
-    """The reasoning effort q4asm takes from a request (docs/usage.md, D83)."""
+    """The reasoning effort inferasm takes from a request (docs/usage.md, D83)."""
     effort = None
     nested = request.get("reasoning")
     nested = {"reasoning_effort": nested.get("effort"), "enable_thinking": nested.get("enabled")} if isinstance(nested, dict) else {}
@@ -289,7 +289,7 @@ for name, request in RENDER:
         bodies.append((" (indented)", json.dumps(request, ensure_ascii=False, indent=3).replace("/", "\\/")))
     for label, text in bodies:
         path = tmpfile(text)
-        got = q4asm("render", path)
+        got = inferasm("render", path)
         os.unlink(path)
         where = next((i for i, (a, b) in enumerate(zip(got, want)) if a != b), min(len(got), len(want)))
         report(got == want, "render: " + name + label,
@@ -302,7 +302,7 @@ request = {"messages": [{"role": "user", "content": "before @@A\u0000\u0000\u000
            "tools": [{"type": "function", "function": {"name": "f", "description": "x @@A\u0000\u0000\u0000 y"}}]}
 want = expected(json.loads(json.dumps(request).replace("@@", "")))
 path = tmpfile(json.dumps(request).encode().replace(b"@@", b"\xff"))
-got = q4asm("render", path)
+got = inferasm("render", path)
 os.unlink(path)
 report(got == want, "render: the special-token marker in request text is dropped", repr(got[:300]))
 
@@ -345,7 +345,7 @@ VALUES = [
 for i, (param, text, want) in enumerate(VALUES):
     body = "\n<function=t>\n<parameter=%s>\n%s\n</parameter>\n</function>\n" % (param, text)
     p1, p2 = tmpfile(json.dumps(TOOLREQ)), tmpfile(body)
-    got = q4asm("toolcall", p1, p2)
+    got = inferasm("toolcall", p1, p2)
     os.unlink(p1)
     os.unlink(p2)
     name = "toolcall: %s = %r" % (param, text)
@@ -365,15 +365,15 @@ for i, (param, text, want) in enumerate(VALUES):
 body = ("\n<function=t>\n<parameter=s>\ndef f():\n    return \"x\"\n\n</parameter>\n<parameter=i>\n3\n</parameter>\n"
         "<parameter=a>\n[\"p\", \"q\"]\n</parameter>\n</function>\n")
 p1, p2 = tmpfile(json.dumps(TOOLREQ)), tmpfile(body)
-args = json.loads(json.loads(q4asm("toolcall", p1, p2))["function"]["arguments"])
+args = json.loads(json.loads(inferasm("toolcall", p1, p2))["function"]["arguments"])
 report(args == {"s": "def f():\n    return \"x\"\n", "i": 3, "a": ["p", "q"]}, "toolcall: three parameters", repr(args))
 os.unlink(p2)
 p2 = tmpfile("\n<function=t>\n<parameter=s>\nnever closed")
-args = json.loads(json.loads(q4asm("toolcall", p1, p2))["function"]["arguments"])
+args = json.loads(json.loads(inferasm("toolcall", p1, p2))["function"]["arguments"])
 report(args == {"s": "never closed"}, "toolcall: cut off inside a value", repr(args))
 os.unlink(p2)
 p2 = tmpfile("just some text")
-report(q4asm("toolcall", p1, p2).strip() == "", "toolcall: text that is not a call gives no call")
+report(inferasm("toolcall", p1, p2).strip() == "", "toolcall: text that is not a call gives no call")
 os.unlink(p1)
 os.unlink(p2)
 

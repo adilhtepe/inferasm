@@ -3,6 +3,10 @@
 The record of the machine the AVX-512 kernels were written and measured on (2026-12-26,
 [D101](../decisions.md#d101), [D102](../decisions.md#d102)). It owns the numbers it quotes.
 
+Until [D107](../decisions.md#d107) (2026-12-28) the program was named q4asm. What was found, measured
+or verified before that day stands on this page under that name, as it was written: `q4asm`,
+`q4asm-macemu` and `Q4ASM_ISA` in such a record are `inferasm`, `inferasm-macemu` and `INFERASM_ISA` now.
+
 ## The machine
 
 | | |

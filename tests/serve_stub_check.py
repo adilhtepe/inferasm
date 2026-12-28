@@ -163,7 +163,7 @@ NO_MESSAGES = "the request has no messages array"
 TOO_LONG = "the prompt does not fit the context of this engine", ',"code":"context_length_exceeded"'
 HEALTH = reply("200 OK", '{"status":"ok"}')
 MODELS = reply("200 OK", '{"object":"list","data":[{"id":"qwen4-35b-a3b","object":"model","created":0,'
-                         '"owned_by":"q4asm"}]}')
+                         '"owned_by":"inferasm"}]}')
 
 
 def streamed(made, text, n_ids, cached, early, name):
@@ -223,7 +223,7 @@ class Server:
                         for a in ((self.p.stdout, self.text), (self.p.stderr, self.err)) if a[0]]
         for r in self.readers:
             r.start()
-        check(out or re.fullmatch(rb"q4asm: build [0-9a-f]{16}( \(macOS[^)]*\))?\n", self.build), "the build stands behind the line about the port",
+        check(out or re.fullmatch(rb"inferasm: build [0-9a-f]{16}( \(macOS[^)]*\))?\n", self.build), "the build stands behind the line about the port",
               None if out else self.build)
 
     def listens(self):
@@ -469,7 +469,7 @@ def gives_way(program):
         began = min(next((t for t, p in c.pieces if b'"role"' in p), 0) for c in (a, other))
         names = sorted(os.listdir(save))
         check(len(names) == 8, "giving way: every request saved once by -L", names)
-        s.wait(lambda: len(s.log("q4asm: prompt ")) == 4, "giving way: a log line for each request", 3)
+        s.wait(lambda: len(s.log("inferasm: prompt ")) == 4, "giving way: a log line for each request", 3)
         for cached, shared, ms in s.log(r"prompt 90\d\d tokens \((\d+) cached of (\d+) shared\) in (\d+) ms"):
             check(int(cached) < 60 and int(shared) < 60 and int(ms) / 20 > began * 1000 - 300,
                   "giving way: the log line has the counts of the first start and the whole time",
@@ -697,9 +697,9 @@ def cut(program):
     s.wait(lambda: len(s.text) > n + 5, "second cut: the first runs")
     b = Client(s, user("y" + common + "second"), 6)
     time.sleep(0.3)
-    lines = len(s.log("q4asm: prompt "))
+    lines = len(s.log("inferasm: prompt "))
     b.leave()
-    s.wait(lambda: len(s.log("q4asm: prompt ")) > lines, "second cut: its log line", 1)
+    s.wait(lambda: len(s.log("inferasm: prompt ")) > lines, "second cut: its log line", 1)
     check(a.t.is_alive(), "second cut: it ends while the first still reads")
     check(s.log(r"prompt 60\d\d tokens \(0 cached of 0 shared\) in \d+ ms; generated 0"),
           "second cut: its counts", s.err[-3:])
@@ -746,8 +746,8 @@ def short_while_waiting(program):
     check(at < 8000, "waiting: the short request does not wait for the reader", (at, short.took))
     reader.right("waiting: the reader", lambda c: c < 60)
     waiter.right("waiting: the one that waited", lambda c: c >= 8800)
-    s.wait(lambda: len(s.log("q4asm: prompt ")) >= 9, "waiting: the log lines", 3)
-    check(len(s.log("q4asm: prompt ")) == 9, "waiting: one log line a request, none for giving way", s.err)
+    s.wait(lambda: len(s.log("inferasm: prompt ")) >= 9, "waiting: the log lines", 3)
+    check(len(s.log("inferasm: prompt ")) == 9, "waiting: one log line a request, none for giving way", s.err)
     s.stop("waiting")
 
 
@@ -891,14 +891,14 @@ def kept_file(program):
         s = Server(program, 0, kept=path, seconds=1)
         first = user(words(130, 700))
         Client(s, first, 6).right("the file: the first conversation", 0)
-        s.wait(lambda: lines(s, "q4asm: kept 1 conversations"), "the file: written after an idle second", 10)
+        s.wait(lambda: lines(s, "inferasm: kept 1 conversations"), "the file: written after an idle second", 10)
         before = state()
         s.stop("the file, idle")
-        check(state() == before and lines(s, said) == 1 and lines(s, "q4asm: kept ") == 1,
+        check(state() == before and lines(s, said) == 1 and lines(s, "inferasm: kept ") == 1,
               "the file: a stop after an idle writing leaves it as it is", (before, state(), s.text[-4:]))
         # The next server goes on from it.  A stop without a request leaves it too, ...
         s = Server(program, 0, kept=path, seconds=1)
-        check(lines(s, "q4asm: read 1 kept conversations") == 1, "the file: read at the start", s.text)
+        check(lines(s, "inferasm: read 1 kept conversations") == 1, "the file: read at the start", s.text)
         time.sleep(1.3)
         s.stop("the file, no request")
         check(state() == before and lines(s, said) == 1, "the file: a server without a request leaves it as it is", s.text[-4:])
@@ -906,13 +906,13 @@ def kept_file(program):
         s = Server(program, 0, kept=path, seconds=3)
         talk = first + [{"role": "assistant", "content": answer(tokens(first), 6)}] + user("go on")
         Client(s, talk, 4).right("the file: the conversation goes on", lambda c: c >= len(tokens(first)))
-        s.wait(lambda: lines(s, "q4asm: kept 1 conversations"), "the file: written after the next idle second", 10)
+        s.wait(lambda: lines(s, "inferasm: kept 1 conversations"), "the file: written after the next idle second", 10)
         idle = state()
         check(idle != before, "the file: the idle writing makes it anew", idle)
         talk += [{"role": "assistant", "content": answer(tokens(talk), 4)}] + user("and on")
         Client(s, talk, 4).right("the file: a request after the writing", lambda c: c > 700)
         s.stop("the file, a request after the writing")
-        check(state() != idle and lines(s, said) == 0 and lines(s, "q4asm: kept 1 conversations") == 2,
+        check(state() != idle and lines(s, said) == 0 and lines(s, "inferasm: kept 1 conversations") == 2,
               "the file: a stop after a request writes it", (idle, state(), s.text[-4:]))
         check(os.listdir(tmp) == ["kept.bin"], "the file: no other file is left", os.listdir(tmp))
         path.unlink()
@@ -941,10 +941,10 @@ def kept_file(program):
         for t in clients:
             t.join()
         s.stop("the file, a mix")
-        n = [int(x) for x in re.findall(r"q4asm: kept (\d+) conversations", "".join(s.text))]
+        n = [int(x) for x in re.findall(r"inferasm: kept (\d+) conversations", "".join(s.text))]
         check(len(n) == 1 and n[0] >= 4, "the file: a mix leaves conversations", s.text[-4:])
         s = Server(program, 0, kept=path)
-        check(lines(s, f"q4asm: read {min(n[0], 4)} kept conversations") == 1 and not s.log("left out"),
+        check(lines(s, f"inferasm: read {min(n[0], 4)} kept conversations") == 1 and not s.log("left out"),
               "the file: what the engine writes is let pass", (s.text, s.err))
         for i, b in enumerate(bases):
             Client(s, user(b + "z"), 5).right(f"the file: beginning {i} after the start", lambda c: 0 <= c <= 1500)
@@ -1018,7 +1018,7 @@ def long_names(program):
 
 def too_many(program):
     """Tool lists at the limits of the table and beyond them."""
-    line = r"q4asm: the tool list does not fit, .*: (\d+) whole tools, (\d+) parameters and (\d+) bytes of names were in when it was full, (\d+) tools were left\n"
+    line = r"inferasm: the tool list does not fit, .*: (\d+) whole tools, (\d+) parameters and (\d+) bytes of names were in when it was full, (\d+) tools were left\n"
     few = [tool(f"tool{i:03}") for i in range(256)]
     p64 = [f"p{i:02}" for i in range(64)]
     wide = [tool(f"tool{i:03}", p64) for i in range(32)]
@@ -1038,7 +1038,7 @@ def too_many(program):
     for what, tools, want in cases:
         n = len(s.err)
         document, choice, _ = ask(s, what, tools=tools, max_tokens=5, temperature=0)
-        s.wait(lambda: any("q4asm: prompt" in x for x in s.err[n:]), f"{what}: the log line", 5)
+        s.wait(lambda: any("inferasm: prompt" in x for x in s.err[n:]), f"{what}: the log line", 5)
         got = re.findall(line, "".join(s.err[n:]))
         check(got == ([tuple(str(v) for v in want)] if want else []), f"{what}: the line on stderr", s.err[n:])
         check(re.fullmatch("[a-z]{5}", choice["message"].get("content") or ""), f"{what}: it is answered", choice)
@@ -1062,7 +1062,7 @@ def long_call(program):
     room = (1 << 20) - 17
     frame = len(call_of("f", b"")) - 2
     fits = room - frame
-    line = r"q4asm: a tool call was cut after (\d+) bytes, the answer ends there\n"
+    line = r"inferasm: a tool call was cut after (\d+) bytes, the answer ends there\n"
 
     def value(n):
         return ([128 + i % 16 for i in range(n >> 12)] + [144 + i % 16 for i in range((n & 4095) >> 6)]
@@ -1098,7 +1098,7 @@ def long_call(program):
                           f"{name}: the text up to the cut", [len(t) for t in texts])
                     if more:
                         check(texts[0] == "z" * 5, f"{name}: the first call is whole", texts[0][:50])
-            s.wait(lambda: len(s.log("q4asm: prompt ")) == 2, f"{what}: the log lines", 5)
+            s.wait(lambda: len(s.log("inferasm: prompt ")) == 2, f"{what}: the log lines", 5)
             cuts = [int(x) for x in s.log(line)]
             check(len(cuts) == (2 if finish == "length" else 0) and all(room - 4096 < x <= room for x in cuts),
                   f"{what}: the line on stderr", s.err)
@@ -1170,7 +1170,7 @@ def saving(program):
         for what, text, suffix in (("the document", words(230, 5000), "json"), ("the ids", words(231, 1200), "ids")):
             resource.prlimit(s.p.pid, resource.RLIMIT_FSIZE, (3000, resource.RLIM_INFINITY))
             request(s, f"no room for {what}", text)
-            s.wait(lambda: s.log(rf"q4asm: cannot save the request to {where}/\d+\.{suffix} \(error 27\)\n"),
+            s.wait(lambda: s.log(rf"inferasm: cannot save the request to {where}/\d+\.{suffix} \(error 27\)\n"),
                    f"saving: no room for {what} is told", 3)
             check(not list(where.iterdir()), f"saving: no room for {what}, no half of a pair", list(where.iterdir()))
             resource.prlimit(s.p.pid, resource.RLIMIT_FSIZE, (resource.RLIM_INFINITY, resource.RLIM_INFINITY))
@@ -1182,7 +1182,7 @@ def saving(program):
         for what, directory, error in (("no such directory", Path(tmp) / "none", 2), ("a name too long", "/" + "e" * 5000, 36)):
             s = Server(program, 0, save=directory)
             request(s, what, what)
-            s.wait(lambda: s.log(rf"q4asm: cannot save the request to /\S+ \(error {error}\)\n"), f"saving: {what} is told", 3)
+            s.wait(lambda: s.log(rf"inferasm: cannot save the request to /\S+ \(error {error}\)\n"), f"saving: {what} is told", 3)
             s.stop("saving")
 
 
@@ -1680,7 +1680,7 @@ def no_descriptor(program):
     began = used()
     time.sleep(1.5)
     check(used() - began < 0.2, "no descriptor: the server does not spin", used() - began)
-    check(s.log(r"q4asm: cannot take a connection \(error (\d+) of accept\); trying again until it can\n") == ["24"],
+    check(s.log(r"inferasm: cannot take a connection \(error (\d+) of accept\); trying again until it can\n") == ["24"],
           "no descriptor: one line, with the error", s.err[-3:])
     check(not c.pieces and c.t.is_alive(), "no descriptor: the connection waits", c.got())
     resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE, limit)

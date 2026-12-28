@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-SPEC: speculative decoding must not change the tokens.
 
-    spec_check.py <q4asm> <split 1> <split 2> [-M <file of a draft block>] [-F <id list>]
+    spec_check.py <inferasm> <split 1> <split 2> [-M <file of a draft block>] [-F <id list>]
 
 Greedy generation after a few raw prompts, without drafts (-s 0), with up to 1, 2, 3 and 4
 drafts per round, with the adaptive thresholds (-s auto) and with drafts by what they are
@@ -22,11 +22,14 @@ the block of -M, if given) with -s 3, -s 4, -s auto and -s gain: token ids and s
 without drafts.
 
 With -M and -F, the table of -s gain that a draft block's file may bring (the key
-q4asm.gain.cal, 4 x 13 float32) is checked on copies of the file of -M made under build/
+inferasm.gain.cal, 4 x 13 float32) is checked on copies of the file of -M made under build/
 (one for the whole run, a second one for two runs; removed at the end): with a table of
 zeros the engine must say that the file brings the table and draft less over the prompts
 than with its own table, tokens and state as without drafts; a table of 51 numbers and one
-of 52 integers must be left aside.
+of 52 integers must be left aside; the table of zeros under the key's name of before
+D107, q4asm.gain.cal, must be taken as under the name of now; and of a file with a key of
+each name the first is the table, whichever name it has (zeros first and ones behind, both
+ways round, must draft as the zeros alone).
 """
 import atexit
 import os
@@ -66,14 +69,18 @@ PROMPTS = [
 ]
 
 
-def with_table(src, dst, table, elem=6):
-    """A copy of the GGUF file src with this table as its key q4asm.gain.cal (an array of float32, or of int32: 5)."""
+OLD_KEY = b"q4asm.gain.cal"         # the key's name before D107, which the engine still takes
+
+
+def with_table(src, dst, table, elem=6, key=b"inferasm.gain.cal", second=None):
+    """A copy of the GGUF file src with this table as its key inferasm.gain.cal (an array of float32, or of int32: 5),
+    or as the key given; second = (key, table of float32) puts another key behind it."""
     size = {0: 1, 1: 1, 2: 2, 3: 2, 4: 4, 5: 4, 6: 4, 7: 1, 10: 8, 11: 8, 12: 8}
     with open(src, "rb") as f:
         head = f.read(1 << 24)
         magic, version, n_tensors, n_kvs = struct.unpack_from("<4sIQQ", head)
         assert magic == b"GGUF" and version == 3, (magic, version)
-        p, align, kvs, key = 24, 32, [], b"q4asm.gain.cal"
+        p, align, kvs = 24, 32, []
 
         def string(p):
             return p + 8 + struct.unpack_from("<Q", head, p)[0]
@@ -97,15 +104,17 @@ def with_table(src, dst, table, elem=6):
             if head[p + 8:q] == b"general.alignment":
                 align = struct.unpack_from("<I", head, q + 4)[0]
             start, p = p, value(q + 4, t)
-            if head[start + 8:q] != key:        # a table the file has already is replaced
+            if head[start + 8:q] not in (b"inferasm.gain.cal", OLD_KEY):    # a table the file has already, under either name, is replaced
                 kvs.append(head[start:p])
         kv_end = p
         for _ in range(n_tensors):
             p = string(p)
             p += 4 + 8 * struct.unpack_from("<I", head, p)[0] + 12
         data = (p + align - 1) // align * align
-        new = (head[:16] + struct.pack("<Q", len(kvs) + 1) + b"".join(kvs) + struct.pack("<Q", len(key)) + key
+        new = (head[:16] + struct.pack("<Q", len(kvs) + 1 + (second is not None)) + b"".join(kvs) + struct.pack("<Q", len(key)) + key
                + struct.pack("<IIQ", 9, elem, len(table)) + struct.pack("<%d%s" % (len(table), "f" if elem == 6 else "i"), *table)
+               + (struct.pack("<Q", len(second[0])) + second[0] + struct.pack("<IIQ", 9, 6, len(second[1]))
+                  + struct.pack("<%df" % len(second[1]), *second[1]) if second else b"")
                + head[kv_end:p])
         with open(dst, "wb") as g:
             g.write(new + b"\0" * (-len(new) % align))
@@ -121,14 +130,14 @@ def run(depth, text, block=()):
     out = subprocess.run([exe, "-s", str(depth)] + list(block) + ["gen", str(N), text] + files,
                          capture_output=True, text=True, timeout=600)
     if out.returncode != 0:
-        raise SystemExit("q4asm failed: " + out.stderr[-300:])
+        raise SystemExit("inferasm failed: " + out.stderr[-300:])
     said = out.stderr
     lines = (out.stdout + out.stderr).split("\n")
     ids = [int(x) for x in lines[0].split()]
     m = re.search(r"drafts (\d+) accepted (\d+)", "\n".join(lines))
     st = re.search(r"^state (\d+)", "\n".join(lines), re.M)
     if not st:
-        raise SystemExit("no state line in the output of q4asm")
+        raise SystemExit("no state line in the output of inferasm")
     return ids + [int(st.group(1))], (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
@@ -201,6 +210,21 @@ for text in PROMPTS:
                 print("%s %r -s gain, a table of %s in the file of -M is left aside: %d of %d drafts accepted%s" % (
                     "PASS" if ok else "FAIL", text[:30], what, accepted, drafts,
                     "" if own[2] else ", as with the engine's table"))
+                bad += 0 if ok else 1
+            with_table(mtp[1], short[1], [0.0] * 52, key=OLD_KEY)
+            ids, (drafts, accepted) = run("gain", text, short + ids_list)
+            os.remove(short[1])
+            ok = ids[:N] == base[:N] and ids[N] == plain[N] and TABLE in said and drafts == zeros
+            print("%s %r -s gain, the table of zeros under the key of before D107 (q4asm.gain.cal): %d drafts, %d under the key of now" % (
+                "PASS" if ok else "FAIL", text[:30], drafts, zeros))
+            bad += 0 if ok else 1
+            for first, behind in ((OLD_KEY, b"inferasm.gain.cal"), (b"inferasm.gain.cal", OLD_KEY)):
+                with_table(mtp[1], short[1], [0.0] * 52, key=first, second=(behind, [1.0] * 52))
+                ids, (drafts, accepted) = run("gain", text, short + ids_list)
+                os.remove(short[1])
+                ok = ids[:N] == base[:N] and ids[N] == plain[N] and TABLE in said and drafts == zeros
+                print("%s %r -s gain, zeros as %s and ones behind them as %s: %d drafts, %d with the zeros alone" % (
+                    "PASS" if ok else "FAIL", text[:30], first.decode(), behind.decode(), drafts, zeros))
                 bad += 0 if ok else 1
 if zero:    # (a prompt whose drafts are all copies drafts the same with any table)
     print("%s -s gain drafts less with a table of zeros: %d drafts against %d over the prompts" % (

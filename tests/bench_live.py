@@ -14,7 +14,7 @@ every request's timings kept in a file of rows, and tables made from that file a
     bench_live.py live <port> --load 0.75       arrivals at 0.75 of the bursts' requests/s
     bench_live.py live <port> --rate 0.05       arrivals at 0.05 requests/s
     bench_live.py report [--out <file>]         the tables, from the rows
-    bench_live.py selftest                      this file against itself, no q4asm
+    bench_live.py selftest                      this file against itself, no inferasm
 
     --n 16            requests of a run
     --seed 0          the workload and the arrivals; several seeds make a mean and its range

@@ -109,13 +109,13 @@ dn_check:
     jmp dn_stop
 9:  ret
 
-# End the program: "q4asm: ", rdx bytes at rsi, the message rdi.
+# End the program: "inferasm: ", rdx bytes at rsi, the message rdi.
 dn_stop:
     push rdi
     push rsi
     push rdx
     lea rsi, [rip+dm_pre]
-    mov edx, 7
+    mov edx, 10
     call 1f
     pop rdx
     pop rsi
@@ -727,7 +727,7 @@ dn_nexp:
     vmulsd xmm0, xmm1, xmm2
     ret
 
-# `q4asm fwd <dump file, or -> <ids> <files...>`, from dn_check: the most likely next
+# `inferasm fwd <dump file, or -> <ids> <files...>`, from dn_check: the most likely next
 # token after every token, batch_n tokens at a time.  Does not return.
 dn_fwd:
     cmp qword ptr [rip+lora_count], 0

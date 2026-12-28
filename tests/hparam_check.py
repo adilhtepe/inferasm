@@ -18,7 +18,7 @@ sum is compared with the workspace).  A width that is a literal of an instructio
 forward pass and not in a table is not seen here: T-FWD compares what is computed.
 No model needed.
 
-Usage: hparam_check.py <q4asm> <build/model.o> <src>    (built from these sources)
+Usage: hparam_check.py <inferasm> <build/model.o> <src>    (built from these sources)
 """
 import os
 import re
@@ -206,7 +206,7 @@ def main():
             return got.returncode, got.stderr.decode(errors="replace").strip()
         for key, (t, v) in want.items():
             got = run(key, t, v)
-            if got != (1, "token_embd.weight: q4asm: the model has no such tensor, the engine needs it"):
+            if got != (1, "token_embd.weight: inferasm: the model has no such tensor, the engine needs it"):
                 faults += 1
                 print(f"T-HPARAM: {key}: src/model.s has {v}; a file that says so: status {got[0]}, {got[1][:200]}")
             last = v[-1] if isinstance(v, list) else v

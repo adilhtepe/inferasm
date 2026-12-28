@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""T-FWD1 / T-FWD5: compare a q4asm forward dump with llama.cpp node dumps.
+"""T-FWD1 / T-FWD5: compare an inferasm forward dump with llama.cpp node dumps.
 
-usage: fwd_check.py <q4asm dump> <reference dir> [--forced | --argmax-only] [-v]
+usage: fwd_check.py <inferasm dump> <reference dir> [--forced | --argmax-only] [-v]
 
-The reference dir comes from `build/ref <model> dump <dir> <ids>`; the q4asm dump from
-`q4asm fwd <dump> <ids> <model files>` with the same ids.  Acceptance (docs/plan.md, M4):
+The reference dir comes from `build/ref <model> dump <dir> <ids>`; the inferasm dump from
+`inferasm fwd <dump> <ids> <model files>` with the same ids.  Acceptance (docs/plan.md, M4):
 AC1 relative L2 error <= 0.05 per compared node, AC2 same eight experts per block (a swap
 between experts whose reference probabilities are within 5% of each other is a near tie: it
 is reported, and the MoE outputs of that block are then not compared), AC3 same argmax of
 the logits per position.  Exit status 0 when all hold.
 
---forced       the dump comes from `q4asm fwd-route` (experts taken from the reference):
+--forced       the dump comes from `inferasm fwd-route` (experts taken from the reference):
                bound 0.05 for the residual streams and the logits, 0.10 for other nodes.
 --argmax-only  free expert choice over several tokens: only AC3 is asserted, and a
                different argmax is a near tie (reported, not failed) when the two tokens
@@ -26,7 +26,7 @@ TOL = 0.05
 TOL_FORCED_OTHER = 0.10     # --forced: nodes other than the residual streams and logits
 NEAR_TIE_LOGIT = 0.1        # --argmax-only
 
-# q4asm record name -> (reference node name, index among the nodes of that name, slice)
+# inferasm record name -> (reference node name, index among the nodes of that name, slice)
 # {il} is the block; "half" is 0 for the attention half, 1 for the feed-forward half.
 def ref_of(name, il, half):
     if il == 40:

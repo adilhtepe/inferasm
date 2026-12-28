@@ -1,15 +1,15 @@
-# q4asm entry point, AArch64 port.  Follows src/main.s; the commands that are ported:
-#   q4asm list <files...>                     print the tensor table
-#   q4asm dequant <tensor> <max> <files...>   write the first <max> elements as raw f32
-#   q4asm test-exp                            write exp(x) as raw f32 for x = -90, -89.99, .. 90
-#   q4asm test-math <file>                    the functions of math2.s and vec.s on the floats of a file
-#   q4asm test-linear <tensor> <files...>     write W x as raw f32, x[i] = ((37 i) mod 101 - 50) / 50
-#   q4asm test-linear-at <tensor> <first> <count> <files...>   the same for rows first .. first + count - 1
-#   q4asm test-lookup <tensor> <row> <files...>   a dequantized row of a lookup table, with its adapters
-#   q4asm tokenize <text> <files...>          the token ids of a text
-#   q4asm fwd <dump file or -> <id,id,...> <files...>   the argmax after every token (dense.s: the
+# inferasm entry point, AArch64 port.  Follows src/main.s; the commands that are ported:
+#   inferasm list <files...>                     print the tensor table
+#   inferasm dequant <tensor> <max> <files...>   write the first <max> elements as raw f32
+#   inferasm test-exp                            write exp(x) as raw f32 for x = -90, -89.99, .. 90
+#   inferasm test-math <file>                    the functions of math2.s and vec.s on the floats of a file
+#   inferasm test-linear <tensor> <files...>     write W x as raw f32, x[i] = ((37 i) mod 101 - 50) / 50
+#   inferasm test-linear-at <tensor> <first> <count> <files...>   the same for rows first .. first + count - 1
+#   inferasm test-lookup <tensor> <row> <files...>   a dequantized row of a lookup table, with its adapters
+#   inferasm tokenize <text> <files...>          the token ids of a text
+#   inferasm fwd <dump file or -> <id,id,...> <files...>   the argmax after every token (dense.s: the
 #                                             architectures of src/dense.inc; the engine's own is A6)
-#   q4asm test-pool                           the thread pool against itself (a64/pooltest.s; not in src/)
+#   inferasm test-pool                           the thread pool against itself (a64/pooltest.s; not in src/)
 # Options before the command, in this order: -t <threads> (1 to 64; 2 if not given, the
 # cores of the machine the port was begun for), -b <activations of test-linear, tokens per batch of fwd> (1 to 128),
 # then any number of --lora <adapter.gguf> and --lora-scaled <adapter.gguf> <scale>.
@@ -21,18 +21,18 @@
 .include "defs.inc"
 
 .section .rodata
-s_usage:    .ascii "usage: q4asm [-t <threads>] [-b <activations>] [--lora <adapter.gguf> ...] <command>; commands of the AArch64 port so far:\n"
-            .ascii "       q4asm list <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm dequant <tensor> <max elements> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-exp\n"
-            .ascii "       q4asm test-math <file of f32>\n"
-            .ascii "       q4asm test-linear <tensor> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
-            .ascii "       q4asm tokenize <text> <model.gguf> [<second split file>]\n"
-            .ascii "       q4asm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
-            .asciz "       q4asm test-pool\n"
+s_usage:    .ascii "usage: inferasm [-t <threads>] [-b <activations>] [--lora <adapter.gguf> ...] <command>; commands of the AArch64 port so far:\n"
+            .ascii "       inferasm list <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm dequant <tensor> <max elements> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-exp\n"
+            .ascii "       inferasm test-math <file of f32>\n"
+            .ascii "       inferasm test-linear <tensor> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm [--lora-scaled <adapter.gguf> <scale>] <command>\n"
+            .ascii "       inferasm tokenize <text> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm fwd <dump file or -> <id,id,...> <model.gguf> [<second split file>]\n"
+            .asciz "       inferasm test-pool\n"
 s_list:     .asciz "list"
 s_dequant:  .asciz "dequant"
 s_texp:     .asciz "test-exp"
@@ -42,12 +42,12 @@ s_tpool:    .asciz "test-pool"
 s_tlookup:  .asciz "test-lookup"
 s_tokenize: .asciz "tokenize"
 s_fwd:      .asciz "fwd"
-e_arch:     .asciz "q4asm: the AArch64 port does not run a model of this architecture yet (docs/arm64.md)\n"
+e_arch:     .asciz "inferasm: the AArch64 port does not run a model of this architecture yet (docs/arm64.md)\n"
 s_lora:     .asciz "--lora"
 s_lora_scaled: .asciz "--lora-scaled"
 s_tlinear_at: .asciz "test-linear-at"
-e_notensor: .asciz "q4asm: no tensor of that name\n"
-s_nomulti:  .ascii "q4asm: these rows have no kernel for several activations\n"
+e_notensor: .asciz "inferasm: no tensor of that name\n"
+s_nomulti:  .ascii "inferasm: these rows have no kernel for several activations\n"
 .equ s_nomulti_n, . - s_nomulti
 .balign 4
 f_step:     .float 0.01
@@ -213,7 +213,7 @@ _start:
     bl write_all
     b exit_ok
 
-# q4asm test-math <file>: the functions of math2.s and vec.s on the N floats x of a file
+# inferasm test-math <file>: the functions of math2.s and vec.s on the N floats x of a file
 # (N at least 40), for a check against an oracle (T-MATH).  M = N rounded down to a multiple
 # of 8, Q = N / 4 rounded down to one.  Writes, as raw f32 and in this order:
 #   sigmoidf(x[i]), siluf(x[i]), softplusf(x[i])     N values each

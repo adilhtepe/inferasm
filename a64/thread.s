@@ -55,8 +55,8 @@ pool_chunks: .skip MAX_THREADS*8    // per thread: the chunks it has computed (t
                                     // them; each thread writes its own word)
 
 .section .rodata
-e_clone:    .asciz "q4asm: cannot start a worker thread\n"
-e_nthr:     .asciz "q4asm: thread count must be 1 to 64\n"
+e_clone:    .asciz "inferasm: cannot start a worker thread\n"
+e_nthr:     .asciz "inferasm: thread count must be 1 to 64\n"
 
 .text
 .globl pool_init, pool_run, pool_rows, part_range, pool_pair
