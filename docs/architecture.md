@@ -19,6 +19,7 @@ flowchart TB
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
         tok["tok.s, ztok.s<br/>tokenizer (BPE)"]
         sys["zzsys.s<br/>decisions: options in,<br/>probabilities out"]
+        dnc["zzchat.s<br/>chat with other models"]
     end
     subgraph gen [Generation]
         g["gen.s, zpark.s<br/>token sequence, sampler,<br/>drafts, checkpoints,<br/>kept conversations"]
@@ -40,6 +41,7 @@ flowchart TB
     http --> json --> chat
     json --> sys --> chat
     chat --> tok
+    chat --> dnc
     chat --> g --> model
     model --> vec
     model --> blas --> qdot
@@ -386,6 +388,37 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 file behind the kernels ([`src/zzblk.s`](../src/zzblk.s)). `mv_begin` has no integer kernel for
 these two, so their rows are opened to floats, once for a batch, and multiplied with the
 activations as they are (`kern_float_m`); all other quantized rows get quantized activations.
+
+**The chat server** ([D113](decisions.md#d113)) is the one of the language model. `http.s`, `zserve.s` and
+`chat.s` read, queue, answer and stream a request; [`src/zzchat.s`](../src/zzchat.s) is what differs:
+
+```mermaid
+flowchart LR
+    req["http.s, zserve.s<br/>request, queue"] --> cc["chat.s: chat_complete<br/>settings"]
+    cc --> pr["zzchat.s: dnc_prompt<br/>template, tokens,<br/>kept conversation, pass"]
+    pr --> loop["chat.s: from chat_answer on<br/>stream, stop strings, JSON,<br/>reasoning, usage"]
+    loop -->|next token| nx["zzchat.s: dnc_next<br/>dn_batch, dn_last"]
+    nx --> smp["gen.s: sample"] --> loop
+```
+
+`chat_complete` calls `dnc_prompt` where it would write the prompt of the language model, and goes on
+behind the prompt; in its loop `dnc_next` stands for `gen_next`. Each hook is a call of the length
+of the instruction that stood there and goes on to that instruction's work when the language model
+runs (`dnc_on` is 0). A kept conversation is its tokens, its length and the addresses of the keys and
+values of every block. The pass finds those in `dn_lt`, so another conversation is taken by writing its
+addresses there, and an earlier point of it by setting the length `dn_past`. The conversation with
+the longest common beginning goes on in place when the prompt continues it, at least to where the
+answer's turn began in its last prompt (what follows there may differ: Qwen3's closed reasoning). Otherwise what is shared is copied, cell by cell,
+to an empty place or over the conversation that was used the longest time ago.
+
+The template is a program in Jinja, which is not run. `dc_template` computes its hash and looks it up in a
+table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](../tools/chat_templates.py)
+wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
+conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
+(the dates, the reasoning, the token before a text). The default system text is left out of the hash
+(`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
+the program at the start: a prompt in another form than the one a model was trained on gives worse
+answers and no message.
 
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token

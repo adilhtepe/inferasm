@@ -191,10 +191,12 @@ sy_most:    .double 9.0e18
 # request.  -> rdi = the path of this file when the request has it, so that the compare
 # that follows finds a chat request; else the path that stood there.  Clobbers rax, rcx.
 sy_route:
+    cmp qword ptr [rip+dnc_on], 0   # (zzchat.s makes no decisions)
+    jne 2f
     lea rdi, [rip+sy_path]
     call route_is
     je 1f
-    lea rdi, [rip+h_post_chat2]
+2:    lea rdi, [rip+h_post_chat2]
 1:  ret
 
 # In sv_known2 (zserve.s), in the place of its call of js_valid: rbp = the entry of a
@@ -206,7 +208,7 @@ sy_valid:
     lea rdi, [rip+sy_path]
     call route_is
     pop rsi
-    jne js_valid
+    jne dnc_valid                   # js_valid, and more for another model (zzchat.s)
     xor eax, eax
     ret
 
@@ -485,6 +487,8 @@ sy_text:
 # In chat_complete, in the place of its call of render_prompt: the prompt of the question
 # in work, for a decision.  -> r15 = its end, as render_prompt.
 sy_render:
+    cmp qword ptr [rip+dnc_on], 0   # a model of another architecture: its whole way to the
+    jne dnc_prompt                  # answer is in zzchat.s
     call sy_is
     jz render_prompt
     push rbx

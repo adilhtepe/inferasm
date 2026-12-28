@@ -8,6 +8,8 @@
 # stream.  What differs is in the flags; a tensor that a file may have or not (the
 # biases of q, k and v, an output matrix of its own) is taken where it is there.
 #
+# A file that defines DN_NUMBERS before it gets the numbers and none of the tables and texts.
+#
 # Nothing is passed over: a metadata key that is neither in dn_keys nor of a family in
 # dn_fams, and a tensor that is not in dn_gtens or dn_ltens, stop the program.  A model of
 # the same name that needs more than this computation has one or the other.
@@ -20,6 +22,7 @@
 
 .equ DN_NAME, 24                    /* an entry of dn_archs: the name, zeros, the flags */
 .equ DN_ASIZE, 32
+.ifndef DN_NUMBERS
 .balign 8
 dn_archs:
 .macro DN_ARCH name, flags
@@ -31,6 +34,7 @@ dn_archs:
     DN_ARCH "qwen2", DN_HALVES
     DN_ARCH "qwen3", DN_HALVES|DN_QKNORM
     .skip DN_ASIZE                  /* (the end: an empty name) */
+.endif
 
 # The numbers of a model, 8 bytes each in dn_v; 0 is "not in the file".
 .equ V_NB, 0                        /* blocks */
@@ -59,6 +63,7 @@ dn_archs:
 77: .ascii "\name"
     .skip DN_KSIZE-4-(.-77b)
 .endm
+.ifndef DN_NUMBERS
 dn_keys:                            /* after "<architecture>." */
     DN_KEY "block_count", DK_INT, V_NB, 1
     DN_KEY "embedding_length", DK_INT, V_D, 1
@@ -79,6 +84,7 @@ dn_keys:                            /* after "<architecture>." */
     DN_KEY "use_parallel_residual", DK_ANY  /* older converters wrote these two */
     DN_KEY "tensor_data_layout", DK_ANY
     .skip DN_KSIZE
+.endif
 # How the other keys of a file may begin: these say nothing of the computation.  Not every
 # family is so: prism.hadamard.* asks for a transform before the products.  Two of split.*
 # are read: with a file missing, a tensor that a model may lack would seem to be one it lacks.
@@ -87,6 +93,7 @@ dn_keys:                            /* after "<architecture>." */
 77: .ascii "\name"
     .skip DN_FSIZE-(.-77b)
 .endm
+.ifndef DN_NUMBERS
 dn_fams:
     DN_FAM "general."
     DN_FAM "tokenizer."
@@ -94,6 +101,7 @@ dn_fams:
     DN_FAM "split."
     DN_FAM "mradermacher."
     .skip DN_FSIZE
+.endif
 
 # The extents a tensor has, 8 bytes each in dn_dim.
 .equ DM_1, 0
@@ -124,12 +132,14 @@ dn_fams:
 .equ DN_MINFREQ, 0x3a800000         /* 2^-10 on, so that an angle keeps its digits; and */
 .equ DN_MINBASE, 0x3f800000         /* the base from 1 on (both as the bits of the f32) */
 .equ G_N, 4
+.ifndef DN_NUMBERS
 dn_gtens:
     DN_TEN "token_embd.weight", G_EMBD, DT_REQ, DM_D, DM_V
     DN_TEN "output_norm.weight", G_ONORM, DT_REQ, DM_D
     DN_TEN "output.weight", G_OUT, DT_OPT, DM_D, DM_V
     DN_TEN "rope_freqs.weight", G_FREQ, DT_FRQ, DM_R
     .skip DN_TSIZE
+.endif
 .equ L_AN, 0
 .equ L_Q, 1
 .equ L_K, 2
@@ -147,6 +157,7 @@ dn_gtens:
 .equ L_CK, 14                       /* not tensors: the caches of keys */
 .equ L_CV, 15                       /* and values */
 .equ L_SHIFT, 7                     /* 16 places of 8 bytes a block */
+.ifndef DN_NUMBERS
 dn_ltens:                           /* after "blk.<block>." */
     DN_TEN "attn_norm.weight", L_AN, DT_REQ, DM_D
     DN_TEN "attn_q.weight", L_Q, DT_REQ, DM_D, DM_Q
@@ -163,6 +174,7 @@ dn_ltens:                           /* after "blk.<block>." */
     DN_TEN "ffn_up.weight", L_FU, DT_REQ, DM_D, DM_F
     DN_TEN "ffn_down.weight", L_FD, DT_REQ, DM_F, DM_D
     .skip DN_TSIZE
+.endif
 
 # Limits.  A row of a product has at most 8,192 elements (blas.s).
 .equ DN_MAXB, 256                   /* blocks */
@@ -171,12 +183,15 @@ dn_ltens:                           /* after "blk.<block>." */
 .equ DN_MAXHW, 512                  /* width of a head, a multiple of 16 */
 .equ DN_MAXV, 1 << 20               /* tokens of the vocabulary */
 
+.equ DM_ARCHLEN, 20
+.equ DN_NEND, 12                    /* as many as the two lists and eos_token_id have */
+.equ DN_MAXC, 1 << 20               /* the most tokens gen makes room for */
+.ifndef DN_NUMBERS
 dm_arch:    .asciz "general.architecture"
 dm_blk:     .asciz "blk."
 dm_none:    .asciz "none"
 dm_split:   .asciz "split.count"
 dm_total:   .asciz "split.tensors.count"
-.equ DM_ARCHLEN, 20
 dm_fwd:     .asciz "fwd"
 dm_gen:     .asciz "gen"
 /* What generation reads of the tokenizer: the token before every text, and the ends of a text.  A file
@@ -198,8 +213,6 @@ dm_ends:    .asciz "<|eot_id|>"
             .asciz "<|repo_name|>"
             .asciz "<|file_sep|>"
             .byte 0
-.equ DN_NEND, 12                    /* as many as the two lists and eos_token_id have */
-.equ DN_MAXC, 1 << 20               /* the most tokens gen makes room for */
     NAMED dm_pre, "inferasm: "
 dm_pos:     .asciz "pos "
 dm_amax:    .asciz ": argmax "
@@ -229,3 +242,4 @@ dc_sqrt2:   .double 1.4142135623730951
 dc_2pi:     .double 6.283185307179586
 dc_i2pi:    .double 0.15915494309189535
 dc_base:    .float 10000.0          /* rope.freq_base where the file has none */
+.endif

@@ -4771,3 +4771,98 @@ a minute without the service). Its own log, the numbers only
 9 tokens 50 were one round, 92 ms in the middle where the 206 before took 176; that is 98 tokens a second, and
 the lines of 90 ms read 100.0. Four answers took seconds while a second engine ran on the machine and the
 service waited for processors, as 11 of the 206 before had.
+
+<a id="d113"></a>**D113 - The chat server with other models (2026-12-28, on request).**
+Step 3 of [Other models](plan.md#other-models): `inferasm serve <port> <file>` with a file of the
+architectures `llama`, `qwen2` and `qwen3` answers `/v1/chat/completions`. Before, that command was
+refused for such a file unless it was one for [embeddings](#d109).
+
+- **The request path is the one of the language model.** `http.s`, `zserve.s` and `chat.s` read the
+  request, queue it, write the stream, look for stop strings, hold a JSON answer to its form and count
+  the tokens. A second server would have been shorter to write and would have had to find the faults of
+  the first again. What differs is in one new file, [`src/zzchat.s`](../src/zzchat.s): the prompt, the kept
+  conversations and the next token. It is reached by calls of the same length as the instructions that
+  stood there, so no measured code moved ([D90](#d90)); with the language model each goes on to what it
+  replaced. `tests/place.txt` changes by the new label `chat_answer` and by names that became global.
+- **The chat template is not run, but recognized.** It is a program in Jinja, and an interpreter for it would be
+  larger than the rest of this step. Three forms are written by the engine: ChatML, Qwen3's and Llama 3's.
+  Which one a file needs was decided in three ways, the first two of them wrong:
+    - *By its marks* (`<|im_start|>`). Hundreds of published models are fine-tuned with a template that has
+      those marks and a sentence of its own; they would have got a prompt they were not trained on, without a message.
+    - *By its texts*: 500 lines split the template into tags and branches and took it when all it can write
+      is a piece of a form. The second review ran it on 762 published templates: of the 186 it took, 26 give another
+      prompt with jinja2 (a line feed behind a tag, a role that is renamed, reasoning that is kept). What a
+      program writes is not to be read from its texts.
+    - *By its hash*, which is what is built. [`tools/chat_templates.py`](../tools/chat_templates.py) collects
+      the templates of the most downloaded GGUF files, runs each with jinja2 on the conversations of T-DNCHAT, and
+      writes those that are one of the forms in every one of them into [`src/zztpl.inc`](../src/zztpl.inc), with
+      16 bits of what the form needs to know. The default system text is left out of the hash, since fine-tuned models
+      change it more than anything else; it is taken from the file. Of 803 templates 210 fit, in 174 hashes; they are 75% of the downloads
+      of these architectures. Every other template is refused at the start, also one that differs in a byte.
+  The price is that a template published tomorrow is refused until the table is written again, and that the forms
+  of Mistral and DeepSeek are not there. An interpreter would end both, and give the tools; it is
+  [open](plan.md#other-models).
+- **A conversation is its tokens and the addresses of its keys and values**, so another one is taken by
+  writing addresses, and an earlier point of it by setting a length. `-c` says how many are kept beside
+  the current one, 3 without it. One goes on in place when the prompt continues
+  it, and of two that share as much with the prompt that one is taken; otherwise what is shared is copied, to
+  an empty place first, and then over the one used the longest time ago. The memory is
+  not bounded together: the start says how many there are and what each may take.
+- **Settings that a request leaves open** are those of llama.cpp: temperature 0.8, `top_k` 40, `top_p`
+  0.95, `min_p` 0.05. Reasoning is off unless it is asked for, as with the language model.
+- **A long prompt** is read in batches that become smaller when one takes more than a second, so that
+  `/health` and the queue are looked at in between.
+- **Reasoning that is never closed.** The template of Qwen3-2507 leaves it to the model whether it reasons. What such a
+  model writes between the marks is given as `reasoning_content`, asked for or not.
+- **Refused:** tools (their form differs from template to template), `-k`, a file without a template.
+
+**Verified.** On the development server.
+
+- **Against llama.cpp**, with five real files and eight conversations each (sixteen for Qwen3, with the
+  reasoning on and off): the text and the tokens of all 48 prompts are the same. The answers at temperature 0, up to 60 tokens:
+
+| File | Prompts the same | Answers the same |
+|---|---|---|
+| Qwen3 0.6B, F16 | 16 of 16 | 16 of 16 |
+| Qwen2.5 0.5B, F16 | 8 of 8 | 8 of 8 |
+| Llama 3.2 1B, F16 | 8 of 8 | 8 of 8 |
+| Qwen2.5 0.5B, Q4_K_M | 8 of 8 | 7 of 8 |
+| Llama 3.2 1B, Q4_K_M | 8 of 8 | 5 of 8 |
+
+  With quantized files the two programs quantize the activations by rules of their own; how far each is from the
+  weights as floats was measured with [D110](#d110).
+- **Against jinja2**, every published template of the table through the program (`tools/chat_templates.py check`):
+  210 templates, 18,049 prompts, no difference.
+- **T-DNCHAT**, new, without a model: 1,178 checks, in the x86-64 build and through the macOS layer. The 33 checks of
+  `make check-nomodel` and the 13 commands of `make check-a64` pass, T-PLACE with GNU ld 2.46 and 2.47.
+- **Faults put in.** 117, one at a time, in copies of the source: T-DNCHAT finds 113, some of them by a server that ends
+  or no longer answers. Of the other four one only lets the queue wait longer while a long prompt is read,
+  and three change nothing a client can see: each takes away a test that another one makes good. Faults that were not found
+  before led to cases for the limits of the template, the kinds of its marks, a default text outside a tag, a waiting
+  stream and the place a conversation takes.
+- **Two faults of the check itself.** Eight runs side by side stopped at a prompt of 32,000 tokens read one at a time
+  (`-b 1`), 25 s alone and over 180 beside the others. It now leaves that prompt too, and reads in the log how far it came.
+  And of six requests that have to be refused after ten seconds in the queue only the first was in it: eight fit, and
+  the check had sent more. The others waited outside, where no answer can be begun too early, and passed whatever
+  the server did. A fault put into `sv_most` that no check found showed it.
+
+**Not verified.** The big language model with this build: its service was not stopped for it. `gen.s` has one call
+of the JSON path replaced for this step (T-STUB and T-PLACE pass). Speed, which is step 4. Files with a matrix row of
+more than 8,192 values, refused since [D110](#d110). The macOS build on a Mac. Open: an answer that begins
+with white space and then opens its reasoning gives it as content (no model that does so was seen).
+
+**Reviewed** four times by agents that had not written it, each with trials of its own on the server.
+The first, of the first form, led from the marks to the texts. The second found the 26 templates above, a template that took
+quadratic time, that asking the first question of a long conversation twice overwrote that conversation, and two checks that
+could not fail or depended on the speed of the computer. The third, of the table, compared the hash with Python's on 2.9
+million templates and the prompts of 210 templates in 87,772 further conversations. It found
+that the template in Qwen's own Qwen3 files (9 million downloads) looks for the marks of a tool anywhere in a question, which
+none of the 26 conversations told apart (a flag, and four conversations more); that some templates
+always close the reasoning (a flag); that marks in a default system text have to be tokens; that Jinja makes a line feed of a
+carriage return; that a template of 256 KB held the start for 30 seconds; and that a new conversation overwrote the
+newest one when all share a long system text, by a rule that took the place of a conversation sharing half (gone: the oldest
+gives way). All corrected.
+The fourth read the corrections and found no fault in what the server does (400,000 random templates and 40,000 default texts
+against Python, 1,783 requests against a fresh server, 4,680 against a model of the rule for the conversations). It found that
+no case could tell the new limits of the template from none; both sides of each are now in T-DNCHAT. So is a
+waiting stream whose prompt is too long by the system text of the template alone.

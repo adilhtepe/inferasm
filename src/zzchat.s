@@ -1,0 +1,1702 @@
+# The chat server for the dense decoders of zzdense.s (D113): `inferasm serve` with a model
+# of one of those architectures.
+#
+# Nothing of the server is written a second time.  The requests are read, queued and refused
+# by http.s and zserve.s, and answered by chat_complete (chat.s): the settings, the stream,
+# stop strings, JSON answers, the reasoning, the usage and the line on stderr.  The two
+# files know the big model in a few places; each of those calls a routine of this file in
+# the place of an instruction of the same length, and the routine goes on to what stood
+# there unless this server runs (dnc_on):
+#   dnc_fibers  serve           no second fiber: one request at a time
+#   dnc_models  handle          the answer to GET /v1/models, by the name in the file
+#   dnc_find    chat_init       a control token the vocabulary may lack
+#   dnc_model   the answers     the name of the model
+#   dnc_prompt  sy_render       everything from the prompt to its logits: the template, the
+#                               tokens, the kept conversation it goes on from, the pass.
+#                               It goes on at chat_answer, behind the big model's own way.
+#   dnc_begin, dnc_next         in the place of gen_begin and gen_next: the next token
+#
+# The template of a file is a program (Jinja), which is not run.  Three forms are written here:
+#   ChatML      <|im_start|>role LF text <|im_end|> LF, with the system text the template
+#               has for a conversation without one (Qwen2.5, Hermes)
+#   Qwen3's     the same with the reasoning, which most of them close when it is not asked for
+#   Llama 3's   <|start_header_id|>role<|end_header_id|> LF LF text <|eot_id|>, from 3.1 on
+#               with the two dates in the system turn
+# A template is not run.  The table zztpl.inc has the hashes of those that were compared with
+# jinja2 (tools/chat_templates.py) and what the form needs to know of each; a file with
+# another template is refused at the start.
+# The marks are tokens only where this file writes them: the same letters in a message are
+# text (0xff in pbuf marks a token, js_str drops that byte).
+#
+# A conversation is its tokens and the keys and values of them, dn_ctx cells a head.  There
+# are 1 + n_park (-c) of these places, all made at the start (memory is used as far as a
+# conversation reaches).  dn_attn finds the caches in dn_lt, so to take another place is to
+# write its addresses there; to go back in one is to set dn_past.
+#
+# Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+.include "defs.inc"
+.equ DN_NUMBERS, 1                  # of dense.inc the numbers alone: the tables are zzdense.s's
+.include "dense.inc"
+
+.equ DC_CTX, 32768                  # the most tokens of a conversation; the context_length if that is less
+.equ DC_KEEP, 3                     # places besides the current one without -c: a client asks for a title,
+                                    # tags and what to ask next after an answer, each a prompt of its own
+.equ DC_BIG, 12 << 20               # bytes of one message: more do not fit the context
+.equ DS_KV, 0                       # a place: its addresses, the keys and the values of every block,
+.equ DS_IDS, 8                      # its tokens,
+.equ DS_N, 16                       # how many,
+.equ DS_P, 24                       # where the answer's turn begins in its last prompt,
+.equ DS_AGE, 32                     # when it was used
+.equ DS_SIZE, 40
+.equ DT_CHATML, 0
+.equ DT_LLAMA3, 1                   # the lowest 16 bits of an entry of zztpl.inc: this bit, and
+.equ DTB_THINK, 1                   # Qwen3's reasoning,
+.equ DTB_BLANK, 2                   # of which white space alone is none
+.equ DTB_DATE, 3                    # the system turn with the two dates,
+.equ DTB_TODAY, 4                   # the second that of today
+.equ DTB_BOS, 5                     # the template writes the token before a text
+.equ DTB_EOS, 6                     # it ends a message with the token that ends a text in the file
+.equ DTB_PLAIN, 7                   # reasoning that is never closed: the model opens it, or does not
+.equ DTB_HOLDS, 8                   # what a tool gave is a text that holds both marks anywhere
+.equ DTB_CLOSED, 9                  # the reasoning is closed, whatever is asked
+.equ DT_MOST, 1 << 16               # bytes of a template
+.equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
+.equ DC_MARK, 64                    # bytes of the longest mark in it
+.equ DT_TRIES, 64                   # marks that are looked at for that text
+.equ DT_LONG, 16                    # a default system text of so many is left out wherever it stands
+.equ DC_SLOW, 1000                  # ms: a batch of a prompt that took longer is followed by a
+.equ DC_FAST, 250                   # smaller one, and by a larger one when it took less
+.equ DC_LEAST, 16
+
+.section zvars,"aw",@nobits
+.balign 8
+dnc_vars:
+dnc_on:     .skip 8                 # 1: this server runs
+dnc_tpl:    .skip 8                 # the form of the prompt
+dnc_think:  .skip 8                 # 1: with Qwen3's reasoning
+dnc_date:   .skip 8                 # Llama 3: 1 the dates, 2 with that of today
+dnc_bos:    .skip 8                 # the token before a prompt, -1 = none
+dnc_eh:     .skip 8                 # <|end_header_id|>
+dnc_sys:    .skip 8                 # the system text of the template, 0 = none
+dnc_pend:   .skip 8                 # the token of the answer the model has not read, -1 = none
+dnc_cur:    .skip 8                 # the place in use
+dnc_nsl:    .skip 8                 # places
+dnc_clock:  .skip 8
+dnc_port:   .skip 8
+dnc_blank:  .skip 8                 # Qwen3: 1 = reasoning of white space alone is none
+dnc_some:   .skip 8                 # dc_hist: the answer in work has reasoning
+dnc_types:  .skip 8                 # the kinds of the tokens (i32), 0 = not in the file
+dnc_plain:  .skip 8                 # 1: no closed reasoning in the prompt (DTB_PLAIN)
+dnc_holds:  .skip 8                 # 1: DTB_HOLDS
+dnc_closed: .skip 8                 # 1: DTB_CLOSED
+dnc_sysn:   .skip 8                 # the length of dnc_sys, from dc_sysmarks on
+dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends a message
+dnc_slots:  .skip (N_PARK+1)*DS_SIZE
+    .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
+
+# The read-only data ends where these bytes put it.  GNU ld 2.46 (dl360p) lays out the pages of
+# .data and .bss in one of two ways by that place, 2.47 does not: with 128 both have the big
+# model's variables where tests/place.txt records them.  After a change of the texts in zmsg
+# run check-place with both.
+.pushsection zmsg, "a", @progbits
+    .skip 128
+.popsection
+
+.section zcode,"ax",@progbits
+.balign 32
+.globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dnc_valid, dnc_tok
+# A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
+.weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
+.weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
+.weak batch_n, find_kv, tok_find, tok_n, dm_kbos, dm_keos, jc_tok
+
+dc_ktpl:    .asciz "tokenizer.chat_template"
+dc_ktypes:  .asciz "tokenizer.ggml.token_type"
+dc_t_im:    .asciz "<|im_start|>"
+dc_t_sh:    .asciz "<|start_header_id|>"
+dc_t_eh:    .asciz "<|end_header_id|>"
+dc_t_eot:   .asciz "<|eot_id|>"
+dc_t_think: .asciz "<think>"
+dc_t_ethink: .asciz "</think>"
+dc_t_sys:   .asciz "<|im_start|>system"
+dc_t_ime:   .asciz "<|im_end|>"
+dc_t_tr:    .asciz "<tool_response>"
+dc_t_etr:   .asciz "</tool_response>"
+dc_t_none:  .asciz "none"
+    .balign 8
+dt_known:
+.include "zztpl.inc"
+dt_kend:
+dc_s1:      .asciz "inferasm: serve: "
+dc_s2:      .asciz " conversations are kept, of up to "
+dc_s3:      .asciz " tokens and "
+dc_s4:      .asciz " MiB each (-c)\n"
+dc_role0:   .asciz "system"
+dc_role1:   .asciz "user"
+dc_role2:   .asciz "assistant"
+dc_role3:   .asciz "developer"
+dc_nl:      .asciz "\n"
+dc_nl2:     .asciz "\n\n"
+dc_date1:   .asciz "\n\nCutting Knowledge Date: December 2023\nToday Date: "
+dc_date2:   .asciz "26 Jul 2024"
+dc_months:  .ascii "JanFebMarAprMayJunJulAugSepOctNovDec"
+dc_jm:      .asciz ",\"model\":\""
+.equ DC_JSKIP, 23                   # ,"model":"qwen4-35b-a3b in lit22, lit36 and lit40
+    NAMED dc_e_none, "inferasm: serve: the model file has no chat template (docs/usage.md, With another model)\n"
+    NAMED dc_e_tpl, "inferasm: serve: the chat template of the model file is none of those the server knows (docs/usage.md, With another model)\n"
+    NAMED dc_e_tok, "inferasm: serve: the vocabulary has no token for a mark of the chat template\n"
+    NAMED dc_e_voc, "inferasm: serve: the tokenizer of the model file has more tokens than the model has rows for\n"
+    NAMED dc_e_keep, "inferasm: serve: conversations with a model of this architecture are not written to a file (-k)\n"
+    NAMED dc_e_ctx, "inferasm: serve: the context_length of the model is below 2\n"
+dc_m_tools: .asciz "tools are not built for a model of this architecture"
+dc_m_none:  .asciz "messages must have at least one message"
+dc_m_role:  .asciz "every message must be an object with the role system, user or assistant"
+dc_m_long:  .asciz "the prompt does not fit the context of this engine\",\"code\":\"context_length_exceeded"
+
+# ---- the start ----
+
+# From em_serve (zzdense.s), behind dn_params: rbp = the arguments.  Does not return.
+dnc_serve:
+    cmp qword ptr [rip+keep_path], 0
+    lea rsi, [rip+dc_e_keep]
+    jne die
+    mov rsi, [rbp+16]               # (checked in main.s)
+    call parse_u64
+    mov [rip+dnc_port], rax
+    call dc_template
+    mov rax, [rip+dn_v+V_CTX*8]
+    mov ecx, DC_CTX
+    test rax, rax
+    cmovz rax, rcx
+    cmp rax, rcx
+    cmova rax, rcx
+    cmp rax, 2
+    lea rsi, [rip+dc_e_ctx]
+    jb die
+    mov [rip+dn_ctx], rax
+    dec rax                         # zserve.s: so many tokens surely fit, those of the
+    mov rsi, [rip+dnc_sys]          # template's own system text aside
+    xor edx, edx
+    test rsi, rsi
+    jz 1f
+    call cstr_len
+1:  mov ecx, 1
+    sub rax, rdx
+    cmovle rax, rcx
+    mov [rip+sv_most], rax
+    call dn_whole
+    call dn_init
+    call dn_ends
+    mov rax, [rip+tok_n]            # a token without a row would end the server at the request
+    cmp rax, [rip+dn_dim+DM_V*8]    # that has it; a row without a token is never chosen
+    lea rsi, [rip+dc_e_voc]
+    ja die
+    mov [rip+n_vocab], rax
+    mov qword ptr [rip+em_on], 1    # a pass computes no logits: dn_last does, for one token
+    mov qword ptr [rip+dnc_on], 1
+    call chat_init
+    call dc_tokens
+    call dc_kinds
+    call dc_sysmarks
+    call dc_places
+    mov dword ptr [rip+def_temp], 0x3f4ccccd    # 0.8, 0.95, 0.05 and 40: what llama.cpp takes
+    mov dword ptr [rip+def_top_p], 0x3f733333   # when a request says nothing
+    mov dword ptr [rip+def_min_p], 0x3d4ccccd
+    mov dword ptr [rip+def_top_k], 40
+    mov rdi, [rip+dnc_port]
+    jmp serve
+
+# ---- the form of the template ----
+
+# The form of the prompt, from the table of the templates that are known (src/zztpl.inc) ->
+# dnc_tpl, dnc_think, dnc_blank, dnc_plain, dnc_date, dnc_eos, dnc_sys, dnc_bos.  Ends the program
+# when the template of the file is not among them.  Clobbers every register but rbp and rsp.
+dc_template:
+    lea rsi, [rip+dc_ktpl]
+    call find_kv
+    test rax, rax
+    lea rsi, [rip+dc_e_none]
+    jz die
+    cmp dword ptr [rax+K_TYPE], 8
+    jne .Ldt_bad
+    mov rax, [rax+K_VAL]
+    mov r13, [rax]
+    cmp r13, DT_MOST
+    ja .Ldt_bad
+    lea r12, [rax+8]                # the template: r12 .. r13
+    add r13, r12
+    call dc_default                 # r14 .. rbx = its default system text, r15 = the quote around it
+    mov r8, 0xcbf29ce484222325      # the hash: FNV-1a, with a byte 1 for that text
+    mov r9, 0x100000001b3
+    mov rsi, r12
+    mov r11, r14
+    xor r10d, r10d                  # r10 = the bytes of the text when it is left out wherever it
+    test r14, r14                   # stands: a long one that has no quote in it
+    jz 1f
+    mov rdi, rbx
+    sub rdi, r14
+    cmp rdi, DT_LONG
+    jb 1f
+    cmp rdi, DT_MUCH
+    ja 1f
+    mov rcx, r14
+11: cmp byte ptr [rcx], '"'
+    je 1f
+    cmp byte ptr [rcx], '\''
+    je 1f
+    inc rcx
+    cmp rcx, rbx
+    jb 11b
+    mov r10, rdi
+1:  cmp rsi, r11                    # r11 = where it stands, until it is behind
+    je 3f
+    test r10, r10
+    jz 4f
+    mov rax, r13
+    sub rax, rsi
+    cmp rax, r10
+    jb 4f
+    xor ecx, ecx
+2:  mov al, [rsi+rcx]
+    cmp al, [r14+rcx]
+    jne 4f
+    inc rcx
+    cmp rcx, r10
+    jb 2b
+3:  xor r11d, r11d                  # behind the text (which may be empty)
+    mov rax, rbx
+    sub rax, r14
+    add rsi, rax
+    mov eax, 1
+    jmp 5f
+4:  cmp rsi, r13
+    jae 6f
+    movzx eax, byte ptr [rsi]
+    inc rsi
+5:  xor r8, rax
+    imul r8, r9
+    jmp 1b
+6:  lea rsi, [rip+dt_known]
+    lea rdx, [rip+dt_kend]
+7:  cmp rsi, rdx
+    jae .Ldt_bad
+    mov rax, [rsi]
+    movzx ecx, ax                   # what is known of it
+    xor rax, r8
+    add rsi, 8
+    shr rax, 16
+    jnz 7b
+    mov eax, ecx
+    and eax, DT_LLAMA3
+    mov [rip+dnc_tpl], rax
+    bt ecx, DTB_THINK
+    adc qword ptr [rip+dnc_think], 0
+    bt ecx, DTB_BLANK
+    adc qword ptr [rip+dnc_blank], 0
+    bt ecx, DTB_PLAIN
+    adc qword ptr [rip+dnc_plain], 0
+    bt ecx, DTB_EOS
+    adc qword ptr [rip+dnc_eos], 0
+    bt ecx, DTB_HOLDS
+    adc qword ptr [rip+dnc_holds], 0
+    bt ecx, DTB_CLOSED
+    adc qword ptr [rip+dnc_closed], 0
+    bt ecx, DTB_DATE
+    adc qword ptr [rip+dnc_date], 0
+    bt ecx, DTB_TODAY
+    adc qword ptr [rip+dnc_date], 0
+    push rcx
+    test r14, r14
+    jz 8f
+    call dc_said
+8:  call dn_first                   # the token before every text, if the tokenizer or the
+    mov [rip+dnc_bos], rax          # template puts one there: one, also where both do
+    pop rcx
+    cmp rax, -1
+    jne 9f
+    bt ecx, DTB_BOS
+    jnc 9f
+    lea rsi, [rip+dm_kbos]
+    call dn_tokid
+    mov [rip+dnc_bos], rax
+9:  ret
+.Ldt_bad:
+    lea rsi, [rip+dc_e_tpl]
+    jmp die
+
+# The default system text of the template r12 .. r13: what stands between <|im_start|>system and
+# its line feed and the next <|im_end|>, all in one literal, or outside of every tag.  Fine-tuned
+# models change it more than anything else, so the hash leaves it out.  That is safe since all
+# before it is in the hash: whether a literal is open there is the same as in the template that
+# was compared, and the text does not end it.  The same as default() of tools/chat_templates.py.
+# -> r14 .. rbx = the text, r14 = 0 without one; r15 = the quote before the mark, or 0.  Clobbers
+# rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_default:
+    mov rbx, r12
+    mov r9d, DT_TRIES
+1:  dec r9d                         # (each may look through the whole template)
+    js 9f
+    mov rsi, rbx
+    mov rdx, r13
+    lea rdi, [rip+dc_t_sys]
+    call mem_find
+    test rax, rax
+    jz 9f
+    lea rbx, [rax+1]
+    xor r15d, r15d                  # the quote
+    cmp rax, r12
+    je 2f
+    movzx ecx, byte ptr [rax-1]
+    cmp ecx, '\''
+    je 11f
+    cmp ecx, '"'
+    jne 2f
+11: mov r15d, ecx
+2:  lea r14, [rax+18]
+    mov rcx, r13
+    sub rcx, r14
+    cmp rcx, 2
+    jb 9f
+    cmp byte ptr [r14], 10
+    je 3f
+    cmp word ptr [r14], 0x6e5c      # \n
+    jne 1b
+    inc r14
+3:  inc r14
+    mov rsi, r14
+    mov rdx, r13
+    lea rdi, [rip+dc_t_ime]
+    call mem_find
+    test rax, rax
+    jz 9f
+    mov rcx, r14
+4:  cmp rcx, rax
+    jae 8f
+    movzx edx, byte ptr [rcx]
+    cmp edx, 0xff                   # (in pbuf it marks a token)
+    je 1b
+    test edx, edx
+    jz 1b
+    cmp edx, 13                     # (Jinja makes a line feed of it)
+    je 1b
+    test r15d, r15d
+    jz 6f
+    cmp edx, r15d
+    je 1b
+    cmp edx, '\\'
+    jne 5f
+    inc rcx
+    mov dl, [rcx]                   # (at the most the < of the mark)
+    cmp dl, 'n'
+    je 5f
+    cmp dl, '\\'
+    je 5f
+    cmp dl, '\''
+    je 5f
+    cmp dl, '"'
+    jne 1b
+5:  inc rcx
+    jmp 4b
+6:  cmp dl, '\''
+    je 1b
+    cmp dl, '"'
+    je 1b
+    cmp dl, '\\'
+    je 1b
+    cmp dl, '{'
+    je 1b
+    cmp dl, '}'
+    je 1b
+    jmp 5b
+8:  mov rbx, rax
+    ret
+9:  xor r14d, r14d
+    ret
+
+# The text r14 .. rbx without the escapes of a literal, r15 = its quote -> dnc_sys.  Clobbers all
+# caller-saved registers.
+dc_said:
+    mov rdi, rbx
+    sub rdi, r14
+    inc rdi
+    call alloc
+    mov [rip+dnc_sys], rax
+    mov rsi, r14
+1:  cmp rsi, rbx
+    jae 9f
+    mov cl, [rsi]
+    inc rsi
+    cmp cl, '\\'
+    jne 2f
+    test r15d, r15d
+    jz 2f
+    mov cl, [rsi]
+    inc rsi
+    cmp cl, 'n'
+    jne 2f
+    mov cl, 10
+2:  mov [rax], cl
+    inc rax
+    jmp 1b
+9:  ret
+
+# The marks in that text are tokens, as every mark a template writes: dnc_sys again, with byte 0xff
+# and the id for each (pb_special), and dnc_sysn.  A mark of more than DC_MARK bytes, and every mark
+# where the file does not say the kinds of its tokens, stays text.  Behind dc_kinds.  Clobbers all caller-saved
+# registers.
+dc_sysmarks:
+    cmp qword ptr [rip+dnc_sys], 0
+    je 9f
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r12, [rip+dnc_sys]
+    mov rsi, r12
+    call cstr_len
+    lea r13, [r12+rdx]              # r12 .. r13 = what is left
+    lea rdi, [rdx+rdx*4+1]
+    call alloc
+    mov rbx, rax                    # rbx = the new text, r14 = its end
+    mov r14, rax
+1:  cmp r12, r13
+    jae 5f
+    mov r15, r13                    # the longest mark that stands here
+    sub r15, r12
+    mov eax, DC_MARK
+    cmp r15, rax
+    cmova r15, rax
+2:  mov rsi, r12
+    mov rdx, r15
+    call tok_find
+    cmp rax, -1
+    je 3f
+    mov rcx, [rip+dnc_types]
+    test rcx, rcx
+    jz 4f
+    mov ecx, [rcx+rax*4]            # 2, 3 or 4: unknown, control, defined by the user
+    sub ecx, 2
+    cmp ecx, 2
+    ja 3f
+    mov byte ptr [r14], 0xff
+    mov [r14+1], eax
+    add r14, 5
+    add r12, r15
+    jmp 1b
+3:  dec r15
+    jnz 2b
+4:  mov al, [r12]
+    mov [r14], al
+    inc r12
+    inc r14
+    jmp 1b
+5:  mov [rip+dnc_sys], rbx
+    sub r14, rbx
+    mov [rip+dnc_sysn], r14
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+9:  ret
+
+# The tokens of the template's marks.  chat_init has looked up those of ChatML.  id_im_start
+# begins a message and id_im_end ends it, and an answer, in both forms.
+# Clobbers all caller-saved registers.
+dc_tokens:
+    mov dword ptr [rip+id_tc], -1   # nothing opens a tool call
+    mov dword ptr [rip+id_etc], -1
+    cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
+    jne 1f
+    lea rsi, [rip+dc_t_sh]
+    call .Ldc_find
+    mov [rip+id_im_start], eax
+    lea rsi, [rip+dc_t_eh]
+    call .Ldc_find
+    cmp rax, -1
+    je 9f
+    mov [rip+dnc_eh], rax
+    lea rsi, [rip+dc_t_eot]
+    call .Ldc_find
+    mov [rip+id_im_end], eax
+1:  cmp dword ptr [rip+id_im_start], -1
+    je 9f
+    mov eax, [rip+id_im_end]
+    cmp eax, -1
+    je 9f
+    cmp qword ptr [rip+dnc_eos], 0
+    je 11f
+    push rax
+    lea rsi, [rip+dm_keos]
+    call dn_tokid
+    pop rcx
+    cmp rax, rcx
+    jne .Ldt_bad
+11:
+    cmp qword ptr [rip+dnc_think], 0
+    je 2f
+    cmp dword ptr [rip+id_think], -1
+    je 9f
+    cmp dword ptr [rip+id_ethink], -1
+    je 9f
+    ret
+2:  mov dword ptr [rip+id_think], -1
+    mov dword ptr [rip+id_ethink], -1
+    ret
+.Ldc_find:
+    call cstr_len
+    jmp tok_find
+9:  lea rsi, [rip+dc_e_tok]
+    jmp die
+
+# The kinds of the tokens in the file: 1 is text, 6 a byte, any other a mark -> dnc_types, for
+# dnc_tok.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_kinds:
+    lea rsi, [rip+dc_ktypes]
+    call find_kv
+    test rax, rax
+    jz 9f
+    cmp dword ptr [rax+K_TYPE], 9   # an array of i32
+    jne 9f
+    mov rax, [rax+K_VAL]
+    cmp dword ptr [rax], 5
+    jne 9f
+    mov rcx, [rip+tok_n]
+    cmp [rax+4], rcx
+    jne 9f
+    add rax, 12
+    mov [rip+dnc_types], rax
+9:  ret
+
+# The places for conversations: the first has the caches dn_init made.  Clobbers all
+# caller-saved registers.
+dc_places:
+    push rbx
+    push r12
+    push r13
+    mov rax, [rip+n_park]
+    mov ecx, DC_KEEP
+    test rax, rax
+    cmovz rax, rcx
+    inc rax
+    mov [rip+dnc_nsl], rax
+    lea rbx, [rip+dnc_slots]
+    mov [rip+dnc_cur], rbx
+    xor r12d, r12d
+1:  mov rdi, [rip+dn_v+V_NB*8]
+    shl rdi, 4
+    call alloc
+    mov [rbx+DS_KV], rax
+    mov rdi, [rip+dn_ctx]
+    shl rdi, 2
+    call alloc
+    mov [rbx+DS_IDS], rax
+    test r12, r12
+    jnz 3f
+    lea rsi, [rip+dn_lt]            # the first
+    mov rdi, [rbx+DS_KV]
+    mov rcx, [rip+dn_v+V_NB*8]
+2:  mov rax, [rsi+L_CK*8]
+    mov [rdi], rax
+    mov rax, [rsi+L_CV*8]
+    mov [rdi+8], rax
+    add rsi, 1 << L_SHIFT
+    add rdi, 16
+    dec rcx
+    jnz 2b
+    jmp 5f
+3:  xor r13d, r13d
+4:  mov rdi, [rip+dn_dim+DM_K*8]
+    imul rdi, [rip+dn_ctx]
+    shl rdi, 2
+    call alloc
+    mov rcx, [rbx+DS_KV]
+    mov [rcx+r13*8], rax
+    inc r13
+    mov rax, [rip+dn_v+V_NB*8]
+    add rax, rax
+    cmp r13, rax
+    jb 4b
+5:  add rbx, DS_SIZE
+    inc r12
+    cmp r12, [rip+dnc_nsl]
+    jb 1b
+    lea rsi, [rip+dc_s1]            # what they may take of the memory: an address space that is
+    call dc_say                     # filled as conversations grow, and not given back
+    mov rax, r12
+    call dc_sayn
+    lea rsi, [rip+dc_s2]
+    call dc_say
+    mov rax, [rip+dn_ctx]
+    call dc_sayn
+    lea rsi, [rip+dc_s3]
+    call dc_say
+    mov rax, [rip+dn_dim+DM_K*8]
+    imul rax, [rip+dn_ctx]
+    imul rax, [rip+dn_v+V_NB*8]
+    shr rax, 17                     # two caches of four bytes a number
+    call dc_sayn
+    lea rsi, [rip+dc_s4]
+    call dc_say
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# The text rsi, or the number rax, to stderr.  Clobber all caller-saved registers.
+dc_sayn:
+    sub rsp, 24
+    mov rdi, rsp
+    call fmt_u64
+    mov byte ptr [rdi], 0
+    mov rsi, rsp
+    call dc_say
+    add rsp, 24
+    ret
+dc_say:
+    call cstr_len
+    mov eax, SYS_write
+    mov edi, 2
+    syscall
+    ret
+
+# ---- where the other files come in ----
+
+# In serve (http.s), in the place of its call of fb_init.
+dnc_fibers:
+    cmp qword ptr [rip+dnc_on], 0
+    je fb_init
+    ret
+
+# In handle (http.s), in the place of the load of j_models: -> rsi = what is left to say.
+dnc_models:
+    cmp qword ptr [rip+dnc_on], 0
+    lea rsi, [rip+j_models]
+    je 1f
+    lea rsi, [rip+em_j1]
+    call rb_cstr
+    call em_name
+    lea rsi, [rip+em_j2]
+1:  ret
+
+# In chat_init, in the place of its call of tok_find: a token this server's vocabulary lacks
+# has the number 0xffffffff, and the start goes on.
+dnc_find:
+    cmp qword ptr [rip+dnc_on], 0
+    je tok_find
+    call tok_find
+    mov eax, eax
+    ret
+
+# In sse_begin and chat_complete, in the place of rb_cstr: rsi = one of the literals that
+# begin with the name of the big model.  Clobbers all caller-saved registers.
+dnc_model:
+    cmp qword ptr [rip+dnc_on], 0
+    je rb_cstr
+    push rsi
+    lea rsi, [rip+dc_jm]
+    call rb_cstr
+    call em_name
+    pop rsi
+    add rsi, DC_JSKIP
+    jmp rb_cstr
+
+# In chat_complete, in the place of its call of gen_begin.
+dnc_begin:
+    cmp qword ptr [rip+dnc_on], 0
+    je gen_begin
+    mov qword ptr [rip+dnc_pend], -1
+    mov rax, [rip+tok_n]            # (dnc_tok knows the marks one by one)
+    mov [rip+jc_spec], rax
+    ret
+
+# In sy_valid (zzsys.s), for a request in the queue, in the place of js_valid: rsi = its
+# document -> eax = 1 when it is one that dnc_prompt does not refuse: only then it may be sent
+# the head of a stream before its turn.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+dnc_valid:
+    cmp qword ptr [rip+dnc_on], 0
+    je js_valid
+    push rsi
+    call js_valid
+    pop rsi
+    cmp eax, 1
+    jne 9f
+    call dc_refuse
+    xor eax, eax
+    test rcx, rcx
+    sete al
+9:  ret
+
+# In jc_ok (gen.s), in the place of its call of jc_tok: may token edi come next in a JSON
+# answer?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
+# asked about as if the bound were 0.  Clobbers as jc_tok.
+dnc_tok:
+    cmp qword ptr [rip+dnc_on], 0
+    je jc_tok
+    mov eax, edi
+    mov rcx, [rip+dnc_types]
+    test rcx, rcx
+    jz 1f
+    mov ecx, [rcx+rax*4]
+    cmp ecx, 1
+    je 1f
+    cmp ecx, 6
+    jne 3f
+1:  lea rsi, [rip+gn_end]
+    mov rcx, [rip+gn_nend]
+2:  dec rcx
+    js jc_tok
+    cmp [rsi+rcx*4], eax
+    jne 2b
+3:  push qword ptr [rip+jc_spec]
+    mov qword ptr [rip+jc_spec], 0
+    call jc_tok
+    pop qword ptr [rip+jc_spec]
+    ret
+
+# In chat_complete, in the place of its call of gen_next: -> rax = the next token of the
+# answer, id_im_end for each that ends one, -1 when the context is full.  The token before
+# it is read first: the last one of an answer never is.  Clobbers all caller-saved registers.
+dnc_next:
+    cmp qword ptr [rip+dnc_on], 0
+    je gen_next
+    push rbx
+    mov rbx, [rip+dnc_pend]
+    cmp rbx, -1
+    je 1f                           # the first: the logits of the prompt
+    mov rax, [rip+dn_past]
+    cmp rax, [rip+dn_ctx]
+    mov rax, -1
+    jae 9f
+    lea rdi, [rip+dnc_pend]
+    mov esi, 1
+    call dc_read
+1:  call sample
+    lea rsi, [rip+gn_end]
+    mov rcx, [rip+gn_nend]
+2:  dec rcx
+    js 3f
+    cmp [rsi+rcx*4], eax
+    jne 2b
+    mov eax, [rip+id_im_end]
+    jmp 9f
+3:  mov [rip+dnc_pend], rax
+    cmp rbx, -1
+    jne 9f
+    cmp dword ptr [rip+in_think], 1 # asked to reason, the model opens the reasoning itself;
+    jne 9f                          # an answer that begins otherwise has none
+    cmp eax, [rip+id_think]
+    je 9f
+    mov dword ptr [rip+in_think], 0
+    lea rcx, [rip+lit28]
+    mov [rip+fl_lit], rcx
+9:  pop rbx
+    ret
+
+# The model reads the rsi tokens at rdi, which go to the current place, and the logits
+# behind the last of them are the current ones.  Clobbers all caller-saved registers.
+dc_read:
+    call dc_feed
+    call dn_last
+    mov rax, [rip+dn_lg]
+    mov [rip+cur_logits], rax
+    ret
+# The same without the logits.
+dc_feed:
+    push rdi
+    push rsi
+    mov rcx, rsi
+    mov rsi, rdi
+    mov rax, [rip+dnc_cur]
+    mov rdi, [rax+DS_IDS]
+    mov rdx, [rip+dn_past]
+    lea rdi, [rdi+rdx*4]
+    rep movsd
+    pop rsi
+    pop rdi
+    call dn_batch
+    mov rax, [rip+dnc_cur]
+    mov rcx, [rip+dn_past]
+    mov [rax+DS_N], rcx
+    ret
+
+# ---- a prompt ----
+
+# From sy_render (zzsys.s), with the return address of its call on the stack: from the
+# request in `body`, whose settings are read, to the logits behind its prompt.
+dnc_prompt:
+    add rsp, 8                      # chat_complete's frame: five registers
+    xor eax, eax
+    mov [rip+pb_over], rax
+    mov [rip+n_resumed], rax
+    cmp [rip+dnc_closed], rax
+    jne 10f
+    cmp [rip+dnc_think], rax
+    jne 1f
+10:
+    mov [rip+th_eff], eax           # no reasoning, whatever was asked
+    mov [rip+in_think], eax
+    lea rax, [rip+lit28]
+    mov [rip+fl_lit], rax
+1:  cmp [rip+dnc_plain], rax        # such a model may reason without being asked: what it puts
+    je 11f                          # between the marks is reasoning
+    cmp [rip+jc_on], rax
+    jne 11f
+    cmp [rip+th_eff], eax
+    jne 11f
+    inc eax
+    mov [rip+th_eff], eax
+    mov [rip+in_think], eax
+    lea rax, [rip+th_key]
+    mov [rip+fl_lit], rax
+11: mov rsi, [rip+body]
+    call dc_refuse
+    test rcx, rcx
+    jnz .Ldc_no
+    mov r15, [rip+pbuf]
+    mov rax, [rip+dnc_bos]
+    cmp rax, -1
+    je 2f
+    call pb_special
+2:  mov rsi, [rip+body]
+    lea rdi, [rip+k_messages]
+    call js_get
+    mov rsi, rax
+    call js_first
+    mov rbx, rax                    # rbx = the message in work
+    cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
+    je .Ldc_llama
+
+    call dc_role                    # ---- ChatML, and Qwen3's
+    test eax, eax
+    jz 3f
+    cmp qword ptr [rip+dnc_sys], 0
+    je 3f
+    xor eax, eax                    # no system turn: the one of the template
+    call dc_open
+    call pb_guard
+    mov rsi, [rip+dnc_sys]
+    mov rcx, [rip+dnc_sysn]
+    mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    call dc_close
+3:  mov rsi, rbx                    # r14 = the last question, or the last message without one:
+    mov r14, rbx                    # reasoning is given back behind it only
+    xor r12d, r12d
+31: call dc_rolev
+    cmp eax, 1
+    jne 32f
+    call dc_answer                  # (what a tool gave is no question)
+    je 32f
+    mov r12, rsi
+32: mov r14, rsi
+    call js_next
+    mov rsi, rax
+    test rax, rax
+    jnz 31b
+    test r12, r12
+    cmovnz r14, r12
+4:  call dc_role
+    mov r13d, eax                   # r13 = the role
+    call dc_open
+    mov r12, r15                    # r12 = the text
+    call dc_content
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    cmp r13d, 2
+    jne 5f
+    cmp qword ptr [rip+dnc_think], 0
+    je 5f
+    call dc_hist
+5:  call dc_close
+    mov rsi, rbx
+    call js_next
+    mov rbx, rax
+    test rax, rax
+    jnz 4b
+    mov eax, 2                      # the answer begins
+    call dc_open
+    cmp qword ptr [rip+dnc_think], 0
+    je .Ldc_ready
+    cmp qword ptr [rip+dnc_plain], 0
+    jne .Ldc_ready
+    cmp dword ptr [rip+th_eff], 0
+    jne .Ldc_ready
+    mov eax, [rip+id_think]         # no reasoning: it is opened and closed
+    call pb_special
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    mov eax, [rip+id_ethink]
+    call pb_special
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    jmp .Ldc_ready
+
+.Ldc_llama:                         # ---- Llama 3's
+    cmp qword ptr [rip+dnc_date], 0
+    je 7f
+    lea rsi, [rip+dc_role0]         # the system turn is always there, with the dates
+    call dc_head
+    lea rsi, [rip+dc_date1]
+    call pb_cstr
+    call dc_today
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    call dc_role
+    jnz 6f
+    mov r12, r15
+    call dc_content
+    mov rdi, r12
+    call dc_trim
+    mov rsi, rbx
+    call js_next
+    mov rbx, rax
+6:  mov eax, [rip+id_im_end]
+    call pb_special
+7:  test rbx, rbx
+    jz 8f
+    call dc_role
+    call dc_rname
+    call dc_head
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    mov r12, r15
+    call dc_content
+    mov rdi, r12
+    call dc_trim
+    mov eax, [rip+id_im_end]
+    call pb_special
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    mov rsi, rbx
+    call js_next
+    mov rbx, rax
+    jmp 7b
+8:  lea rsi, [rip+dc_role2]
+    call dc_head
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+
+.Ldc_ready:                         # ---- its tokens
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    call prompt_tokens
+    cmp rax, [rip+dn_ctx]
+    jae .Ldc_long
+    call dc_match
+    mov rbx, rax                    # rbx = the tokens that need not be read again
+    call rq_save                    # -L (n_shared is set)
+    call rq_cached
+    mov r12, [rip+batch_n]          # r12 = tokens at a time: fewer when that takes long, for
+1:  call ka_check                   # between two batches the server looks whether the client
+    test rax, rax                   # has left, tells a stream of the request and answers /health
+    jnz .Ldc_gone
+    call now_ms
+    mov r13, rax
+    mov rsi, [rip+n_ids]
+    sub rsi, rbx
+    cmp rsi, r12
+    cmova rsi, r12
+    mov rdi, [rip+ids]
+    lea rdi, [rdi+rbx*4]
+    add rbx, rsi
+    call dc_feed
+    call now_ms
+    sub rax, r13
+    cmp rax, DC_SLOW
+    jb 2f
+    cmp r12, DC_LEAST
+    jbe 3f
+    shr r12, 1
+    jmp 3f
+2:  cmp rax, DC_FAST
+    jae 3f
+    add r12, r12
+    cmp r12, [rip+batch_n]
+    cmova r12, [rip+batch_n]
+3:  cmp rbx, [rip+n_ids]
+    jb 1b
+    call dn_last
+    mov rax, [rip+dn_lg]
+    mov [rip+cur_logits], rax
+    jmp chat_answer
+
+.Ldc_gone:                          # as chat_complete has it
+    call now_ms
+    mov [rip+t_prompt], rax
+    call log_request
+    jmp .Ldc_out
+.Ldc_long:
+    lea rcx, [rip+dc_m_long]
+.Ldc_no:                            # rcx = what is wrong: status 400
+    push rcx
+    call rb_reset
+    lea rsi, [rip+em_je1]
+    call rb_cstr
+    pop rsi
+    call rb_cstr
+    lea rsi, [rip+em_je2]
+    call rb_cstr
+    lea rdi, [rip+st_400]
+    call http_reply
+.Ldc_out:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# Is the request with the document rsi one this server refuses, whatever the length of its
+# prompt?  -> rcx = what is wrong, or 0.  Clobbers rax, rdx, rsi, rdi, r8, r9.
+dc_refuse:
+    push rbx
+    push r12
+    call js_ws
+    mov r12, rsi
+    lea rdi, [rip+k_tool_choice]    # (in a request at work "none" has made the tools unreadable,
+    call js_get                     # in one that waits it has not)
+    test rax, rax
+    jz 1f
+    mov rsi, rax
+    lea rdi, [rip+dc_t_none]
+    call js_is_str
+    je 2f
+1:  mov rsi, r12
+    lea rdi, [rip+k_tools]
+    call js_get
+    mov rsi, rax
+    call js_first
+    test rax, rax
+    jnz 6f
+2:  mov rsi, r12
+    lea rdi, [rip+k_messages]
+    call js_get
+    mov rsi, rax
+    call js_first
+    lea rcx, [rip+dc_m_none]
+    test rax, rax
+    jz 9f
+3:  mov rbx, rax
+    call dc_role
+    lea rcx, [rip+dc_m_role]
+    js 9f
+    call dc_calls
+    jnz 6f
+    mov rsi, rbx
+    call js_next
+    test rax, rax
+    jnz 3b
+    xor ecx, ecx
+    jmp 9f
+6:  lea rcx, [rip+dc_m_tools]
+9:  pop r12
+    pop rbx
+    ret
+
+# The role of the message rbx (dc_rolev: rsi) -> eax: 0 system, 1 user, 2 assistant, or -1,
+# and the flags of eax.  "developer" is the newer name of "system".  Keeps rsi; clobbers
+# rcx, rdx, rdi, r8, r9.
+dc_role:
+    mov rsi, rbx
+dc_rolev:
+    push rsi
+    lea rdi, [rip+k_role]
+    call js_get
+    test rax, rax
+    jz 8f
+    mov rsi, rax
+    lea rdi, [rip+dc_role0]
+    call js_is_str
+    je 3f
+    lea rdi, [rip+dc_role3]
+    call js_is_str
+    je 3f
+    lea rdi, [rip+dc_role1]
+    call js_is_str
+    je 4f
+    lea rdi, [rip+dc_role2]
+    call js_is_str
+    je 5f
+8:  mov eax, -1
+    jmp 6f
+3:  xor eax, eax
+    jmp 6f
+4:  mov eax, 1
+    jmp 6f
+5:  mov eax, 2
+6:  pop rsi
+    test eax, eax
+    ret
+
+# eax = a role -> rsi = its name.
+dc_rname:
+    lea rsi, [rip+dc_role0]
+    test eax, eax
+    jz 1f
+    lea rsi, [rip+dc_role1]
+    cmp eax, 1
+    je 1f
+    lea rsi, [rip+dc_role2]
+1:  ret
+
+# Has the message rbx tool calls?  ZF set when not.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_calls:
+    mov rsi, rbx
+    lea rdi, [rip+k_tool_calls]
+    call js_get
+    mov rsi, rax
+    call js_first
+    test rax, rax
+    ret
+
+# Append the content of the message rbx: a text, or the texts of an array.
+dc_content:
+    mov rsi, rbx
+    lea rdi, [rip+k_content]
+    call js_get
+    mov rsi, rax
+    jmp pb_content
+
+# The text from rdi to r15 without the white space around it, unless the prompt is too long
+# already (then r15 may lie before rdi).  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_trim:
+    cmp qword ptr [rip+pb_over], 0
+    jne 9f
+    mov rsi, rdi
+    mov rcx, r15
+    call dc_bare
+    sub rcx, rsi
+    cmp rsi, rdi
+    je 1f
+    rep movsb
+    mov r15, rdi
+9:  ret
+1:  lea r15, [rsi+rcx]
+    ret
+
+# The text from rsi to rcx without the white space around it, that of Python's strip: -> rsi,
+# rcx.  Clobbers rax, rdx, r8, r9.
+dc_bare:
+1:  call dc_white
+    test eax, eax
+    jz 2f
+    add rsi, rax
+    jmp 1b
+2:  mov r9, rsi                     # r9 = the start
+3:  mov edx, 1                      # a white character of 1, 2 or 3 bytes before the end?
+4:  mov rsi, rcx
+    sub rsi, rdx
+    cmp rsi, r9
+    jb 5f
+    push rdx
+    call dc_white
+    pop rdx
+    cmp eax, edx
+    jne 41f
+    mov rcx, rsi
+    jmp 3b
+41: inc edx
+    cmp edx, 4
+    jb 4b
+5:  mov rsi, r9
+    ret
+
+# The white space at rsi, below rcx -> rax = its bytes, 0 = none.  Clobbers rdx, r8.
+dc_white:
+    xor eax, eax
+    cmp rsi, rcx
+    jae 9f
+    movzx edx, byte ptr [rsi]
+    cmp edx, ' '
+    je 1f
+    lea r8d, [rdx-9]                # 9 .. 13 and 28 .. 31
+    cmp r8d, 4
+    jbe 1f
+    lea r8d, [rdx-28]
+    cmp r8d, 3
+    jbe 1f
+    lea r8, [rsi+2]
+    cmp r8, rcx
+    ja 9f
+    movzx edx, word ptr [rsi]
+    cmp edx, 0x85c2                 # U+0085, U+00A0
+    je 2f
+    cmp edx, 0xa0c2
+    je 2f
+    inc r8
+    cmp r8, rcx
+    ja 9f
+    movzx r8d, byte ptr [rsi+2]
+    cmp edx, 0x80e2                 # U+2000 .. 200A, 2028, 2029, 202F
+    jne 4f
+    cmp r8d, 0x8a
+    jbe 3f
+    cmp r8d, 0xa8
+    je 3f
+    cmp r8d, 0xa9
+    je 3f
+    cmp r8d, 0xaf
+    je 3f
+    ret
+4:  cmp edx, 0x81e2                 # U+205F
+    jne 5f
+    cmp r8d, 0x9f
+    je 3f
+    ret
+5:  cmp edx, 0x9ae1                 # U+1680, U+3000
+    je 6f
+    cmp edx, 0x80e3
+    jne 9f
+6:  cmp r8d, 0x80
+    jne 9f
+3:  inc eax
+2:  inc eax
+1:  inc eax
+9:  ret
+
+# Is the user's message rsi what a tool gave, as Qwen3's template looks at it: a text between
+# <tool_response> and </tool_response>, or one that holds both?  -> ZF set = yes.  Keeps rsi, which dc_rolev left;
+# clobbers the other caller-saved registers and r13.
+dc_answer:
+    cmp qword ptr [rip+dnc_think], 1
+    jne 9f                          # (nobody asks: ZF clear)
+    push rbx
+    push rsi
+    mov rbx, rsi
+    mov r13, r15                    # the text goes behind the prompt for a moment
+    call dc_content
+    mov rcx, r15
+    mov r15, r13
+    cmp qword ptr [rip+dnc_holds], 0
+    jne 7f
+    sub rcx, r13
+    cmp rcx, 16
+    jb 8f
+    lea rsi, [r13+rcx-16]
+    lea rdi, [rip+dc_t_etr]
+    mov ecx, 16
+    repe cmpsb
+    jne 8f
+    mov rsi, r13
+    lea rdi, [rip+dc_t_tr]
+    mov ecx, 15
+    repe cmpsb
+8:  pop rsi
+    pop rbx
+9:  ret
+7:  mov rdx, rcx
+    mov rsi, r13
+    lea rdi, [rip+dc_t_tr]
+    call mem_find
+    test rax, rax
+    jz 6f
+    mov rsi, r13
+    lea rdi, [rip+dc_t_etr]
+    call mem_find
+6:  cmp rax, 1                      # ZF from "found": 0 -> -1
+    sbb eax, eax
+    test eax, eax
+    jmp 8b
+
+# A turn of ChatML begins (eax = the role), and ends.  Clobber rax, rcx, rsi.
+dc_open:
+    push rax
+    mov eax, [rip+id_im_start]
+    call pb_special
+    pop rax
+    call dc_rname
+    call pb_cstr
+    lea rsi, [rip+dc_nl]
+    jmp pb_cstr
+dc_close:
+    mov eax, [rip+id_im_end]
+    call pb_special
+    lea rsi, [rip+dc_nl]
+    jmp pb_cstr
+
+# The header of a turn of Llama 3, rsi = the role's name.  Clobbers rax, rcx, rsi.
+dc_head:
+    push rsi
+    mov eax, [rip+id_im_start]
+    call pb_special
+    pop rsi
+    call pb_cstr
+    mov rax, [rip+dnc_eh]
+    jmp pb_special
+
+# "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
+# program without a clock.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_today:
+    cmp qword ptr [rip+dnc_date], 2
+    lea rsi, [rip+dc_date2]
+    jne pb_cstr
+    mov rax, [rip+created]
+    xor edx, edx
+    mov ecx, 86400
+    div rcx
+    lea r8, [rax+719468]            # days since 0000-03-01
+    mov rax, r8
+    xor edx, edx
+    mov ecx, 146097
+    div rcx
+    imul r9, rax, 400               # r9 = the year, rdx = the day of its 400 years
+    mov rdi, rdx
+    mov rsi, rdx                    # year of them: (d - d/1460 + d/36524 - d/146096) / 365
+    mov rax, rdi
+    xor edx, edx
+    mov ecx, 1460
+    div rcx
+    sub rsi, rax
+    mov rax, rdi
+    xor edx, edx
+    mov ecx, 36524
+    div rcx
+    add rsi, rax
+    mov rax, rdi
+    xor edx, edx
+    mov ecx, 146096
+    div rcx
+    sub rsi, rax
+    mov rax, rsi
+    xor edx, edx
+    mov ecx, 365
+    div rcx
+    add r9, rax
+    imul rcx, rax, 365              # the day of the year from 1 March:
+    sub rdi, rcx                    # d - (365 y + y/4 - y/100)
+    mov rcx, rax
+    shr rcx, 2
+    sub rdi, rcx
+    xor edx, edx
+    mov ecx, 100
+    div rcx
+    add rdi, rax
+    lea rax, [rdi+rdi*4+2]          # month from March: (5 d + 2) / 153
+    xor edx, edx
+    mov ecx, 153
+    div rcx
+    mov r8, rax                     # r8 = 0 March .. 11 February
+    imul rax, rax, 153
+    add rax, 2
+    xor edx, edx
+    mov ecx, 5
+    div rcx
+    sub rdi, rax
+    inc rdi                         # rdi = the day of the month
+    add r8, 2
+    cmp r8, 12
+    jb 1f
+    sub r8, 12
+    inc r9
+1:  sub rsp, 24                     # r8 = 0 January .. 11 December, r9 = the year
+    mov rax, rdi
+    xor edx, edx
+    mov ecx, 10
+    div rcx
+    add al, '0'
+    add dl, '0'
+    mov [rsp], al
+    mov [rsp+1], dl
+    mov byte ptr [rsp+2], ' '
+    lea rcx, [rip+dc_months]
+    lea rax, [r8+r8*2]
+    mov dx, [rcx+rax]
+    mov [rsp+3], dx
+    mov dl, [rcx+rax+2]
+    mov [rsp+5], dl
+    mov byte ptr [rsp+6], ' '
+    lea rdi, [rsp+7]
+    mov rax, r9
+    call fmt_u64
+    mov byte ptr [rdi], 0
+    mov rsi, rsp
+    call pb_cstr
+    add rsp, 24
+    ret
+
+# The answer of an earlier turn, as Qwen3's template gives it back: the text from r12 to
+# r15, rbx = its message, r14 = the last question.  Its reasoning is reasoning_content, or
+# what stands in the text before </think>.  An answer before the last question loses it.
+# Clobbers all caller-saved registers and r13.
+dc_hist:
+    mov rax, r15
+    sub rax, r12
+    cmp rax, DC_BIG
+    ja 8f
+    push 0                          # [rsp] = the bytes of the reasoning
+    mov qword ptr [rip+dnc_some], 0
+    mov r13, r12                    # r13 = the content
+    mov rsi, rbx
+    lea rdi, [rip+k_reasoning_content]
+    call js_get
+    test rax, rax
+    jz 1f
+    cmp byte ptr [rax], '"'
+    jne 1f
+    mov rsi, rax
+    mov rdi, [rip+tmp]
+    call js_str
+    mov rcx, rdi
+    mov rsi, [rip+tmp]
+    call dc_asked
+    call dc_strip
+    jmp 5f
+1:  mov byte ptr [r15], 0
+    mov rsi, r12
+    mov rdx, r15
+    lea rdi, [rip+dc_t_ethink]
+    call mem_find
+    test rax, rax
+    jz 6f
+    mov rcx, rax                    # rcx = the end of the reasoning,
+    mov r9, r12                     # r9 = its start: behind the last <think> before that
+2:  mov rsi, r9
+    mov rdx, rcx
+    push rcx
+    lea rdi, [rip+dc_t_think]
+    call mem_find
+    pop rcx
+    test rax, rax
+    jz 3f
+    lea r9, [rax+7]
+    jmp 2b
+3:  lea r13, [rcx+8]                # the content: behind the last </think>
+4:  mov rsi, r13
+    mov rdx, r15
+    push rcx
+    lea rdi, [rip+dc_t_ethink]
+    call mem_find
+    pop rcx
+    test rax, rax
+    jz 41f
+    lea r13, [rax+8]
+    jmp 4b
+41: cmp r13, r15                    # without the line feeds before it
+    jae 42f
+    cmp byte ptr [r13], 10
+    jne 42f
+    inc r13
+    jmp 41b
+42: mov rsi, r9
+    call dc_strip
+    add rcx, rsi
+    call dc_asked
+    sub rcx, rsi
+5:  mov [rsp], rcx                  # rsi, rcx = the reasoning without line feeds around it
+    mov rdi, [rip+tmp]
+    cmp rsi, rdi
+    je 51f
+    rep movsb                       # (to a lower address or another buffer)
+51:
+6:  cmp rbx, r14                    # before the last question: the content alone
+    jbe 7f
+    cmp qword ptr [rip+dnc_some], 0
+    jne 61f
+    mov rsi, rbx                    # behind it: the last message always has the marks
+    call js_next
+    test rax, rax
+    jnz 7f
+61: cmp r13, r15
+    jae 62f
+    cmp byte ptr [r13], 10
+    jne 62f
+    inc r13
+    jmp 61b
+62: mov rcx, r15                    # the content behind the reasoning in tmp, then both to
+    sub rcx, r13                    # the prompt between the marks
+    push rcx
+    mov rsi, r13
+    mov rdi, [rip+tmp]
+    add rdi, [rsp+8]
+    rep movsb
+    mov r15, r12
+    mov eax, [rip+id_think]
+    call pb_special
+    lea rsi, [rip+dc_nl]
+    call pb_cstr
+    mov rsi, [rip+tmp]
+    mov rcx, [rsp+8]
+    mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    push rsi
+    lea rsi, [rip+dc_nl]
+    call pb_cstr
+    mov eax, [rip+id_ethink]
+    call pb_special
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    pop rsi
+    pop rcx
+    mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    add rsp, 8
+    ret
+7:  mov rsi, r13
+    mov rcx, r15
+    sub rcx, r13
+    mov rdi, r12
+    cmp rsi, rdi
+    je 71f
+    rep movsb
+    mov r15, rdi
+71: add rsp, 8
+    ret
+8:  mov qword ptr [rip+pb_over], 1  # so long a text does not fit
+    ret
+
+# Has the answer reasoning, by its text from rsi to rcx?  -> dnc_some.  One version of the
+# template asks whether the text is empty, another whether it is white.  Clobbers rax, rdx, r8, r9.
+dc_asked:
+    push rsi
+    push rcx
+    cmp qword ptr [rip+dnc_blank], 0
+    je 1f
+    call dc_bare
+1:  xor eax, eax
+    cmp rsi, rcx
+    setb al
+    mov [rip+dnc_some], rax
+    pop rcx
+    pop rsi
+    ret
+
+# The text from rsi to rcx without the line feeds around it -> rsi, rcx = its length.
+dc_strip:
+1:  cmp rsi, rcx
+    jae 3f
+    cmp byte ptr [rcx-1], 10
+    jne 2f
+    dec rcx
+    jmp 1b
+2:  cmp byte ptr [rsi], 10
+    jne 3f
+    inc rsi
+    jmp 2b
+3:  sub rcx, rsi
+    ret
+
+# ---- the kept conversations ----
+
+# The place for the prompt in ids -> rax = the tokens of it that need not be read, below
+# n_ids, and n_shared = those it has in common with a conversation.  The conversation with
+# the longest common beginning goes on when the prompt continues it, at least to where the
+# answer's turn began in its last prompt.  Otherwise it is kept, and what is shared is copied to the place
+# that was not used for the longest time: an empty one, as long as there is one.
+# Clobbers all caller-saved registers.
+dc_match:
+    push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov r8, [rip+ids]
+    lea rbx, [rip+dnc_slots]
+    mov r9, [rip+dnc_nsl]
+    mov r12, rbx                    # r12 = the best place, r13 = what it shares
+    mov r13, -1
+    mov r14, rbx                    # r14 = the oldest
+1:  mov rcx, [rbx+DS_N]
+    cmp rcx, [rip+n_ids]
+    cmova rcx, [rip+n_ids]
+    mov rsi, [rbx+DS_IDS]
+    xor eax, eax
+2:  cmp rax, rcx
+    jae 3f
+    mov edx, [rsi+rax*4]
+    cmp edx, [r8+rax*4]
+    jne 3f
+    inc rax
+    jmp 2b
+3:  cmp rax, r13
+    jl 4f
+    jg 31f                          # of two that share as much, one that the prompt continues
+    cmp rax, [rbx+DS_N]
+    je 31f
+    cmp rax, [rbx+DS_P]
+    jb 4f
+31: mov r13, rax
+    mov r12, rbx
+4:  mov rax, [rbx+DS_AGE]
+    cmp rax, [r14+DS_AGE]
+    cmovb r14, rbx
+    add rbx, DS_SIZE
+    dec r9
+    jnz 1b
+    mov [rip+n_shared], r13
+    mov rax, r13
+    cmp rax, [r12+DS_N]
+    je 8f
+    cmp rax, [r12+DS_P]
+    jae 8f
+    cmp r14, r12
+    je 8f
+    test r13, r13
+    jz 7f
+    mov rsi, [r12+DS_IDS]           # the common beginning: its tokens,
+    mov rdi, [r14+DS_IDS]
+    mov rcx, r13
+    rep movsd
+    mov r8, [rip+dn_v+V_NB*8]       # and the cells of every head, keys and values
+    add r8, r8
+    mov r9, [rip+dn_ctx]
+    imul r9, [rip+dn_dim+DM_H*8]
+    shl r9, 2                       # r9 = bytes from a head to the next
+5:  mov rax, [r12+DS_KV]
+    mov r10, [rax+r8*8-8]
+    mov rax, [r14+DS_KV]
+    mov r11, [rax+r8*8-8]
+    mov rdx, [rip+dn_v+V_KV*8]
+6:  mov rsi, r10
+    mov rdi, r11
+    mov rcx, r13
+    imul rcx, [rip+dn_dim+DM_H*8]
+    rep movsd
+    add r10, r9
+    add r11, r9
+    dec rdx
+    jnz 6b
+    dec r8
+    jnz 5b
+7:  mov r12, r14
+8:  mov rax, [rip+n_ids]            # one token at the least is read: for its logits
+    dec rax
+    cmp r13, rax
+    cmova r13, rax
+    mov [r12+DS_N], r13
+    mov [rip+dn_past], r13
+    mov rsi, [rip+ids]              # the last message mark: the answer's turn
+    mov edx, [rip+id_im_start]
+9:  cmp [rsi+rax*4], edx
+    je 10f
+    dec rax
+    jns 9b
+    xor eax, eax
+10: mov [r12+DS_P], rax
+    inc qword ptr [rip+dnc_clock]
+    mov rax, [rip+dnc_clock]
+    mov [r12+DS_AGE], rax
+    mov [rip+dnc_cur], r12
+    mov rsi, [r12+DS_KV]
+    lea rdi, [rip+dn_lt]
+    mov rcx, [rip+dn_v+V_NB*8]
+9:  mov rax, [rsi]
+    mov [rdi+L_CK*8], rax
+    mov rax, [rsi+8]
+    mov [rdi+L_CV*8], rax
+    add rsi, 16
+    add rdi, 1 << L_SHIFT
+    dec rcx
+    jnz 9b
+    mov rax, r13
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret

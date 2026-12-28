@@ -82,6 +82,7 @@ j_413:      .asciz "{\"error\":{\"message\":\"the request is larger than 16 MiB\
 .text
 .globl serve, sock_send, http_reply, client_check, feed_check
 .globl route_is, h_post_chat2     # zzsys.s
+.globl j_models                   # zzchat.s
 .globl h_end, h_clen, h_get_health, h_get_models1, j_health, j_404, j_400, j_411, j_413   # zzdense.s
 .globl st_404, st_411, st_413, find_nocase, sock_timeouts, s_listen, e_sock            # zzdense.s
 
@@ -215,7 +216,8 @@ serve:
     cmp ebx, PQ_N+3
     jb 1b
     mov qword ptr [rip+bf_n], PQ_N+3
-    call fb_init                    # the second fiber: two requests at a time (fiber.s)
+    call dnc_fibers                 # fb_init, the second fiber: two requests at a time (fiber.s);
+                                    # none with a model of another architecture (zzchat.s)
     sub rsp, 32                     # ignore SIGPIPE: a closed stderr must not end the server
     mov qword ptr [rsp], 1          # SIG_IGN
     mov qword ptr [rsp+8], 0
@@ -676,7 +678,8 @@ handle:
     lea rdi, [rip+st_200]
     call http_reply
     jmp 9f
-5:  lea rsi, [rip+j_models]
+5:  call dnc_models                 # lea rsi, [rip+j_models]; or that of zzchat.s
+    .byte 0x66, 0x90
     call rb_cstr
     lea rdi, [rip+st_200]
     call http_reply

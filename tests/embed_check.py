@@ -304,7 +304,7 @@ def main():
         path = folder / "nopool.gguf"
         model(pool=None).write(path)
         r = run(binary, ["-t", "1", "serve", "8197", str(path)])
-        check(r.returncode == 1 and b"pooling_type 3" in r.stderr, "serve with a model that is none for embeddings ends with the message",
+        check(r.returncode == 1 and b"no chat template" in r.stderr, "serve with a model without pooling_type is a chat server, which needs a template",
               r.stderr[-200:])
     if bad:
         sys.exit(f"T-EMBED: {bad} of {checks} checks failed")

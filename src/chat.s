@@ -161,6 +161,9 @@ def_top_k:  .long 20
 .globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start    # zzsys.s
 .globl tc_force, content, id_im_start, id_im_end, id_think, id_ethink     # zzsys.s
 .globl rb_esc                       # zzdense.s
+.globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key     # zzchat.s
+.globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_tool_calls, k_tool_choice          # zzchat.s
+.globl k_reasoning_content                                  # zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -311,7 +314,7 @@ chat_init:
     .irp name, im_start, im_end, eot, think, ethink, tc, etc
     lea rsi, [rip+sp_\name]
     call cstr_len
-    call tok_find
+    call dnc_find                   # tok_find; zzchat.s, as the other names with dnc_
     cmp rax, -1
     je 9f
     mov [rip+id_\name], eax
@@ -982,7 +985,7 @@ sse_begin:
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit22]
-    call rb_cstr
+    call dnc_model                  # rb_cstr, with the name of the model that runs
     ret
 
 # End of a stream chunk and send.  rsi = finish reason (zero-terminated) or 0.
@@ -2674,6 +2677,7 @@ chat_complete:
     rep movsd
 141:mov rax, [rip+n_ids]
     mov [rip+pe_pos], rax
+chat_answer:                        # (from here on for the models of zzchat.s too)
     call sy_stop                    # now_ms; a decision ends here (zzsys.s)
     mov [rip+t_prompt], rax
     cmp qword ptr [rip+f_stream], 0
@@ -2687,7 +2691,7 @@ chat_complete:
     call sse_end
 15: lea rax, [rip+fr_length]
     mov [rip+finish], rax
-    call gen_begin
+    call dnc_begin                  # gen_begin
 16: mov rax, [rip+n_new]            # generation
     cmp rax, [rip+max_new]
     jae 19f
@@ -2702,7 +2706,7 @@ chat_complete:
     call tool_expect
     mov edi, [rip+id_im_end]
     mov esi, [rip+id_eot]
-    call gen_next
+    call dnc_next                   # gen_next
     cmp rax, -1
     je 19f                          # context full
     cmp eax, [rip+id_im_end]
@@ -2743,7 +2747,7 @@ chat_complete:
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit36]
-    call rb_cstr
+    call dnc_model
     call rb_usage
     lea rsi, [rip+lit37]
     call rb_cstr
@@ -2756,7 +2760,7 @@ chat_complete:
     mov rax, [rip+created]
     call rb_u64
     lea rsi, [rip+lit40]
-    call rb_cstr
+    call dnc_model
     mov rsi, [rip+ct_split]         # the content: behind the reasoning
     mov rdx, [rip+ct_p]
     call utf8_cut                   # an answer cut inside a character ends before it

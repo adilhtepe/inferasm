@@ -187,8 +187,8 @@ T = {
             ("Decisions", "A text, a question and its options in; a probability for every option out, from one reading of the prompt "
                           "and without generating text."),
             ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B."),
-            ("Other models", "Text from small models of the families <code>llama</code>, <code>qwen2</code> and <code>qwen3</code>, on "
-                             "the command line."),
+            ("Other models", "Small models of the families <code>llama</code>, <code>qwen2</code> and <code>qwen3</code>: in the chat server, "
+                             "without tools, when it knows their chat template, and as text on the command line."),
             ("LoRA adapters", "In GGUF form, up to eight at once."),
             ("One build", "For every x86-64 Linux machine with AVX and F16C. The program finds the processor, the cores and the memory "
                           "when it starts, and takes the kernels that fit, up to AVX-512."),
@@ -324,8 +324,8 @@ T = {
             ("Kararlar", "Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir "
                          "olasılık çıkar."),
             ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B."),
-            ("Başka modeller", "<code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleriyle metin, "
-                               "komut satırında."),
+            ("Başka modeller", "<code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleri: sohbet şablonları "
+                               "tanınıyorsa araçsız olarak sohbet sunucusunda, ayrıca komut satırında metin üretirler."),
             ("LoRA uyarlayıcıları", "GGUF biçiminde, aynı anda en çok sekiz tane."),
             ("Tek derleme", "AVX ve F16C'si olan her x86-64 Linux makinesi için. Program açılırken işlemciyi, çekirdekleri ve belleği "
                             "tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar."),

@@ -22,7 +22,7 @@ ends with the usage text. Of the embeddings ([usage.md](usage.md#embeddings),
 [D109](decisions.md#d109)) it has the two parts that both builds share: it reads the
 files of an embedding model (`pooling_type` is in the table) and runs them through `fwd`,
 and its tokenizer has the kinds `qwen2` of these files and `llama-bpe` ([D110](decisions.md#d110); `tokenize`, T-TOKFILE), and refuses another. It has
-neither the command `embed` nor a server for it: `inferasm-a64 embed` ends with the usage
+neither the command `embed` nor a server, for it or for chat with these models ([D113](decisions.md#d113)): `inferasm-a64 embed` ends with the usage
 text.
 
 ## The machine it was begun for

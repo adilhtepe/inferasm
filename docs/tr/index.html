@@ -36,8 +36,8 @@
 <div class="wrap hero">
 <div>
 <h1>Baştan sona <span class="nb">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu</h1>
-<p class="lead">Kütüphane yok, libc yok, 455 KB'lık tek bir statik program. inferasm, 35 milyar parametreli bir uzman karışımı modeli olan Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
-<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 38.400 satır GNU assembler kodu.</p>
+<p class="lead">Kütüphane yok, libc yok, 471 KB'lık tek bir statik program. inferasm, 35 milyar parametreli bir uzman karışımı modeli olan Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
+<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 40.600 satır GNU assembler kodu.</p>
 <div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Kodu GitHub'da okuyun</a><a class="btn plain" href="#start">Hızlı başlangıç</a></div>
 </div>
 <svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -50,7 +50,7 @@
 <section id="what">
 <div class="wrap">
 <h2>Neler sunar</h2>
-<dl class="terms"><dt>Sohbet</dt><dd><code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve bilinen örnekleme ayarları. Aynı anda iki istek, fazlası için kuyruk, 262.144 token'lık bağlam.</dd><dt>Spekülatif üretim</dt><dd>Modelin kendi taslak bloğuyla ve bağlamdan kopyalarla. Çıkan metin, düz üretimin metniyle birebir aynıdır.</dd><dt>Saklanan konuşmalar</dt><dd>Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder; <code>-k</code> ile konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir.</dd><dt>Kararlar</dt><dd>Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir olasılık çıkar.</dd><dt>Embedding'ler</dt><dd>Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B.</dd><dt>Başka modeller</dt><dd><code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleriyle metin, komut satırında.</dd><dt>LoRA uyarlayıcıları</dt><dd>GGUF biçiminde, aynı anda en çok sekiz tane.</dd><dt>Tek derleme</dt><dd>AVX ve F16C'si olan her x86-64 Linux makinesi için. Program açılırken işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.</dd></dl>
+<dl class="terms"><dt>Sohbet</dt><dd><code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve bilinen örnekleme ayarları. Aynı anda iki istek, fazlası için kuyruk, 262.144 token'lık bağlam.</dd><dt>Spekülatif üretim</dt><dd>Modelin kendi taslak bloğuyla ve bağlamdan kopyalarla. Çıkan metin, düz üretimin metniyle birebir aynıdır.</dd><dt>Saklanan konuşmalar</dt><dd>Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder; <code>-k</code> ile konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir.</dd><dt>Kararlar</dt><dd>Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir olasılık çıkar.</dd><dt>Embedding'ler</dt><dd>Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B.</dd><dt>Başka modeller</dt><dd><code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleri: sohbet şablonları tanınıyorsa araçsız olarak sohbet sunucusunda, ayrıca komut satırında metin üretirler.</dd><dt>LoRA uyarlayıcıları</dt><dd>GGUF biçiminde, aynı anda en çok sekiz tane.</dd><dt>Tek derleme</dt><dd>AVX ve F16C'si olan her x86-64 Linux makinesi için. Program açılırken işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.</dd></dl>
 </div>
 </section>
 <section id="results">

@@ -69,6 +69,8 @@ gn_end:     .skip DN_NEND*4         # and which (u32)
 .include "dense.inc"
 .balign 32
 .globl dn_check, dn_batch, dn_open, dn_opts
+.globl dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_last, dn_init, dn_whole     # zzchat.s
+.globl dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
 
 # \reg = the vector of token r12 in \base.
 .macro TOK reg, base
@@ -479,8 +481,10 @@ dn_find:
 # Read the model and make room for dn_ctx tokens, TMAX a batch.  Clobbers every register
 # but rsp.
 dn_init:
+    cmp qword ptr [rip+dn_v+V_NB*8], 0     # (a server has read the numbers already)
+    jne 1f
     call dn_params
-    lea rsi, [rip+dm_split]         # a split model: are all its tensors here?
+1:  lea rsi, [rip+dm_split]           # a split model: are all its tensors here?
     call find_kv
     test rax, rax
     jz 101f
@@ -857,7 +861,7 @@ dn_fwd:
 em_word:    .asciz "embed"
 em_kadd:    .asciz "tokenizer.ggml.add_eos_token"
 em_word2:   .asciz "serve"
-em_cmd:     .asciz ": of the commands that run a model the architecture has fwd, gen, embed and, for a model of embeddings, serve\n"
+em_cmd:     .asciz ": of the commands that run a model the architecture has fwd, gen, embed and serve\n"
 em_post:    .asciz "POST /v1/embeddings"
 em_kname:   .asciz "general.name"
 em_dflt:    .asciz "embedding"
@@ -1133,8 +1137,9 @@ em_num:
     add rdi, 11
     ret
 
-# `inferasm serve <port> <files...>` with a model for embeddings, from dn_check (main.s
-# has checked the port and read the vocabulary): GET /health, GET /v1/models and
+# `inferasm serve <port> <files...>`, from dn_check (main.s has checked the port and read
+# the vocabulary).  A model whose file says how the vectors of the tokens become one of the
+# text (pooling_type) is one for embeddings; the others are served by zzchat.s.  The former: GET /health, GET /v1/models and
 # POST /v1/embeddings on 127.0.0.1, one request at a time, a connection for each.  A text
 # may have EM_CTX tokens, or as many as the model's context_length if that is less.
 # Does not return: a signal ends it.
@@ -1146,7 +1151,13 @@ em_serve:
     je 1f
     lea rsi, [rip+de_lora]
     jmp die
-1:  mov rsi, [rbp+16]               # the port (dn_init keeps no register)
+1:  push rbp
+    call dn_params
+    pop rbp
+    mov qword ptr [rip+dn_fd], -1   # no layers are written (dn_dump)
+    cmp qword ptr [rip+dn_v+V_POOL*8], 0
+    je dnc_serve
+    mov rsi, [rbp+16]               # the port (dn_init keeps no register)
     call parse_u64
     mov [rip+em_lfd], rax
     call em_end
@@ -1365,8 +1376,8 @@ em_handle:
     call http_reply
 9:  ret
 
-# general.name of the file behind the answer, as the inside of a JSON string; "embedding"
-# when the file has none.  Clobbers all caller-saved registers.
+# general.name of the file behind the answer, as the inside of a JSON string; when the file
+# has none "embedding", in a chat server the architecture.  Clobbers all caller-saved registers.
 em_name:
     lea rsi, [rip+em_kname]
     call find_kv
@@ -1379,6 +1390,8 @@ em_name:
     add rsi, 8
     jmp rb_esc
 1:  lea rsi, [rip+em_dflt]
+    cmp qword ptr [rip+dnc_on], 0
+    cmovne rsi, [rip+dn_arch]
     jmp rb_cstr
 
 # POST /v1/embeddings: r12 = the document, zero-terminated.  The vectors of its texts in

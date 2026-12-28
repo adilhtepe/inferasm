@@ -113,7 +113,7 @@ On that server this takes about 5 s when the file is in the page cache, and 15 t
 | Route | Answer |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
-| `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
+| `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` ([another model](#with-another-model): the name in its file) |
 | `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 | `POST /v1/systemone` | a probability for every option of every question about a text, without generating text ([Decisions](#decisions)) |
 | `POST /v1/embeddings` | status 501: the language model gives no embeddings; a server started with an embedding model answers it ([Embeddings](#embeddings)) |
@@ -758,14 +758,48 @@ port of `serve` has limits and a message of its own.
 
 ### With another model
 
-`gen` and `fwd` also take model files of the architectures `llama`, `qwen2` and `qwen3`
+`serve`, `gen` and `fwd` also take model files of the architectures `llama`, `qwen2` and `qwen3`
 ([Other models](architecture.md#other-models), [D106](decisions.md#d106), [D110](decisions.md#d110)), with matrices of the
 types named below:
 
 ```bash
+./inferasm serve 8191 <model.gguf>
 ./inferasm gen 32 "The capital of France is" <model.gguf>
 ./inferasm fwd - 1,2,3 <model.gguf>
 ```
+
+`serve` is the chat server of [Server](#server) with such a model ([D113](decisions.md#d113)): the same
+routes, streams, `stop`, `response_format`, `max_tokens`, sampling settings, `usage` and ending. What
+is different:
+
+| | With another model |
+|---|---|
+| The prompt | The chat template of the file is not run: the server knows 210 published ones by their hash, and writes the prompt itself in the form that was compared with jinja2 for each: **ChatML** (`<\|im_start\|>`), with the system text the template has for a conversation without one, whatever that text is; **Qwen3's**, the same with the reasoning; **Llama 3's** (`<\|start_header_id\|>`), from 3.1 on with its two dates, today's (UTC) where the template asks for it. Two things are not as the template has them: a message with `content` null is empty (some write "None"), and a conversation that a template refuses for the order of its roles is answered. A file without a template or with another one ends the program at the start. [What to do then](#another-chat-template) |
+| Roles | `system` (or `developer`), `user` and `assistant`; another one is answered with status 400. The letters of a mark inside a message are text |
+| Tools | none: a request with `tools`, or with a message that has `tool_calls`, is answered with status 400; with `tool_choice` `"none"` the tools are ignored |
+| Reasoning | only for Qwen3's form, off unless the request asks for it (`enable_thinking`, `reasoning_effort` and the other ways above), then in `reasoning_content`. How much effort is asked for makes no difference. A template without that switch (Qwen3-2507) leaves it to the model: what it writes between the marks is in `reasoning_content`, asked for or not. One that always closes the reasoning (Jan-nano) gets none, whatever the request says. An answer that begins with white space and only then opens its reasoning gives it as content |
+| Defaults | temperature 0.8, `top_k` 40, `top_p` 0.95, `min_p` 0.05, those of llama.cpp; `general.sampling.*` of the file is not read |
+| Context | `context_length` of the file, at most 32,768 tokens. A longer prompt gets status 400 with the code `context_length_exceeded`; an answer that reaches the end of the context ends with `finish_reason` `length` |
+| Requests | one at a time; the others wait in the queue, and `/health` and `/v1/models` are answered meanwhile, between two batches of a prompt: a batch that took more than a second is followed by a smaller one |
+| Kept conversations | besides the current one as many as `-c` says, 3 without it. A request that goes on with one of them reads only its new tokens, and one that shares its beginning (the same system text) reads the rest. The memory of a conversation is filled as it grows and is not given back; the start says how much each may take, and `-c 1` keeps the fewest. When all places are in use, the conversation used the longest time ago gives way, also to a question that was edited and asked again. `-k` is refused: they are not written to a file |
+| `/v1/models` | `general.name` of the file, or the architecture |
+| Other routes | `/v1/embeddings` status 501, `/v1/systemone` status 404 |
+
+A file with a `pooling_type` makes the same command a server for [embeddings](#embeddings).
+
+#### Another chat template
+
+`inferasm: serve: the chat template of the model file is none of those the server knows` is said for
+other formats (Mistral's, DeepSeek's, Gemma's) and for templates that a fine-tuned model changed. If
+the model was trained with one of the three forms all the same, give the file the template of the model it
+comes from, with a tool of llama.cpp's `gguf-py`, which writes a second file:
+
+```bash
+gguf-new-metadata --chat-template-file qwen2.5.jinja model.gguf model-known.gguf
+```
+
+A template that is missing here can be added to the table where jinja2 writes one of the three forms with it:
+[`tools/chat_templates.py`](../tools/chat_templates.py).
 
 `gen` prints the ids of at most n tokens, each as soon as it is there, the most likely one every
 time, and on the lines behind them the text they stand for. It ends early behind a token that ends
@@ -776,9 +810,9 @@ printed, its name is not. The text is taken as it is: no chat template is put ar
 name of a special token in it is text. Where the file asks for a token before every text
 (`tokenizer.ggml.add_bos_token`; without that key, the files with the tokenizer `llama-bpe` do, as in
 llama.cpp) `gen` puts it there; `tokenize` prints the ids of the text alone. The text is read in batches of
-128 tokens, or of `-b`. There is no sampling and no server for these models yet.
+128 tokens, or of `-b`; so does `serve`. `gen` draws no token: sampling is in the server.
 
-`tokenize` and `gen` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files) and `llama-bpe`
+`tokenize`, `gen` and `serve` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files) and `llama-bpe`
 (Llama 3). `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
 timers are not printed. The types are those `list` reads, with Q5_0 and Q5_1 among them, which `llama-quantize` writes
@@ -788,7 +822,8 @@ part and of all heads together, 256 heads, both widths a multiple of 8, a head o
 16, a vocabulary of 1,048,576. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
 and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
 Real files that were compared with llama.cpp: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M` and Qwen3 0.6B as `Q8_0`, at
-their tokens, logits and generated text ([D110](decisions.md#d110)), and Qwen3-Embedding-0.6B at its vectors
+their tokens, logits and generated text ([D110](decisions.md#d110)), these three also as F16 or `Q4_K_M` through the server
+([D113](decisions.md#d113)), and Qwen3-Embedding-0.6B at its vectors
 ([Embeddings](#embeddings), [D109](decisions.md#d109)). The others have not been run.
 
 ## What the program refuses
@@ -817,9 +852,10 @@ the tensor stands before each:
 
 | When | Message |
 |---|---|
-| A command that runs a model and is not built for these architectures: `gen2`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, gen, embed and, for a model of embeddings, serve` |
+| A command that runs a model and is not built for these architectures: `gen2`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, gen, embed and serve` |
 | `gen` without a token to begin with (an empty text, and no token that the file puts before it); a file that puts a token before every text and does not name one of its vocabulary | `inferasm: the text has no token`; `inferasm: the model file puts a token before every text and names none of its vocabulary` |
-| `embed`, or `serve`, with a file of these architectures that is no embedding model (the message begins with `embed:` for both) | `inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows` |
+| `embed` with a file of these architectures that is no embedding model, or `serve` with one whose `pooling_type` is another than 3 (the message begins with `embed:` for both) | `inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows` |
+| `serve`, with a file that is not one for embeddings: no chat template, or [one that is not known](#another-chat-template); no token for one of its marks; more tokens than rows; `-k`; a context of less than 2 tokens | `inferasm: serve: the chat template of the model file is none of those the server knows (docs/usage.md, With another model)`; `inferasm: serve: the vocabulary has no token for a mark of the chat template`; `... the tokenizer of the model file has more tokens than the model has rows for`; `... conversations with a model of this architecture are not written to a file (-k)`; `... the context_length of the model is below 2` |
 | A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
 | A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
 | A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
