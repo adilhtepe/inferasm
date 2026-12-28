@@ -281,7 +281,15 @@ and 106 ms of answer.
 **Later the same evening**, read the same way at 23:41: 142 more answers of 8 and 9 tokens of that shape, in
 three runs, and this time not alone on the machine. From 23:05:21 to 23:11:24 a check of a step that is not in
 the repository yet ran with the model three times (the commands took 19 s, 2 min 16 s and 2 min 17 s). In the third run every
-kind of answer took longer than in the table above; what ran beside it is not established. An answer is sorted
+kind of answer took longer than in the table above: a job of another project ran on the machine from 23:14:13
+to 23:19:56, two chains at once, each with pools of 12 Python workers and a database. Of that run's answers
+the 15 from 23:16:00 to 23:16:42 came at 37.6 tokens a second and the 8 from 23:18:09 on at 31.8; the 61
+between them at 172.9, 54 of them with their prompt, 39 ms in the middle. The chain of that job whose log is
+left had its pools at work from 23:14:31 to 23:15:04, from 23:15:16 to 23:17:50 and from 23:18:03 to 23:18:35;
+the log of the other was written over. A list of the machine's processes of 23:15:55 has Python processes of
+42 s at 90% of a processor each and no second engine, and the machine's own record of 23:10 to 23:20 has 31%
+of its 32 processors in programs of the usual priority, a load of 34 at its end and 3,500 pages a second read
+back from the swap. An answer is sorted
 by the drafts of its line: all of them accepted and as many as its tokens, it came with its prompt; one fewer
 than its tokens, in one round.
 
