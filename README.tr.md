@@ -3,7 +3,7 @@
   <img src="docs/img/logo/logo-light.svg" alt="inferasm: bacakları pin olan bir çip" height="128">
 </picture>
 
-[English](README.md) · **Türkçe**
+[English](README.md) · **Türkçe** · [Web sayfası](https://adilhtepe.github.io/inferasm/tr/)
 
 # inferasm
 
@@ -325,8 +325,8 @@ modelin başka bir türevi olan Mako Pro var ve test takımı onunla koşulmadı
 
 Kullanmadan önce bilinmesi gerekenler:
 
-- Süreç başına bir model, aynı anda iki sohbet isteği; yalnız yerel ağ arayüzünde ve kendi
-  kimlik doğrulaması olmadan.
+- Süreç başına bir model, aynı anda iki sohbet isteği; yalnız geri döngü (loopback) arayüzünde ve
+  kendi kimlik doğrulaması olmadan.
 - Bağlam 262.144 token'da biter. 252.147 token'lık bir istemin okunması sunucuda 49 dakika
   sürdü ve yanıt, içine gizlenen bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama

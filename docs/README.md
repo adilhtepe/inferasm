@@ -50,6 +50,16 @@ that script and come from [plan.md](plan.md). It draws them a
 second time in Turkish, in `img/tr/`; a text without a translation stops it. The logo in
 `img/logo/` is written by [`tools/logo.py`](../tools/logo.py), which holds its pixels as text.
 
+## The web page
+
+GitHub Pages serves this directory: [`index.html`](index.html) is the landing page of the
+project, <https://adilhtepe.github.io/inferasm/>, and [`tr/index.html`](tr/index.html) the same
+in Turkish. [`tools/webpage.py`](../tools/webpage.py) writes both (`python3 tools/webpage.py` from the
+repository root); `site.css` and `site.js` are written by hand, and `.nojekyll` keeps GitHub
+from turning the other documents into pages. The page has no numbers of its own: the script
+reads them from the two READMEs and stops when they say something else than the page
+repeats, so run it after a README has changed.
+
 | | |
 |---|---|
 | [overview](img/overview.svg) | The program from the socket to the memory bus |

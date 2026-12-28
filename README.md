@@ -3,7 +3,7 @@
   <img src="docs/img/logo/logo-light.svg" alt="inferasm: a chip with pins for legs" height="128">
 </picture>
 
-**English** · [Türkçe](README.tr.md)
+**English** · [Türkçe](README.tr.md) · [Web page](https://adilhtepe.github.io/inferasm/)
 
 # inferasm
 

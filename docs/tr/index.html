@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>inferasm: x86-64 assembly ile yazılmış bir dil modeli sunucusu</title>
+<meta name="description" content="Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok, tek bir statik program. Qwen4-35B-A3B&#x27;yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.">
+<link rel="canonical" href="https://adilhtepe.github.io/inferasm/tr/">
+<link rel="alternate" hreflang="en" href="https://adilhtepe.github.io/inferasm/">
+<link rel="alternate" hreflang="tr" href="https://adilhtepe.github.io/inferasm/tr/">
+<link rel="alternate" hreflang="x-default" href="https://adilhtepe.github.io/inferasm/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="inferasm: x86-64 assembly ile yazılmış bir dil modeli sunucusu">
+<meta property="og:description" content="Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok, tek bir statik program. Qwen4-35B-A3B&#x27;yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.">
+<meta property="og:url" content="https://adilhtepe.github.io/inferasm/tr/">
+<meta property="og:image" content="https://adilhtepe.github.io/inferasm/img/logo/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FFD60A">
+<link rel="icon" type="image/svg+xml" href="../img/logo/mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600&family=Pixelify+Sans:wght@500;700&display=swap">
+<link rel="stylesheet" href="../site.css">
+</head>
+<body>
+<a class="skip" href="#main">İçeriğe geç</a>
+<header class="band-yellow">
+<div class="wrap top">
+<a class="logo" href="https://github.com/adilhtepe/inferasm"><img src="../img/logo/logo-light.svg" alt="inferasm" width="133" height="40"></a>
+<nav aria-label="Bu sayfada"><a href="#results">Sonuçlar</a><a href="#start">Hızlı başlangıç</a><a href="#how">Nasıl çalışır</a><a href="#machines">Makineler</a><a href="#docs">Belgeler</a></nav>
+<a class="lang" href="../" hreflang="en" lang="en">English</a>
+</div>
+</header>
+<main id="main">
+<div class="band-yellow">
+<div class="wrap hero">
+<div>
+<h1>Baştan sona <span class="nb">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu</h1>
+<p class="lead">Kütüphane yok, libc yok, 451 KB'lık tek bir statik program. inferasm, 35 milyar parametreli bir uzman karışımı modeli olan Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
+<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 38.400 satır GNU assembler kodu.</p>
+<div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Kodu GitHub'da okuyun</a><a class="btn plain" href="#start">Hızlı başlangıç</a></div>
+</div>
+<svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+<path fill="#0B0B0B" d="M4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM11 2h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM3 4h10v1h-10zM1 5h14v1h-14zM3 6h1v1h-1zM6 6h4v1h-4zM12 6h1v1h-1zM1 7h3v1h-3zM6 7h4v1h-4zM12 7h3v1h-3zM3 8h10v1h-10zM1 9h4v1h-4zM6 9h4v1h-4zM11 9h4v1h-4zM3 10h3v1h-3zM10 10h3v1h-3zM3 11h10v1h-10zM4 12h1v1h-1zM6 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM3 13h2v1h-2zM6 13h1v1h-1zM9 13h1v1h-1zM11 13h2v1h-2z"/>
+<rect class="lid" x="4" y="6" width="2" height="2" fill="#0B0B0B"/><rect class="lid" x="10" y="6" width="2" height="2" fill="#0B0B0B"/>
+</svg>
+</div>
+</div>
+<div class="strip" aria-hidden="true"><div class="wrap">&gt; vpdpbusd zmm0, zmm1, [rsi]<span class="cursor"></span></div></div>
+<section id="what">
+<div class="wrap">
+<h2>Neler sunar</h2>
+<dl class="terms"><dt>Sohbet</dt><dd><code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve bilinen örnekleme ayarları. Aynı anda iki istek, fazlası için kuyruk, 262.144 token'lık bağlam.</dd><dt>Spekülatif üretim</dt><dd>Modelin kendi taslak bloğuyla ve bağlamdan kopyalarla. Çıkan metin, düz üretimin metniyle birebir aynıdır.</dd><dt>Saklanan konuşmalar</dt><dd>Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder; <code>-k</code> ile konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir.</dd><dt>Kararlar</dt><dd>Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir olasılık çıkar.</dd><dt>Embedding'ler</dt><dd>Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B.</dd><dt>Başka modeller</dt><dd><code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleriyle metin, komut satırında.</dd><dt>LoRA uyarlayıcıları</dt><dd>GGUF biçiminde, aynı anda en çok sekiz tane.</dd><dt>Tek derleme</dt><dd>AVX ve F16C'si olan her x86-64 Linux makinesi için. Program açılırken işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.</dd></dl>
+</div>
+</section>
+<section id="results">
+<div class="wrap">
+<h2>2013'ten kalma bir sunucuda ölçüldü</h2>
+<p class="intro">inferasm, iki soketli bir Xeon sunucu için yazıldı. O sunucuda, 2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; metnin kalitesi aynıydı. O günden beri daha da hızlandı.</p>
+<div class="chart" role="group" aria-label="Saniyede token olarak üretim hızı, llama.cpp ve inferasm">
+<div class="row"><div class="what">430 token&#x27;lık bir dosyanın tek bir ad değiştirilerek yeniden yazılması</div><div class="bars"><div class="bar theirs"><i style="width:21.18%"></i><b><span class="vh">llama.cpp sunucusu: </span>23,3</b></div><div class="bar ours"><i style="width:64.91%"></i><b><span class="vh">inferasm: </span>71,4</b></div><div class="also"><code>-s auto</code> ile: 72,2</div></div></div>
+<div class="row"><div class="what">Yeni kod</div><div class="bars"><div class="bar theirs"><i style="width:14.82%"></i><b><span class="vh">llama.cpp sunucusu: </span>16,3</b></div><div class="bar ours"><i style="width:33.55%"></i><b><span class="vh">inferasm: </span>36,9</b></div><div class="also"><code>-s auto</code> ile: 40,1</div></div></div>
+<div class="row"><div class="what">Türkçe düz yazı</div><div class="bars"><div class="bar theirs"><i style="width:14.00%"></i><b><span class="vh">llama.cpp sunucusu: </span>15,4</b></div><div class="bar ours"><i style="width:26.82%"></i><b><span class="vh">inferasm: </span>29,5</b></div><div class="also"><code>-s auto</code> ile: 30,2</div></div></div>
+<div class="row"><div class="what">İngilizce düz yazı</div><div class="bars"><div class="bar ours"><i style="width:27.09%"></i><b><span class="vh">inferasm: </span>29,8</b></div><div class="also"><code>-s auto</code> ile: 29,6</div></div></div>
+<div class="row"><div class="what">Sunucunun daha önce yaptığı bir iş, yeni bir konuşmada</div><div class="bars"><div class="bar ours"><i style="width:38.82%"></i><b><span class="vh">inferasm: </span>42,7</b></div><div class="also"><code>-s auto</code> ile: 43,7</div></div></div>
+<div class="row"><div class="what">65.000 ile 72.000 token arası bir konuşmada sıradaki yanıt</div><div class="bars"><div class="bar ours"><i style="width:39.18%"></i><b><span class="vh">inferasm: </span>43,1</b></div><div class="also"><code>-s auto</code> ile: 43,7</div></div></div>
+<div class="row"><div class="what">İstem işleme</div><div class="bars"><div class="bar theirs range"><i style="--from:29.09%;width:12.73%"></i><b><span class="vh">llama.cpp sunucusu: </span>32 ile 46 arası</b></div><div class="bar ours range"><i style="--from:65.45%;width:29.09%"></i><b><span class="vh">inferasm: </span>72 ile 104 arası</b></div></div></div>
+</div>
+<ul class="key"><li class="theirs"><i></i>llama.cpp sunucusu</li><li class="ours"><i></i>inferasm</li></ul>
+<p class="note">Saniyede token olarak üretim (son satır: istem işleme); HTTP uç noktası üzerinden, sıcaklık 0; 2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2 yok), 128 GB DDR3-1600 ve 24 iş parçacığı.</p>
+<p class="note">İki program aynı gün ölçülmedi: llama.cpp, kendi spekülatif üretimiyle 2026-12-07'de; inferasm, sunucunun kendi sayaçlarıyla 2026-12-14'te ve aşağıdaki hızlı başlangıçta olmayan üç seçenekle (<code>-M</code>, <code>-F</code>, <code>-P</code>); bunlar olmadan taslaklar daha az tutar ve yeni metin diski bekleyebilir. <code>-s auto</code>, taslak eşiklerinin metne göre değişmesini sağlar. 2026-12-07'de art arda ölçüldüğünde inferasm ilk üç istekte saniyede 44,6, 26,3 ve 22,1 token üretti. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/plan.md">Ölçümlerin kaydı</a>.</p>
+<div class="two">
+<div><h3>Aynı kalite</h3><p>Çarpımlar, aynı nicemlenmiş ağırlıklar üzerinde llama.cpp ile aynı tamsayı aritmetiğini kullanır. 2.600 token'lık bir metinde perplexity, llama.cpp'nin iki ayrı yığın boyuyla verdiği kendi sonuçlarının aralığında ya da hemen yanındadır. inferasm en olası token konusunda llama.cpp ile, llama.cpp'nin kendisiyle anlaştığı kadar sık anlaşır (metnin iki parçasında %95,6 ve %96,9; llama.cpp'nin kendisiyle %95,5 ve %98,0).</p></div>
+<div><h3>Sınır bellek yolu</h3><p>Modelin bir geçişi 2,9 GB ağırlık okur, bu sunucunun belleği ise 91,5 GB/s verir. Aritmetik bedava olsaydı bu, saniyede 31 geçişe yeterdi; motor 22 yapıyor.</p>
+<div class="meter" role="img" aria-label="Belleğin izin verdiği saniyede 31 geçişten motorun yaptığı: 22"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<p>Geçiş başına birden fazla olan her token, tutmuş bir taslaktır. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/performance.md">Zamanın nereye gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</a>.</p></div>
+</div>
+</div>
+</section>
+<section id="start" class="band-ink">
+<div class="wrap">
+<h2>Hızlı başlangıç</h2>
+<p class="intro">Gerekenler: AVX ve F16C'si olan x86-64 Linux, GNU binutils (<code>as</code>, <code>ld</code>, <code>size</code>), <code>make</code>, <code>awk</code> ve modelin <code>qwen4exp</code> mimarisindeki GGUF dosyaları. Motor, <code>Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL</code> modelinin iki parçasıyla yazıldı ve ölçüldü; ikisi birlikte 36 GB.</p>
+<ol class="steps"><li><p>Derleyin.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: make" data-copy="make" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>make</code></pre></div></li><li><p>Makinenizde ne bulduğuna ve buna göre ne seçtiğine bakın.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: ./inferasm env" data-copy="./inferasm env" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>./inferasm env</code></pre></div></li><li><p>Sunucuyu başlatın. Parçalı bir modelin bütün dosyaları sırayla verilir.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: ./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf" data-copy="./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf</code></pre></div></li><li><p>Bir şey sorun.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{" data-copy="curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{
+  &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Explain what a cache line is in two sentences.&quot;}],
+  &quot;max_tokens&quot;: 120
+}&#x27;" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{
+  &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Explain what a cache line is in two sentences.&quot;}],
+  &quot;max_tokens&quot;: 120
+}&#x27;</code></pre></div></li></ol>
+<p class="note" style="margin-top:1.5rem">Sunucu yalnız 127.0.0.1 adresini dinler. Seçenekler komuttan önce yazılır, örneğin <code>./inferasm -s auto -P serve ...</code>; hepsi, bir ajan çerçevesi için gereken ayarla birlikte <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md">docs/usage.md</a> sayfasındadır.</p>
+<div class="more">
+<div><h3>Kararlar</h3><p>Aynı sunucunun <code>POST /v1/systemone</code> yolu, bir metin hakkındaki soruları seçeneklerinin olasılıklarıyla yanıtlar: evet ya da hayır, birkaç seçenekten biri ya da bir ölçekte bir yer. Olasılıklar modelin kendisinindir, kalibre edilmemiştir.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{" data-copy="curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{
+  &quot;state&quot;: &quot;Could you send me a copy of the invoice of March?&quot;,
+  &quot;questions&quot;: {&quot;request&quot;: {&quot;type&quot;: &quot;noul&quot;, &quot;instructions&quot;: &quot;Does the message ask for something?&quot;}}
+}&#x27;" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{
+  &quot;state&quot;: &quot;Could you send me a copy of the invoice of March?&quot;,
+  &quot;questions&quot;: {&quot;request&quot;: {&quot;type&quot;: &quot;noul&quot;, &quot;instructions&quot;: &quot;Does the message ask for something?&quot;}}
+}&#x27;</code></pre></div></div>
+<div><h3>Embedding'ler</h3><p>Dil modelinin yerine embedding için eğitilmiş bir model verilirse aynı program onun sunucusu olur.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: ./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf" data-copy="./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf</code></pre></div><div class="code"><button class="copy" type="button" aria-label="Kopyala: curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;" data-copy="curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;</code></pre></div></div>
+</div>
+</div>
+</section>
+<section id="how">
+<div class="wrap">
+<h2>Nasıl çalışır</h2>
+<div class="works"><div class="work"><div class="say"><h3>Soketten bellek yoluna kadar tek program</h3><p><code>http.s</code> isteği okur, <code>json.s</code> ayrıştırır, <code>chat.s</code> sohbet şablonunu yazar, araçları ve örneklemeyi yürütür, <code>gen.s</code> spekülatif üretimi yönetir, <code>model.s</code> ileri geçiştir, <code>qdot.s</code> ve <code>blas.s</code> hesap rutinleridir, <code>thread.s</code> iş parçacığı havuzudur, <code>fiber.s</code> aynı anda iki isteği yürütür.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md" hreflang="en">Bir isteğin bütün yolu</a>.</p></div><figure><a href="../img/tr/overview.svg"><img src="../img/tr/overview.svg" alt="Bir sohbet isteğinden iki işlemci soketine" loading="lazy" width="960" height="560"></a></figure></div><div class="work"><div class="say"><h3>Tek bir işlemci için yazıldı</h3><p>Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir; birleşik çarp-topla da dağınık okuma (gather) da yok. İki soketi var ve her birinin bellek kanalları ayrı; L2 önbelleği 512 kümeli; ön yükleyicilerinden biri her sayfa sonunda duruyor, öbürü önbellek satırlarını çift çift ele alıyor. Bu olguların her biri motorun bir parçasını biçimlendirdi.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/hardware.md" hreflang="en">İşlemci, olgu olgu</a>.</p></div><figure><a href="../img/tr/numa.svg"><img src="../img/tr/numa.svg" alt="Bir matrisin iki sokete yerleşimi ve okunuşu" loading="lazy" width="960" height="500"></a></figure></div><div class="work"><div class="say"><h3>Ağırlıkların bir okunuşunda birkaç token</h3><p>Sınır bellek yolu olduğuna göre saniyede daha çok token'ın yolu, geçiş başına daha çok token'dır. Her geçişten sonra taslak başlığı sıradaki token'ları önerir. Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, kendine ait bir okuma gerektirmemiş bir token'dır. Her konumda son sözü modelin kendi seçimi söyler.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md#speculative-decoding" hreflang="en">Taslaklar nasıl üretilir ve sınanır</a>.</p></div><figure><a href="../img/tr/speculative.svg"><img src="../img/tr/speculative.svg" alt="Spekülatif üretim" loading="lazy" width="960" height="420"></a></figure></div></div>
+</div>
+</section>
+<section id="machines" class="on-white" style="padding-top:0">
+<div class="wrap">
+<h2>Tek derleme, kararı makine verir</h2>
+<p class="intro">Tek dal ve tek derleme vardır. Ne yapacağını, programın açılırken buldukları belirler.</p>
+<div class="two" style="margin-top:1.5rem">
+<div><p>Core Ultra 5 225H'li bir dizüstünde:</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: ./inferasm env" data-copy="./inferasm env" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>./inferasm env
+<span class="out">processor: AVX2 and AVX-VNNI
+kernels:   vnni (kfile.inc)
+memory:    31574 MiB
+weights:   decided when a model is loaded, by its size
+nodes:     1
+threads:   12
+cpus:      0 1 2 3 4 5 6 7 8 9 10 11 12 13
+build:     0123456789abcdef</span></code></pre></div></div>
+<div><div class="scroll" tabindex="0"><table class="table"><thead><tr><th scope="col">Ne bulursa</th><th scope="col">Ne seçer</th></tr></thead><tbody><tr><td>AVX</td><td>Motorun ilk yazıldığı rutinler, ağırlıkların özel düzenleri üzerinde</td></tr><tr><td>AVX2 ya da AVX2 ile AVX-VNNI</td><td>256 bitlik rutinler, ağırlıklar dosyadaki sırasıyla</td></tr><tr><td>VNNI'li AVX-512</td><td>512 bitlik rutinler</td></tr></tbody></table></div>
+<p>Bu modelde hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#the-machine" hreflang="en">modelin karşılaşmadığı istisnalar ve karşılaştırılmayanlar</a>).</p></div>
+</div>
+<div class="scroll" tabindex="0"><table class="table"><thead><tr><th scope="col">Makine</th><th scope="col">Durum</th></tr></thead><tbody><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/dl360p.md" hreflang="en">HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, iki düğümde 128 GB</a></td><td>Motor burada yazıldı, ayarlandı ve ölçüldü; servis olarak çalışıyor</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/ryzen7950x.md" hreflang="en">Paylaşılan bir sunucu: Ryzen 9 7950X, 64 GB</a></td><td>AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/laptop.md" hreflang="en">Bir dizüstü: Core Ultra 5 225H, 32 GB</a></td><td>AVX-VNNI ile çalışıyor</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/mbp2019.md" hreflang="en">MacBook Pro 13 inç 2019: Core i5-8279U, 8 GB</a></td><td>Statik bir Mach-O programı Linux'ta derlenir. MacBook'ta henüz çalıştırılmadı</td></tr></tbody></table></div>
+<p><code>a64/</code> altında AArch64'e bir taşıma başladı, şimdilik 8.800 satır. <code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> modellerinin ileri geçişini hesaplar ve onlarla metin üretir. Qwen4-35B-A3B'yi çalıştırmaz, sunucusu yoktur ve yalnız öykünücüde denenmiştir. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/arm64.md" hreflang="en">Planı ve kaydı</a>.</p>
+</div>
+</section>
+<section id="tests" class="on-white" style="padding-top:0">
+<div class="wrap two" style="margin-top:0">
+<div><h2>Referanslarla sınandı</h2><p>Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya biçimi ve nicemleme çözücüler için gguf-py, çarpımlar ve fonksiyonlar için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için llama.cpp.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: make check-nomodel" data-copy="make check-nomodel" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>make check-nomodel</code></pre></div><p>Bu komut model gerektirmeyen testleri koşar. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md">Her test ve neyi kanıtladığı</a>.</p></div>
+<div><h2>Kullanmadan önce</h2><ul class="plain-list"><li>Süreç başına bir model, aynı anda iki sohbet isteği; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.</li><li>Bağlam 262.144 token'da biter.</li><li>Olmayanlar: <code>n</code>, <code>logprobs</code>, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama şemaya uyulması zorlanmaz.</li><li>Sunucu yalnız Qwen4-35B-A3B ile metin üretir.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">Bütün sınırlar</a>.</p></div>
+</div>
+</section>
+<section id="docs" class="band-yellow">
+<div class="wrap">
+<h2>Devamını okuyun</h2>
+<p>Bağlantı verilen belgeler İngilizcedir.</p>
+<ul class="docs"><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md" hreflang="en">Kullanım</a><span>Komutlar, seçenekler, yollar, sınırlar</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md" hreflang="en">Mimari</a><span>Bir isteğin token'lara dönüşmesi</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/model.md" hreflang="en">Model</a><span>Ne hesapladığı, blok blok, sade sözlerle</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/hardware.md" hreflang="en">Donanım</a><span>Hedef işlemci ve onun için nelerin gözetildiği</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/performance.md" hreflang="en">Performans</a><span>Zamanın nereye gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md" hreflang="en">Testler</a><span>Doğruluğun llama.cpp'ye karşı nasıl gösterildiği</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/decisions.md" hreflang="en">Kararlar</a><span>Her karar, gerekçesi ve ölçümüyle</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/SPEC.md" hreflang="en">Belirtim</a><span>Kesin ileri geçiş, bölüm bölüm</span></li></ul>
+</div>
+</section>
+</main>
+<footer>
+<div class="wrap">
+<p>inferasm, 2026-12-07'den itibaren, yazarıyla birlikte çalışan <a href="https://claude.com/claude-code">Claude Code</a> ile yazıldı. <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> projesine teşekkürler: bu motor onun koduna karşı sınandı ve onun GGUF biçimini okuyor.</p>
+<p><a href="https://github.com/adilhtepe/inferasm/blob/main/LICENSE">MIT lisansı</a>, telif hakkı 2026 Adil Hüsrev Tepe. Motorun okuduğu model dosyası deponun parçası değildir ve kendi koşullarına tabidir. <a href="https://github.com/adilhtepe/inferasm">github.com/adilhtepe/inferasm</a></p>
+<p><a href="../" hreflang="en" lang="en">English</a></p>
+</div>
+</footer>
+<script src="../site.js" defer></script>
+</body>
+</html>

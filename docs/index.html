@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>inferasm: a language model server in x86-64 assembly</title>
+<meta name="description" content="A language model server written entirely in x86-64 assembly: no libraries, no libc, one static binary. It runs Qwen4-35B-A3B on the processor alone, behind an OpenAI-compatible API.">
+<link rel="canonical" href="https://adilhtepe.github.io/inferasm/">
+<link rel="alternate" hreflang="en" href="https://adilhtepe.github.io/inferasm/">
+<link rel="alternate" hreflang="tr" href="https://adilhtepe.github.io/inferasm/tr/">
+<link rel="alternate" hreflang="x-default" href="https://adilhtepe.github.io/inferasm/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="inferasm: a language model server in x86-64 assembly">
+<meta property="og:description" content="A language model server written entirely in x86-64 assembly: no libraries, no libc, one static binary. It runs Qwen4-35B-A3B on the processor alone, behind an OpenAI-compatible API.">
+<meta property="og:url" content="https://adilhtepe.github.io/inferasm/">
+<meta property="og:image" content="https://adilhtepe.github.io/inferasm/img/logo/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#FFD60A">
+<link rel="icon" type="image/svg+xml" href="img/logo/mark.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;600&family=Pixelify+Sans:wght@500;700&display=swap">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+<header class="band-yellow">
+<div class="wrap top">
+<a class="logo" href="https://github.com/adilhtepe/inferasm"><img src="img/logo/logo-light.svg" alt="inferasm" width="133" height="40"></a>
+<nav aria-label="On this page"><a href="#results">Results</a><a href="#start">Quick start</a><a href="#how">How it works</a><a href="#machines">Machines</a><a href="#docs">Documents</a></nav>
+<a class="lang" href="tr/" hreflang="tr" lang="tr">Türkçe</a>
+</div>
+</header>
+<main id="main">
+<div class="band-yellow">
+<div class="wrap hero">
+<div>
+<h1>A language model server written entirely in <span class="nb">x86-64</span> assembly</h1>
+<p class="lead">No libraries, no libc, one static binary of 451 KB. inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the processor alone, and serves it through an OpenAI-compatible API.</p>
+<p class="fine">38,400 lines of GNU assembler that talk to Linux through system calls only.</p>
+<div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Read the code on GitHub</a><a class="btn plain" href="#start">Quick start</a></div>
+</div>
+<svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+<path fill="#0B0B0B" d="M4 2h1v1h-1zM6 2h1v1h-1zM9 2h1v1h-1zM11 2h1v1h-1zM4 3h1v1h-1zM6 3h1v1h-1zM9 3h1v1h-1zM11 3h1v1h-1zM3 4h10v1h-10zM1 5h14v1h-14zM3 6h1v1h-1zM6 6h4v1h-4zM12 6h1v1h-1zM1 7h3v1h-3zM6 7h4v1h-4zM12 7h3v1h-3zM3 8h10v1h-10zM1 9h4v1h-4zM6 9h4v1h-4zM11 9h4v1h-4zM3 10h3v1h-3zM10 10h3v1h-3zM3 11h10v1h-10zM4 12h1v1h-1zM6 12h1v1h-1zM9 12h1v1h-1zM11 12h1v1h-1zM3 13h2v1h-2zM6 13h1v1h-1zM9 13h1v1h-1zM11 13h2v1h-2z"/>
+<rect class="lid" x="4" y="6" width="2" height="2" fill="#0B0B0B"/><rect class="lid" x="10" y="6" width="2" height="2" fill="#0B0B0B"/>
+</svg>
+</div>
+</div>
+<div class="strip" aria-hidden="true"><div class="wrap">&gt; vpdpbusd zmm0, zmm1, [rsi]<span class="cursor"></span></div></div>
+<section id="what">
+<div class="wrap">
+<h2>What it serves</h2>
+<dl class="terms"><dt>Chat</dt><dd><code>/v1/chat/completions</code> with streaming, tool calls, JSON answers, reasoning on request and the usual sampling parameters. Two requests at a time, more in a queue, a context of 262,144 tokens.</dd><dt>Speculative decoding</dt><dd>With the model's own draft block and with copies from the context. The text is exactly that of plain decoding.</dd><dt>Kept conversations</dt><dd>A request that continues an earlier conversation pays only for its new tokens; with <code>-k</code> in a file, also after a restart of the server.</dd><dt>Decisions</dt><dd>A text, a question and its options in; a probability for every option out, from one reading of the prompt and without generating text.</dd><dt>Embeddings</dt><dd>With a model trained for them, Qwen3-Embedding-0.6B.</dd><dt>Other models</dt><dd>Text from small models of the families <code>llama</code>, <code>qwen2</code> and <code>qwen3</code>, on the command line.</dd><dt>LoRA adapters</dt><dd>In GGUF form, up to eight at once.</dd><dt>One build</dt><dd>For every x86-64 Linux machine with AVX and F16C. The program finds the processor, the cores and the memory when it starts, and takes the kernels that fit, up to AVX-512.</dd></dl>
+</div>
+</section>
+<section id="results">
+<div class="wrap">
+<h2>Measured on a server from 2013</h2>
+<p class="intro">inferasm was written for a two-socket Xeon server. There it generated text 1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on 2026-12-07, with the same quality of text, and it has become faster since.</p>
+<div class="chart" role="group" aria-label="Generation speed in tokens per second, llama.cpp and inferasm">
+<div class="row"><div class="what">A 430-token file written again with one name changed</div><div class="bars"><div class="bar theirs"><i style="width:21.18%"></i><b><span class="vh">llama.cpp server: </span>23.3</b></div><div class="bar ours"><i style="width:64.91%"></i><b><span class="vh">inferasm: </span>71.4</b></div><div class="also">with <code>-s auto</code>: 72.2</div></div></div>
+<div class="row"><div class="what">New code</div><div class="bars"><div class="bar theirs"><i style="width:14.82%"></i><b><span class="vh">llama.cpp server: </span>16.3</b></div><div class="bar ours"><i style="width:33.55%"></i><b><span class="vh">inferasm: </span>36.9</b></div><div class="also">with <code>-s auto</code>: 40.1</div></div></div>
+<div class="row"><div class="what">Turkish prose</div><div class="bars"><div class="bar theirs"><i style="width:14.00%"></i><b><span class="vh">llama.cpp server: </span>15.4</b></div><div class="bar ours"><i style="width:26.82%"></i><b><span class="vh">inferasm: </span>29.5</b></div><div class="also">with <code>-s auto</code>: 30.2</div></div></div>
+<div class="row"><div class="what">English prose</div><div class="bars"><div class="bar ours"><i style="width:27.09%"></i><b><span class="vh">inferasm: </span>29.8</b></div><div class="also">with <code>-s auto</code>: 29.6</div></div></div>
+<div class="row"><div class="what">A task the server did before, in a new conversation</div><div class="bars"><div class="bar ours"><i style="width:38.82%"></i><b><span class="vh">inferasm: </span>42.7</b></div><div class="also">with <code>-s auto</code>: 43.7</div></div></div>
+<div class="row"><div class="what">The next answer in a conversation of 65,000 to 72,000 tokens</div><div class="bars"><div class="bar ours"><i style="width:39.18%"></i><b><span class="vh">inferasm: </span>43.1</b></div><div class="also">with <code>-s auto</code>: 43.7</div></div></div>
+<div class="row"><div class="what">Prompt processing</div><div class="bars"><div class="bar theirs range"><i style="--from:29.09%;width:12.73%"></i><b><span class="vh">llama.cpp server: </span>32 to 46</b></div><div class="bar ours range"><i style="--from:65.45%;width:29.09%"></i><b><span class="vh">inferasm: </span>72 to 104</b></div></div></div>
+</div>
+<ul class="key"><li class="theirs"><i></i>llama.cpp server</li><li class="ours"><i></i>inferasm</li></ul>
+<p class="note">Generation in tokens per second (the last row: prompt processing), through the HTTP endpoint at temperature 0, on 2 x Xeon E5-2697 v2 (24 cores, AVX without AVX2) with 128 GB of DDR3-1600 and 24 threads.</p>
+<p class="note">The two programs were not measured on the same day: llama.cpp, with its own speculative decoding, on 2026-12-07; inferasm by the server's own timers on 2026-12-14, with three options the quick start below leaves out (<code>-M</code>, <code>-F</code>, <code>-P</code>); without them the drafts are right less often, and new text can wait for the disk. <code>-s auto</code> lets the drafting thresholds follow the text. Back to back on 2026-12-07 inferasm made 44.6, 26.3 and 22.1 tokens per second on the first three requests. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/plan.md">The record of the measurements</a>.</p>
+<div class="two">
+<div><h3>The same quality</h3><p>The products use the same integer arithmetic on the same quantized weights as llama.cpp. On a text of 2,600 tokens the perplexity lies inside or next to the range of llama.cpp's own results with two batch sizes, and inferasm agrees with llama.cpp on the most likely token about as often as llama.cpp agrees with itself (95.6% and 96.9% against 95.5% and 98.0%, in two parts of the text).</p></div>
+<div><h3>The limit is the memory bus</h3><p>One pass of the model reads 2.9 GB of weights, and the memory of this server delivers 91.5 GB/s. That allows 31 passes a second if the arithmetic cost nothing; the engine makes 22.</p>
+<div class="meter" role="img" aria-label="22 of the 31 passes a second that the memory allows"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+<p>Every token beyond one a pass is a draft that was right. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/performance.md">Where the time goes, what made it faster and what did not</a>.</p></div>
+</div>
+</div>
+</section>
+<section id="start" class="band-ink">
+<div class="wrap">
+<h2>Quick start</h2>
+<p class="intro">You need Linux on x86-64 with AVX and F16C, GNU binutils (<code>as</code>, <code>ld</code>, <code>size</code>), <code>make</code> and <code>awk</code>, and the model as GGUF files of the architecture <code>qwen4exp</code>. The engine was built and measured with the two splits of <code>Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL</code>, 36 GB together.</p>
+<ol class="steps"><li><p>Build it.</p><div class="code"><button class="copy" type="button" aria-label="Copy: make" data-copy="make" data-done="Copied">Copy</button><pre tabindex="0"><code>make</code></pre></div></li><li><p>See what it finds on your machine, and what it takes from that.</p><div class="code"><button class="copy" type="button" aria-label="Copy: ./inferasm env" data-copy="./inferasm env" data-done="Copied">Copy</button><pre tabindex="0"><code>./inferasm env</code></pre></div></li><li><p>Start the server. A split model is given as all of its files, in order.</p><div class="code"><button class="copy" type="button" aria-label="Copy: ./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf" data-copy="./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf" data-done="Copied">Copy</button><pre tabindex="0"><code>./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf</code></pre></div></li><li><p>Ask it something.</p><div class="code"><button class="copy" type="button" aria-label="Copy: curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{" data-copy="curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{
+  &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Explain what a cache line is in two sentences.&quot;}],
+  &quot;max_tokens&quot;: 120
+}&#x27;" data-done="Copied">Copy</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8189/v1/chat/completions -H &#x27;Content-Type: application/json&#x27; -d &#x27;{
+  &quot;messages&quot;: [{&quot;role&quot;: &quot;user&quot;, &quot;content&quot;: &quot;Explain what a cache line is in two sentences.&quot;}],
+  &quot;max_tokens&quot;: 120
+}&#x27;</code></pre></div></li></ol>
+<p class="note" style="margin-top:1.5rem">The server listens on 127.0.0.1 only. Options stand before the command, as in <code>./inferasm -s auto -P serve ...</code>; <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md">docs/usage.md</a> has all of them, with the entry for an agent framework.</p>
+<div class="more">
+<div><h3>Decisions</h3><p><code>POST /v1/systemone</code> of the same server answers questions about a text with the probabilities of their options: yes or no, one of several, or a place on a scale. The probabilities are the model's own and not calibrated.</p><div class="code"><button class="copy" type="button" aria-label="Copy: curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{" data-copy="curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{
+  &quot;state&quot;: &quot;Could you send me a copy of the invoice of March?&quot;,
+  &quot;questions&quot;: {&quot;request&quot;: {&quot;type&quot;: &quot;noul&quot;, &quot;instructions&quot;: &quot;Does the message ask for something?&quot;}}
+}&#x27;" data-done="Copied">Copy</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8189/v1/systemone -d &#x27;{
+  &quot;state&quot;: &quot;Could you send me a copy of the invoice of March?&quot;,
+  &quot;questions&quot;: {&quot;request&quot;: {&quot;type&quot;: &quot;noul&quot;, &quot;instructions&quot;: &quot;Does the message ask for something?&quot;}}
+}&#x27;</code></pre></div></div>
+<div><h3>Embeddings</h3><p>With a model trained for embeddings in the place of the language model, the same program is a server for them.</p><div class="code"><button class="copy" type="button" aria-label="Copy: ./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf" data-copy="./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf" data-done="Copied">Copy</button><pre tabindex="0"><code>./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf</code></pre></div><div class="code"><button class="copy" type="button" aria-label="Copy: curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;" data-copy="curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;" data-done="Copied">Copy</button><pre tabindex="0"><code>curl -s http://127.0.0.1:8190/v1/embeddings -d &#x27;{&quot;input&quot;: [&quot;a text&quot;, &quot;another one&quot;]}&#x27;</code></pre></div></div>
+</div>
+</div>
+</section>
+<section id="how">
+<div class="wrap">
+<h2>How it works</h2>
+<div class="works"><div class="work"><div class="say"><h3>One program from the socket to the memory bus</h3><p><code>http.s</code> reads the request, <code>json.s</code> parses it, <code>chat.s</code> renders the chat template and handles tools and sampling, <code>gen.s</code> drives speculative decoding, <code>model.s</code> is the forward pass, <code>qdot.s</code> and <code>blas.s</code> are the kernels, <code>thread.s</code> is the thread pool, and <code>fiber.s</code> runs two requests at a time.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md">The whole way of a request</a>.</p></div><figure><a href="img/overview.svg"><img src="img/overview.svg" alt="From a chat request to the two processor sockets" loading="lazy" width="960" height="560"></a></figure></div><div class="work"><div class="say"><h3>Written for one processor</h3><p>The Xeon E5-2697 v2 has AVX and F16C but no AVX2: floats are 8 wide, integers 16 bytes wide, there is no fused multiply-add and no gather. It has two sockets with their own memory channels, an L2 cache of 512 sets, a prefetcher that stops at every page and another that couples cache lines in pairs. Each of these facts shaped a part of the engine.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/hardware.md">The processor, fact by fact</a>.</p></div><figure><a href="img/numa.svg"><img src="img/numa.svg" alt="How a matrix is placed and read on the two sockets" loading="lazy" width="960" height="500"></a></figure></div><div class="work"><div class="say"><h3>Several tokens for one read of the weights</h3><p>Since the memory bus is the limit, the way to more tokens per second is more tokens per pass. After every pass the draft head proposes the next tokens. The following pass verifies them together with the real token, and every correct draft is a token that cost no read of its own. The model's own choice decides at every position.</p><p><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md#speculative-decoding">How drafts are made and checked</a>.</p></div><figure><a href="img/speculative.svg"><img src="img/speculative.svg" alt="Speculative decoding" loading="lazy" width="960" height="420"></a></figure></div></div>
+</div>
+</section>
+<section id="machines" class="on-white" style="padding-top:0">
+<div class="wrap">
+<h2>One build, and the machine decides</h2>
+<p class="intro">There is one branch and one build. What the program finds when it starts decides what it does.</p>
+<div class="two" style="margin-top:1.5rem">
+<div><p>On a laptop with a Core Ultra 5 225H:</p><div class="code"><button class="copy" type="button" aria-label="Copy: ./inferasm env" data-copy="./inferasm env" data-done="Copied">Copy</button><pre tabindex="0"><code>./inferasm env
+<span class="out">processor: AVX2 and AVX-VNNI
+kernels:   vnni (kfile.inc)
+memory:    31574 MiB
+weights:   decided when a model is loaded, by its size
+nodes:     1
+threads:   12
+cpus:      0 1 2 3 4 5 6 7 8 9 10 11 12 13
+build:     0123456789abcdef</span></code></pre></div></div>
+<div><div class="scroll" tabindex="0"><table class="table"><thead><tr><th scope="col">What it finds</th><th scope="col">What it takes</th></tr></thead><tbody><tr><td>AVX</td><td>The kernels the engine was written with, on private forms of the weights</td></tr><tr><td>AVX2, or AVX2 with AVX-VNNI</td><td>Kernels of 256 bits on the weights in the order of the file</td></tr><tr><td>AVX-512 with VNNI</td><td>Kernels of 512 bits</td></tr></tbody></table></div>
+<p>On this model every choice of kernels computes the same products, bit for bit (test T-ISA; <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#the-machine">the exceptions, which it does not meet, and what was not compared</a>).</p></div>
+</div>
+<div class="scroll" tabindex="0"><table class="table"><thead><tr><th scope="col">Machine</th><th scope="col">State</th></tr></thead><tbody><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/dl360p.md">HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, 128 GB on two nodes</a></td><td>The engine was written, tuned and measured here, and runs as a service</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/ryzen7950x.md">A shared server: Ryzen 9 7950X, 64 GB</a></td><td>The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/laptop.md">A laptop: Core Ultra 5 225H, 32 GB</a></td><td>Runs with AVX-VNNI</td></tr><tr><td><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/machines/mbp2019.md">MacBook Pro 13-inch 2019: Core i5-8279U, 8 GB</a></td><td>A static Mach-O program is built on Linux. It has not run on the MacBook yet</td></tr></tbody></table></div>
+<p>A port to AArch64 is begun under <code>a64/</code>, 8,800 lines so far. It computes the forward pass of <code>llama</code>, <code>qwen2</code> and <code>qwen3</code> models and generates text with them. It does not run Qwen4-35B-A3B and has no server, and it has run in an emulator only. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/arm64.md">Plan and record</a>.</p>
+</div>
+</section>
+<section id="tests" class="on-white" style="padding-top:0">
+<div class="wrap two" style="margin-top:0">
+<div><h2>Checked against references</h2><p>Every kernel and every layer was compared with an independent reference before other code was built on it: gguf-py for the file format and the dequantizers, NumPy for the products and functions, llama.cpp for the tokenizer, for the intermediate vectors of all 40 blocks and for the logits.</p><div class="code"><button class="copy" type="button" aria-label="Copy: make check-nomodel" data-copy="make check-nomodel" data-done="Copied">Copy</button><pre tabindex="0"><code>make check-nomodel</code></pre></div><p>This runs the checks that need no model. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md">Every test with what it proves</a>.</p></div>
+<div><h2>Before you use it</h2><ul class="plain-list"><li>One model a process, two chat requests at a time, on the loopback interface, without authentication of its own.</li><li>The context ends at 262,144 tokens.</li><li>Not implemented: <code>n</code>, <code>logprobs</code>, images. A JSON schema makes the answer a JSON object, but the schema is not enforced.</li><li>The server generates text with Qwen4-35B-A3B only.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">All limits</a>.</p></div>
+</div>
+</section>
+<section id="docs" class="band-yellow">
+<div class="wrap">
+<h2>Read further</h2>
+
+<ul class="docs"><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md">Using it</a><span>Commands, options, routes, limits</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/architecture.md">Architecture</a><span>How a request becomes tokens</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/model.md">The model</a><span>What it computes, block by block, in plain words</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/hardware.md">The hardware</a><span>The target processor and what was taken into account for it</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/performance.md">Performance</a><span>Where the time goes, what made it faster, what did not</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md">Testing</a><span>How correctness is established against llama.cpp</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/decisions.md">Decisions</a><span>Every decision with its reason and its measurement</span></li><li><a href="https://github.com/adilhtepe/inferasm/blob/main/SPEC.md">The specification</a><span>The exact forward pass, section by section</span></li></ul>
+</div>
+</section>
+</main>
+<footer>
+<div class="wrap">
+<p>inferasm was written with <a href="https://claude.com/claude-code">Claude Code</a>, working with its author, from 2026-12-07 on. Thanks to the <a href="https://github.com/ggml-org/llama.cpp">llama.cpp</a> project, whose code is the reference this engine was checked against, and whose GGUF format it reads.</p>
+<p><a href="https://github.com/adilhtepe/inferasm/blob/main/LICENSE">MIT license</a>, copyright 2026 Adil Hüsrev Tepe. The model file the engine reads is not part of the repository and has its own terms. <a href="https://github.com/adilhtepe/inferasm">github.com/adilhtepe/inferasm</a></p>
+<p><a href="tr/" hreflang="tr" lang="tr">Türkçe</a></p>
+</div>
+</footer>
+<script src="site.js" defer></script>
+</body>
+</html>
