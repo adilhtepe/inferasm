@@ -16,14 +16,16 @@ compares what am_look hands to gen_next, call by call, with a model of the rules
 - that nothing is offered when the caller expects tokens of its own, when the answer has
   15 tokens or more, or when no kept answer fits, and that ext_ids is then untouched;
 - the two fibers apart, answers of one token and of more than 16, more than 32 different
-  answers, counts that reach 255.
+  answers, counts that reach 255;
+- the answer before kept early, when the prompt of the next one is read (am_early, for
+  src/zzwith.s): the am_begin that follows then changes nothing.
 
 The driver checks the registers each call has to keep and that am_add passes its arguments
 on to corp_add (its exit status names the first call that did not).
 
 The model follows the rules as the comments of src/zzwhole.s state them (the head of the
 file, and those above its routines and tables), not its code.  That the check tells a
-wrong rule from the right one, it shows itself: the same scripts go through eleven models
+wrong rule from the right one, it shows itself: the same scripts go through twelve models
 with one rule changed each (FAULTS), and every one of them must differ from the program.
 """
 import random
@@ -46,6 +48,7 @@ FAULTS = {
     "forget": "a new answer in a used place leaves what followed what as it was",
     "unkept": "an answer that is not kept leaves the answer before as it was",
     "wrap": "a count of what followed goes from 255 to 0 and is not halved",
+    "early": "am_begin does its work again behind am_early",
 }
 FILL = [0xAAAA0000 + i for i in range(64)]
 
@@ -61,8 +64,20 @@ class Rules:
         self.after = [[0] * N for _ in range(N)]
         self.after2 = [[[0] * N for _ in range(N)] for _ in range(N)]
         self.cur = {0: [], 1: []}               # the answer each fiber is writing
+        self.pre = {0: False, 1: False}         # am_early did what the next am_begin does
+
+    def early(self, fiber):
+        self.pre[fiber] = True
+        self.last(fiber)
 
     def begin(self, fiber):
+        if self.pre[fiber] and self.fault != "early":
+            self.pre[fiber] = False
+            return
+        self.pre[fiber] = False
+        self.last(fiber)
+
+    def last(self, fiber):
         fiber = 0 if self.fault == "fibers" else fiber
         answer, self.cur[fiber] = self.cur[fiber], []
         most = TOK - 1 if self.fault == "length" else TOK
@@ -153,6 +168,8 @@ def scripts(seed):
         return sorted(out)
 
     def generate(fiber, answer, expected_by_caller=False):
+        if rnd.random() < 0.3:
+            calls.append(("early", fiber))
         calls.append(("begin", fiber))
         i = 0
         while i < len(answer):
@@ -204,6 +221,8 @@ def encode(calls):
     for c in calls:
         if c[0] == "begin":
             words += [1, c[1]]
+        elif c[0] == "early":
+            words += [4, c[1]]
         elif c[0] == "add":
             words += [2, c[1], len(c[2])] + c[2]
         else:
@@ -216,6 +235,8 @@ def model(calls, fault=None):
     for c in calls:
         if c[0] == "begin":
             rules.begin(c[1])
+        elif c[0] == "early":
+            rules.early(c[1])
         elif c[0] == "add":
             rules.add(c[1], c[2])
         else:

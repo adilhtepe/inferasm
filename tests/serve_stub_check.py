@@ -65,7 +65,7 @@ from pathlib import Path
 
 HERE = Path(__file__).parent
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
-           "zver", "zzchat", "zzsys", "zzwhole")
+           "zver", "zzchat", "zzsys", "zzwhole", "zzwith")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
@@ -1285,6 +1285,98 @@ def leave(clients):
         c.leave()
 
 
+def with_prompt(program):
+    """A short answer that comes with the last batch of its prompt (src/zzwith.s): a model that answers
+    every request alike, but for a text with the byte 1, where the fourth token of its answer is another."""
+    with tempfile.TemporaryDirectory() as tmp:
+        say = list(b'{"k": "no"}')
+        other = bytes(say[:3] + [say[3] ^ 1] + say[4:]).decode()
+        say_text = bytes(say).decode()
+        s = Server(program, 0, script=scripted(tmp, "say", say))
+
+        def one(what, text, want, **more):
+            """-> the passes of the request, and whether its last pass carried prompt and answer."""
+            n, ids = len(s.passes()), len(tokens(user(text)))
+            _, choice, _ = ask(s, text, max_tokens=40, **{"temperature": 0, **more})
+            # (the lines of the passes come through a pipe: the answer may be here before them)
+            s.wait(lambda: any(p[1] + p[2] >= ids + (len(say) if want else 1) for p in s.passes()[n:]), f"with the prompt: {what}: its passes")
+            time.sleep(0.05)
+            made = [(p[1], p[2]) for p in s.passes()[n:]]
+            if want:
+                check(choice["message"].get("content") == want and choice["finish_reason"] == "stop", f"with the prompt: {what}: the answer", choice)
+            return made, any(p[0] < ids < p[0] + p[1] for p in made)
+
+        first = [one(f"request {i}", words(900 + i, 20 + 11 * i), say_text) for i in range(14)]
+        check(not first[0][1] and not first[1][1], "with the prompt: the first answers are rounds of their own", first[:2])
+        check(all(f[1] for f in first[9:]), "with the prompt: an answer that was expected often comes with its prompt", [f[1] for f in first])
+        check(all(len([p for p in f[0] if p[0] == f[0][-1][0]]) == 1 for f in first[9:]), "with the prompt: in one batch", first[9:])
+        # the same request again: the answer from the logits that were kept, without a pass
+        for i in range(3):
+            n = len(s.passes())
+            _, choice, _ = ask(s, words(913, 20 + 11 * 13), max_tokens=40, temperature=0)
+            time.sleep(0.1)
+            check(choice["message"].get("content") == say_text and choice["finish_reason"] == "stop" and len(s.passes()) == n,
+                  f"with the prompt: the same request again, {i}: the answer, and no pass", (choice, s.passes()[n:]))
+        made, with_it = one("the same request with tokens drawn", words(913, 20 + 11 * 13), None, temperature=1, seed=3)
+        check(made, "with the prompt: the same request with tokens drawn: read again", made)
+        one("and once more as it was", words(913, 20 + 11 * 13), say_text)
+        # a text the model answers otherwise: the batch is run again from its checkpoint, with what is known
+        made, with_it = one("another answer", "\u0001" + words(950, 30), other)
+        runs = [p for p in made if p[0] == made[0][0]]
+        check(with_it and len(runs) == 2 and runs[0][1] - runs[1][1] == len(say) - 4,
+              "with the prompt: a wrong guess runs the batch again with the four tokens that are known", made)
+        later = [one(f"after it, {i}", words(960 + i, 50), say_text) for i in range(5)]
+        check(not later[0][1] and later[-1][1], "with the prompt: after a wrong guess not at once, then again", [f[1] for f in later])
+        for i in range(3):
+            one(f"the other answer again, {i}", "\u0001" + words(970 + i, 30), other)
+        usual = [one(f"and the usual one, {i}", words(980 + i, 30), say_text) for i in range(9)]
+        check(not usual[2][1] and usual[8][1], "with the prompt: after wrong guesses the next answers are rounds of their own, until guesses hold again",
+              [u[1] for u in usual])
+        # where the tokens are drawn the prompt is read alone (the stub's answer is then by chance)
+        made, with_it = one("temperature 1", words(990, 30), None, temperature=1, seed=5)
+        check(not with_it, "with the prompt: not when the tokens are drawn", made)
+        made, with_it = one("after that", words(991, 30), say_text)
+        check(not [e for e in s.err if "gone" in e], "with the prompt: the checkpoint before a batch was always there", s.err[-3:])
+        s.stop("with the prompt")
+        # two requests at a time: while a long prompt is read whose last batch is to bring the answer, a
+        # short request comes; its prompt's end gets its logits (an answer with '!' else), and both get theirs
+        s = Server(program, 40, script=scripted(tmp, "say2", say))
+        for i in range(12):
+            one(f"two at a time, before, {i}", words(1100 + i, 30), say_text)
+        for i in range(3):
+            n = len(s.passes())
+            # (an earlier turn of the assistant, so that chat.s pins there and what follows, some thousand
+            # tokens, is the part of the prompt that src/zzwith.s reads; its last batch has 60 of them)
+            def long(more):
+                return [*user(words(1200 + i, 300)), {"role": "assistant", "content": "ok"}, *user(words(1250 + i, 3000 + 131 * i + more))]
+            asked = long((60 - len(tokens(long(0)))) % 128)
+            ids, last = len(tokens(asked)), len(tokens(asked)) - 60
+            short = user(words(1300 + i, 30))
+            a = Client(s, None, body=json.dumps({"messages": asked, "max_tokens": 40, "temperature": 0}))
+            s.wait(lambda: any(p[1] >= 384 for p in s.passes()[n:]), f"with the prompt: two at a time, {i}: the long prompt is being read")
+            b = Client(s, None, body=json.dumps({"messages": short, "max_tokens": 40, "temperature": 0}))
+            for who, c in (("the short request", b), ("the long one", a)):
+                body = c.end(60).partition(b"\r\n\r\n")[2]
+                try:
+                    choice = json.loads(body.decode(errors="replace"))["choices"][0]
+                except (ValueError, KeyError, IndexError):
+                    choice = {"message": {"content": body[:200]}}
+                check(choice["message"].get("content") == say_text and choice.get("finish_reason") == "stop",
+                      f"with the prompt: two at a time, {i}: the answer of {who}", choice)
+            time.sleep(0.1)
+            made = [(p[0], p[1], p[2]) for p in s.passes()[n:]]
+            mine = next((p[0] for p in made if p[1] >= 384), None)          # the fiber of the long request
+            end = [k for k, p in enumerate(made) if p[0] != mine and p[1] + p[2] == len(tokens(short))]
+            after = [p for p in made[end[-1]:] if p[0] == mine][:1] if end else []
+            check(len(end) == 1 and after and after[0][1] < last,
+                  f"with the prompt: two at a time, {i}: the short prompt ended while the long one was read, before its last batch",
+                  (ids, made[:6], end, after))
+            check(any(p[0] == mine and p[1] == last and p[2] == 60 + len(say) for p in made),
+                  f"with the prompt: two at a time, {i}: the long prompt's last batch brought its answer", (ids, made[-4:]))
+        one("two at a time, after", words(1400, 30), say_text)
+        s.stop("with the prompt, two at a time")
+
+
 def queue_signs(program):
     """Seven requests wait while two generate; chunks are due every 200 ms, a pass takes 20 ms."""
     s = Server(program, 20, 200)
@@ -2103,7 +2195,7 @@ def main():
     began = time.time()
     groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way,
-              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance,
+              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]

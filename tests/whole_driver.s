@@ -7,12 +7,14 @@
 #   2, fiber, n, n tokens             am_add with rsi = the tokens and rcx = n
 #   3, fiber, token, n, n tokens      am_look with ebx = the token, ext_n = n and those n
 #                                     tokens at the start of ext_ids
+#   4, fiber                          am_early
 #   0                                 the end
 # For every am_look the program writes rcx and the 64 words of ext_ids, which it fills with
 # 0xaaaa0000 + i before the call.  It ends with status 0, or with 10 + k at the first call
 # that did not keep its contract: 1 a register am_begin changed, 2 pend_x is not -1,
 # 3 corp_add did not get the arguments of am_add or was not called once, 4 a register
 # am_add may not change, 5 a register am_look may not change, 6 am_look wrote ext_n,
+# 11 a register am_early may not change,
 # 7 an unknown word in the script, 8 the script or the output is too long, 9 am_look gave
 # more than 32 bits in rcx, 10 standard output did not take all of it.
 .intel_syntax noprefix
@@ -100,6 +102,8 @@ next:
     je op_add
     cmp eax, 3
     je op_look
+    cmp eax, 4
+    je op_early
     mov edi, 17
     jmp quit
 
@@ -144,6 +148,31 @@ op_begin:
     cmp qword ptr [rip+pend_x], -1
     mov edi, 12
     jne quit
+    mov r15, [rip+my_in]
+    mov r14, [rip+my_out]
+    jmp next
+
+op_early:
+    mov eax, [r15]
+    add r15, 4
+    mov [rip+fb_cur], rax
+    mov [rip+my_in], r15
+    mov [rip+my_out], r14
+    LOAD rbx, 1
+    LOAD rbp, 6
+    LOAD r11, 10
+    LOAD r12, 11
+    LOAD r13, 12
+    LOAD r14, 13
+    LOAD r15, 14
+    call am_early
+    SAME rbx, 1, 11
+    SAME rbp, 6, 11
+    SAME r11, 10, 11
+    SAME r12, 11, 11
+    SAME r13, 12, 11
+    SAME r14, 13, 11
+    SAME r15, 14, 11
     mov r15, [rip+my_in]
     mov r14, [rip+my_out]
     jmp next

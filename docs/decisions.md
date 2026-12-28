@@ -4866,3 +4866,101 @@ The fourth read the corrections and found no fault in what the server does (400,
 against Python, 1,783 requests against a fresh server, 4,680 against a model of the rule for the conversations). It found that
 no case could tell the new limits of the template from none; both sides of each are now in T-DNCHAT. So is a
 waiting stream whose prompt is too long by the system text of the template alone.
+
+<a id="d114"></a>**D114 - A short answer with the last batch of its prompt (2026-12-28, on request: 125 tokens a second on the Ryzen 9 7950X).**
+After [D112](#d112) the service there gives its answers of 9 tokens in 92 ms, 98 tokens a second, and the
+request became 125. D112 had named what stands in the way: a round of nine positions is a pass of its own, and
+before its first position a pass has read every matrix that all positions share. By `fwd -b` a pass of 4
+positions takes 99 ms there, one of 8 takes 120 and one of 16 takes 163: about 5 ms a position on some 75 ms
+that no position can be blamed for. The last batch of the prompt pays those anyway.
+
+*What was built* (`src/zzwith.s`). The answer that is expected (a kept answer of `src/zzwhole.s`) is put
+behind the last tokens of the prompt, in the prompt's last batch. The output layer is computed for the
+prompt's last position and for every draft (`fwd_batch` did it for the last token or for all), and the model's
+own choice at each of those positions is compared with the draft behind it, as a round of `gen_next` does.
+
+- *All right:* the batch is committed, and `gen_begin` hands the tokens to `gen_next`, which gives them out
+  before it does anything else.
+- *One wrong:* a batch of more than 16 tokens can only be committed whole (`fwd_commit`), so there is no
+  state behind the last right token. The state goes back to a checkpoint taken before the batch, and the
+  batch is run once more with the prompt's tokens, the tokens that are known now (the drafts that were right
+  and the model's own token in the place of the wrong one) and, when a kept answer begins like that, the rest
+  of it as drafts. The third batch has no drafts. A wrong guess costs a batch.
+- *The same prompt again:* after such a batch there is no state of the prompt's end to go back to, where a
+  request asked again started before. So the logits of the prompt's end and behind every token of the answer
+  are kept (18 MB), with the prompt and the answer; when the very same prompt comes and the sequence still
+  ends with that answer, the model's choices are made again in the kept logits, and the answer is given
+  without a pass.
+
+Every position is chosen once, in its order, so the reader of a JSON answer sees what it would have seen.
+
+*When.* Temperature 0 (a drawn token may only be drawn by `gen_next`), no tools under a grammar, no reasoning,
+no decision, the other fiber without a request, a last batch of the prompt that has room for the drafts (128
+tokens in all); an answer
+that followed the answers before it at least twice and more than twice as often as any other; and guesses
+that were right four times in five lately (a quarter of the way to 0 or 1 with every answer: after a wrong
+guess the next answers are rounds of their own until guesses hold again). In any other case the prompt is
+read as before and the answer is a round as in D112.
+
+*What the server reports.* The time of the prompt ends where the last batch has done its share for the
+prompt: the share of the answer's tokens in that batch, by their number, and every batch that was run again,
+count as time of the answer. Without that the line of such a request read `generated 9 tokens in 1 ms`.
+
+`chat.s`, `gen.s` and `model.s` reach the file through seven instructions that replace instructions of the same
+length: no code of those files moved. The code of `zzwhole.s` behind them did, with its new entries, and
+its tables by 32 bytes inside their pages; the variables of `zzwith.s` are six pages of `zvars`.
+
+*Measured* on the Ryzen 9 7950X ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)),
+the build of D112 and this one in turn, a server of its own each, requests as long as the service's (prompts of
+486 to 660 tokens of which 394 are the same, answers of 8 and 9 tokens), the answers the same in every run:
+
+| | Build of D112 | This build |
+|---|---|---|
+| The short answers of the service's own log in their order (60, every prompt new): all answers | 93.8 to 94.8 tokens a second | 150.5 to 150.8 |
+| of them with the prompt | none | 43 |
+| An answer of 9 tokens that came with its prompt, by the server's line | 90 ms | 34 ms in the middle, 28 at best |
+| the same by the request: prompt and answer | 692 to 710 ms | 617 to 619 ms |
+| The 60 requests, prompt and answer | 44.5 to 44.7 s | 41.8 s |
+| A guess that was wrong (2 of the 60) | 147 to 172 ms | 168 to 214 ms |
+| Every request twice, one answer in four another one (64): all answers | 89.7 to 90.3 tokens a second | 112.3 |
+| of the 32 new prompts with the prompt; of the 32 asked again without a pass | none; none | 11; 14 |
+
+An answer that comes with its prompt costs 21 to 27 ms of the request, where a round of its own costs 90. In
+the second order one guess in four is wrong, the guard holds most answers back, and a wrong guess that is
+made costs 370 to 420 ms where the round took 172: that order is what the guard is for.
+
+**Not done.** A batch run again reads the prompt's last tokens again, up to 126 of them: keeping the
+state behind every token of a large batch, as a batch of 16 does, would make a wrong guess as cheap as it is
+in a round, and is a change to the state sets of `src/model.s`. Requests of two fibers at a time read their
+prompts as before.
+
+**Verified** on the Ryzen 9 7950X, one check at a time, the build `0457d60071ce1c7e` and then, with the sources
+of [D113](#d113) under it, the build `a80c6e77a3ede969`, which is the one that is published: T-AGAIN (new: fourteen
+requests with longer prompts get the answers of `-s 0`, and with each draft option seven of the twelve that get
+one answer come with their prompt), T-TWO, T-DECIDE, T-BATCH, T-ISA, T-SPEC; T-SRV but for the two checks of
+the idle server, which fail there with the builds before too; `make -k check-nomodel` but for T-MACHO
+(`llvm-objdump` is missing there), with T-PLACE on the list as it was, T-WHOLE (new: `am_early`, a twelfth
+model with one rule changed) and T-STUB. T-STUB has a group for this step, with a scripted model whose answer
+is another one for a text with the byte 1, and a pass of more than 16 tokens now spoils the state there as it
+does in `model.s`: the first answers as rounds, later ones in the one batch of their prompt, the same request
+without a pass, a wrong guess as the batch run again with the four tokens that are known, the guard, no such
+batch when tokens are drawn, and a short request that comes while such a prompt is read. Of eleven faults put
+into `src/zzwith.s` it finds eight; one changes nothing that can be reached, and two cannot show with that
+model. In the measurements every answer was that of the build of D112, which has none of this code; the first
+order was measured once more with the second build, 94.3 tokens a second against 151.7. Not run: the checks
+against llama.cpp (T-TOK, T-FWD), which is not installed there, T-CHAT and T-DNCHAT (no jinja2 there), T-CTX,
+the AArch64 port, and anything on the DL360p.
+
+**Review** by a second reader that had not seen the work, twice. The first found that the mark "the last
+chunk of this feed is not the prompt's end" belonged to no fiber: a request that came while such a prompt was
+read got no logits for the end of its own prompt, and its answer was made of what the workspace held. The
+mark is the fiber's now, and T-STUB has the case (it shows as an answer of `!`). It also found that the hook
+in `fwd_batch` took the place of two instructions, which T-PLACE counts (now of one), that a checkpoint at a
+multiple of 256 was lost where the last batch went back to `gen_feed`, and that a batch run again computed
+logits for the known tokens, which nothing reads. With these the limit on the last batch became what it is:
+the prompt's tokens and the drafts in 128, not 112 and 16. The second read the corrections and every variable
+of the file against a request of the other fiber, and found no fault in the code; what it found in the new
+part of T-STUB (a window of 80 ms in which the case was a check) and in this record is corrected, by the
+author alone. Left as they are: `pf_done` is safe because nothing gives way between its two places, not by
+a fiber of its own; a batch that is run again does not ask whether the client is still there; and a request
+that gives way and begins again counts as a wrong guess.

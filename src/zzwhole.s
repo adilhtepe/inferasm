@@ -21,7 +21,7 @@
 #
 # gen.s reaches this file through three instructions that replace instructions of the
 # same length (docs/agent-engineering.md, Code placement): am_begin in gen_begin, am_look
-# in gen_next, and am_add where gen_next called corp_add.  The file is linked last, its
+# in gen_next, and am_add where gen_next called corp_add.  The file is linked last but for zzwith.s, its
 # code in the section zcode and its variables in ten pages of zvars of their own, so that
 # no code of another file moves and the data moves by whole pages or not at all.
 #
@@ -53,6 +53,10 @@ am_clock:   .skip 8                 # answers kept so far
 am_prev:    .skip 8                 # 1 + the place of the answer kept last, 0 = the answer
                                     # before this one was not kept
 am_prev2:   .skip 8                 # the same for the answer before that one
+am_pre:     .skip 16                # per fiber: 1 = am_early did what am_begin does next
+am_place:   .skip 8                 # am_find: the place of the answer it gives
+am_other:   .skip 8                 # am_find: what the best of the answers it did not take has in
+                                    # the two bytes of its order that count what it followed
 am_tab:     .skip AM_N*AM_SIZE
 am_succ:    .skip AM_N*AM_N         # u8 [a][b]: how often answer b followed answer a; a
                                     # row is halved when one of its counts reaches 255
@@ -61,6 +65,7 @@ am_succ2:   .skip AM_N*AM_N*AM_N    # u8 [a][b][c]: how often c followed a and t
 
 .section zcode,"ax",@progbits
 .globl am_begin, am_look, am_add
+.globl am_early, am_find, am_rest, am_other, am_place, am_prev, AM_TOK     # zzwith.s
 
 # From gen_begin (gen.s), in the place of its store of -1 to pend_x: that store; then the
 # answer the fiber wrote before this one is kept, if it had 2 to AM_TOK tokens.
@@ -76,6 +81,34 @@ am_begin:
     push r9
     push r10
     mov rdx, [rip+fb_cur]
+    lea rax, [rip+am_pre]
+    cmp qword ptr [rax+rdx*8], 0
+    mov qword ptr [rax+rdx*8], 0
+    jne 1f                          # am_early did it, before the prompt of this answer
+    call am_last
+1:  pop r10
+    pop r9
+    pop r8
+    pop rdi
+    pop rsi
+    pop rdx
+    pop rcx
+    pop rax
+    ret
+
+# What am_begin does to the answer before, done early: when the prompt of the next answer
+# is read (pf_feed in zzwith.s), so that the answer before counts when the next one is
+# guessed.  The am_begin that follows then leaves the answers as they are.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+am_early:
+    mov rdx, [rip+fb_cur]
+    lea rax, [rip+am_pre]
+    mov qword ptr [rax+rdx*8], 1
+# The answer the fiber wrote last is kept, if it had 2 to AM_TOK tokens; after another one
+# nothing is known of the answer before.  The fiber's next answer is empty.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+am_last:
+    mov rdx, [rip+fb_cur]
     lea rax, [rip+am_cur_n]
     mov rcx, [rax+rdx*8]
     mov qword ptr [rax+rdx*8], 0
@@ -86,18 +119,9 @@ am_begin:
     shl rdx, 6
     lea rsi, [rip+am_cur]
     add rsi, rdx
-    call am_keep
-    jmp 2f
+    jmp am_keep
 1:  mov qword ptr [rip+am_prev], 0
     mov qword ptr [rip+am_prev2], 0
-2:  pop r10
-    pop r9
-    pop r8
-    pop rdi
-    pop rsi
-    pop rdx
-    pop rcx
-    pop rax
     ret
 
 # Keep the answer of rcx tokens at rsi (2 .. AM_TOK): one that is in the table counts once
@@ -221,58 +245,13 @@ am_look:
     jae 9f
     shl rdx, 6
     lea r10, [rip+am_cur]
-    add r10, rdx                    # -> them
-    lea rdi, [rip+am_tab]
-    xor esi, esi                    # -> the best answer so far
-    xor r8d, r8d                    # its order
-    xor edx, edx                    # the place looked at
-1:  mov eax, [rdi+AM_LEN]
-    lea r11, [r9+1]
-    cmp rax, r11
-    jbe 4f                          # nothing follows the token there (or the place is empty)
-    cmp [rdi+AM_IDS+r9*4], ebx
-    jne 4f
-    xor eax, eax
-2:  cmp rax, r9
-    jae 3f
-    mov r11d, [r10+rax*4]
-    cmp r11d, [rdi+AM_IDS+rax*4]
-    jne 4f
-    inc rax
-    jmp 2b
-3:  xor eax, eax                    # order: how often it followed the two answers before,
-    mov r11, [rip+am_prev]          # then the answer before, then its count, its stamp
-    test r11, r11
-    jz 31f
-    dec r11
-    shl r11, 5
-    add r11, rdx
-    lea rax, [rip+am_succ]
-    movzx eax, byte ptr [rax+r11]   # [am_prev][the place]
-    shl rax, 48
-    push rcx
-    mov rcx, [rip+am_prev2]
-    test rcx, rcx
-    jz 30f
-    dec rcx
-    shl rcx, 10
-    add rcx, r11
-    lea r11, [rip+am_succ2]
-    movzx ecx, byte ptr [r11+rcx]   # [am_prev2][am_prev][the place]
-    shl rcx, 56
-    add rax, rcx
-30: pop rcx
-31: add rax, [rdi]
-    cmp rax, r8
-    jb 4f
-    mov r8, rax
-    mov rsi, rdi
-4:  add rdi, AM_SIZE
-    inc edx
-    cmp edx, AM_N
-    jb 1b
+    add r10, rdx                    # -> them,
+    mov [r10+r9*4], ebx             # and the round's token behind them (am_add notes it there
+    inc r9                          # when it is committed)
+    call am_find
     test rsi, rsi
     jz 9f
+    dec r9
     mov ecx, [rsi+AM_LEN]
     sub ecx, r9d                    # the token and what follows it
     mov edx, ecx
@@ -281,6 +260,78 @@ am_look:
     rep movsd
     mov ecx, edx
 9:  ret
+
+# The kept answer that begins with the r9 tokens at r10 (0 .. AM_TOK - 1 of them) and goes
+# on -> rsi, or 0 when there is none; r8 = its order (the head of the file: bits 56 to 63
+# how often it followed the two answers before, 48 to 55 the answer before, 32 to 47 its
+# count, below them its stamp), am_place = its place, and am_other = bits 48 to 63 of the
+# highest order among the others that fit.  Clobbers rax, rdx, rdi, r11.
+am_find:
+    push rcx
+    lea rdi, [rip+am_tab]
+    xor esi, esi                    # -> the best answer so far
+    xor r8d, r8d                    # its order
+    xor edx, edx                    # the place looked at
+    mov qword ptr [rip+am_other], 0
+1:  mov eax, [rdi+AM_LEN]
+    cmp rax, r9
+    jbe 4f                          # nothing follows the tokens there (or the place is empty)
+    xor eax, eax
+2:  cmp rax, r9
+    jae 3f
+    mov r11d, [r10+rax*4]
+    cmp r11d, [rdi+AM_IDS+rax*4]
+    jne 4f
+    inc rax
+    jmp 2b
+3:  xor eax, eax
+    mov r11, [rip+am_prev]
+    test r11, r11
+    jz 31f
+    dec r11
+    shl r11, 5
+    add r11, rdx
+    lea rax, [rip+am_succ]
+    movzx eax, byte ptr [rax+r11]   # [am_prev][the place]
+    shl rax, 48
+    mov rcx, [rip+am_prev2]
+    test rcx, rcx
+    jz 31f
+    dec rcx
+    shl rcx, 10
+    add rcx, r11
+    lea r11, [rip+am_succ2]
+    movzx ecx, byte ptr [r11+rcx]   # [am_prev2][am_prev][the place]
+    shl rcx, 56
+    add rax, rcx
+31: add rax, [rdi]
+    cmp rax, r8
+    jb 32f
+    xchg rax, r8                    # the best: the one that was it is one of the others
+    mov [rip+am_place], rdx
+    test rsi, rsi
+    mov rsi, rdi
+    jz 4f
+32: shr rax, 48
+    cmp rax, [rip+am_other]
+    jbe 4f
+    mov [rip+am_other], rax
+4:  add rdi, AM_SIZE
+    inc edx
+    cmp edx, AM_N
+    jb 1b
+    pop rcx
+    ret
+
+# What the kept answer at rsi has behind its first rcx tokens, written to rdi.
+# -> rax = the number of those tokens.  Clobbers rcx, rsi, rdi.
+am_rest:
+    mov eax, [rsi+AM_LEN]
+    sub rax, rcx
+    lea rsi, [rsi+AM_IDS+rcx*4]
+    mov rcx, rax
+    rep movsd
+    ret
 
 # From gen_next (gen.s), in the place of its two calls of corp_add, with its arguments
 # (rsi = the tokens that are committed, rcx = their number): they are counted for the

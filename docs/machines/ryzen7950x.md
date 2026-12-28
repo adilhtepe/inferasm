@@ -180,6 +180,67 @@ group, and waited 65% of the time then by the pressure figure of that group. Its
 log of the build of D111 is kept in `~/inferasm-hedef/build/live-d111.log` on the machine, that of the first
 hour of D112 beside it.
 
+## The fourth time, 2026-12-28 (D114)
+
+The request became 125 tokens a second; the service gave its answers of 9 tokens in 92 ms, 98 a second. A
+round of nine positions is a pass of its own, and by `fwd -b` a pass of 4 positions takes 99 ms here, one of 8
+takes 120 and one of 16 takes 163: about 75 ms of a pass belong to no position. So the answer that is expected
+is verified in the last batch of its prompt, which pays those anyway ([D114](../decisions.md#d114)).
+
+Measured with a server of its own for each build (`-t 16 -s gain -F`, the lowest priority), the build of D112
+(`9280815a9cbc5fbc`) and the new one (`0457d60071ce1c7e`) in turn, twice, on a machine that did little else (a
+load average of 3 to 4 before). The requests are as long as the service's: a system text of 394 tokens that
+every request has, and a message of 90 to 270 tokens; answers `{"karar": "istek"}` (8 tokens) and
+`{"karar": "istek değil"}` (9). The answers were the same in every run.
+
+*The order of the service's own log.* The log of the service since the build of D112 was installed has 60
+short answers and no request twice: five of 8 tokens, 52 of 9, three others. The same order here, every prompt
+a new one:
+
+| | Build of D112 | Build of D114 |
+|---|---|---|
+| All 60 answers, by the server's lines | 93.8 and 94.8 tokens a second | 150.8 and 150.5 |
+| Answers that came with their prompt | none | 43 |
+| Such an answer of 9 tokens, by the server's line | 90 ms | 34 ms in the middle, 28 to 75 |
+| The same requests, prompt and answer | 710 and 692 ms in the middle | 617 and 619 ms |
+| The answer by what the request takes more than the prompt alone took before | 90 ms | 24 and 27 ms |
+| The other 17 answers | 90 ms in the middle | 90 and 91 ms |
+| A guess that was wrong (2 of the 60), the answer | 147 and 172 ms | 168 to 214 ms |
+| The 60 requests, prompt and answer | 44.7 and 44.5 s | 41.8 s |
+
+The first twelve answers are rounds of their own: five answers of the other kind, then the guesses have to be
+right six times before one is made with a prompt. What the server writes for such an answer is the share of
+the answer's tokens in the batch by their number (9 of 120 tokens), which is more than they cost: a position
+takes about 5 ms and no part of the 75.
+
+*Every request twice, one answer in four another one* (64 requests, the order of the third time):
+
+| | Build of D112 | Build of D114 |
+|---|---|---|
+| All answers | 89.7 and 90.3 tokens a second | 112.3 |
+| Of the 32 new prompts, the answer with the prompt | none | 11; 31 ms in the middle where it was 89 |
+| Of the 32 requests asked again, the answer without a pass | none | 14; the other 18 take 95 ms as before |
+| A guess that was wrong and was made with the prompt | 172 ms | 369 to 424 ms |
+| The 64 requests, prompt and answer | 27.4 and 27.7 s | 26.0 s |
+
+Here a guess is wrong once in four times and the guard (four right guesses in five lately) holds two answers
+in three back; what it lets through and is wrong costs a batch of the prompt again.
+
+**What these runs cost the service.** A check of this step was stopped while its server answered a request
+(19:14); the server did not end and ran for 19 minutes beside the measurements, three engines at times. The
+machine went into its swap (41 GB), the load average reached 43, and the service took 244 s for a prompt of
+4829 tokens and 217 s for the 892 tokens of its answer, 4.1 a second, in that time. The server was ended by
+its process id at 19:34; a minute later the machine was idle again. The numbers above are from after that.
+The script that runs the checks on this machine (`~/inferasm-hedef/build/checks3.sh`, not a part of the
+repository) now gives each a time limit and stops what it leaves behind by its process group; the checks
+themselves have no such limit.
+
+With the sources of [D113](../decisions.md#d113) under this step the build is `a80c6e77a3ede969`; the order of the
+service's log once more with it: 94.3 tokens a second with the build of D112 and 151.7 with it, 43 answers with
+their prompt, the answers the same.
+
+**Not installed.** The service runs the build of D112. Installing this one is the user's to say.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

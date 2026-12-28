@@ -394,6 +394,18 @@ In the order they were made, each kept only after the same checks passed:
     answers in one round). Where the order of the answers says nothing, 51 against 36.
     In the service itself an answer of 9 tokens takes 92 ms in the middle where it took 176.
     Text of other kinds was not timed again. The text is the same, token for token.
+53. **A short answer with the last batch of its prompt** ([D114](decisions.md#d114)). The
+    round of such an answer is still a pass of its own, and about 75 ms of a pass on the
+    Ryzen 9 7950X belong to none of its positions. The last batch of the prompt pays them
+    anyway: the answer that is expected is put behind the prompt's last tokens and verified
+    there, at about 5 ms a position. A wrong guess runs the batch again, so it is done only
+    while guesses were right four times in five. Measured there only
+    ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)):
+    the short answers of the service's log in their order are written at 150 tokens a
+    second where they were at 94, an answer of 9 tokens that comes with its prompt takes
+    34 ms by the server's line and 24 to 27 ms of the request where its round took 90,
+    and a request asked again is answered without a pass. Not installed in the service.
+    Text of other kinds was not timed again. The text is the same, token for token.
 
 ## What did not help
 

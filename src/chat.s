@@ -160,6 +160,7 @@ def_top_k:  .long 20
 .globl max_new                                              # zpark.s
 .globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start    # zzsys.s
 .globl tc_force, content, id_im_start, id_im_end, id_think, id_ethink     # zzsys.s
+.globl id_eot, th_eff               # zzwith.s
 .globl rb_esc                       # zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key     # zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_tool_calls, k_tool_choice          # zzchat.s
@@ -2611,7 +2612,7 @@ chat_complete:
 121:dec rax
     cmp rdi, rax
     cmova rdi, rax
-122:call gen_rewind
+122:call pf_same                    # gen_rewind; or the answer that came with this very prompt (zzwith.s)
     mov rbx, rax
     cmp rbx, [rip+n_ids]
     jne 13f
@@ -2665,10 +2666,10 @@ chat_complete:
     mov rdx, [rip+n_ids]
     sub rdx, rbx
     jz 14f
-    call gen_feed
+    call pf_feed                    # gen_feed; a short answer may come with the last batch (zzwith.s)
     cmp rax, 1
     je .Lgone                       # the client left while the prompt was processed
-14: call ck_end                     # the end of the prompt: where the next request most likely continues or parts
+14: call pf_ckend                   # ck_end: the end of the prompt, where the next request most likely continues or parts
     mov rsi, [rip+cur_logits]       # and its logits, for the same prompt asked again
     mov rdi, [rip+pe_logits]
     cmp rsi, rdi

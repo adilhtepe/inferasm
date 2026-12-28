@@ -398,6 +398,7 @@ WSF logits, VOCAB_MAX*4
 .globl dump_logits_only
 .lcomm dump_logits_only, 8
 .globl head_last
+.globl bt                           # zzwith.s
 .lcomm head_last, 8                 # 0: all logits, 1: last only, 2: no logits (intermediate prefill)
 .lcomm bt_save, 8
 .lcomm ws_shift, 8
@@ -4801,7 +4802,7 @@ mtp_draft_end:
 1:  ret
 
 # Run a batch of tokens at positions n_past .. n_past + count - 1 through the trunk.
-# Leaves logits (head_last 0: all, 1: last, 2: none) in the token's
+# Leaves logits (head_last 0: all, 1: last, or the last few when zzwith.s asks, 2: none) in the token's
 # workspace (ws_base + t * WS_SIZE + O_logits) and
 # the state after token t in state set t + 1; nothing is committed (see fwd_commit).
 # rdi = token ids (u32), rsi = count (1 .. TMAX).  Clobbers all caller-saved registers.
@@ -4893,10 +4894,12 @@ fwd_batch:
     mov rax, [rip+bt]               # logits only for the last token: a batch of one
     mov [rip+bt_save], rax
     dec rax
-    imul rax, rax, WS_SIZE
+    call pf_shift                   # imul rax, rax, WS_SIZE: or the last few tokens (zzwith.s)
+    .byte 0x66, 0x90
     add [rip+ws_base], rax
     mov [rip+ws_shift], rax
-    mov qword ptr [rip+bt], 1
+    call pf_bt                      # mov qword ptr [rip+bt], 1: or as many as pf_shift left
+    .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
 5:
     mov rdi, [rip+g_tab+16]
     mov rsi, [rip+g_tab+24]

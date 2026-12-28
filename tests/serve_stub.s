@@ -17,9 +17,11 @@
 # letter made of h and of a digest of the whole cache up to there, so that an answer shows
 # every id before it, and that state and cache belong together.  A pass checks its state
 # (its length, and that all of it was copied); where it finds a fault, or where logits are
-# read that were not asked for (head_last), the answer has a '!'.
+# read that were not asked for (head_last), the answer has a '!'.  A pass of more than 16
+# tokens spoils the state until it is committed or the state is restored, as model.s does.
 # With a script, the state is instead the number of tokens since the last </think>, which ends
-# every prompt here, and the maximum is the script's token of that number.  The tokens 128 to
+# every prompt here, and the maximum is the script's token of that number (its fourth token with
+# the lowest bit turned when the sequence has the byte 1: an answer that depends on the text).  The tokens 128 to
 # 143, which no text of a check has, are then 4096 times 'y' each, and 144 to 159 64 times:
 # an answer of a megabyte in some hundred tokens (each looks through the whole text of the
 # call so far, tool_expect).
@@ -60,6 +62,9 @@ mx1:        .fill MX_N, 8, 0
 .equ SET_SIZE, 0                     # zpark.s: set_copy and lossy_id, which nothing calls here
 .lcomm lossy_bits, 8
 .lcomm head_last, 8
+.globl bt
+.lcomm bt, 8                        # what pf_bt of zzwith.s writes (model.s: the tokens of the batch)
+.lcomm first_head, 8
 .lcomm lora_count, 8
 .lcomm gguf_id, 8
 .lcomm mv_type, 8
@@ -380,6 +385,12 @@ pass:
     mov r12, rdi
     mov r13, rsi
     call trace
+    lea rax, [r13-1]                # the first token whose logits are asked for when not all
+    call pf_shift                   # are (head_last 1): as fwd_batch of model.s asks zzwith.s
+    xor edx, edx
+    div qword ptr [rip+ws_size]
+    mov [rip+first_head], rax
+    call pf_bt
     mov rsi, [rip+s_state]
     mov r14, [rsi]                  # h
     xor ebp, ebp                    # 1: a fault
@@ -404,9 +415,13 @@ pass:
     cmp qword ptr [rip+script], 0
     je 52f
     inc r14                         # the tokens since </think>
-    cmp eax, 260
+    cmp eax, 1                      # the byte 1 in a text: bit 62, which stays
+    jne 50f
+    bts r14, 62
+50: cmp eax, 260
     jne 53f
-    xor r14d, r14d
+    shr r14, 62
+    shl r14, 62
     jmp 53f
 52: rol r14, 7
     xor r14, rax
@@ -428,16 +443,22 @@ pass:
     jz 51f
     cmp rax, 1
     jne 6f
-    lea rcx, [rbx+1]
-    cmp rcx, r13
-    jne 6f
+    cmp rbx, [rip+first_head]
+    jb 6f
 51: mov rcx, [rip+script]
     test rcx, rcx
     jz 54f
     mov r8d, 257                    # <|im_end|>
-    cmp r14, [rip+script_n]
+    mov rax, r14
+    btr rax, 62
+    cmp rax, [rip+script_n]
     jae 6f
-    mov r8d, [rcx+r14*4]
+    mov r8d, [rcx+rax*4]
+    cmp rax, 3                      # after a text with the byte 1 the fourth token is another
+    jne 6f
+    bt r14, 62
+    jnc 6f
+    xor r8d, 1
     jmp 6f
 54: mov rax, r14
     xor rax, r15
@@ -457,7 +478,11 @@ pass:
     inc rbx
     cmp rbx, r13
     jb 5b
-    pop r15
+    cmp r13, 16                     # a batch of more than 16 tokens leaves no state of before it,
+    jbe 7f                          # as in model.s: the state's last word is another until
+    mov rsi, [rip+s_state]          # fwd_commit, state_restore or model_reset writes the state
+    not qword ptr [rsi+ST_N-8]
+7:  pop r15
     pop r14
     pop r13
     pop r12

@@ -538,6 +538,20 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   the two answers before most often is taken, then the one that followed the answer before,
   then the one given most often, then the last. A wrong guess ends the round at the token
   that differs, and the next round finds the answer that has that token.
+- **With the prompt.** Such a round is one pass of its own, and most of a pass is not its
+  positions: before the first of them it has read every matrix all positions share. The
+  last batch of the prompt reads them anyway. So an answer that is expected is put behind
+  the prompt's last tokens (`src/zzwith.s`, [D114](decisions.md#d114)): the output layer is
+  computed for the prompt's last position and for every draft, and the model's choice at
+  each is compared with the draft behind it. A batch of more than 16 tokens can only be
+  committed whole, so a wrong draft sends the state back to a checkpoint taken before the
+  batch, and the batch is run again with the tokens that are known by then. That costs a
+  batch, so it is done only at temperature 0, without tools or reasoning, with the other
+  fiber idle, for an answer that followed the answers before it at least twice and more
+  than twice as often as any other, and while such guesses were right four times in five
+  lately, and where the last batch has room for the drafts. The same prompt again is
+  answered from the logits kept of that batch, without a pass. What the answer's tokens took of the batch counts as time of the answer in what
+  the server reports.
 
 The verifying pass computes every position with the same arithmetic, in the same order, as
 a pass for a single token would. The token the sampler picks at a position is the token

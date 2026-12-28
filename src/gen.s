@@ -191,6 +191,7 @@ pending_pair: .space 4
 .globl keep_write, keep_read, gen_init2, gen_park
 .globl ng_tab                       # zzhook.s
 .globl pend_x, corp_add             # zzwhole.s
+.globl oq, oq_n, oq_i, CK_STEP       # zzwith.s
 .globl park_load, park_fill, keep_head, keep_io, keep_seq, parked_logits, PK_CKPOS, CK_MARKS   # zpark.s
 .globl pk_ctx, ck_pos, ck_age, ck_mem, N_CK, PARK_MIN     # zserve.s
 
@@ -1160,7 +1161,7 @@ gen_feed:
     rep movsd
     pop rdi
     mov rsi, rbx
-    mov eax, 1                      # final chunk needs its last logit vector
+    call pf_head                    # mov eax, 1: final chunk needs its last logit vector (or 2, zzwith.s)
     cmp r13, rbx
     je .Lfeed_head
     inc eax                         # intermediate chunk only commits hidden state and KV
@@ -1390,7 +1391,8 @@ cp_fill:
 # Start of a generation: nothing sampled ahead.  With -s auto the running acceptance
 # starts again, so that a request does not inherit the profile of the one before; with
 # -s gain no copy is counted on from the request before (the doubt gn_d stays).  The answer
-# the fiber wrote before is kept, if it was short (am_begin, zzwhole.s).
+# the fiber wrote before is kept, if it was short (am_begin, zzwhole.s), and the tokens of this
+# one that were verified with its prompt are the first to be handed out (pf_begin, zzwith.s).
 # Opt-in only. Other sampling modes keep the original gain thresholds.
 .pushsection .bss
 .globl gn_code
@@ -1431,7 +1433,8 @@ gen_begin:
     call am_begin                   # mov qword ptr [rip+pend_x], -1; and the answer before is kept (zzwhole.s)
     .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
     mov qword ptr [rip+oq_n], 0
-    mov qword ptr [rip+oq_i], 0
+    call pf_begin                   # mov qword ptr [rip+oq_i], 0; and what came with the prompt (zzwith.s)
+    .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00
     ret
 # In place of the call of ng_find at 50 of gen_next (ebx = the round's token, r13d = the first
 # draft).  -s gain: ng_tab has the latest place of four tokens, and where a text has the same
