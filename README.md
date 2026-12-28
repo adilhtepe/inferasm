@@ -4,14 +4,17 @@
 written entirely in x86-64 assembly.**
 
 inferasm runs Qwen4-35B-A3B (a 35-billion-parameter mixture-of-experts model, GGUF
-architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 34,700 lines of GNU
+architecture `qwen4exp`) on a two-socket Xeon server from 2013. It is 36,300 lines of GNU
 assembler (the port to AArch64 begun under `a64/` is 8,300 more), links to nothing, and
-builds into a static binary of 417 KB. On that server it
+builds into a static binary of 424 KB. On that server it
 generated text 1.4 to 2 times as fast as llama.cpp with the same model file when the two
 were measured back to back (2026-12-07), it has become faster since ([Results](#results)),
 and it produces text of the same quality. A second forward pass, for `llama`, `qwen2` and
 `qwen3` models of any size within its limits, was begun on 2026-12-27; it computes logits
 (`fwd`) and does not generate text yet ([Other models](docs/architecture.md#other-models)).
+Since 2026-12-28 the server also takes decisions: a text, a question and its options in, a
+probability for every option out, read off one pass of the same model without generating
+text ([Decisions](docs/usage.md#decisions), [D108](docs/decisions.md#d108)).
 
 Until 2026-12-28 the program was named q4asm, after the one model it ran
 ([D107](docs/decisions.md#d107)). The engine is the same, to the place of every instruction
@@ -174,7 +177,17 @@ curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/
 ```
 
 The server listens on 127.0.0.1 only and implements `/v1/chat/completions` (streaming,
-tools, reasoning on request, the usual sampling parameters), `/v1/models` and `/health`.
+tools, reasoning on request, the usual sampling parameters), `/v1/models` and `/health`,
+and `/v1/systemone`, which answers questions about a text with the probabilities of their
+options ([docs/usage.md](docs/usage.md#decisions)):
+
+```bash
+curl -s http://127.0.0.1:8189/v1/systemone -d '{
+  "state": "Could you send me a copy of the invoice of March?",
+  "questions": {"request": {"type": "noul", "instructions": "Does the message ask for something?"}}
+}'
+```
+
 It keeps the state of the current conversation and of up to four others (`-c`: up to 16; with
 `-k` in a file, across restarts), so a request that continues one of them pays only for the new
 tokens. LoRA adapters in GGUF form are loaded with `--lora`.
@@ -231,7 +244,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 36 assembly files, their shared definitions (`defs.inc`), the table of the other models (`dense.inc`), the kernels for weights as the file holds them (`kfile.inc`) and the character classes of the tokenizer (`unitab.inc`, generated). `zenv.s` finds the machine; three `zk_*.s` files assemble `kfile.inc` for AVX, AVX2 and AVX-VNNI, the fourth, `zk_zen4.s`, has the kernels for AVX-512; `macos.s` is the system-call layer of the macOS build |
+| `src/` | The engine: 37 assembly files, their shared definitions (`defs.inc`), the table of the other models (`dense.inc`), the kernels for weights as the file holds them (`kfile.inc`) and the character classes of the tokenizer (`unitab.inc`, generated). `zenv.s` finds the machine; three `zk_*.s` files assemble `kfile.inc` for AVX, AVX2 and AVX-VNNI, the fourth, `zk_zen4.s`, has the kernels for AVX-512; `macos.s` is the system-call layer of the macOS build |
 | `a64/` | The AArch64 port, as far as it goes: assembly for GNU as, the files named as those of `src/` they follow ([docs/arm64.md](docs/arm64.md)) |
 | `tests/` | The checks, in Python and C++: reference tool for llama.cpp, comparisons, server tests; the benchmarks (`bench_requests.py`, `bench_long.py`, `bench_live.py`); `darwin_emu.s`, a stand-in for the macOS kernel |
 | `data/` | `draft-ids.txt`, the tokens the draft head covers first (`-F`), and the prompts it was made from |
@@ -254,7 +267,7 @@ processor. Plan, conventions and what is checked: [docs/arm64.md](docs/arm64.md)
 | [docs/testing.md](docs/testing.md) | How correctness is established against llama.cpp |
 | [docs/usage.md](docs/usage.md) | Commands, options, routes, limits |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D107) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D108) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones A1 to A9 and what is checked |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
@@ -277,13 +290,13 @@ checks of command lines, of 189 written, damaged or hostile model files, of the 
 dequantizers, the exponential and the functions built on it, the float kernel, the
 integer kernels for rows as the file holds them, LoRA adapters, the tokenizer and the forward pass for other models, each on
 files the tests write; of what happens when output cannot be written; of where the code
-lies; of the Mach-O file; of requests that wait and conversations that are kept, with a
+lies; of the Mach-O file; of requests that wait, conversations that are kept and decisions, with a
 stub in the place of the model; of the installer and the converter; of the build a program names; and of the same checks through the macOS layer. The second
 needs the model files: every choice of kernels the processor can run, the tokenizer and
 the forward pass for one token and for five against llama.cpp, the chat template and
 tool calls, batches against single tokens, two sequences in one pass, speculative
 decoding against plain decoding, the server, including about 45 malformed or hostile
-requests, and a request asked again. It needs Python 3 with NumPy and gguf-py,
+requests, a request asked again, and the logits of a decision against those of the forward pass. It needs Python 3 with NumPy and gguf-py,
 `llvm-objdump` and, for the reference data, a llama.cpp build that knows the
 architecture and `make refs` once: two paths, `MODEL` and `W`, given in `local.mk` (a
 third, `MTP`, is optional). No time is on record for the suite as it is today.
@@ -307,7 +320,10 @@ came after it ([D96](docs/decisions.md#d96) to [D100](docs/decisions.md#d100)) h
 same checks there on 2026-12-27. So has the build with [D104](docs/decisions.md#d104) and
 [D106](docs/decisions.md#d106), T-CTX with a short text only; the service runs it since
 2026-12-28. The build under the name inferasm ([D107](docs/decisions.md#d107)) has passed the
-checks with the model there the same day, with the same tokens for the same input. By design the server has one model, two
+checks with the model there the same day, with the same tokens for the same input, and so has
+the build with decisions ([D108](docs/decisions.md#d108)): their logits are those of `fwd` for the
+same tokens (T-DECIDE). Their probabilities are not calibrated, and how good the answers are was
+measured on invented texts only. By design the server has one model, two
 requests at a time, on the loopback interface. Not implemented: `n`, `logprobs`, JSON schemas beyond the type of a value, images. The context is limited to 262,144 tokens; a prompt of 252,147 was read on the server in 49 minutes, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)). Details: [docs/usage.md](docs/usage.md#limits).
 
 ## How it was built

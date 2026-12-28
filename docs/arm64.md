@@ -14,7 +14,10 @@ files, prints their tensor table (`inferasm-a64 list`), dequantizes every elemen
 Q5_K and Q6_K rows as the model file holds them, LoRA adapters (`--lora`,
 `--lora-scaled`, `test-lookup`) and the tokenizer (`tokenize`). Since 2026-12-27 it runs models from the
 ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd`, A9). It has no kernels for
-the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B.
+the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B. It has no
+server, and so no decisions ([usage.md](usage.md#decisions), [D108](decisions.md#d108)):
+they are read off that model, through the server's path of a request; `inferasm-a64 decide`
+ends with the usage text.
 
 ## The machine it was begun for
 

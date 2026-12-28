@@ -18,6 +18,7 @@ flowchart TB
         json["json.s<br/>read and write JSON"]
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
         tok["tok.s, ztok.s<br/>tokenizer (BPE)"]
+        sys["zzsys.s<br/>decisions: options in,<br/>probabilities out"]
     end
     subgraph gen [Generation]
         g["gen.s, zpark.s<br/>token sequence, sampler,<br/>drafts, checkpoints,<br/>kept conversations"]
@@ -37,6 +38,7 @@ flowchart TB
         util["util.s, io.s, zzio.s<br/>memory, strings, output"]
     end
     http --> json --> chat
+    json --> sys --> chat
     chat --> tok
     chat --> g --> model
     model --> vec
@@ -208,6 +210,23 @@ Points worth knowing:
   refused, the metadata is compared with the engine's numbers, and a file that does not
   pass stops the program with a message ([D80](decisions.md#d80),
   [D90](decisions.md#d90); T-GGUF writes 189 files, 121 of which must be refused for what they state).
+
+### A decision
+
+`POST /v1/systemone` asks for probabilities, not for text ([usage.md](usage.md#decisions),
+[D108](decisions.md#d108)). `src/zzsys.s` reads the questions of the request and sends each
+one through the path above as a prompt of its own: matched against the sequences, read in
+batches, beside the other request, logged. Four places of that path ask whether the
+request is a decision and then do something else: no `messages` are needed, the prompt is
+the question with its options and then the text, a checkpoint is pinned where the text
+begins, and behind the prompt the path is left. Nothing is sampled. The logits of the
+answer symbols (`A`, `B`, ...) at the end of the prompt are the result; the softmax over
+them, in double precision, gives the probabilities.
+
+After every question the sequence goes back to the pinned checkpoint, and that beginning
+is kept like a conversation, in a place that is free or holds a short sequence. The next
+request with the same question continues it and reads the text alone. So the first
+request with a question costs its whole prompt, and every later one the text.
 
 ## The forward pass
 

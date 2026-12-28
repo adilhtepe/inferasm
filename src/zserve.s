@@ -425,7 +425,7 @@ sv_known:
     js 9f
 sv_known2:
     mov rsi, [rbp+RQ_BODY]
-    call js_valid
+    call sy_valid                   # js_valid; a decision is no stream (zzsys.s)
     cmp eax, 1
     jne 8f
     mov rsi, [rbp+RQ_BODY]
@@ -612,12 +612,12 @@ sv_noconn:
 # its only one on stderr.  The caller frees the buffer (rq_free).  Clobbers all caller-saved registers, as chat_complete.
 sv_chat:
     cmp qword ptr [rip+h_mode], 2
-    jne chat_complete
+    jne sy_enter                    # chat_complete, or a decision (zzsys.s)
     push rdi
     call client_check
     pop rdi
     test rax, rax
-    jz chat_complete
+    jz sy_enter
     cmp qword ptr [rip+quit], 0
     jne 1f
     call rb_reset

@@ -158,6 +158,8 @@ def_top_k:  .long 20
 .globl sse_begin, sse_end, lit33, log_request     # zserve.s
 .globl lit23, lit24, lit27, k_stream, k_messages            # zserve.s
 .globl max_new                                              # zpark.s
+.globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start    # zzsys.s
+.globl tc_force, content, id_im_start, id_im_end, id_think, id_ethink     # zzsys.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -2537,12 +2539,12 @@ chat_complete:
 9:  # the prompt
     mov rsi, [rip+body]
     lea rdi, [rip+k_messages]
-    call js_get
+    call sy_msgs                    # js_get; a decision has none (zzsys.s)
     test rax, rax
     jz .Lnomsg
     cmp byte ptr [rax], '['
     jne .Lnomsg
-    call render_prompt
+    call sy_render                  # render_prompt, or the prompt of a decision (zzsys.s)
     cmp qword ptr [rip+pb_over], 0
     jne .Ltoolong
     call lang_prime
@@ -2613,7 +2615,8 @@ chat_complete:
     mov [rip+cur_logits], rax
 13: call rq_cached                  # mov [rip+n_cached], rbx; without a request's own work (zserve.s)
     .byte 0x66, 0x90
-    mov qword ptr [rip+pe_pos], 0   # the kept logits belong to the sequence as it was
+    call sy_pin                     # mov qword ptr [rip+pe_pos], 0: the kept logits belong to the
+    .byte 0x66, 0x0f, 0x1f, 0x44, 0x00, 0x00   # sequence as it was; where a decision pins (zzsys.s)
     test r12, r12
     jnz .Lpin_found
     # The template emits tools before the system message. Find the first
@@ -2670,7 +2673,7 @@ chat_complete:
     rep movsd
 141:mov rax, [rip+n_ids]
     mov [rip+pe_pos], rax
-    call now_ms
+    call sy_stop                    # now_ms; a decision ends here (zzsys.s)
     mov [rip+t_prompt], rax
     cmp qword ptr [rip+f_stream], 0
     je 15f

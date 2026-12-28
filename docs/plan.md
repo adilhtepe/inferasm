@@ -421,12 +421,6 @@ Checks:
 
 Measurements:
 
-- Plain decoding of the build of D107 against the one before: +0.8% over eight pairs of runs
-  in turn, from -0.4% to +2.2%, on a machine that others kept at a load of 17 to 25; with
-  drafts and for a prompt 0.0%. No measured instruction moved. The name of the program is
-  three bytes longer, which moves what the system puts on the stack before the program
-  starts: the same build under two names, in turn, on a quiet machine, would show whether
-  that is it ([D107](decisions.md#d107)).
 - What the empty chunks do to the requests that end without an answer
   ([D92](decisions.md#d92)): before, 210 of 2,426 in six days.
 - The build of `main` against that of `74a29ad`: whether the padding behind `src/main.s` is
@@ -803,6 +797,12 @@ Robustness:
 - By reading: the GGUF reader of the GPU program moves through the file without a look
   at its end, and the results of its writes are not read
   ([`gpu/q4g.c`](../gpu/q4g.c)).
+- A slot of the checkpoints that `gen_reset` or `gen_rewind` has emptied keeps its pin bit, and
+  `ck_pin` reads it as a pin one token before the start of the sequence: within its first
+  1,023 tokens it then pins nothing, and the checkpoint a new conversation should go back to
+  can give way when all sixteen are in use. For decisions `sy_pin` clears the bits first
+  ([D108](decisions.md#d108)); for chat requests nothing does (found by the review of D108, on
+  the stub).
 
 Engine code:
 
@@ -971,8 +971,9 @@ makes each step useful by itself. Every step is made in both builds.
 ### Decisions from the probabilities of the options
 
 Asked for on 2026-12-28: a mode that reads a text and a question and answers with a probability for each of
-the given options, without generating text (what is sold as a decision model), and embeddings. Neither is
-begun. What was measured before, so that the mode is built on it (Ryzen 9 7950X, Qwen4-35B-A3B in
+the given options, without generating text (what is sold as a decision model), and embeddings. The mode
+is there since [D108](decisions.md#d108) ([usage.md](usage.md#decisions)). What was measured before, and
+what it was built on (Ryzen 9 7950X, Qwen4-35B-A3B in
 `UD-Q4_K_XL`, Turkish, the build of `2e7c1df`; the values of the blocks and the logits from the dump of `fwd`, in a
 patched copy that runs several sequences in one start):
 
@@ -996,8 +997,21 @@ their mean counted. The invented texts and their labels were written by Claude C
 - For comparison, on the real pairs: Karar-4B, a model of 4 billion parameters trained for such decisions, with a threshold chosen
   the same way, found 10 and merged 3 or 4 wrongly, by the form of the question.
 
-Open: the mode itself (a command and an endpoint), and the reuse of the fixed beginning of such requests, of which nothing is
-cached now when the prompt is short (about 190 tokens: 0 cached).
+Open, since D108:
+
+- The table above through the server: its texts and the real pairs lie on another machine, which the work
+  of D108 could not reach. What D108 measured is on 48 messages and 32 pairs it invented
+  ([usage.md](usage.md#decisions)); T-DECIDE says that the logits are the model's, not that the answers are
+  good.
+- A calibration: the probabilities are the model's own, and no threshold is built in.
+- The small models trained for decisions (Karar-4B and its kind, of the Qwen3.5 structure, Apache-2.0),
+  behind steps 2 and 3 of [Other models](#other-models): their tokenizer and template, and Jev's one
+  prompt for all questions of a request, with the answers read at places inside it. Two models in one
+  process, the language model beside such a one, were not asked for and are not planned.
+- Not built of Jev's requests: `reasoning` on and auto (a generated trace before the answer), `abstain`,
+  `coverage`. The options' own names as answers in the place of symbols (the first tokens of the names
+  would have to differ) are not built either.
+- A request with several questions reads its text once for each.
 
 ## Reviews and deviations: the record
 

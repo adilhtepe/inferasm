@@ -378,7 +378,8 @@ _start:
     call str_eq
     je .Lcmd_render
     mov rsi, [rbp+8]
-    lea rdi, [rip+s_toolcall]
+    call sy_cmd                     # lea rdi, [rip+s_toolcall]; or the command decide (zzsys.s)
+    .byte 0x66, 0x90
     call str_eq
     je .Lcmd_toolcall
 .Lusage:
@@ -387,7 +388,8 @@ _start:
     call err_cstr                   # constants)
     lea rsi, [rip+s_usage_2]
     call err_cstr
-    lea rsi, [rip+s_usage_tm]
+    call sy_usage                   # lea rsi, [rip+s_usage_tm], behind the line of decide (zzsys.s)
+    .byte 0x66, 0x90
     jmp die
 .Lport:
     lea rsi, [rip+e_port]
@@ -397,6 +399,7 @@ _start:
 # flag set when the word is empty, has a character that is no digit, or is a number that
 # does not fit in 64 bits.  Clobbers rcx, rdx, rsi.
 .globl opt_num                      # (znum.s)
+.globl load_files, read_text, s_toolcall, s_usage_tm, err_cstr   # zzsys.s
 opt_num:
     xor eax, eax
     cmp byte ptr [rsi], 1           # (carry: the word is empty)

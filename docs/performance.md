@@ -37,6 +37,14 @@ second and more. New text runs at 30 (prose) to 37 (code), to 40 with `-s auto`,
 at 43 when the server generated similar text before, in any conversation
 ([D32](decisions.md#d32)).
 
+A decision ([usage.md](usage.md#decisions), [D108](decisions.md#d108)) costs the reading of
+its prompt and nothing else: one pass over the tokens that are new, no token generated. On
+this server (2026-12-28, T-DECIDE): 1.0 to 1.1 s for a question of 100 to 110 tokens read
+whole, 0.34 s for the same question about another text, when the 70 tokens before the text
+were kept; a request with three questions 3.3 s and 1.15 s. 272 questions of
+`tools/decide_eval.py`, eight kinds in turn, took 0.44 s each; 18,282 of their 29,094
+prompt tokens were not read again.
+
 ## The limit is the memory bus
 
 ![Where the time of one pass goes](img/budget.svg)

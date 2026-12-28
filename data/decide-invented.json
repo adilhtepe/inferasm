@@ -1,0 +1,365 @@
+{
+ "about": "Invented texts for trying the decision mode (docs/usage.md, Decisions): written and labelled by Claude Code on 2026-12-28, in Turkish. Not real requests of anybody. A result on them is no evidence for real texts (docs/plan.md, Decisions from the probabilities of the options).",
+ "messages": {
+  "question": "Bu mesaj birinden bir şey yapmasını istiyor mu?",
+  "items": [
+   {
+    "text": "Harita üzerinde yeni açılan çevre yolunu gösterebilir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "Rapor ekranına tarih aralığı seçimi eklenmesini rica ediyorum.",
+    "label": "yes"
+   },
+   {
+    "text": "Şifremi unuttum, yenisini gönderir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "İlçe sınırları katmanının güncel hâlini bize iletin lütfen.",
+    "label": "yes"
+   },
+   {
+    "text": "Mobil uygulamada arama sonuçları çok geç geliyor, buna bakar mısınız?",
+    "label": "yes"
+   },
+   {
+    "text": "Geçen ayın kullanım istatistiklerini Excel olarak alabilir miyim?",
+    "label": "yes"
+   },
+   {
+    "text": "Yeni gelen iki arkadaş için kullanıcı hesabı açılması gerekiyor.",
+    "label": "yes"
+   },
+   {
+    "text": "Adres aramasında kapı numarası da çıksın istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "text": "Sunucunun yedeğinin her gece alınmasını sağlayın.",
+    "label": "yes"
+   },
+   {
+    "text": "Toplantıyı perşembe gününe alabilir miyiz?",
+    "label": "yes"
+   },
+   {
+    "text": "Faturanın bir kopyasını muhasebe adresine de gönderin.",
+    "label": "yes"
+   },
+   {
+    "text": "Uydu görüntüsü altlığı çok koyu, biraz açabilir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "Lütfen bu hatanın neden olduğunu araştırıp bize bildirin.",
+    "label": "yes"
+   },
+   {
+    "text": "Eski kayıtların silinmeden arşive taşınmasını talep ediyoruz.",
+    "label": "yes"
+   },
+   {
+    "text": "Otobüs duraklarını gösteren bir katman hazırlayabilir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "Sözleşmenin imzalı nüshasını bekliyoruz, bugün yollar mısınız?",
+    "label": "yes"
+   },
+   {
+    "text": "Rota hesabında ücretli yolları hariç tutma seçeneği olsun.",
+    "label": "yes"
+   },
+   {
+    "text": "Test ortamına erişim izni verilmesini istiyorum.",
+    "label": "yes"
+   },
+   {
+    "text": "Ekran görüntüsündeki yazım hatasını düzeltir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "Yarınki sunum için güncel ekran görüntülerine ihtiyacım var.",
+    "label": "yes"
+   },
+   {
+    "text": "Veri aktarımı bittiğinde bana haber verin.",
+    "label": "yes"
+   },
+   {
+    "text": "Kullanım kılavuzunun Türkçe sürümünü paylaşabilir misiniz?",
+    "label": "yes"
+   },
+   {
+    "text": "Sisteme giriş yapamıyorum, yardımcı olur musunuz?",
+    "label": "yes"
+   },
+   {
+    "text": "Lejantta renklerin ne anlama geldiği yazılsın.",
+    "label": "yes"
+   },
+   {
+    "text": "Dün gönderdiğiniz rapor elime ulaştı, teşekkür ederim.",
+    "label": "no"
+   },
+   {
+    "text": "Bilginize: sunucu bakımı dün gece sorunsuz tamamlandı.",
+    "label": "no"
+   },
+   {
+    "text": "Toplantı notlarını ekte paylaşıyorum.",
+    "label": "no"
+   },
+   {
+    "text": "Yeni sürümü denedik, arama artık çok hızlı.",
+    "label": "no"
+   },
+   {
+    "text": "Bugün ofiste değilim, yarın dönüyorum.",
+    "label": "no"
+   },
+   {
+    "text": "Harita gayet güzel olmuş, elinize sağlık.",
+    "label": "no"
+   },
+   {
+    "text": "Geçen hafta bildirdiğimiz sorun kendiliğinden düzeldi.",
+    "label": "no"
+   },
+   {
+    "text": "Fatura ödemesi bu sabah yapıldı.",
+    "label": "no"
+   },
+   {
+    "text": "Ekip olarak sonuçtan çok memnun kaldık.",
+    "label": "no"
+   },
+   {
+    "text": "İyi bayramlar dilerim.",
+    "label": "no"
+   },
+   {
+    "text": "Veri aktarımı saat üçte bitti, kayıt sayısı beklendiği gibi.",
+    "label": "no"
+   },
+   {
+    "text": "Sözleşmeyi imzalayıp kargoya verdik.",
+    "label": "no"
+   },
+   {
+    "text": "Bu konuda başka bir sorumuz kalmadı.",
+    "label": "no"
+   },
+   {
+    "text": "Dün akşamki kesinti bizim tarafımızdaki bir ağ arızasından kaynaklanmış.",
+    "label": "no"
+   },
+   {
+    "text": "Yeni arkadaşlar eğitimi tamamladı.",
+    "label": "no"
+   },
+   {
+    "text": "Rapordaki rakamlar bizim kayıtlarımızla aynı çıktı.",
+    "label": "no"
+   },
+   {
+    "text": "Günaydın, herkese iyi çalışmalar.",
+    "label": "no"
+   },
+   {
+    "text": "Katmanı inceledim, sınırlar doğru görünüyor.",
+    "label": "no"
+   },
+   {
+    "text": "Test ortamına dün girebildim, her şey çalışıyor.",
+    "label": "no"
+   },
+   {
+    "text": "Sunum iyi geçti, müşteri beğendi.",
+    "label": "no"
+   },
+   {
+    "text": "Hesap açma işlemi tamamlandı, bilgi için yazıyorum.",
+    "label": "no"
+   },
+   {
+    "text": "Yedekler düzenli alınıyor, bir sorun görmedim.",
+    "label": "no"
+   },
+   {
+    "text": "Kılavuzu okudum, anlaşılır olmuş.",
+    "label": "no"
+   },
+   {
+    "text": "Toplantı perşembe günü saat onda yapıldı.",
+    "label": "no"
+   }
+  ]
+ },
+ "pairs": {
+  "question": "Bu iki talep aynı işi mi istiyor?",
+  "items": [
+   {
+    "a": "Rapor ekranına tarih aralığı seçimi eklensin.",
+    "b": "Raporlarda başlangıç ve bitiş tarihi seçebilmek istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "Şifremi unuttum, yenisini gönderin.",
+    "b": "Parolamı hatırlamıyorum, sıfırlar mısınız?",
+    "label": "yes"
+   },
+   {
+    "a": "Adres aramasında kapı numarası da çıksın.",
+    "b": "Adres ararken bina numarasını da görmek istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "Uydu altlığı çok koyu, açılmasını istiyoruz.",
+    "b": "Uydu görüntüsünün parlaklığı artırılsın, çok karanlık.",
+    "label": "yes"
+   },
+   {
+    "a": "Yeni iki çalışan için hesap açılsın.",
+    "b": "Aramıza katılan iki kişiye kullanıcı tanımlar mısınız?",
+    "label": "yes"
+   },
+   {
+    "a": "Rota hesabında ücretli yollar hariç tutulabilsin.",
+    "b": "Paralı yolları kullanmayan güzergâh seçeneği ekleyin.",
+    "label": "yes"
+   },
+   {
+    "a": "Otobüs duraklarını gösteren katman hazırlansın.",
+    "b": "Haritada durakların görüneceği bir katman istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "Mobil uygulamada arama çok yavaş, hızlandırın.",
+    "b": "Telefonda arama sonuçları geç geliyor, düzeltilsin.",
+    "label": "yes"
+   },
+   {
+    "a": "Eski kayıtlar silinmeden arşive taşınsın.",
+    "b": "Geçmiş kayıtları silmeyin, arşive alın.",
+    "label": "yes"
+   },
+   {
+    "a": "Lejantta renklerin anlamı yazılsın.",
+    "b": "Harita açıklamasına renklerin neyi gösterdiği eklensin.",
+    "label": "yes"
+   },
+   {
+    "a": "Kullanım kılavuzunun Türkçesini gönderin.",
+    "b": "Türkçe kullanıcı el kitabını paylaşır mısınız?",
+    "label": "yes"
+   },
+   {
+    "a": "Sunucunun yedeği her gece alınsın.",
+    "b": "Günlük gece yedeklemesi kurulmasını istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "İlçe sınırları katmanı güncellensin.",
+    "b": "İlçe sınırlarının yeni hâli haritaya işlensin.",
+    "label": "yes"
+   },
+   {
+    "a": "Test ortamına erişim izni verin.",
+    "b": "Deneme sunucusuna girebilmem için yetki tanımlayın.",
+    "label": "yes"
+   },
+   {
+    "a": "Geçen ayın kullanım istatistiklerini Excel olarak gönderin.",
+    "b": "Önceki aya ait kullanım verilerini tablo dosyası hâlinde istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "Çevre yolu haritaya eklensin.",
+    "b": "Yeni açılan çevre yolunu haritada göremiyoruz, eklenmesini istiyoruz.",
+    "label": "yes"
+   },
+   {
+    "a": "Rapor ekranına tarih aralığı seçimi eklensin.",
+    "b": "Rapor ekranındaki yazı tipi büyütülsün.",
+    "label": "no"
+   },
+   {
+    "a": "Şifremi unuttum, yenisini gönderin.",
+    "b": "Kullanıcı adımı değiştirmek istiyorum.",
+    "label": "no"
+   },
+   {
+    "a": "Adres aramasında kapı numarası da çıksın.",
+    "b": "Adres aramasında ilçe adı yanlış yazılıyor, düzeltin.",
+    "label": "no"
+   },
+   {
+    "a": "Uydu altlığı çok koyu, açılmasını istiyoruz.",
+    "b": "Uydu görüntüleri daha yeni tarihli olsun.",
+    "label": "no"
+   },
+   {
+    "a": "Yeni iki çalışan için hesap açılsın.",
+    "b": "Ayrılan iki çalışanın hesapları kapatılsın.",
+    "label": "no"
+   },
+   {
+    "a": "Rota hesabında ücretli yollar hariç tutulabilsin.",
+    "b": "Rota hesabında yürüyüş seçeneği olsun.",
+    "label": "no"
+   },
+   {
+    "a": "Otobüs duraklarını gösteren katman hazırlansın.",
+    "b": "Eczaneleri gösteren katman hazırlansın.",
+    "label": "no"
+   },
+   {
+    "a": "Mobil uygulamada arama çok yavaş, hızlandırın.",
+    "b": "Mobil uygulamada harita açılırken kapanıyor.",
+    "label": "no"
+   },
+   {
+    "a": "Eski kayıtlar silinmeden arşive taşınsın.",
+    "b": "Eski kayıtlar tamamen silinsin.",
+    "label": "no"
+   },
+   {
+    "a": "Lejantta renklerin anlamı yazılsın.",
+    "b": "Lejant haritanın sol altına taşınsın.",
+    "label": "no"
+   },
+   {
+    "a": "Kullanım kılavuzunun Türkçesini gönderin.",
+    "b": "Kullanım kılavuzunun İngilizcesini gönderin.",
+    "label": "no"
+   },
+   {
+    "a": "Sunucunun yedeği her gece alınsın.",
+    "b": "Sunucunun diski büyütülsün.",
+    "label": "no"
+   },
+   {
+    "a": "İlçe sınırları katmanı güncellensin.",
+    "b": "Mahalle sınırları katmanı eklensin.",
+    "label": "no"
+   },
+   {
+    "a": "Test ortamına erişim izni verin.",
+    "b": "Test ortamındaki veriler yenilensin.",
+    "label": "no"
+   },
+   {
+    "a": "Geçen ayın kullanım istatistiklerini Excel olarak gönderin.",
+    "b": "Geçen ayın faturasını gönderin.",
+    "label": "no"
+   },
+   {
+    "a": "Çevre yolu haritaya eklensin.",
+    "b": "Çevre yolundaki hız sınırı haritada yanlış, düzeltin.",
+    "label": "no"
+   }
+  ]
+ }
+}

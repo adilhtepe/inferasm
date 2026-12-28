@@ -4222,6 +4222,7 @@ day keeps that name.
   different between the two runs besides the build is the name of the program, which is three bytes
   longer and moves what the system puts on the stack before the program starts. Whether that is it is
   open ([plan.md](plan.md#needs-the-server)): the same build under two names would show it.
+  (It was run the same day, [D108](#d108): the name makes no difference that shows.)
 - Without the model, on the development server: the 28 checks of `make check-nomodel`, T-INSTALL among
   them with 1,217 checks (368 before D107), and the twelve commands of `make check-a64`, with the
   checksums that were recorded before.
@@ -4247,3 +4248,107 @@ areas hold, but for one fault, corrected: at a terminal a second Ctrl-C reached 
 of the way back, which the installer started in its own process group. The programs it starts
 have a session of their own now. That has no test: T-INSTALL sends its signals to one process
 ([plan.md](plan.md#any-machine-without-the-model)).
+
+<a id="d108"></a>**D108 - Decisions from the probabilities of the options (2026-12-28, on request).**
+Asked for: a mode that reads a text and a question and answers with a probability for each of
+the given options, without generating text, with the model that is loaded; what was measured for it
+before is in [plan.md](plan.md#decisions-from-the-probabilities-of-the-options).
+
+- **What it is.** `POST /v1/systemone` and the command `decide` ([usage.md](usage.md#decisions)). A
+  question is one prompt; the logits of the answer symbols at its end are the result, and the softmax
+  over them, in double precision, the probabilities. Three kinds of question: `choice`, `noul` (yes or
+  no) and `score` (a scale).
+- **The request and the answer are Jev's**, as [JevAlt](https://github.com/mertkayacs/jevalt) documents
+  them (read on 2026-12-28; none of its code is here): `state`, `questions` with `type`,
+  `instructions` and `criteria`; `answers` with `choice`, `score`, `legend`, `noul`, `probabilities`
+  and `confidence`; `usage` and `timing_ms`. Not theirs, and so extra fields: `threshold` and `target`
+  in a question; `logits`, `logprobs`, `chosen` and `margin` in an answer; `cached_tokens`. Refused
+  and not passed over: `reasoning` on or auto, `abstain`, `coverage`, which need generated text or a
+  calibration that is not there.
+- **The prompt is this engine's own.** Jev's decision models read all questions in one prompt, at
+  places they were trained for. This model was not, so every question has a prompt that ends where the
+  answer would begin, and the options stand behind symbols (`A`, `B`, ...), each one token: the
+  engine checks that, and refuses a model in which two symbols share a token or one has none.
+- **The fixed part first.** What is asked and the options stand in the system turn, the text in the
+  user turn behind them: the same question about another text shares everything up to the text. A
+  checkpoint is pinned where the text begins; after the answer the sequence goes back there and is kept
+  like a conversation, so the next request with the question reads the text alone, on either fiber
+  and behind other requests. No conversation gives way for it: it takes a place only when one is free
+  or holds a short sequence, and only when the memory of the places has room as they are. The cost: a
+  request with several questions reads the text once for each.
+- **Through `chat_complete`, not beside it.** Matching a prompt against the sequences, the wait for the
+  other fiber, giving way, the batches, the log line and `-L` are there once. Four of its calls are
+  calls of [`src/zzsys.s`](../src/zzsys.s) now, which do what stood there unless the request is a
+  decision. That file is linked last; `nm` shows the constants and variables one page further on and no
+  symbol of code elsewhere (T-PLACE).
+- **No threshold is built in, and the probabilities are not calibrated.** The measurements before
+  this decision found that the model ranks well and says yes too rarely, and that a threshold on the
+  difference of the logits gains what the most likely option does not. So the answer has the logits,
+  and a request may bring a threshold; where the threshold comes from is the user's
+  (`tools/decide_eval.py` chooses one on labelled texts).
+- **No early exit.** Reading the answer off a block before the last one was measured before this
+  decision and is not built: a linear classifier on the values behind block 20 of 40 had 98 of 100
+  invented messages and all 80 invented pairs right, and merged 9 of 176 real pairs that are apart.
+  Invented texts did not show it.
+- **Not in the AArch64 build**, which has neither this model's pass nor a server.
+- **Later, and not begun:** the small models trained for decisions (Karar-4B and its kind, of the
+  Qwen3.5 structure), behind the steps of [plan.md](plan.md#other-models): they need a tokenizer and a
+  template of their own, and Jev's one prompt for all questions.
+
+**Verified.** On the development server, build `18350a2292ba8d11`, the service stopped for it:
+
+- T-DECIDE, 35 checks: for the five questions of three requests the prompt is the documented one, token
+  for token (its texts through `tokenize`, piece by piece), and the symbols are the tokens of `A`, `B`,
+  `C`; the logits of the answer are those `fwd` computes for the same tokens, to the six decimals they
+  are written with, and the probabilities, log-probabilities, confidence, score, margin and chosen option
+  follow from them; a text with `<|im_end|>` and `<|im_start|>` in it makes no control token; a server
+  gives the answers of the command.
+- The fixed part is not read again: a question of 100 to 110 tokens took 1.0 to 1.1 s read whole and 0.34 s
+  about another text, three questions in one request 3.3 s and 1.15 s, also behind a chat request. With
+  five questions in turn and four places the one asked longest ago is read again.
+- The other checks with the model pass on this build: T-ISA, T-TOK, T-CHAT, T-FWD, T-BATCH, T-TWO,
+  T-SPEC, T-SRV, T-AGAIN. They ran in two parts: another user of the machine restarted it in the middle
+  of T-SPEC, and the rest ran after that.
+- The same text for the same input as the build of D107, and the same speed, in million cycles of the
+  whole run, the builds in turn, the first round left out:
+
+  | | D107 | D108 | |
+  |---|---|---|---|
+  | `-s 0 gen 300` | 39,908 40,748 39,843 40,900 | 40,768 40,379 39,913 40,040 | -0.2% |
+  | `-s gain -M -F gen 300` | 26,553 26,377 | 26,452 26,711 | +0.4% |
+  | `-b 128 fwd`, 512 tokens | 14,471 14,402 | 14,499 14,504 | +0.5% |
+  | the build of before D107 as `q4asm` and, the same file, as `inferasm` | 39,933 40,070 40,196 40,544 39,816 39,953 | 40,491 39,982 40,002 39,891 39,981 40,999 | +0.3% |
+
+  The last row answers what [D107](#d107) left open: one file under the two names differs by -1.6% to
+  +2.6% from run to run and by 0.3% on average. The name shows no effect, and the 0.8% of D107 lies
+  within what a build differs from itself.
+- How good the answers are, on 48 messages and 32 pairs that were invented for it
+  (`data/decide-invented.json`, `tools/decide_eval.py`; [usage.md](usage.md#decisions) has the table):
+  the most likely option 38 of 48 and 29 of 32; with a threshold chosen on the other half 47 of 48 and
+  29 of 32; the mean of the margins of both orders of a pair puts all 256 pairs of a yes and a no in
+  the right order. The order of the two options changed 6 of 48 answers and 1 of 32. 272 questions took
+  0.44 s each.
+- Without the model: T-STUB asks the real server code with a stub for the model, byte for byte: the three
+  kinds, thresholds (also with a model that says A, B or C), 33 requests that are refused, the fixed part
+  kept and found again in turn with other questions, with chat requests, on the second fiber and behind
+  long texts, and no conversation giving way for it. Of 20 faults put into `src/zzsys.s` it finds 20. The
+  28 checks of `make check-nomodel` and the twelve of `make check-a64` pass.
+
+**Not verified.** The answers on real texts: the table of [plan.md](plan.md#decisions-from-the-probabilities-of-the-options)
+was not repeated through the server, since its texts lie on another machine; what was measured here is on
+invented ones, which that table has shown to be the weaker test. The macOS build beyond T-MACHO, T-ABS and
+its place check: no decision was asked of it. A decision that gives way to a shorter request in the
+middle (the reviewers ran one on the stub: the answer was right, and its first questions were read
+again).
+
+*Reviewed the same day* by two agents that had not written it, each with the stub at hand. The first found no fault
+of memory and no way for a decision to change a chat request, and five lesser ones: the fixed part could
+take the memory of a long conversation where the places are at their bound; the frame was 8 bytes off the
+alignment its comment claimed; `chat_complete`'s own search for a pin could move the pin; a fixed part of
+4,096 tokens or more was kept twice; the bound for the size of the answers was looser and later than
+stated. All corrected. The second read the corrections and found three more: the pin was not set after a
+sequence whose pin had lain in another slot (a slot that is emptied keeps its pin bit, which `ck_pin`
+reads as a pin: `sy_pin` clears those bits now, and for chat requests the same is open in
+[plan.md](plan.md#any-machine-without-the-model)); the new cases of T-STUB raced the thread that reads the
+stub's output; the bound of the answers counted descriptions that only a score repeats. Corrected, and
+each has a case that fails without it. Those last corrections were not read by a third agent.

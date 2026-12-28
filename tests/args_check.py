@@ -49,6 +49,7 @@ COMMANDS = {
     "env": None, "version": None, "serve": ["8197"], "tokenize": ["text"], "gen2": ["1", "a", "b"],
     "gen2s": ["1", "a", "b"], "gen": ["1", "text"], "fwd": ["-", "1,2"],
     "fwd-route": ["-", "1,2", "experts"], "render": ["request"], "toolcall": ["request", "text"],
+    "decide": ["request"],
     "bench-mv": ["tensor", "1"], "list": [], "dequant": ["tensor", "256"],
     "test-linear": ["tensor"], "test-exp": None, "test-math": None,
     "test-linear-at": ["tensor", "0", "1"], "test-lookup": ["tensor", "0"],

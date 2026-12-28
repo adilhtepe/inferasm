@@ -81,6 +81,7 @@ j_413:      .asciz "{\"error\":{\"message\":\"the request is larger than 16 MiB\
 
 .text
 .globl serve, sock_send, http_reply, client_check, feed_check
+.globl route_is, h_post_chat2     # zzsys.s
 
 # Send rdx bytes at rsi to the client; a failure marks the client as gone.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11.
@@ -657,7 +658,8 @@ handle:
     lea rdi, [rip+h_post_chat1]
     call route_is
     je 6f
-    lea rdi, [rip+h_post_chat2]
+    call sy_route                   # lea rdi, [rip+h_post_chat2]; or the path of a decision (zzsys.s)
+    .byte 0x66, 0x90
     call route_is
     je 6f
     lea rsi, [rip+j_404]

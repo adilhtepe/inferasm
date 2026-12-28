@@ -115,6 +115,7 @@ On that server this takes about 5 s when the file is in the page cache, and 15 t
 | `GET /health` | `{"status":"ok"}` |
 | `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` |
 | `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
+| `POST /v1/systemone` | a probability for every option of every question about a text, without generating text ([Decisions](#decisions)) |
 
 Defaults when the request does not say: temperature 1.0, top_k 20, top_p 0.95, reasoning
 off. The three numbers are constants of the engine. They equal `general.sampling.*` of the
@@ -334,6 +335,155 @@ the first processor socket of the development server and both get slower.
 
 <a id="options-before-the-command-in-this-order"></a>
 
+## Decisions
+
+`POST /v1/systemone` and the command `decide` answer questions about a text with a
+probability for every option. No text is generated: the model reads the prompt once, and
+the logits of the options at the place where it would write its answer are the result
+([D108](decisions.md#d108)). The model is the one the server has loaded.
+
+```bash
+curl -s localhost:8189/v1/systemone -d '{
+  "state": "Could you send me a copy of the invoice of March?",
+  "questions": {
+    "request": {"type": "noul", "instructions": "Does the message ask for something?"},
+    "topic":   {"type": "choice", "instructions": "What is it about?",
+                "criteria": {"billing": "money, invoices", "fault": "something that does not work", "other": ""}},
+    "urgent":  {"type": "score", "instructions": "How urgent is it?",
+                "criteria": ["not at all", "somewhat", "very"]}}}'
+./inferasm decide request.json model-00001-of-00002.gguf model-00002-of-00002.gguf
+```
+
+The request and the answer are those of Jev's `/v1/systemone`, as
+[JevAlt](https://github.com/mertkayacs/jevalt) documents and serves them, so a client
+of theirs can be pointed at this server. The prompt is this engine's own, and the fields
+`threshold`, `target`, `logits`, `logprobs`, `chosen`, `margin` and `cached_tokens` are not
+theirs.
+
+**The request.** `state` is the text: a string as it is, any other JSON value as JSON.
+`questions` is an object, a name and a question each:
+
+| `type` | `criteria` | The options |
+|---|---|---|
+| `choice` | an object, not empty: a name and a description each (a string, or `""` or `null` for none) | its names, in their order |
+| `score` | an array of two or more descriptions, or an object like that of a choice | `"0"`, `"1"`, ... for an array; the names of an object. The order is the scale |
+| `noul` | none, or an object that describes `yes` and `no` (also `true`, `1`; `false`, `0`; in any letter case) | `no`, then `yes` |
+
+`instructions` is the question. A question has at most 62 options. `threshold` (a number)
+is described below; `target` names an option of a choice. `model` and `language` are read
+past. What this server does not do is refused, not passed over: `reasoning` other than
+`"off"`, `abstain: true`, `coverage`, `stream: true`.
+
+**The answer.**
+
+```json
+{"model": "qwen4-35b-a3b",
+ "answers": {
+   "request": {"type": "noul", "noul": 0.993307, "logits": {"no": 12.25, "yes": 17.25},
+               "logprobs": {"no": -5.006715, "yes": -0.006715}, "chosen": "yes", "margin": 5.0},
+   "topic":   {"type": "choice", "choice": "billing", "probabilities": {"billing": 0.9, "fault": 0.04, "other": 0.06},
+               "confidence": 0.85, "logits": {...}, "logprobs": {...}, "chosen": "billing"},
+   "urgent":  {"type": "score", "score": 0.7, "legend": {"0": "not at all", "1": "somewhat", "2": "very"},
+               "probabilities": {...}, "confidence": 0.4, "logits": {...}, "logprobs": {...}}},
+ "usage": {"input_tokens": 372, "output_tokens": 3, "cached_tokens": 0},
+ "timing_ms": 2140}
+```
+
+- `probabilities` are the softmax over the options of the question alone, `logprobs` their
+  logarithms, `logits` what the model computed for them. `noul` is the probability of yes.
+  Numbers have six decimals.
+- `choice` is the most likely option (of equals, the first). `confidence` is 1 when one
+  option has everything and 0 when all have the same: (n times the largest probability,
+  less 1) over (n less 1).
+- `score` is the mean place of the level on the scale, from 0; `legend` says what the
+  places are.
+- `margin` is a difference of logits: for a noul that of yes less that of no; for a choice
+  with a `target`, that of the target less the largest of the others. `chosen` is the
+  option taken: the most likely one, or with a `threshold` the yes (the target) when the
+  margin is the threshold or more, else the no (the most likely of the others). A choice
+  takes `threshold` and `target` together; a score takes neither.
+- `usage`: `input_tokens` are the tokens of the prompts of all questions, `cached_tokens`
+  those of them that were not read again, `output_tokens` the number of answers (nothing
+  is generated). `timing_ms` is the time the request took in the server.
+
+**The probabilities are not calibrated.** They are the model's own, over symbols it was
+not trained to answer with, and 0.9 does not mean that nine of ten such answers are right.
+What can be relied on more is the order of the margins. Measured on the development
+server on 2026-12-28 with invented texts, 48 messages (does it ask for something?) and 32
+pairs of requests (do they ask for the same work?), `data/decide-invented.json`:
+
+| | Messages | Pairs |
+|---|---|---|
+| The most likely option right | 38 of 48 | 29 of 32, and 24 with the two texts the other way round |
+| A threshold chosen on every second text, counted on the others | 47 of 48 | 29 of 32, and 31 |
+| Pairs of a yes and a no with the larger margin at the yes | 575 of 576 | 249 of 256, and 251 |
+| The mean of the margins of both orders of the two texts | | most likely 28, threshold 30, all 256 of 256 in the right order |
+| Answers that change when the two options change places (asked as a choice) | 6 of 48; the option named first has a margin 1.6 lower on average | 1 of 32; 0.6 higher |
+| Answers that change with the order of the two texts | | 7 of 32 |
+
+All ten messages the most likely option had wrong were texts that ask for nothing and got
+a yes: here the model said yes too easily, and in the measurements before
+([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)), with another prompt,
+too rarely. So: choose a threshold on labelled texts of the kind that will be asked, with
+the prompt that will be used (`tools/decide_eval.py <server> <file>` does it for a file of
+them), and give it with the request; no threshold is built in. For two texts that are
+compared, ask in both orders and take the mean of the two margins. The texts are invented
+and few: what holds on them need not hold on real ones.
+
+**The prompt** of a question, one for each:
+
+```
+<|im_start|>system
+You decide a question about a text. The user gives the text. Answer with the symbol of the option that fits, one character, and with nothing else.
+
+Question: <instructions>
+Options:
+A = <name>: <description>
+B = <name>
+<|im_end|>
+<|im_start|>user
+<state><|im_end|>
+<|im_start|>assistant
+<think></think>
+
+```
+
+The symbols are `A` to `Z`, `a` to `z`, `0` to `9`, each a token of its own in the model's
+vocabulary; a model in which they are not is refused (status 500). The names of control
+tokens in a text (`<|im_end|>`) are text: no text of a request makes a control token.
+`decide` writes the tokens of every prompt and of its symbols to stderr; `fwd` with those
+tokens computes the same logits (T-DECIDE).
+
+**What is read again.** What stands before the text is the same for every request with
+that question. The server keeps it among the kept conversations (`-c`), so the next
+request with the question reads the text alone, whichever of the two requests at a time
+it is and whatever was asked in between. On the development server a question of 100 to
+110 tokens took 1.0 to 1.1 s when all of it was read and 0.34 s when its fixed part of
+about 70 tokens was kept (T-DECIDE, 2026-12-28). No conversation gives way for it. The
+server keeps as many fixed parts as it has places (`-c`, 4 without it): with more
+questions in turn than that, the one asked longest ago is read again. It is kept only in a place that is free or holds a sequence below 4,096 tokens, the
+kind that gives way first, and only while the memory of the places has room for it as
+they are. Where it is not kept, a fixed part below 256 tokens stays with the first of the
+two requests at a time until a chat request comes there, and is read again after that. A
+fixed part of 4,096 tokens or more is to the server what a conversation of that length
+is, kept and given up by the rules of conversations. A request with several questions
+reads the text once for each; one that gave way to a shorter request
+([Server](#server)) begins again with its first question. The fixed parts are written to
+the file of `-k` like conversations.
+
+**Refused.** With status 422 and `{"detail": "..."}`, before anything is computed: no
+`state` or no questions, a question that is no object, an unknown `type`, criteria of the
+wrong form, more than 62 options, a `threshold` that is no number from -1,000,000 to
+1,000,000, a `target` that is no option, answers that would not fit in 16 MiB, and what is
+not built (above). A body that is no JSON object and a prompt that does not fit the
+context are answered as for a chat request (400). The command writes the same text to
+stderr and ends with status 1. The names of questions and options are not compared with
+each other and go into the answer as they came: two of the same name give an object with
+that name twice.
+
+The AArch64 build has no decisions: it has neither the forward pass of this model nor a
+server ([arm64.md](arm64.md)).
+
 ## Options (before the command, in any order)
 
 Since 2026-12-25 ([D90](decisions.md#d90)) the options may stand in any order. The first
@@ -480,6 +630,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `fwd-route <dump or -> <ids> <experts> <files>` | as `fwd` with the experts forced (tests) |
 | `render <request file> <files>` | the prompt a chat request becomes, as text (tests) |
 | `toolcall <request file> <text file> <files>` | the `tool_calls` element for a tool-call text of the model (tests) |
+| `decide <request file> <files>` | the answer of `POST /v1/systemone` to the document of the file ([Decisions](#decisions)) |
 | `[-b N] bench-mv <tensor> <n> <files>` | the product of every tensor with the shape and type of the named one, n rounds, then the timers: bytes and cycles per element type (speed work); with `-b N` each product has N activations, as in a batch of N tokens |
 | `list`, `dequant`, `test-linear`, `test-exp` | checks of the early milestones |
 | `test-math <file of f32>` | the functions of `math2.s` and `vec.s` on the numbers of a file (at least 40), as raw f32; the order is above the command in `main.s` (T-MATH) |

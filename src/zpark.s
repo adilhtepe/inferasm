@@ -452,6 +452,7 @@ park_end:
 # keep_write, and from keep_stop: keep_write, with room for the copy it makes in the spare
 # place, which is of no use afterwards.  Clobbers all caller-saved registers.
 .globl park_write, park_room, park_quit
+.globl park_limit, park_hw          # zzsys.s
 park_write:
     cmp qword ptr [rip+keep_path], 0
     je 9b

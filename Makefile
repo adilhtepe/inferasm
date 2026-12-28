@@ -239,6 +239,11 @@ check-again: $(Q) need-model
 	python3 tests/again_check.py $(PORT) $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
 check-two: $(Q) need-model
 	python3 tests/two_check.py $(Q) $(GGUF)
+# T-DECIDE: the answers of `decide` and of POST /v1/systemone against the logits of `fwd` for the
+# same tokens, and the fixed part of a question that is not read again.  Starts its own server.
+.PHONY: check-decide
+check-decide: $(Q) need-model
+	python3 tests/decide_check.py $(PORT) $(Q) build/decide-tmp $(GGUF)
 # T-GGUF: damaged and hostile model files stop the program with a message (no model needed;
 # one scratch file is sparse, 11.5 GB on paper).  Every run has a directory of its own in
 # the one named here, and removes it.
@@ -422,7 +427,7 @@ check-nomodel: check-place check-version check-live check-args check-gguf check-
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check
 # loads the model.
-check: check-nomodel need-model need-refs build/ref check-isa check-tok check-chat check-fwd check-batch check-two check-spec check-srv check-again
+check: check-nomodel need-model need-refs build/ref check-isa check-tok check-chat check-fwd check-batch check-two check-spec check-srv check-again check-decide
 # The programs under the name of before D107 go too: a tree that was built then has them.
 clean:
 	rm -rf build inferasm inferasm-macos inferasm-macemu inferasm-a64 q4asm q4asm-macos q4asm-macemu q4asm-a64
