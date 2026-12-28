@@ -151,6 +151,14 @@ rounds took 169 to 171 in the middle; an answer that was guessed wrong takes 147
 prompt is as it was (575 to 581 ms in the middle with both builds), and 64 requests take 25.5 to 25.6 s at
 the client where they took 30.2 to 30.3. The live service runs the build of D111 still.
 
+Answers of 9 tokens, as most of the service's are: the same requests with other options
+(`{"karar": "istek"}`, 8 tokens, or `{"karar": "istek değil"}`, 9), the order of the first row, 56 of the 64
+answers of 9 tokens, the two builds three times in turn while other programs used the machine (a prompt took
+725 to 748 ms in the middle). All answers: 64.0 to 66.1 tokens a second where the build of D111 gave 37.2 to
+38.1, the answers the same. Of the 56 answers of 9 tokens 54 were one round each time, with the build of D111
+none; such an answer took 122 to 125 ms in the middle and 98 at best, where the build of D111 took 238 to
+241. So these do not reach 100 tokens a second either: 9 tokens in one round were 92 a second at best.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
