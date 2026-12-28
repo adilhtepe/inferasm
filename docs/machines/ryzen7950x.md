@@ -276,3 +276,10 @@ T-SRV but for the two checks of the idle server, as before; `make -k check-nomod
 T-STUB. T-STUB counts the chunks a waiting stream gets in 1.5 s and found 8 where 7 are allowed: in six
 runs in turn three times with this build and five times with the sources of before it. Not run: T-TOK,
 T-FWD, T-CHAT (no jinja2 for the Python of the checks), T-CTX.
+
+The same day the build of [D114](../decisions.md#d114), first as `0457d60071ce1c7e` and then, with the sources of
+D113 under it, as `a80c6e77a3ede969`, one check at a time, each with a time limit: T-AGAIN, T-TWO, T-DECIDE,
+T-BATCH, T-ISA and T-SPEC with both; T-SRV with both but for the two checks of the idle server, as before;
+`make -k check-nomodel` with the first but for T-MACHO, and with the second but for T-MACHO, T-DNCHAT (no
+jinja2) and the two checks of T-STUB that count chunks in 1.5 s (8 where 7 are allowed, as with the build of
+D112; the whole of T-STUB passed in two of three runs after that). Not run: T-TOK, T-FWD, T-CHAT, T-CTX.

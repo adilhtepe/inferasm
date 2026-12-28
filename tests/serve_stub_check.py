@@ -1296,12 +1296,12 @@ def with_prompt(program):
 
         def one(what, text, want, **more):
             """-> the passes of the request, and whether its last pass carried prompt and answer."""
-            n, ids = len(s.passes()), len(tokens(user(text)))
+            n, ids = len(s.text), len(tokens(user(text)))       # (n: the lines so far; only new ones are read)
             _, choice, _ = ask(s, text, max_tokens=40, **{"temperature": 0, **more})
             # (the lines of the passes come through a pipe: the answer may be here before them)
-            s.wait(lambda: any(p[1] + p[2] >= ids + (len(say) if want else 1) for p in s.passes()[n:]), f"with the prompt: {what}: its passes")
+            s.wait(lambda: any(p[1] + p[2] >= ids + (len(say) if want else 1) for p in s.passes(n)), f"with the prompt: {what}: its passes")
             time.sleep(0.05)
-            made = [(p[1], p[2]) for p in s.passes()[n:]]
+            made = [(p[1], p[2]) for p in s.passes(n)]
             if want:
                 check(choice["message"].get("content") == want and choice["finish_reason"] == "stop", f"with the prompt: {what}: the answer", choice)
             return made, any(p[0] < ids < p[0] + p[1] for p in made)
@@ -1312,11 +1312,11 @@ def with_prompt(program):
         check(all(len([p for p in f[0] if p[0] == f[0][-1][0]]) == 1 for f in first[9:]), "with the prompt: in one batch", first[9:])
         # the same request again: the answer from the logits that were kept, without a pass
         for i in range(3):
-            n = len(s.passes())
+            n = len(s.text)
             _, choice, _ = ask(s, words(913, 20 + 11 * 13), max_tokens=40, temperature=0)
             time.sleep(0.1)
-            check(choice["message"].get("content") == say_text and choice["finish_reason"] == "stop" and len(s.passes()) == n,
-                  f"with the prompt: the same request again, {i}: the answer, and no pass", (choice, s.passes()[n:]))
+            check(choice["message"].get("content") == say_text and choice["finish_reason"] == "stop" and not s.passes(n),
+                  f"with the prompt: the same request again, {i}: the answer, and no pass", (choice, s.passes(n)))
         made, with_it = one("the same request with tokens drawn", words(913, 20 + 11 * 13), None, temperature=1, seed=3)
         check(made, "with the prompt: the same request with tokens drawn: read again", made)
         one("and once more as it was", words(913, 20 + 11 * 13), say_text)
@@ -1344,7 +1344,7 @@ def with_prompt(program):
         for i in range(12):
             one(f"two at a time, before, {i}", words(1100 + i, 30), say_text)
         for i in range(3):
-            n = len(s.passes())
+            n = len(s.text)
             # (an earlier turn of the assistant, so that chat.s pins there and what follows, some thousand
             # tokens, is the part of the prompt that src/zzwith.s reads; its last batch has 60 of them)
             def long(more):
@@ -1353,7 +1353,7 @@ def with_prompt(program):
             ids, last = len(tokens(asked)), len(tokens(asked)) - 60
             short = user(words(1300 + i, 30))
             a = Client(s, None, body=json.dumps({"messages": asked, "max_tokens": 40, "temperature": 0}))
-            s.wait(lambda: any(p[1] >= 384 for p in s.passes()[n:]), f"with the prompt: two at a time, {i}: the long prompt is being read")
+            s.wait(lambda: any(p[1] >= 384 for p in s.passes(n)), f"with the prompt: two at a time, {i}: the long prompt is being read")
             b = Client(s, None, body=json.dumps({"messages": short, "max_tokens": 40, "temperature": 0}))
             for who, c in (("the short request", b), ("the long one", a)):
                 body = c.end(60).partition(b"\r\n\r\n")[2]
@@ -1364,7 +1364,7 @@ def with_prompt(program):
                 check(choice["message"].get("content") == say_text and choice.get("finish_reason") == "stop",
                       f"with the prompt: two at a time, {i}: the answer of {who}", choice)
             time.sleep(0.1)
-            made = [(p[0], p[1], p[2]) for p in s.passes()[n:]]
+            made = [(p[0], p[1], p[2]) for p in s.passes(n)]
             mine = next((p[0] for p in made if p[1] >= 384), None)          # the fiber of the long request
             end = [k for k, p in enumerate(made) if p[0] != mine and p[1] + p[2] == len(tokens(short))]
             after = [p for p in made[end[-1]:] if p[0] == mine][:1] if end else []

@@ -4939,7 +4939,8 @@ of [D113](#d113) under it, the build `a80c6e77a3ede969`, which is the one that i
 requests with longer prompts get the answers of `-s 0`, and with each draft option seven of the twelve that get
 one answer come with their prompt), T-TWO, T-DECIDE, T-BATCH, T-ISA, T-SPEC; T-SRV but for the two checks of
 the idle server, which fail there with the builds before too; `make -k check-nomodel` but for T-MACHO
-(`llvm-objdump` is missing there), with T-PLACE on the list as it was, T-WHOLE (new: `am_early`, a twelfth
+(`llvm-objdump` is missing there) and, with the second build, T-DNCHAT (no jinja2 there) and two checks of
+T-STUB that are not of this step (below), with T-PLACE on the list as it was, T-WHOLE (new: `am_early`, a twelfth
 model with one rule changed) and T-STUB. T-STUB has a group for this step, with a scripted model whose answer
 is another one for a text with the byte 1, and a pass of more than 16 tokens now spoils the state there as it
 does in `model.s`: the first answers as rounds, later ones in the one batch of their prompt, the same request
@@ -4950,6 +4951,18 @@ model. In the measurements every answer was that of the build of D112, which has
 order was measured once more with the second build, 94.3 tokens a second against 151.7. Not run: the checks
 against llama.cpp (T-TOK, T-FWD), which is not installed there, T-CHAT and T-DNCHAT (no jinja2 there), T-CTX,
 the AArch64 port, and anything on the DL360p.
+
+*The two checks of T-STUB.* Its queue part counts the chunks a waiting stream gets in 1.5 s and allows 5 to 7;
+it counts 8 when the thread of the check wakes late. With the whole of T-STUB that happened on the Ryzen in the
+run of the second build and in one of three runs after it, and on the development laptop in 7 of 10 runs with
+the sources of D113 and in 4 of 6 with these. The group of this step read every line of its server's passes
+again each 5 ms while it waited, which kept the other threads of the check from their turn (9 of 9 runs failed
+on the laptop then); it reads the new lines only now, in the commit behind this one. The group itself passed
+in every run.
+
+*Published before the last checks ended.* The commit of this step was pushed at 20:29, by another session
+working in the same directory, while T-BATCH, T-ISA, the checks without the model and T-SPEC of the second
+build still ran; its message says they had passed. They ended at 20:46 with the results above.
 
 **Review** by a second reader that had not seen the work, twice. The first found that the mark "the last
 chunk of this feed is not the prompt's end" belonged to no fiber: a request that came while such a prompt was
