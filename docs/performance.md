@@ -392,6 +392,7 @@ In the order they were made, each kept only after the same checks passed:
     an answer given again takes 84 ms where it took 170, and requests like those of the
     service there are answered at 86 tokens a second where they were at 48 (57 of 64
     answers in one round). Where the order of the answers says nothing, 51 against 36.
+    In the service itself an answer of 9 tokens takes 92 ms in the middle where it took 176.
     Text of other kinds was not timed again. The text is the same, token for token.
 
 ## What did not help

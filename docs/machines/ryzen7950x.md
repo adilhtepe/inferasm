@@ -149,7 +149,7 @@ the times do.
 A whole answer in one round takes 83 to 97 ms, 84 in the middle (95 tokens a second), where two or three
 rounds took 169 to 171 in the middle; an answer that was guessed wrong takes 147 to 150 ms. The time of the
 prompt is as it was (575 to 581 ms in the middle with both builds), and 64 requests take 25.5 to 25.6 s at
-the client where they took 30.2 to 30.3. The live service runs the build of D111 still.
+the client where they took 30.2 to 30.3.
 
 Answers of 9 tokens, as most of the service's are: the same requests with other options
 (`{"karar": "istek"}`, 8 tokens, or `{"karar": "istek değil"}`, 9), the order of the first row, 56 of the 64
@@ -158,6 +158,27 @@ answers of 9 tokens, the two builds three times in turn while other programs use
 38.1, the answers the same. Of the 56 answers of 9 tokens 54 were one round each time, with the build of D111
 none; such an answer took 122 to 125 ms in the middle and 98 at best, where the build of D111 took 238 to
 241. So these do not reach 100 tokens a second either: 9 tokens in one round were 92 a second at best.
+
+**In the service itself.** The build of D112 was installed on 2026-12-28 at 18:03, after the user had said so,
+the way the start script of the service says: the engine built in its source directory (the same bytes as the
+build that was checked), copied beside the running one, and the container made again. The service was away
+for half a minute. Its log before and after, the numbers only:
+
+| | Build of D111 | Build of D112 |
+|---|---|---|
+| Requests in the log | 303 | 60, the first after the start |
+| Answers of 9 tokens | 206 | 52 |
+| of them in one round | 0 | 50 |
+| An answer of 9 tokens, in the middle | 176 ms | 92 ms: 98 tokens a second |
+| Those that took more than a second | 11 | 4 |
+| The others | 147 to 983 ms; 41.5 tokens a second over all of them | 90 to 194 ms; 94.6 tokens a second |
+
+The lines of the 90 ms read `generated 9 tokens in 90 ms = 100.0 tokens/s`. The four slow answers (2.4 to 3.0 s,
+behind prompts of 3 to 132 s) came while a second engine ran on the machine with 14 processors, in the minutes
+of the measurement in the paragraph above: the service has the smallest share of the processors by its
+group, and waited 65% of the time then by the pressure figure of that group. Its memory was not short. The
+log of the build of D111 is kept in `~/inferasm-hedef/build/live-d111.log` on the machine, that of the first
+hour of D112 beside it.
 
 ## Checks
 

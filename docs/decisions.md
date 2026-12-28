@@ -4750,7 +4750,7 @@ the pages of `zvars`), and T-PLACE passes with the list as it was.
 **Not verified.** T-TOK and T-FWD (no llama.cpp on the Ryzen), T-CHAT (no jinja2 there), T-CTX and
 `make check-a64`. Nothing ran on the development server, so `make check` as a whole has not passed on this
 form. The requests of the measurement are made up after the bridge of the service, with answers of 8 tokens;
-its own requests (mostly 9) were not sent, and the live service still runs the build of D111. Sampling at a
+its own requests (mostly 9 tokens) were not sent in it. Sampling at a
 temperature above 0, requests with tools and two requests at a time with kept answers: only what T-SRV and
 T-STUB happen to run of them. Text of other kinds was not timed again; a request whose first token begins a
 kept answer and then goes on differently has one round of up to 15 drafts that are not all right.
@@ -4764,3 +4764,10 @@ is taken again, an answer that is not kept, a count at 255). The corrections wer
 raised and what stays as it is: the order of the answers is the server's, not a fiber's; an answer is kept
 only when its fiber begins the next one; and how long a short answer takes can tell a client that the
 server gave it before, to anyone, as with the corpus of [D32](#d32).
+
+*Installed in the service the same day*, when the user had said so (18:03, the way its start script says, half
+a minute without the service). Its own log, the numbers only
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-third-time-2026-12-28-d112)): of the first 52 answers of
+9 tokens 50 were one round, 92 ms in the middle where the 206 before took 176; that is 98 tokens a second, and
+the lines of 90 ms read 100.0. Four answers took seconds while a second engine ran on the machine and the
+service waited for processors, as 11 of the 206 before had.

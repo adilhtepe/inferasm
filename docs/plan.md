@@ -31,7 +31,8 @@ the float kernel, the vector functions and the quantizing of activations, still 
 Since [D112](decisions.md#d112) (2026-12-28) a short answer the server gave before is the drafts of one round:
 requests like those of the service there, with answers of 8 tokens, at 86 tokens a second where they were at 48. The
 request had been 100 tokens a second: the memory of that machine gives 24 passes a second, and a round of 16
-positions that are all right 98, so that is not reached for new text. The live service does not run this build yet.
+positions that are all right 98, so that is not reached for new text. The live service runs this build since 18:03 of the same day: its answers of
+9 tokens are one round, 92 ms in the middle where they took 176 (98 tokens a second; 100.0 in its fastest lines).
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
