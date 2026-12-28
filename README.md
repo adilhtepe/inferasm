@@ -3,6 +3,8 @@
   <img src="docs/img/logo/logo-light.svg" alt="inferasm: a chip with pins for legs" height="128">
 </picture>
 
+**English** · [Türkçe](README.tr.md)
+
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one

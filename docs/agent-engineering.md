@@ -36,7 +36,7 @@ Status and next steps: [plan.md](plan.md).
 | Checks and test identities | Verifying a change | [Verification](#verification) below |
 | Environment | Running anything | [Environment](#environment) below |
 | Performance findings of the first version | History of the speed work (milestone M7) | [reviews/perf-review-2026-12-07.md](reviews/perf-review-2026-12-07.md) |
-| Overviews for readers (no requirements, no numbers of their own) | Introducing the project; keep them in step when the sources above change | [README.md](../README.md), [architecture.md](architecture.md), [model.md](model.md), [hardware.md](hardware.md), [performance.md](performance.md), [testing.md](testing.md); figures: `tools/figures.py` writes `docs/img/` |
+| Overviews for readers (no requirements, no numbers of their own) | Introducing the project; keep them in step when the sources above change | [README.md](../README.md) and its Turkish translation [README.tr.md](../README.tr.md), changed in the same commit (the one page of the repository that is not in English), [architecture.md](architecture.md), [model.md](model.md), [hardware.md](hardware.md), [performance.md](performance.md), [testing.md](testing.md); figures: `tools/figures.py` writes `docs/img/` |
 | The development server | Running or measuring there | [machines/dl360p.md](machines/dl360p.md) (hardware, system, paths, services, rules), [`deploy/dl360p/`](../deploy/dl360p/) |
 | The macOS build | Any work on `src/macos.s`, `tools/elf2macho.py`, `tests/darwin_emu.s`, or code under `MACOS` | [machines/mbp2019.md](machines/mbp2019.md) |
 | The laptop, and the GPU program | Running or measuring there; any work on `gpu/` | [machines/laptop.md](machines/laptop.md) |

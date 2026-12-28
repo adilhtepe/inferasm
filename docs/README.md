@@ -1,6 +1,6 @@
 # Documentation
 
-Start with the [README](../README.md) of the repository. From there:
+Start with the [README](../README.md) of the repository ([in Turkish](../README.tr.md)). From there:
 
 ## To understand the project
 
