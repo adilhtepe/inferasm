@@ -45,9 +45,9 @@ unit); see the [README](../README.md#machines).
 ## Figures
 
 The figures in `img/` are drawn by [`tools/figures.py`](../tools/figures.py)
-(`python3 tools/figures.py` from the repository root). The logo in
-`img/logo/` is written by [`tools/logo.py`](../tools/logo.py), which holds its pixels as text. The numbers of the charts are in
-that script and come from [plan.md](plan.md).
+(`python3 tools/figures.py` from the repository root). The numbers of the charts are in
+that script and come from [plan.md](plan.md). The logo in
+`img/logo/` is written by [`tools/logo.py`](../tools/logo.py), which holds its pixels as text.
 
 | | |
 |---|---|
