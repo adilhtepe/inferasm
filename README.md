@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 451 KB.**
+static binary of 455 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -295,7 +295,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the thirty-one checks that need no model: command lines, damaged and hostile model
+runs the thirty-two checks that need no model: command lines, damaged and hostile model
 files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
 model, the installer, the macOS build through a stand-in for its kernel.
 
