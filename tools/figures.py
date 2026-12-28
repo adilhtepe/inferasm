@@ -66,7 +66,7 @@ def overview():
     s.text(30, 36, "One program, no libraries: from the HTTP request down to the memory bus", 17, INK, "start", "600")
     y = 60
     cols = [(30, "Client", ["OpenAI chat API", "curl, SDKs, agents"], GREY),
-            (262, "HTTP and JSON", ["http.s, json.s", "one request at a time"], BLUE),
+            (262, "HTTP and JSON", ["http.s, json.s", "two requests at a time"], BLUE),
             (494, "Chat layer", ["chat.s, tok.s", "template, tools, sampler"], BLUE),
             (726, "Generation", ["gen.s", "speculative decoding"], PURPLE)]
     for x, h, l, c in cols:
