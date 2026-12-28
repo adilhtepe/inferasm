@@ -322,8 +322,8 @@ Measured as the fourth time (a server of its own for each build, `-t 16 -s gain 
 same kind of requests, every prompt a new one), in the order of the 199 answers of 8 and 9 tokens that the
 service gave between 22:35:18 and 22:38:02: the build of D114 (`a80c6e77a3ede969`) and then the new one,
 each only while the service had no request (`build/run_quiet.sh` waits until it had none for 3 minutes and
-ends its server when one comes; neither run was ended). The machine was not idle: from 23:15 on it ran an
-import into its map database, load averages of 16 to 38 without these servers. So single answers took up to
+ends its server when one comes; neither run was ended). The machine was not idle: from 23:15 on it ran work
+of another project, a database among it, load averages of 16 to 38 without these servers. So single answers took up to
 17.7 s in both builds, the sums of the servers' lines say nothing (53.5 and 30.2 tokens a second in the second
 pair), and what is compared is the middle of each kind of answer. An answer is sorted by the drafts of its
 line, as above. The answers were the same in all four runs (143 of 9 tokens, 56 of 8).
@@ -356,7 +356,7 @@ waits for the service to be idle and ends when it gets a request (`build/run_qui
 `build/checks_quiet.sh`, not parts of the repository).
 
 *And the machine.* T-BATCH of this step ended with its run that copies the lookup tables (`-P`: 17 GB of
-memory of its own) while the import held the rest: from 00:13 to 00:22 the machine went 45 GB into its swap,
+memory of its own) while that other work held the rest: from 00:13 to 00:22 the machine went 45 GB into its swap,
 the load average rose to 136 and four fifths of the processors' time waited for the disk. The service had no
 request in those minutes; what else ran on the machine was slowed. The run was ended by its process ids at
 00:22 and is not made again here; the check runner now waits for 22 GB that can be had without the swap and
@@ -390,8 +390,8 @@ T-BATCH, T-ISA and T-SPEC with both; T-SRV with both but for the two checks of t
 jinja2) and the two checks of T-STUB that count chunks in 1.5 s (8 where 7 are allowed, as with the build of
 D112; the whole of T-STUB passed in two of three runs after that). Not run: T-TOK, T-FWD, T-CHAT, T-CTX.
 
-In the night after it the build of [D116](../decisions.md#d116) (`d675bed31da72134`), beside the import into the
-map database and the service's requests, which came every seven minutes: T-PART (new), T-AGAIN, T-TWO,
+In the night after it the build of [D116](../decisions.md#d116) (`d675bed31da72134`), beside that other work
+and the service's requests, which came every seven minutes: T-PART (new), T-AGAIN, T-TWO,
 T-DECIDE and T-ISA pass; `make -k check-nomodel` but for T-MACHO, T-DNCHAT and the two counts of T-STUB, as
 before, with T-PLACE under GNU ld 2.46; T-BATCH but for its run with the lookup tables copied, which was ended
 (above); T-SPEC for six of its seven prompts, 77 comparisons and none wrong: for the prompt beyond 2051
@@ -399,5 +399,6 @@ tokens the run without drafts did not end within the 600 s the check gives one c
 into its swap, load averages of 37 to 60). T-SRV was begun then and ended at once; it is not run with this
 build. A check stands still here while the service has requests and goes on 20 s after the last
 (`build/checks_pause.sh`); T-SPEC stood still once, for 20 s. Not run: T-TOK, T-FWD, T-CHAT, T-CTX. The build
-that is published has the sources of [D115](../decisions.md#d115) under it (`da14184d4b57701c`) and was not
-checked here when this was written.
+that is published has the sources of [D115](../decisions.md#d115) under it (`da14184d4b57701c`): T-PART passes
+with it here (2026-12-29, 01:23 to 01:27, a load average of 4 when it began); its other checks with the model
+wait for a load average below 8 and 24 GB that can be had without the swap (`build/night2.sh`).

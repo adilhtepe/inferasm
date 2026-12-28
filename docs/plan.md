@@ -39,7 +39,7 @@ written at 150 tokens a second where the build of D112 writes them at 94, and an
 its prompt takes 34 ms. The service runs that build since 20:34 of the same day; its own requests of that evening,
 199 answers of 8 and 9 tokens, came at 82 tokens a second and the last 60 of them at 133, the guess right for seven
 in ten ([the record of the machine](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)). Since [D116](decisions.md#d116) the batch keeps the state behind the prompt's last token, and a wrong guess is
-the prompt committed and one short pass: in the order of those 199 answers, beside an import that kept the
+the prompt committed and one short pass: in the order of those 199 answers, beside other work that kept the
 machine busy, 121 tokens a second at the middle of each kind of answer where the build of D114 gives 82
 ([the record of the machine](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)). Open there: the build is
 not installed in the service, and the order is not measured on the machine when it does nothing else.

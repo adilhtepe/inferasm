@@ -5120,8 +5120,8 @@ table before).
 
 *Measured* on the Ryzen 9 7950X ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)),
 the build of D114 and this one in turn, a server of its own each, in the order of the 199 answers the service
-gave at 22:35, every prompt a new one, the answers the same in every run. The machine ran an import into its
-map database meanwhile (load averages of 16 to 38), so single answers took seconds in both builds and the
+gave at 22:35, every prompt a new one, the answers the same in every run. The machine ran work of another
+project meanwhile (load averages of 16 to 38), so single answers took seconds in both builds and the
 middle of each kind of answer is what compares:
 
 | The 199 answers | Build of D114 | This build |
@@ -5177,7 +5177,9 @@ review) had passed T-PART, T-AGAIN and T-TWO there.
 `src/zzdense.s`, the new `src/zzdnmul.s`, and lines of `src/zzchat.s`, `src/zzblk.s` and `src/zenv.s`). No file
 of this step is among them and the two merged without a conflict in the sources. The build that is published is
 `da14184d4b57701c`; of it T-PLACE, T-WHOLE, T-VERSION, T-ABS and the group of T-STUB for this step pass on the
-development laptop. With the model it was not checked when this was written.
+development laptop, and T-PART on the Ryzen 9 7950X (2026-12-29, 01:23 to 01:27: the same 20 commits, no
+difference, the engine's answers and drafts as before). Its other checks with the model wait there for a
+machine that is calm.
 
 **Review** by a second reader that had not seen the work, of the first form of this step. It read every
 reader of the layout in `src/model.s` against the change, ran the layout of all 1,792 pairs of prompt tokens

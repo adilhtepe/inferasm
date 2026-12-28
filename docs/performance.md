@@ -442,7 +442,7 @@ In the order they were made, each kept only after the same checks passed:
     keeps the state behind the prompt's last token as well, by its layout alone (one more
     state set, written where the delta rule's rows pass through memory anyway), and a
     wrong guess is the prompt committed and one short pass. So the guess is made whenever
-    the server's short answers are kept ones. Measured there only, beside an import that
+    the server's short answers are kept ones. Measured there only, beside other work that
     kept the machine busy
     ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)): in
     the order of the service's 199 answers of that evening a wrong guess takes 131 ms in
