@@ -130,6 +130,7 @@ r_nopin:    .asciz "threads are not pinned"
 .balign 16
 .globl env_isa
 .globl env_ahead, env_sall, env_sexp, exp_ahead     # zzwake.s
+.globl env_policy, env_expcopy, env_fmem, env_ram, env_tl   # zzdnmul.s
 .globl env_start, env_mv_fix, env_act, env_loc_type, env_loc_pick, env_q8copy, env_pin, env_ffn
 .globl env_find_tensor, env_tab_local, env_eq, env_after
 .globl env_tstr                     # _start knows the -t that env_start put in front by this address

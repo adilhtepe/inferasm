@@ -219,7 +219,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 41,400 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 42,700 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -350,11 +350,12 @@ What to know before using it:
   With these the server answers one request at a time and has no tools. It knows the chat
   templates of 210 published kinds, Qwen2.5's, Qwen3's and Llama 3's among them, and refuses a file
   with another. Models with a matrix row of more
-  than 8,192 values, those with 8 billion parameters among them, are refused, and nothing was
-  done for speed yet ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)).
+  than 8,192 values, those with 8 billion parameters among them, are refused
+  ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). Their speed, beside that of
+  llama.cpp: [docs/performance.md](docs/performance.md#other-models).
 - A `qwen4exp` file with other sizes than the engine
   is built for is refused when it is loaded.
-- Embeddings: one request at a time, and nothing was done for their speed yet. For 25 texts
+- Embeddings: one request at a time. For 25 texts
   the vectors were those of llama.cpp to a cosine of 0.9999997 at least with float weights and
   0.99898 with Q8_0.
 
@@ -365,7 +366,7 @@ All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 42 assembly files and what they include |
+| `src/` | The engine: 43 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |

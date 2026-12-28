@@ -13,7 +13,7 @@ q5_bit:     .byte 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128
 e_dqtype:   .asciz "inferasm: no dequantizer for this tensor type\n"
 
 .text
-.globl dequant
+.globl dequant, q5_bit              // (the latter: dense.s)
 
 # edi = ggml type, rsi = source, rdx = destination (f32), rcx = element count.
 # The count must be a multiple of the block size of the type (256 covers all of them).

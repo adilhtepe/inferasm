@@ -15,7 +15,7 @@ q5_bit:     .byte 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128   # a
 q5_low:     .fill 16, 1, 15
 q5_high:    .fill 16, 1, 0xf0
 
-.globl dq_more
+.globl dq_more, q5_pick, q5_bit, q5_low, q5_high      # (the latter: zzdnmul.s)
 
 # The end of dequant, with its registers, for a type it has no code for; r8 = the message
 # for one that is not here either.

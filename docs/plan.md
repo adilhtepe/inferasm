@@ -17,7 +17,7 @@ this page keep the name they were written with.
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
-| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)); the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), and the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)); the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -982,9 +982,9 @@ makes each step useful by itself. Every step is made in both builds.
    build has no server for any model (A8 in [arm64.md](arm64.md)). Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); tools, whose form differs
    from template to template; two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.
-4. Speed: the weights in the private forms that `model_localize` writes, and on both memory nodes; keys and values as half floats. The pass now
-   reads the mapped file. Rows of Q5_0 and Q5_1 are opened to floats for every batch: an integer kernel
-   for them belongs here.
+4. Speed. Done with [D115](decisions.md#d115): the weights in the private forms that `model_localize` writes, on both memory
+   nodes; Q5_0 and Q5_1 as Q8_0 rows; float rows opened once for a batch; keys and values as half floats; the work
+   on single tokens on all threads. The AArch64 build has the same operations, untimed. Open: drafts for these models, which nothing makes yet.
 5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models: the slots of the quantized activations
    in `blas.s` have that length.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
@@ -995,9 +995,8 @@ makes each step useful by itself. Every step is made in both builds.
 `embed` and a server for a model trained for embeddings, since [D109](decisions.md#d109)
 ([usage.md](usage.md#embeddings)). Open:
 
-- Speed. The pass reads the weights from the mapped file, on one memory node, and keeps keys and
-  values as floats (step 4 above); a long text costs far more for each token than a short one
-  (Qwen3-Embedding-0.6B as Q8_0 with 24 threads: 300 tokens/s for 25 short texts, 121 for one of 5,874 tokens, [usage.md](usage.md#embeddings)), and llama.cpp was not timed beside it. Nothing was done for it yet.
+- Speed. The pass is faster since [D115](decisions.md#d115) (step 4 above); an embedding model was not timed again, so the
+  figures in [usage.md](usage.md#embeddings) are from before it, and llama.cpp was not timed beside it.
 - One request at a time, and a connection that sends nothing holds the server for up to 30 s. The
   queue and the fibers of the main server are built on the state of its one model.
 - The language model and an embedding model in one process, behind one port: not asked for, and not

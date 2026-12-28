@@ -144,8 +144,8 @@ def main():
                             first = r.stdout
                             got = vector(r.stdout)
                             off, bound = np.linalg.norm(got - want), dc.BOUND + 1e-8
-                            if off > bound and name == "q8":
-                                # an activation at a half is rounded to either side, as in T-DENSE: twice
+                            if off > bound:
+                                # a value of the caches or an activation at a half goes to either side, as in T-DENSE: twice
                                 # what such choices move the vector, the largest of eight trials
                                 sides = []
                                 for trial in range(8):

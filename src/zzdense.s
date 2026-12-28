@@ -7,9 +7,10 @@
 # the form of the dump file it has in main.s, `gen`, `embed` and `serve` (of embeddings), and
 # the options -t, -b and -l; those about the weights and about drafts change nothing here.
 #
-# The products, the norms, the exponential, the angles and the threads are those of the
-# other files; what is here is the order of the pass, the rotation, the attention and the
-# reading of the numbers.  The weights stay in the mapped file.  a64/dense.s is the same
+# The norms, the exponential, the angles and the threads are those of the other files, the
+# products and the place of the weights are in zzdnmul.s; what is here is the order of the
+# pass, the rotation, the attention and the reading of the numbers.  The caches hold half
+# floats.  a64/dense.s is the same
 # routine by routine and writes the same bits (T-DENSE), but where a block of an activation
 # for a Q8_0 matrix has nothing above about 4e-37, or an infinity: see a64/qdot.s.
 #
@@ -17,6 +18,9 @@
 # nothing that was measured moves (zzhook.s, which sorts behind this file, has a routine of
 # every pass); the variables lie in zvars.
 .include "defs.inc"
+
+.equ DN_GRPS, 4
+.equ DN_GRP, 1 << DN_GRPS          # tokens whose heads are computed together (dn_ajob)
 
 .section zvars,"aw",@nobits
 .balign 16
@@ -48,9 +52,10 @@ dn_g:       .skip 8                 # the gate,
 dn_u:       .skip 8                 # and what it is multiplied with
 dn_cs:      .skip 8                 # cos and sin of a position
 dn_lg:      .skip 8                 # the logits, a vocabulary a token
-dn_sc:      .skip 8                 # scores, a context a thread,
+dn_sc:      .skip 8                 # scores, DN_GRP contexts a thread,
 dn_scst:    .skip 8                 # so many bytes apart
-dn_lcur:    .skip 8                 # the block whose attention the threads compute
+dn_lcur:    .skip 8                 # the block in work
+dn_nw:      .skip 8                 # the weights of the norm in work
 em_eos:     .skip 8                 # embeddings: the token that ends every text, -1 = none
 em_ids:     .skip 8                 # the tokens of a text
 em_on:      .skip 8                 # 1: the pass computes no logits (an embedding; gen, whose dn_last does)
@@ -69,6 +74,7 @@ gn_end:     .skip DN_NEND*4         # and which (u32)
 .include "dense.inc"
 .balign 32
 .globl dn_check, dn_batch, dn_open, dn_opts
+.globl dn_gt, dn_st, dn_t, dn_lcur                 # zzdnmul.s
 .globl dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_last, dn_init, dn_whole     # zzchat.s
 .globl dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
 
@@ -567,9 +573,9 @@ dn_init:
     add r15, rax
     lea rbx, [rip+dn_ltens]
     call dn_find
-    mov rdi, [rip+dn_dim+DM_K*8]    # its caches, f32
+    mov rdi, [rip+dn_dim+DM_K*8]    # its caches, f16
     imul rdi, [rip+dn_ctx]
-    shl rdi, 2
+    add rdi, rdi
     mov rbx, rdi
     call alloc
     mov [r15+L_CK*8], rax
@@ -593,16 +599,7 @@ dn_init:
     lea rdi, [rip+de_extra]
     jmp dn_stop
 
-8:  xor ecx, ecx                    # half of the rows of a matrix for each half of the
-    lea rsi, [rip+tensors]          # threads, where the products are given out in shares
-    lea rdi, [rip+t_split]
-81: mov rax, [rsi+T_DIMS+8]
-    shr rax, 1
-    mov [rdi+rcx*8], rax
-    add rsi, 1 << T_SHIFT
-    inc rcx
-    cmp rcx, [rip+n_tensors]
-    jb 81b
+8:  call dnl_weights                # where they lie and in which form (zzdnmul.s)
     mov rax, [rip+dn_v+V_D*8]       # the vectors of a batch
     mov rcx, [rip+dn_v+V_FF*8]
     cmp rax, rcx
@@ -610,8 +607,9 @@ dn_init:
     mov rcx, [rip+dn_dim+DM_Q*8]
     cmp rax, rcx
     cmovb rax, rcx
-    lea rax, [rax*4+64+63]
-    and rax, -64
+    add rax, 255                    # (zeros behind a vector, for the rows with such: zzdnmul.s)
+    and rax, -256
+    lea rax, [rax*4+64]
     mov [rip+dn_st], rax
     imul r12, rax, TMAX
     lea rbx, [rip+dn_h]
@@ -632,6 +630,7 @@ dn_init:
     mov [rip+dn_scst], rax
     mov rdi, [rip+pool_n]
     imul rdi, rax
+    shl rdi, DN_GRPS
     call alloc
     mov [rip+dn_sc], rax
 
@@ -671,18 +670,6 @@ dn_init:
     vmovss xmm1, [rip+dc_one]
     vdivss xmm0, xmm1, xmm0
     vmovss [rip+dn_kq], xmm0
-    lea rcx, [rip+kf_tab_avx]       # the kernels for K rows as the file has them, of the
-    mov rdx, [rip+env_isa]          # level in use (zenv.s)
-    lea rax, [rip+kf_tab_avx2]
-    cmp rdx, 1
-    cmove rcx, rax
-    lea rax, [rip+kf_tab_vnni]
-    cmp rdx, 2
-    cmove rcx, rax
-    lea rax, [rip+kf_tab_avx512]
-    cmp rdx, 3
-    cmove rcx, rax
-    mov [rip+env_kf], rcx
     ret
 
 .balign 4
@@ -2037,18 +2024,17 @@ dn_angle:
     ret
 
 # The RMS norm of the stream of every token into dn_x, with the weights r8.
-# Clobbers rax, rcx, rdx, rsi, r12, ymm0-ymm3.
+# Clobbers all caller-saved registers, rbx and r12.
 dn_norms:
-    xor r12d, r12d
+    mov [rip+dn_nw], r8
+    lea rdi, [rip+1f]
+    jmp dn_each
 1:  TOK rsi, dn_h
     TOK rdx, dn_x
     mov rcx, [rip+dn_v+V_D*8]
+    mov r8, [rip+dn_nw]
     vmovss xmm0, [rip+dn_v+V_EPS*8]
-    call rms_norm
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 1b
-    ret
+    jmp rms_norm
 
 # x[i] += y[i].  rsi = x, rdx = y, rcx = n, a multiple of 8.  Clobbers rcx, rdx, rsi, ymm0.
 dn_add:
@@ -2061,72 +2047,24 @@ dn_add:
     ja 1b
     ret
 
-# dn_x of every token to its stream.  Clobbers rcx, rdx, rsi, r12, ymm0.
+# dn_x of every token to its stream.  Clobbers all caller-saved registers, rbx and r12.
 dn_adds:
-    xor r12d, r12d
+    lea rdi, [rip+1f]
+    jmp dn_each
 1:  TOK rsi, dn_h
     TOK rdx, dn_x
     mov rcx, [rip+dn_v+V_D*8]
-    call dn_add
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 1b
-    ret
-
-# One product for all tokens.  rdi = the matrix, rsi = the activation of the first token
-# (the others dn_st apart), rdx = its result, rcx = bytes from a result to the next.
-# Clobbers all caller-saved registers.
-dn_mul:
-    push rbx
-    push r12
-    push r13
-    push r14
-    push r15
-    mov rbx, rdi
-    mov r13, rsi
-    mov r14, rdx
-    mov r15, rcx
-    call mv_begin
-    lea rax, [rip+kern_float]       # rows for the float kernel of a length mv_begin does not
-    cmp [rip+mv_kern], rax          # ask it for (no multiple of 256, or a type of zzblk.s):
-    jne 11f                         # its form for several activations opens them once
-    lea rax, [rip+kern_float_m]
-    mov [rip+mv_kern_m], rax
-11: xor r12d, r12d
-1:  mov rdi, r12
-    mov rsi, r13
-    call mv_act
-    add r13, [rip+dn_st]
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 1b
-    mov rdi, rbx
-    xor esi, esi
-    mov rdx, [rbx+T_DIMS+8]
-    call mv_seg
-    xor r12d, r12d
-2:  mov rdi, r12
-    mov rsi, r14
-    call mv_pair
-    add r14, r15
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 2b
-    call mv_run
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rbx
-    ret
+    jmp dn_add
 
 # The attention half of the block rbx: dn_h += attention(norm(dn_h)).
 # Keeps rbx, rbp, r13.  Clobbers the other registers.
 dn_attn:
-    push rbp
     push r13
+    push rbx
+    mov [rip+dn_lcur], rbx
     mov r8, [rbx+L_AN*8]
     call dn_norms
+    mov rbx, [rsp]
     mov rdi, [rbx+L_Q*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_q]
@@ -2136,62 +2074,17 @@ dn_attn:
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_k]
     mov rcx, [rip+dn_st]
-    call dn_mul
+    call dn_mul_same
     mov rdi, [rbx+L_V*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_val]
     mov rcx, [rip+dn_st]
-    call dn_mul
-    xor r12d, r12d
-1:  TOK rsi, dn_q                   # a token: q,
-    mov rdx, [rbx+L_QB*8]
-    mov r15, [rbx+L_QN*8]
-    mov r14, [rip+dn_v+V_H*8]
-    mov rcx, [rip+dn_dim+DM_Q*8]
-    call dn_heads
-    TOK rsi, dn_k                   # k,
-    mov rdx, [rbx+L_KB*8]
-    mov r15, [rbx+L_KN*8]
-    mov r14, [rip+dn_v+V_KV*8]
-    mov rcx, [rip+dn_dim+DM_K*8]
-    call dn_heads
-    mov rdx, [rbx+L_VB*8]           # v
-    test rdx, rdx
-    jz 2f
-    TOK rsi, dn_val
-    mov rcx, [rip+dn_dim+DM_K*8]
-    call dn_add
-2:  mov r8, [rip+dn_past]           # its heads of k and v into the caches: a head has all
-    add r8, r12                     # its cells one after the other
-    imul r8, [rip+dn_dim+DM_H*8]
-    shl r8, 2                       # r8 = the cell in the caches of a head
-    mov r9, [rip+dn_ctx]
-    imul r9, [rip+dn_dim+DM_H*8]
-    shl r9, 2                       # r9 = the size of those
-    TOK r10, dn_k
-    TOK r11, dn_val
-    mov r14, [rip+dn_v+V_KV*8]
-3:  mov rsi, r10
-    mov rdi, [rbx+L_CK*8]
-    add rdi, r8
-    mov rcx, [rip+dn_dim+DM_H*8]
-    call vec_copy
-    mov r10, rsi
-    mov rsi, r11
-    mov rdi, [rbx+L_CV*8]
-    add rdi, r8
-    mov rcx, [rip+dn_dim+DM_H*8]
-    call vec_copy
-    mov r11, rsi
-    add r8, r9
-    dec r14
-    jnz 3b
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 1b
-    mov [rip+dn_lcur], rbx
+    call dn_mul_same
+    lea rdi, [rip+dn_qkv]
+    call dn_each
     lea rdi, [rip+dn_ajob]
     call pool_run
+    mov rbx, [rsp]
     mov rdi, [rbx+L_O*8]
     mov rsi, [rip+dn_o]
     mov rdx, [rip+dn_x]
@@ -2201,8 +2094,62 @@ dn_attn:
     mov rsi, [rip+dn_x]
     call dn_dump
     call dn_adds
+    pop rbx
     pop r13
-    pop rbp
+    ret
+
+# dn_each: the heads of token r12, of the block rbx, and those of k and v into the caches,
+# where a head has all its cells one after the other, as half floats.
+dn_qkv:
+    TOK rsi, dn_q
+    mov rdx, [rbx+L_QB*8]
+    mov r15, [rbx+L_QN*8]
+    mov r14, [rip+dn_v+V_H*8]
+    mov rcx, [rip+dn_dim+DM_Q*8]
+    call dn_heads
+    TOK rsi, dn_k
+    mov rdx, [rbx+L_KB*8]
+    mov r15, [rbx+L_KN*8]
+    mov r14, [rip+dn_v+V_KV*8]
+    mov rcx, [rip+dn_dim+DM_K*8]
+    call dn_heads
+    mov rdx, [rbx+L_VB*8]
+    test rdx, rdx
+    jz 2f
+    TOK rsi, dn_val
+    mov rcx, [rip+dn_dim+DM_K*8]
+    call dn_add
+2:  mov rcx, [rip+dn_dim+DM_H*8]
+    mov r8, [rip+dn_past]
+    add r8, r12
+    imul r8, rcx
+    add r8, r8                      # r8 = the cell in the caches of a head
+    mov r9, [rip+dn_ctx]
+    imul r9, rcx
+    add r9, r9                      # r9 = the size of those
+    TOK rsi, dn_k
+    TOK rdx, dn_val
+    mov r10, [rbx+L_CK*8]
+    add r10, r8
+    mov r11, [rbx+L_CV*8]
+    add r11, r8
+    mov r14, [rip+dn_v+V_KV*8]
+3:  xor eax, eax
+4:  vmovups ymm0, [rsi+rax*4]
+    vmovups ymm1, [rdx+rax*4]
+    vcvtps2ph xmm0, ymm0, 0
+    vcvtps2ph xmm1, ymm1, 0
+    vmovups [r10+rax*2], xmm0
+    vmovups [r11+rax*2], xmm1
+    add rax, 8
+    cmp rax, rcx
+    jb 4b
+    lea rsi, [rsi+rcx*4]
+    lea rdx, [rdx+rcx*4]
+    add r10, r9
+    add r11, r9
+    dec r14
+    jnz 3b
     ret
 
 # The heads of q or k of token r12: the bias, the norm, the rotation.  rsi = the values,
@@ -2246,29 +2193,46 @@ dn_heads:
     sub rcx, 8
     ja 3b
     jmp 5f
-4:  vmovss xmm0, [rsi]              # x[2i] with x[2i + 1]
-    vmovss xmm1, [rsi+4]
-    vmulss xmm2, xmm0, [r8]
-    vmulss xmm3, xmm1, [r9]
-    vsubss xmm2, xmm2, xmm3
-    vmulss xmm0, xmm0, [r9]
-    vmulss xmm1, xmm1, [r8]
-    vaddss xmm0, xmm0, xmm1
-    vmovss [rsi], xmm2
-    vmovss [rsi+4], xmm0
-    add rsi, 8
-    add r8, 4
-    add r9, 4
-    dec rcx
-    jnz 4b
+4:  vmovups ymm0, [rsi]             # a = x[2i] with b = x[2i + 1], four pairs:
+    vmovups xmm1, [r8]
+    vmovups xmm2, [r9]
+    vunpckhps xmm3, xmm1, xmm1
+    vunpcklps xmm1, xmm1, xmm1
+    vinsertf128 ymm1, ymm1, xmm3, 1 # each cos twice
+    vunpckhps xmm3, xmm2, xmm2
+    vunpcklps xmm2, xmm2, xmm2
+    vinsertf128 ymm2, ymm2, xmm3, 1 # each sin twice
+    vmulps ymm1, ymm1, ymm0         # a cos, b cos
+    vpermilps ymm0, ymm0, 0xb1
+    vmulps ymm2, ymm2, ymm0         # b sin, a sin
+    vaddsubps ymm1, ymm1, ymm2      # a cos - b sin, b cos + a sin
+    vmovups [rsi], ymm1
+    add rsi, 32
+    add r8, 16
+    add r9, 16
+    sub rcx, 4
+    ja 4b
 5:  mov rcx, [rip+dn_dim+DM_H*8]
     lea r13, [r13+rcx*4]
     dec r14
     jnz 1b
     ret
 
-# Job of a thread (rdi = its index): its share of the heads of all tokens.  A head reads
-# the cells up to its own token: the softmax of q . k / sqrt(d) weighs v.
+# Job of a thread (rdi = its index): its share of the heads of all tokens, head by head.
+# A head reads the cells up to its own token: the softmax of q . k / sqrt(d) weighs v.
+# Up to DN_GRP tokens that read the same head of k and v go together: a block of its cells
+# is opened to f32 once and read by all of them while it is in the first-level cache.
+.equ AJ_F, 16384                    # bytes of an opened block
+.equ AJ_Q, AJ_F                     # frame: q of every member of the group,
+.equ AJ_O, AJ_Q+8*DN_GRP            # its result,
+.equ AJ_N, AJ_O+8*DN_GRP            # and its cells
+.equ AJ_END, AJ_N+8*DN_GRP          # the end of the share
+.equ AJ_M, AJ_END+8                 # members
+.equ AJ_MAX, AJ_M+8                 # the most cells of one
+.equ AJ_BLK, AJ_MAX+8               # cells of a block, a multiple of 4
+.equ AJ_CELL, AJ_BLK+8              # where the cells of the head begin, from the start of a cache
+.equ AJ_SP, AJ_CELL+8              # the stack pointer of the caller
+.equ AJ_SIZE, AJ_SP+8
 dn_ajob:
     push rbx
     push rbp
@@ -2276,8 +2240,12 @@ dn_ajob:
     push r13
     push r14
     push r15
-    sub rsp, 40
+    mov rax, rsp
+    sub rsp, AJ_SIZE
+    and rsp, -64
+    mov [rsp+AJ_SP], rax
     mov r15, rdi
+    shl r15, DN_GRPS
     imul r15, [rip+dn_scst]
     add r15, [rip+dn_sc]            # r15 = the scores
     mov rsi, rdi
@@ -2285,82 +2253,132 @@ dn_ajob:
     imul rdi, [rip+dn_v+V_H*8]
     mov rcx, [rip+pool_n]
     call part_range
-    mov rbx, rax                    # rbx = a head of a token
-    mov [rsp], rdx
-1:  cmp rbx, [rsp]
-    jae 9f
-    mov rax, rbx
+    mov rbx, rax                    # rbx = head * tokens + token
+    mov [rsp+AJ_END], rdx
+    mov eax, AJ_F/4
     xor edx, edx
-    div qword ptr [rip+dn_v+V_H*8]
-    mov r12, rax                    # r12 = the token
-    mov r13, rdx                    # r13 = the head
-    mov rax, [rip+dn_v+V_H*8]       # its head of k and v
+    div qword ptr [rip+dn_dim+DM_H*8]
+    and rax, -4
+    mov [rsp+AJ_BLK], rax
+.Laj_group:
+    cmp rbx, [rsp+AJ_END]
+    jae .Laj_done
+    xor ebp, ebp                    # rbp = members
+    mov [rsp+AJ_MAX], rbp
+    mov r14, -1                     # r14 = the head of k and v
+1:  mov rax, rbx
+    xor edx, edx
+    div qword ptr [rip+dn_t]
+    mov r12, rdx                    # r12 = the token
+    mov r13, rax                    # r13 = the head
+    mov rax, [rip+dn_v+V_H*8]
     xor edx, edx
     div qword ptr [rip+dn_v+V_KV*8]
     mov rcx, rax
     mov rax, r13
     xor edx, edx
     div rcx
-    imul rax, [rip+dn_ctx]
-    mov rcx, [rip+dn_dim+DM_H*8]
-    shl rcx, 2
-    imul rax, rcx
-    mov r14, rax                    # r14 = where its cells begin
-    imul r13, rcx
+    test rbp, rbp
+    cmovz r14, rax
+    cmp rax, r14
+    jne 2f
+    imul r13, [rip+dn_dim+DM_H*8]
+    shl r13, 2
     TOK rax, dn_q
     add rax, r13
-    mov [rsp+8], rax                # q
+    mov [rsp+AJ_Q+rbp*8], rax
     TOK rax, dn_o
     add rax, r13
-    mov [rsp+16], rax               # the result
+    mov [rsp+AJ_O+rbp*8], rax
     mov rax, [rip+dn_past]
     lea rax, [rax+r12+1]
-    mov [rsp+24], rax               # cells
-    mov rax, [rip+dn_lcur]
-    mov rbp, [rax+L_CK*8]
-    add rbp, r14
-    xor r13d, r13d
-2:  mov rsi, [rsp+8]
-    mov rdx, rbp
-    mov rcx, [rip+dn_dim+DM_H*8]
-    lea rbp, [rbp+rcx*4]
-    call dot_f32
-    vmulss xmm0, xmm0, [rip+dn_kq]
-    vmovss [r15+r13*4], xmm0
-    inc r13
-    cmp r13, [rsp+24]
-    jb 2b
-    mov rsi, r15
-    mov rcx, r13
+    mov [rsp+AJ_N+rbp*8], rax
+    cmp rax, [rsp+AJ_MAX]
+    jbe 11f
+    mov [rsp+AJ_MAX], rax
+11: inc rbp
+    inc rbx
+    cmp rbp, DN_GRP
+    jae 2f
+    cmp rbx, [rsp+AJ_END]
+    jb 1b
+2:  mov [rsp+AJ_M], rbp
+    imul r14, [rip+dn_ctx]
+    imul r14, [rip+dn_dim+DM_H*8]
+    add r14, r14
+    mov [rsp+AJ_CELL], r14
+
+    xor r12d, r12d                  # the scores: r12 = the first cell of a block
+3:  mov rsi, [rip+dn_lcur]
+    mov rsi, [rsi+L_CK*8]
+    call dn_cells
+    mov r13, r14
+    xor ebp, ebp
+4:  mov rcx, [rsp+AJ_N+rbp*8]
+    sub rcx, r12
+    jbe 5f
+    cmp rcx, r13
+    cmova rcx, r13                  # cells of the block for this member
+    mov rsi, [rsp+AJ_Q+rbp*8]
+    mov rdx, rsp
+    mov rdi, rbp
+    imul rdi, [rip+dn_scst]
+    add rdi, r15
+    lea rdi, [rdi+r12*4]
+    call dn_dots
+5:  inc rbp
+    cmp rbp, [rsp+AJ_M]
+    jb 4b
+    add r12, r13
+    cmp r12, [rsp+AJ_MAX]
+    jb 3b
+
+    xor ebp, ebp
+6:  mov rsi, rbp
+    imul rsi, [rip+dn_scst]
+    add rsi, r15
+    mov rcx, [rsp+AJ_N+rbp*8]
     call dn_softmax
-    mov rax, [rip+dn_lcur]
-    mov rdx, [rax+L_CV*8]
-    add rdx, r14
-    mov rdi, [rsp+16]
+    mov rdi, [rsp+AJ_O+rbp*8]
     mov rcx, [rip+dn_dim+DM_H*8]
     vxorps ymm0, ymm0, ymm0
     xor eax, eax
-3:  vmovups [rdi+rax*4], ymm0
+61: vmovups [rdi+rax*4], ymm0
     add rax, 8
     cmp rax, rcx
-    jb 3b
-    xor r13d, r13d
-4:  vbroadcastss ymm2, [r15+r13*4]
-    xor eax, eax
-5:  vmulps ymm0, ymm2, [rdx+rax*4]
-    vaddps ymm0, ymm0, [rdi+rax*4]
-    vmovups [rdi+rax*4], ymm0
-    add rax, 8
-    cmp rax, rcx
-    jb 5b
-    lea rdx, [rdx+rcx*4]
-    inc r13
-    cmp r13, [rsp+24]
-    jb 4b
-    inc rbx
-    jmp 1b
-9:  vzeroupper
-    add rsp, 40
+    jb 61b
+    inc rbp
+    cmp rbp, [rsp+AJ_M]
+    jb 6b
+
+    xor r12d, r12d                  # the values
+7:  mov rsi, [rip+dn_lcur]
+    mov rsi, [rsi+L_CV*8]
+    call dn_cells
+    mov r13, r14
+    xor ebp, ebp
+8:  mov rcx, [rsp+AJ_N+rbp*8]
+    sub rcx, r12
+    jbe 81f
+    cmp rcx, r13
+    cmova rcx, r13
+    mov rsi, rbp
+    imul rsi, [rip+dn_scst]
+    add rsi, r15
+    lea rsi, [rsi+r12*4]
+    mov rdx, rsp
+    mov rdi, [rsp+AJ_O+rbp*8]
+    call dn_weigh
+81: inc rbp
+    cmp rbp, [rsp+AJ_M]
+    jb 8b
+    add r12, r13
+    cmp r12, [rsp+AJ_MAX]
+    jb 7b
+    jmp .Laj_group
+.Laj_done:
+    vzeroupper
+    mov rsp, [rsp+AJ_SP]
     pop r15
     pop r14
     pop r13
@@ -2369,18 +2387,175 @@ dn_ajob:
     pop rbx
     ret
 
-# x = softmax(x), as softmax of model.s: exp(x - max) / sum, the sum in f64 and in the
-# order of the index.  rsi = x, rcx = n > 0; the room is a multiple of 8.
-# Clobbers rax, r8, ymm0-ymm5.
-dn_softmax:
-    vmovss xmm4, [rsi]
-    mov r8d, 1
-1:  cmp r8, rcx
-    jae 2f
-    vmaxss xmm4, xmm4, [rsi+r8*4]
-    inc r8
+# For dn_ajob: the cells from r12 on of the cache rsi as f32 at the start of its frame
+# -> r14 = how many, a block or what there is.  Clobbers rax, rcx, rdx, rsi, ymm0, ymm1.
+dn_cells:
+    mov r14, [rsp+8+AJ_MAX]
+    sub r14, r12
+    cmp r14, [rsp+8+AJ_BLK]
+    cmova r14, [rsp+8+AJ_BLK]
+    mov rcx, [rip+dn_dim+DM_H*8]
+    mov rax, r12
+    imul rax, rcx
+    lea rsi, [rsi+rax*2]
+    add rsi, [rsp+8+AJ_CELL]
+    imul rcx, r14
+    lea rdx, [rsp+8]
+    xor eax, eax
+1:  vcvtph2ps ymm0, xmmword ptr [rsi+rax*2]
+    vcvtph2ps ymm1, xmmword ptr [rsi+rax*2+16]
+    vmovups [rdx+rax*4], ymm0
+    vmovups [rdx+rax*4+32], ymm1
+    add rax, 16
+    cmp rax, rcx
+    jb 1b
+    ret
+
+# The scores of q with cells: rdi[i] = dot_f32(q, cell i) / sqrt(d), four at a time, each
+# with the operations of dot_f32 in its order.  rsi = q, rdx = the cells, rcx = how many;
+# up to three more places are written.  Clobbers rax, rcx, rdx, rdi, r8 .. r11, ymm0-ymm13.
+dn_dots:
+    mov r9, [rip+dn_dim+DM_H*8]
+    shl r9, 2
+    vbroadcastss xmm13, [rip+dn_kq]
+1:  lea r8, [rdx+r9]
+    lea r10, [rdx+r9*2]
+    lea r11, [r8+r9*2]
+    vxorps ymm0, ymm0, ymm0
+    vxorps ymm1, ymm1, ymm1
+    vxorps ymm2, ymm2, ymm2
+    vxorps ymm3, ymm3, ymm3
+    vxorps ymm4, ymm4, ymm4
+    vxorps ymm5, ymm5, ymm5
+    vxorps ymm6, ymm6, ymm6
+    vxorps ymm7, ymm7, ymm7
+    xor eax, eax
+2:  vmovups ymm8, [rsi+rax]
+    vmovups ymm9, [rsi+rax+32]
+    vmulps ymm10, ymm8, [rdx+rax]
+    vmulps ymm11, ymm9, [rdx+rax+32]
+    vaddps ymm0, ymm0, ymm10
+    vaddps ymm1, ymm1, ymm11
+    vmulps ymm10, ymm8, [r8+rax]
+    vmulps ymm11, ymm9, [r8+rax+32]
+    vaddps ymm2, ymm2, ymm10
+    vaddps ymm3, ymm3, ymm11
+    vmulps ymm10, ymm8, [r10+rax]
+    vmulps ymm11, ymm9, [r10+rax+32]
+    vaddps ymm4, ymm4, ymm10
+    vaddps ymm5, ymm5, ymm11
+    vmulps ymm10, ymm8, [r11+rax]
+    vmulps ymm11, ymm9, [r11+rax+32]
+    vaddps ymm6, ymm6, ymm10
+    vaddps ymm7, ymm7, ymm11
+    add rax, 64
+    cmp rax, r9
+    jb 2b
+    vaddps ymm0, ymm0, ymm1
+    vaddps ymm2, ymm2, ymm3
+    vaddps ymm4, ymm4, ymm5
+    vaddps ymm6, ymm6, ymm7
+    vperm2f128 ymm1, ymm0, ymm2, 0x20
+    vperm2f128 ymm0, ymm0, ymm2, 0x31
+    vaddps ymm0, ymm0, ymm1         # four sums of cell 0, four of cell 1
+    vperm2f128 ymm3, ymm4, ymm6, 0x20
+    vperm2f128 ymm4, ymm4, ymm6, 0x31
+    vaddps ymm4, ymm4, ymm3         # of 2 and 3
+    vhaddps ymm0, ymm0, ymm4
+    vhaddps ymm0, ymm0, ymm0        # 0, 2, .., .., 1, 3
+    vextractf128 xmm1, ymm0, 1
+    vunpcklps xmm0, xmm0, xmm1
+    vmulps xmm0, xmm0, xmm13
+    vmovups [rdi], xmm0
+    add rdi, 16
+    lea rdx, [rdx+r9*4]
+    sub rcx, 4
+    ja 1b
+    ret
+
+# rdi[j] += the sum over the cells of weight rsi[i] times value j of cell i, in the order of the
+# cells.  rdx = the cells, rcx = how many.  Clobbers rax, r8 .. r11, ymm0-ymm10.
+dn_weigh:
+    mov r9, [rip+dn_dim+DM_H*8]
+    shl r9, 2
+    xor r10d, r10d                  # bytes done of the result
+1:  lea r8, [r10+256]
+    cmp r8, r9
+    ja 3f
+    .irp i, 0, 1, 2, 3, 4, 5, 6, 7
+    vmovups ymm\i, [rdi+r10+32*\i]
+    .endr
+    lea r11, [rdx+r10]
+    xor eax, eax
+2:  vbroadcastss ymm8, [rsi+rax*4]
+    .irp i, 0, 2, 4, 6
+    vmulps ymm9, ymm8, [r11+32*\i]
+    vmulps ymm10, ymm8, [r11+32*\i+32]
+    vaddps ymm\i, ymm\i, ymm9
+    .if \i == 0
+    vaddps ymm1, ymm1, ymm10
+    .elseif \i == 2
+    vaddps ymm3, ymm3, ymm10
+    .elseif \i == 4
+    vaddps ymm5, ymm5, ymm10
+    .else
+    vaddps ymm7, ymm7, ymm10
+    .endif
+    .endr
+    add r11, r9
+    inc rax
+    cmp rax, rcx
+    jb 2b
+    .irp i, 0, 1, 2, 3, 4, 5, 6, 7
+    vmovups [rdi+r10+32*\i], ymm\i
+    .endr
+    mov r10, r8
     jmp 1b
-2:  vshufps xmm4, xmm4, xmm4, 0
+3:  cmp r10, r9                     # the rest, 16 at a time
+    jae 9f
+    vmovups ymm0, [rdi+r10]
+    vmovups ymm1, [rdi+r10+32]
+    lea r11, [rdx+r10]
+    xor eax, eax
+4:  vbroadcastss ymm8, [rsi+rax*4]
+    vmulps ymm9, ymm8, [r11]
+    vmulps ymm10, ymm8, [r11+32]
+    vaddps ymm0, ymm0, ymm9
+    vaddps ymm1, ymm1, ymm10
+    add r11, r9
+    inc rax
+    cmp rax, rcx
+    jb 4b
+    vmovups [rdi+r10], ymm0
+    vmovups [rdi+r10+32], ymm1
+    add r10, 64
+    jmp 3b
+9:  ret
+
+# x = softmax(x): exp(x - max) / sum, the sum in f64, of every eighth value for itself, and the
+# eight sums at the end.  rsi = x, rcx = n > 0; the room is a multiple of 8, and what is
+# behind n in it is written.  Clobbers rax, rcx, rdx, r8, ymm0-ymm6.
+dn_softmax:
+    mov eax, [rsi]                  # behind the end a value that does not change the max
+    mov rdx, rcx
+1:  test dl, 7
+    jz 2f
+    mov [rsi+rdx*4], eax
+    inc rdx
+    jmp 1b
+2:  vmovups ymm4, [rsi]             # (rdx = n, up to a multiple of 8)
+    mov eax, 8
+21: cmp rax, rdx
+    jae 22f
+    vmaxps ymm4, ymm4, [rsi+rax*4]
+    add rax, 8
+    jmp 21b
+22: vextractf128 xmm0, ymm4, 1
+    vmaxps xmm4, xmm4, xmm0
+    vpermilps xmm0, xmm4, 0x4e
+    vmaxps xmm4, xmm4, xmm0
+    vpermilps xmm0, xmm4, 0xb1
+    vmaxps xmm4, xmm4, xmm0
     vinsertf128 ymm4, ymm4, xmm4, 1
     xor r8d, r8d
 3:  vmovups ymm0, [rsi+r8*4]
@@ -2388,33 +2563,47 @@ dn_softmax:
     call vexp8
     vmovups [rsi+r8*4], ymm0
     add r8, 8
-    cmp r8, rcx
+    cmp r8, rdx
     jb 3b
-    vxorpd xmm5, xmm5, xmm5
+4:  cmp rcx, rdx                    # nothing behind the end
+    jae 41f
+    mov dword ptr [rsi+rcx*4], 0
+    inc rcx
+    jmp 4b
+41: vxorpd ymm5, ymm5, ymm5
+    vxorpd ymm6, ymm6, ymm6
     xor r8d, r8d
-5:  vcvtss2sd xmm0, xmm0, dword ptr [rsi+r8*4]
-    vaddsd xmm5, xmm5, xmm0
-    inc r8
-    cmp r8, rcx
+5:  vcvtps2pd ymm0, xmmword ptr [rsi+r8*4]
+    vcvtps2pd ymm1, xmmword ptr [rsi+r8*4+16]
+    vaddpd ymm5, ymm5, ymm0
+    vaddpd ymm6, ymm6, ymm1
+    add r8, 8
+    cmp r8, rdx
     jb 5b
+    vaddpd ymm5, ymm5, ymm6
+    vextractf128 xmm0, ymm5, 1
+    vaddpd xmm5, xmm5, xmm0
+    vhaddpd xmm5, xmm5, xmm5
     vcvtsd2ss xmm5, xmm5, xmm5
     vmovss xmm0, [rip+dc_one]
     vdivss xmm0, xmm0, xmm5
     vshufps xmm0, xmm0, xmm0, 0
     vinsertf128 ymm0, ymm0, xmm0, 1
     xor r8d, r8d
-4:  vmulps ymm1, ymm0, [rsi+r8*4]
+6:  vmulps ymm1, ymm0, [rsi+r8*4]
     vmovups [rsi+r8*4], ymm1
     add r8, 8
-    cmp r8, rcx
-    jb 4b
+    cmp r8, rdx
+    jb 6b
     ret
 
 # The feed-forward half of the block rbx: dn_h += down(silu(gate x) * up x), x = norm(dn_h).
 # Keeps rbx, rbp, r13.  Clobbers the other registers.
 dn_ffn:
+    push rbx
     mov r8, [rbx+L_FN*8]
     call dn_norms
+    mov rbx, [rsp]
     mov rdi, [rbx+L_FG*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_g]
@@ -2424,15 +2613,10 @@ dn_ffn:
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_u]
     mov rcx, [rip+dn_st]
-    call dn_mul
-    xor r12d, r12d
-1:  TOK rsi, dn_g
-    TOK rdx, dn_u
-    mov rcx, [rip+dn_v+V_FF*8]
-    call swiglu
-    inc r12
-    cmp r12, [rip+dn_t]
-    jb 1b
+    call dn_mul_same
+    lea rdi, [rip+1f]
+    call dn_each
+    mov rbx, [rsp]
     mov rdi, [rbx+L_FD*8]
     mov rsi, [rip+dn_g]
     mov rdx, [rip+dn_x]
@@ -2441,7 +2625,13 @@ dn_ffn:
     lea rdi, [rip+dd_ffn]
     mov rsi, [rip+dn_x]
     call dn_dump
-    jmp dn_adds
+    call dn_adds
+    pop rbx
+    ret
+1:  TOK rsi, dn_g
+    TOK rdx, dn_u
+    mov rcx, [rip+dn_v+V_FF*8]
+    jmp swiglu
 
 # Open the dump file.  rdi = path.  Clobbers rax, rcx, rdx, rsi, rdi, r11.
 dn_open:

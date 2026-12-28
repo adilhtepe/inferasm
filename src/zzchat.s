@@ -610,7 +610,7 @@ dc_places:
 3:  xor r13d, r13d
 4:  mov rdi, [rip+dn_dim+DM_K*8]
     imul rdi, [rip+dn_ctx]
-    shl rdi, 2
+    add rdi, rdi                    # (f16)
     call alloc
     mov rcx, [rbx+DS_KV]
     mov [rcx+r13*8], rax
@@ -636,7 +636,7 @@ dc_places:
     mov rax, [rip+dn_dim+DM_K*8]
     imul rax, [rip+dn_ctx]
     imul rax, [rip+dn_v+V_NB*8]
-    shr rax, 17                     # two caches of four bytes a number
+    shr rax, 18                     # two caches of two bytes a number
     call dc_sayn
     lea rsi, [rip+dc_s4]
     call dc_say
@@ -1646,7 +1646,7 @@ dc_match:
     add r8, r8
     mov r9, [rip+dn_ctx]
     imul r9, [rip+dn_dim+DM_H*8]
-    shl r9, 2                       # r9 = bytes from a head to the next
+    add r9, r9                      # r9 = bytes from a head to the next
 5:  mov rax, [r12+DS_KV]
     mov r10, [rax+r8*8-8]
     mov rax, [r14+DS_KV]
@@ -1656,7 +1656,7 @@ dc_match:
     mov rdi, r11
     mov rcx, r13
     imul rcx, [rip+dn_dim+DM_H*8]
-    rep movsd
+    rep movsw
     add r10, r9
     add r11, r9
     dec rdx

@@ -647,4 +647,16 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
   their text from `gen`, as the x86 engine gives them.
 - All thirteen commands of `make check-a64` pass, run side by side.
 
+2026-12-28 ([D115](decisions.md#d115)), the new products of the second pass, on the development server under
+`qemu-aarch64-static`:
+
+- `a64/dense.s` has the operations of `src/zzdnmul.s` in their order: Q5_0 and Q5_1 as Q8_0 rows, one sum of eight
+  places for float rows, keys and values as half floats. It does not copy the other matrices.
+- T-DENSE with seventeen models: the bits of the x86 engine, with a new checksum (`A64_DENSE_BITS`). In one of them
+  activations of Q8_0 matrices are infinite; there the kernels of `a64/qdot.s` give NaN in other places than those of
+  `src/`, so each build is held to itself.
+- Two differences were found in review and put right: the maximum of the softmax passed a NaN on where that of `src/`
+  does not, and rows whose blocks are no multiple of eight read scales that an earlier product had left.
+- All thirteen commands of `make check-a64` pass, run side by side.
+
 Not checked: the binary on a processor. Everything above ran in an emulator.

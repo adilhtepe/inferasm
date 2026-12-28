@@ -4987,3 +4987,86 @@ with their prompt in 32 to 34 ms by the server's line
 at 22:35: 199 answers of 8 and 9 tokens at 82.2 tokens a second by the server's lines, the last 60 at 132.7. The
 guess was right for seven in ten, the guard let 62 of the 199 through, and a wrong guess with the prompt cost
 170 to 450 ms, more with more tokens of the prompt in the batch (the same record).
+
+<a id="d115"></a>**D115 - The speed of the second pass (2026-12-28, on request).**
+Step 4 of [Other models](plan.md#other-models). Until now the pass for `llama`, `qwen2` and `qwen3` read its
+matrices from the mapped file, opened float and Q5 rows for every product, and did everything but the products and
+the attention on one thread. A timer around every part of it showed where a batch went: with 24 threads and a prompt of about 985 tokens,
+the feed-forward products took 45% of the time of Qwen3 0.6B as F16 and 64 to 67% of the two files as `Q4_K_M`; the
+work that one thread did, norms, rotation and SwiGLU, 9 to 11%.
+
+*What was built* ([`src/zzdnmul.s`](../src/zzdnmul.s), and the attention in [`src/zzdense.s`](../src/zzdense.s)):
+
+- **The weights go through `model_localize`** as those of the language model do: private memory, half of the
+  rows on each memory node, the private forms of the kernels. It needed no change; what is not wanted is left
+  out by the rule it has for stacks of experts.
+- **Q5_0 and Q5_1 become Q8_0 rows.** No bit is lost, since `q - 16` fits a signed byte. Q5_1 has a second
+  scale: `m + 16 d` of every block times the sum of the activation over that block is added behind the
+  product. With it these rows get a quantized activation like all others, where they were multiplied with floats before.
+- **Rows of Q8_0 that are no multiple of 256** get blocks of zeros behind them in the copy, and the vectors of the
+  pass have zeros there; so the kernels for eight blocks take them. Rows that stay in the file are multiplied by
+  `dn_kq8`, which adds in the same order: a result has the same bits wherever the weights lie.
+- **The product of floats has a new definition,** one sum of eight places instead of an even and an odd one.
+  The old one is that of `dot_f32`, made for a single pair of vectors. With three rows and three tokens at a time
+  the second sum only costs registers: a tile with one sum is about 15% faster. The bits of a pass with float
+  matrices are therefore not those of [D106](#d106); T-DENSE holds them to the definition as before.
+- **Rows are opened once for all tokens of a batch,** in parts of 8 KB for up to 48 rows, about half of a
+  core's second-level cache. A kernel per token opened them again and again.
+- **Little memory.** With less than 1.5 times the copy (and the rows written on the way) the matrices stay in the file, as with
+  `INFERASM_MEM=file`. There `dn_kq8` opens a Q5 row just before its product, in the form it has in memory; only the
+  `m + 16 d` of Q5_1 are kept.
+- **Keys and values are half floats,** in the cache and in the file-independent definition (T-DENSE rounds them too).
+  The tokens of a batch, up to 16 at a time, share the opening of every block of cells.
+- **Norms, rotation, additions, SwiGLU and the maximum in the softmax** run on all threads or on vectors.
+
+*Measured* on the DL360p ([machines/dl360p.md](machines/dl360p.md)), the chat server's own times for a prompt of 983 or 987 tokens and 96 tokens of answer, the median of three requests behind a
+first one that is not counted, with temperature 0; llama.cpp's server with the same file and thread count and one slot. Before every
+run the machine was at least 93% idle, with the main service loaded beside it and its memory nearly full. One run was repeated:
+the new build with Llama 3.2 1B as F16 and 12 threads gave 54 / 8.2 the first time.
+
+| Tokens a second, prompt / answer | Threads | D113 | D115 | llama.cpp |
+|---|---|---|---|---|
+| Qwen3 0.6B, F16 | 12 | 109 / 28.2 | **263 / 37.9** | 223 / 21.3 |
+| Qwen3 0.6B, F16 | 24 | 213 / 42.6 | **506 / 51.6** | 434 / 29.0 |
+| Qwen2.5 0.5B, F16 | 12 | 151 / 32.7 | **353 / 49.0** | 322 / 34.0 |
+| Qwen2.5 0.5B, F16 | 24 | 301 / 41.6 | **666 / 62.9** | 616 / 40.1 |
+| Qwen2.5 0.5B, `Q4_K_M` | 12 | 172 / 29.4 | **395 / 106** | 200 / 46.0 |
+| Qwen2.5 0.5B, `Q4_K_M` | 24 | 312 / 31.4 | **762 / 110** | 285 / 26.3 |
+| Llama 3.2 1B, F16 | 12 | 55 / 17.3 | **136 / 23.5** | 142 / 16.5 |
+| Llama 3.2 1B, F16 | 24 | 112 / 25.5 | **258 / 31.3** | 260 / 19.5 |
+| Llama 3.2 1B, `Q4_K_M` | 12 | 110 / 59.4 | **163 / 72.1** | 153 / 31.8 |
+| Llama 3.2 1B, `Q4_K_M` | 24 | 208 / 71.7 | **332 / 88.2** | 284 / 38.9 |
+| Qwen3 0.6B, F16, a prompt of 5,739 tokens | 24 | 106 / 19.0 | **282 / 29.6** | 202 / 13.8 |
+
+A prompt is read 1.5 to 2.5 times as fast as before, 2.7 times where it is long, and an answer written 1.2 to 3.6 times as fast. The largest factor
+is that of the file with Q5 rows, which were opened to floats for every token.
+
+**What does not follow.** Twice the threads write no answer twice as fast: with 24 an answer is 3 to 36% faster than with 12,
+least with the smallest file, whose products are short beside the work of starting them on all threads. The start takes longer by the copy: 0.1 to 0.9 s, where it was below 0.1. And the F16 file of Llama 3.2 1B is
+read no faster than by llama.cpp (258 beside 260 tokens a second): its rows of 8,192 floats are the plain work that both do alike.
+
+*What the check with real files found.* The first comparison with llama.cpp gave nonsense for Llama 3.2 1B
+as `Q4_K_M` while every model of T-DENSE passed. The activations are quantized once for all matrices that
+read them, if their kernels want the same form, and the private Q6_K kernel of the AVX level wants other sums than those of Q4_K and Q5_K.
+No model of the check had both in such a group. `qwen3-k` has now, and fails with the old rule.
+A model written for a test has the mixtures its author thought of; the file of a real quantizer had this one.
+
+**Verified:** T-DENSE holds the new pass to its definition on fifteen models, and two more, whose values overflow, to the same bits in every run: 145 runs of
+the x86 engine and 81 of the port, 68 and 66 refusals, no failure; with the kernels of AVX2 under emulation too, matrices copied, in the file and as on one node.
+The port gives the bits of the x86 engine (`A64_DENSE_BITS`, new). All 33 checks of `make check-nomodel` pass on the server, side by side, and the thirteen commands of `make check-a64`.
+Against llama.cpp, through both chat servers: 32 prompts of three files are the same token for token; of the answers of
+60 tokens the 16 of the F16 file are equal, and 11 of 16 of the two `Q4_K_M` files, where llama.cpp rounds activations otherwise.
+The checks that need the language model did not run with this build, since the service has the memory: its pass is not
+touched, and the code before the kernels lies where it was (T-PLACE).
+
+**Review:** independent, twice. The first round (four reviewers, each finding checked by another reader) found one serious fault, "out of
+memory" at the start on a machine with one memory node and AVX2, where nothing is copied; a softmax that passed a NaN on in the port
+and not here; scales left by an earlier product that reached the padding; and a rule for the memory that did not count what is written on the way. All are fixed,
+with models in T-DENSE for the ones that a model can show. A reviewer put 18 faults into copies of the source; the checks found all of them, 15 by T-DENSE and 3 by T-DNCHAT. The second round, on the
+fixed state, ran about 240 random models with a type drawn for every matrix through AVX, AVX2 under emulation and the port, and
+found no fault in the engine and one in the check: T-DENSE wrote the gate and its partner with one type, whatever the model asked for,
+and so passed a build with a wrong correction for Q5_1. It takes the types now, and stops at a type that no matrix has.
+
+**Not done.** Files with rows of more than 8,192 values are still refused (step 5). The AArch64 build does the
+same operations and gives the same bits, and has neither the two memory nodes nor blocks of cells opened for
+several tokens: nothing was timed there, for there is no such machine.

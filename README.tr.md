@@ -221,7 +221,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-41.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+42.700 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -351,10 +351,11 @@ Kullanmadan önce bilinmesi gerekenler:
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3 ve
   Llama 3'ünkiler olan, yayımlanmış 210 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
   dosyayı reddeder. Matris satırı 8.192 değerden uzun olan
-  modeller, 8 milyar parametreliler de bunlara girer, reddedilir; hız için de henüz bir şey
-  yapılmadı ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)).
+  modeller, 8 milyar parametreliler de bunlara girer, reddedilir
+  ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). llama.cpp'nin yanında hızları:
+  [docs/performance.md](docs/performance.md#other-models).
 - Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
-- Embedding'ler: aynı anda bir istek; hızları için henüz bir şey yapılmadı. 25 metinde vektörler
+- Embedding'ler: aynı anda bir istek. 25 metinde vektörler
   llama.cpp'ninkilerle, float ağırlıklarda en az 0,9999997, Q8_0'da en az 0,99898 kosinüsle
   aynıydı.
 
@@ -365,7 +366,7 @@ Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları v
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 42 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 43 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |

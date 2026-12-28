@@ -1,10 +1,12 @@
 # The dense decoders of the llama kind: the first models the port runs.  AArch64; follows
-# src/zzdense.s routine by routine, with the tables of src/dense.inc, and writes its bits
-# (T-DENSE), but where qdot.s says that a Q8_0 product has others.
+# src/zzdense.s routine by routine, and at the end src/zzdnmul.s, with the tables of
+# src/dense.inc, and writes its bits (T-DENSE), but where qdot.s says that a Q8_0 product
+# has others.
 #
 # Differences: the commands `fwd` and `gen` of main.s come here themselves (there is no other forward
 # pass yet, A6), and the variables are read with LDV, two instructions of which the second
-# loads.
+# loads.  The weights stay in the mapped file, but for the Q5_0 and Q5_1 matrices, and a
+# head of a token is computed for itself.
 .include "defs.inc"
 
 .bss
@@ -39,7 +41,21 @@ dn_cs:      .skip 8                 // cos and sin of a position
 dn_lg:      .skip 8                 // the logits, a vocabulary a token
 dn_sc:      .skip 8                 // scores, a context a thread,
 dn_scst:    .skip 8                 // so many bytes apart
-dn_lcur:    .skip 8                 // the block whose attention the threads compute
+dn_lcur:    .skip 8                 // the block in work
+dn_nw:      .skip 8                 // the weights of the norm in work
+dn_ef:      .skip 8                 // dn_each: the routine
+dn_akey:    .skip 8                 // the activations that are quantized: form + 8 * length, -1 = none
+dn_ax:      .skip 8                 // the vectors they were made of
+fj_y:       .skip 8                 // dn_fjob: the results of the first token
+fj_ys:      .skip 8                 // and the bytes to those of the next
+dnl_any:    .skip 8                 // 1: there are tensors of the type Q5_1
+dnl_t:      .skip 8                 // dnl_job, dn_fjob: the tensor,
+dnl_dst:    .skip 8                 // its new rows,
+dnl_ob:     .skip 8                 // and their m + 16 d
+dn_ob:      .skip 8                 // those of the product
+dnl_off:    .skip MAX_TENSORS*8     // per tensor of the type Q5_1: m + 16 d of every block, f32
+.balign 16
+dn_ds:      .skip TMAX << 10        // per activation and block: scale times sum
 dn_nolg:    .skip 8                 // 1: dn_batch computes no logits (em_on of src/)
 gn_nend:    .skip 8                 // gen: how many tokens end a text,
 gn_end:     .skip DN_NEND*4         // and which (u32)
@@ -564,10 +580,10 @@ dn_init:
     add r15, r15, r13, lsl #L_SHIFT
     LA rbx, dn_ltens
     bl dn_find
-    LDV rdi, dn_dim+DM_K*8          // its caches, f32
+    LDV rdi, dn_dim+DM_K*8          // its caches, f16
     LDV t0, dn_ctx
     mul rdi, rdi, t0
-    lsl rdi, rdi, #2
+    lsl rdi, rdi, #1
     mov rbx, rdi
     bl alloc
     str rax, [r15, #L_CK*8]
@@ -593,17 +609,7 @@ dn_init:
     LA rdi, de_extra
     b dn_stop
 
-8:  mov rcx, #0                     // half of the rows of a matrix for each half of the
-    LA rsi, tensors                 // threads, where the products are given out in shares
-    LA rdi, t_split
-    LDV rdx, n_tensors
-81: ldr rax, [rsi, #T_DIMS+8]
-    lsr rax, rax, #1
-    str rax, [rdi, rcx, lsl #3]
-    add rsi, rsi, #1 << T_SHIFT
-    add rcx, rcx, #1
-    cmp rcx, rdx
-    b.lo 81b
+8:  bl dnl_weights                  // where they lie and in which form
     LDV rax, dn_v+V_D*8             // the vectors of a batch
     LDV rcx, dn_v+V_FF*8
     cmp rax, rcx
@@ -611,9 +617,10 @@ dn_init:
     LDV rcx, dn_dim+DM_Q*8
     cmp rax, rcx
     csel rax, rcx, rax, lo
+    add rax, rax, #255              // (zeros behind a vector, for the rows with such)
+    and rax, rax, #-256
     lsl rax, rax, #2
-    add rax, rax, #64+63
-    and rax, rax, #-64
+    add rax, rax, #64
     STV rax, dn_st, t0
     lsl r12, rax, #7
     LA rbx, dn_h
@@ -1204,21 +1211,17 @@ dn_angle:
     ret
 
 # The RMS norm of the stream of every token into dn_x, with the weights r8.
-# Clobbers rax, rcx, rdx, rsi, r12, t0, v0-v6, v16.
+# Clobbers all caller-saved registers, rbx and r12.
 dn_norms:
-    PUSH x30
-    mov r12, #0
+    STV r8, dn_nw, t0
+    LA rdi, 1f
+    b dn_each
 1:  TOK rsi, dn_h
     TOK rdx, dn_x
     LDV rcx, dn_v+V_D*8
+    LDV r8, dn_nw
     LDF s0, dn_v+V_EPS*8, t0
-    bl rms_norm
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 1b
-    POP x30
-    ret
+    b rms_norm
 
 # x[i] += y[i].  rsi = x, rdx = y, rcx = n, a multiple of 8.  Clobbers rcx, rdx, rsi, v0-v3.
 dn_add:
@@ -1231,71 +1234,24 @@ dn_add:
     b.hi 1b
     ret
 
-# dn_x of every token to its stream.  Clobbers rcx, rdx, rsi, r12, t0, v0-v3.
+# dn_x of every token to its stream.  Clobbers all caller-saved registers, rbx and r12.
 dn_adds:
-    PUSH x30
-    mov r12, #0
+    LA rdi, 1f
+    b dn_each
 1:  TOK rsi, dn_h
     TOK rdx, dn_x
     LDV rcx, dn_v+V_D*8
-    bl dn_add
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 1b
-    POP x30
-    ret
-
-# One product for all tokens.  rdi = the matrix, rsi = the activation of the first token
-# (the others dn_st apart), rdx = its result, rcx = bytes from a result to the next.
-# Clobbers all caller-saved registers.
-dn_mul:
-    SAVE
-    mov rbx, rdi
-    mov r13, rsi
-    mov r14, rdx
-    mov r15, rcx
-    bl mv_begin
-    LDV rax, mv_kern                // rows for the float kernel of a length mv_begin does not
-    LA t0, kern_float               // ask it for (no multiple of 256, or Q5_0 and Q5_1): its
-    cmp rax, t0                     // form for several activations opens them once
-    b.ne 11f
-    LA rax, kern_float_m
-    STV rax, mv_kern_m, t0
-11: mov r12, #0
-1:  mov rdi, r12
-    mov rsi, r13
-    bl mv_act
-    LDV t0, dn_st
-    add r13, r13, t0
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 1b
-    mov rdi, rbx
-    mov rsi, #0
-    ldr rdx, [rbx, #T_DIMS+8]
-    bl mv_seg
-    mov r12, #0
-2:  mov rdi, r12
-    mov rsi, r14
-    bl mv_pair
-    add r14, r14, r15
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 2b
-    bl mv_run
-    RESTORE
-    ret
+    b dn_add
 
 # The attention half of the block rbx: dn_h += attention(norm(dn_h)).
 # Keeps rbx, rbp, r13.  Clobbers the other registers.
 dn_attn:
-    stp x30, rbp, [sp, #-32]!
+    stp x30, rbx, [sp, #-32]!
     str r13, [sp, #16]
+    STV rbx, dn_lcur, t0
     ldr r8, [rbx, #L_AN*8]
     bl dn_norms
+    ldr rbx, [sp, #8]
     ldr rdi, [rbx, #L_Q*8]
     LDV rsi, dn_x
     LDV rdx, dn_q
@@ -1305,62 +1261,17 @@ dn_attn:
     LDV rsi, dn_x
     LDV rdx, dn_k
     LDV rcx, dn_st
-    bl dn_mul
+    bl dn_mul_same
     ldr rdi, [rbx, #L_V*8]
     LDV rsi, dn_x
     LDV rdx, dn_val
     LDV rcx, dn_st
-    bl dn_mul
-    mov r12, #0
-1:  TOK rsi, dn_q                   // a token: q,
-    ldr rdx, [rbx, #L_QB*8]
-    ldr r15, [rbx, #L_QN*8]
-    LDV r14, dn_v+V_H*8
-    LDV rcx, dn_dim+DM_Q*8
-    bl dn_heads
-    TOK rsi, dn_k                   // k,
-    ldr rdx, [rbx, #L_KB*8]
-    ldr r15, [rbx, #L_KN*8]
-    LDV r14, dn_v+V_KV*8
-    LDV rcx, dn_dim+DM_K*8
-    bl dn_heads
-    ldr rdx, [rbx, #L_VB*8]         // v
-    cbz rdx, 2f
-    TOK rsi, dn_val
-    LDV rcx, dn_dim+DM_K*8
-    bl dn_add
-2:  LDV r8, dn_past                 // its heads of k and v into the caches: a head has all
-    add r8, r8, r12                 // its cells one after the other
-    LDV t0, dn_dim+DM_H*8
-    lsl t0, t0, #2
-    mul r8, r8, t0                  // r8 = the cell in the caches of a head
-    LDV r9, dn_ctx
-    mul r9, r9, t0                  // r9 = the size of those
-    TOK r10, dn_k
-    TOK r11, dn_val
-    LDV r14, dn_v+V_KV*8
-3:  mov rsi, r10
-    ldr rdi, [rbx, #L_CK*8]
-    add rdi, rdi, r8
-    LDV rcx, dn_dim+DM_H*8
-    bl vec_copy
-    mov r10, rsi
-    mov rsi, r11
-    ldr rdi, [rbx, #L_CV*8]
-    add rdi, rdi, r8
-    LDV rcx, dn_dim+DM_H*8
-    bl vec_copy
-    mov r11, rsi
-    add r8, r8, r9
-    subs r14, r14, #1
-    b.ne 3b
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 1b
-    STV rbx, dn_lcur, t0
+    bl dn_mul_same
+    LA rdi, dn_qkv
+    bl dn_each
     LA rdi, dn_ajob
     bl pool_run
+    ldr rbx, [sp, #8]
     ldr rdi, [rbx, #L_O*8]
     LDV rsi, dn_o
     LDV rdx, dn_x
@@ -1371,7 +1282,62 @@ dn_attn:
     bl dn_dump
     bl dn_adds
     ldr r13, [sp, #16]
-    ldp x30, rbp, [sp], #32
+    ldp x30, rbx, [sp], #32
+    ret
+
+# dn_each: the heads of token r12, of the block rbx, and those of k and v into the caches,
+# where a head has all its cells one after the other, as half floats.
+dn_qkv:
+    PUSH x30
+    TOK rsi, dn_q
+    ldr rdx, [rbx, #L_QB*8]
+    ldr r15, [rbx, #L_QN*8]
+    LDV r14, dn_v+V_H*8
+    LDV rcx, dn_dim+DM_Q*8
+    bl dn_heads
+    TOK rsi, dn_k
+    ldr rdx, [rbx, #L_KB*8]
+    ldr r15, [rbx, #L_KN*8]
+    LDV r14, dn_v+V_KV*8
+    LDV rcx, dn_dim+DM_K*8
+    bl dn_heads
+    ldr rdx, [rbx, #L_VB*8]
+    cbz rdx, 2f
+    TOK rsi, dn_val
+    LDV rcx, dn_dim+DM_K*8
+    bl dn_add
+2:  LDV rcx, dn_dim+DM_H*8
+    LDV r8, dn_past
+    add r8, r8, r12
+    mul r8, r8, rcx
+    lsl r8, r8, #1                  // r8 = the cell in the caches of a head
+    LDV r9, dn_ctx
+    mul r9, r9, rcx
+    lsl r9, r9, #1                  // r9 = the size of those
+    TOK rsi, dn_k
+    TOK rdx, dn_val
+    ldr r10, [rbx, #L_CK*8]
+    add r10, r10, r8
+    ldr r11, [rbx, #L_CV*8]
+    add r11, r11, r8
+    LDV r14, dn_v+V_KV*8
+3:  mov rax, #0
+4:  ldp q0, q1, [rsi], #32
+    ldp q2, q3, [rdx], #32
+    fcvtn v0.4h, v0.4s
+    fcvtn2 v0.8h, v1.4s
+    fcvtn v2.4h, v2.4s
+    fcvtn2 v2.8h, v3.4s
+    str q0, [r10, rax]
+    str q2, [r11, rax]
+    add rax, rax, #16
+    cmp rax, rcx, lsl #1
+    b.lo 4b
+    add r10, r10, r9
+    add r11, r11, r9
+    subs r14, r14, #1
+    b.ne 3b
+    POP x30
     ret
 
 # The heads of q or k of token r12: the bias, the norm, the rotation.  rsi = the values,
@@ -1419,18 +1385,18 @@ dn_heads:
     subs rcx, rcx, #8
     b.hi 3b
     b 5f
-4:  ldp s0, s1, [rsi]               // x[2i] with x[2i + 1]
-    ldr s4, [r8], #4
-    ldr s5, [r9], #4
-    fmul s2, s0, s4
-    fmul s3, s1, s5
-    fsub s2, s2, s3
-    fmul s0, s0, s5
-    fmul s1, s1, s4
-    fadd s0, s0, s1
-    stp s2, s0, [rsi], #8
-    subs rcx, rcx, #1
-    b.ne 4b
+4:  ld2 {v0.4s, v1.4s}, [rsi]       // x[2i] with x[2i + 1], four pairs
+    ldr q4, [r8], #16
+    ldr q5, [r9], #16
+    fmul v2.4s, v0.4s, v4.4s
+    fmul v3.4s, v1.4s, v5.4s
+    fsub v2.4s, v2.4s, v3.4s
+    fmul v0.4s, v0.4s, v5.4s
+    fmul v1.4s, v1.4s, v4.4s
+    fadd v3.4s, v0.4s, v1.4s
+    st2 {v2.4s, v3.4s}, [rsi], #32
+    subs rcx, rcx, #4
+    b.hi 4b
 5:  LDV rcx, dn_dim+DM_H*8
     add r13, r13, rcx, lsl #2
     subs r14, r14, #1
@@ -1467,9 +1433,10 @@ dn_ajob:
     LDV t2, dn_ctx
     mul rax, rax, t2
     LDV rcx, dn_dim+DM_H*8
-    lsl rcx, rcx, #2
+    lsl rcx, rcx, #1
     mul r14, rax, rcx               // r14 = where its cells begin
     mul r13, r13, rcx
+    lsl r13, r13, #1
     TOK rax, dn_q
     add rax, rax, r13
     str rax, [sp, #8]               // q
@@ -1484,11 +1451,34 @@ dn_ajob:
     ldr rbp, [rax, #L_CK*8]
     add rbp, rbp, r14
     mov r13, #0
-2:  ldr rsi, [sp, #8]
-    mov rdx, rbp
+2:  ldr rsi, [sp, #8]               // the operations of dot_f32 in its order
     LDV rcx, dn_dim+DM_H*8
-    add rbp, rbp, rcx, lsl #2
-    bl dot_f32
+    movi v0.4s, #0
+    movi v1.4s, #0
+    movi v2.4s, #0
+    movi v3.4s, #0
+21: ldp q16, q17, [rbp], #32
+    ldp q4, q5, [rsi], #32
+    ldp q6, q7, [rsi], #32
+    fcvtl v18.4s, v16.4h
+    fcvtl2 v19.4s, v16.8h
+    fcvtl v20.4s, v17.4h
+    fcvtl2 v21.4s, v17.8h
+    fmul v4.4s, v4.4s, v18.4s
+    fmul v5.4s, v5.4s, v19.4s
+    fmul v6.4s, v6.4s, v20.4s
+    fmul v7.4s, v7.4s, v21.4s
+    fadd v0.4s, v0.4s, v4.4s
+    fadd v1.4s, v1.4s, v5.4s
+    fadd v2.4s, v2.4s, v6.4s
+    fadd v3.4s, v3.4s, v7.4s
+    subs rcx, rcx, #16
+    b.hi 21b
+    fadd v0.4s, v0.4s, v2.4s
+    fadd v1.4s, v1.4s, v3.4s
+    fadd v0.4s, v0.4s, v1.4s
+    faddp v0.4s, v0.4s, v0.4s
+    faddp s0, v0.2s
     LDF s1, dn_kq, t0
     fmul s0, s0, s1
     str s0, [r15, r13, lsl #2]
@@ -1515,7 +1505,9 @@ dn_ajob:
     ld1r {v2.4s}, [t0]
     mov rax, rcx
     mov rsi, rdi
-5:  ldp q0, q1, [rdx], #32
+5:  ldr q1, [rdx], #16
+    fcvtl v0.4s, v1.4h
+    fcvtl2 v1.4s, v1.8h
     ldp q3, q4, [rsi]
     fmul v0.4s, v2.4s, v0.4s
     fmul v1.4s, v2.4s, v1.4s
@@ -1534,21 +1526,37 @@ dn_ajob:
     RESTORE
     ret
 
-# x = softmax(x), as softmax of model.s: exp(x - max) / sum, the sum in f64 and in the
-# order of the index.  rsi = x, rcx = n > 0; the room is a multiple of 8.
-# Clobbers rax, r8, t0, v0-v5, v16-v19.
+.macro VMAX2 a, b                   // as vmaxps: the second one where one is a NaN
+    fcmgt v2.4s, \a\().4s, \b\().4s
+    bif \a\().16b, \b\().16b, v2.16b
+.endm
+# x = softmax(x): exp(x - max) / sum, the sum in f64, of every eighth value for itself, and the
+# eight sums at the end.  rsi = x, rcx = n > 0; the room is a multiple of 8, and what is
+# behind n in it is written.  Clobbers rax, rcx, rdx, r8, t0, v0-v7, v16-v19, v23-v26.
 dn_softmax:
     PUSH x30
-    ldr s4, [rsi]
-    mov r8, #1
-1:  cmp r8, rcx
-    b.hs 2f
-    ldr s0, [rsi, r8, lsl #2]
-    fcmp s4, s0
-    fcsel s4, s4, s0, gt
-    add r8, r8, #1
+    ldr eax, [rsi]                  // behind the end a value that does not change the max
+    mov rdx, rcx
+1:  tst rdx, #7
+    b.eq 2f
+    str eax, [rsi, rdx, lsl #2]
+    add rdx, rdx, #1
     b 1b
-2:  dup v4.4s, v4.s[0]
+2:  ldp q4, q5, [rsi]               // (rdx = n, up to a multiple of 8)
+    mov r8, #8
+21: cmp r8, rdx
+    b.hs 22f
+    add rax, rsi, r8, lsl #2
+    ldp q0, q1, [rax]
+    VMAX2 v4, v0
+    VMAX2 v5, v1
+    add r8, r8, #8
+    b 21b
+22: VMAX2 v4, v5
+    ext v0.16b, v4.16b, v4.16b, #8
+    VMAX2 v4, v0
+    rev64 v0.4s, v4.4s
+    VMAX2 v4, v0
     mov r8, #0
 3:  add rax, rsi, r8, lsl #2
     ldp q0, q1, [rax]
@@ -1557,38 +1565,58 @@ dn_softmax:
     bl vexp8
     stp q0, q1, [rax]
     add r8, r8, #8
-    cmp r8, rcx
+    cmp r8, rdx
     b.lo 3b
-    movi d5, #0
+4:  cmp rcx, rdx                    // nothing behind the end
+    b.hs 41f
+    str wzr, [rsi, rcx, lsl #2]
+    add rcx, rcx, #1
+    b 4b
+41: movi v23.2d, #0
+    movi v24.2d, #0
+    movi v25.2d, #0
+    movi v26.2d, #0
     mov r8, #0
-5:  ldr s0, [rsi, r8, lsl #2]
-    fcvt d0, s0
-    fadd d5, d5, d0
-    add r8, r8, #1
-    cmp r8, rcx
+5:  add rax, rsi, r8, lsl #2
+    ldp q0, q1, [rax]
+    fcvtl v2.2d, v0.2s
+    fcvtl2 v3.2d, v0.4s
+    fcvtl v0.2d, v1.2s
+    fcvtl2 v1.2d, v1.4s
+    fadd v23.2d, v23.2d, v2.2d
+    fadd v24.2d, v24.2d, v3.2d
+    fadd v25.2d, v25.2d, v0.2d
+    fadd v26.2d, v26.2d, v1.2d
+    add r8, r8, #8
+    cmp r8, rdx
     b.lo 5b
+    fadd v23.2d, v23.2d, v25.2d
+    fadd v24.2d, v24.2d, v26.2d
+    fadd v23.2d, v23.2d, v24.2d
+    faddp d5, v23.2d
     fcvt s5, d5
     fmov s0, #1.0
     fdiv s0, s0, s5
     dup v0.4s, v0.s[0]
     mov r8, #0
-4:  add rax, rsi, r8, lsl #2
+6:  add rax, rsi, r8, lsl #2
     ldp q1, q2, [rax]
     fmul v1.4s, v0.4s, v1.4s
     fmul v2.4s, v0.4s, v2.4s
     stp q1, q2, [rax]
     add r8, r8, #8
-    cmp r8, rcx
-    b.lo 4b
+    cmp r8, rdx
+    b.lo 6b
     POP x30
     ret
 
 # The feed-forward half of the block rbx: dn_h += down(silu(gate x) * up x), x = norm(dn_h).
 # Keeps rbx, rbp, r13.  Clobbers the other registers.
 dn_ffn:
-    PUSH x30
+    stp x30, rbx, [sp, #-16]!
     ldr r8, [rbx, #L_FN*8]
     bl dn_norms
+    ldr rbx, [sp, #8]
     ldr rdi, [rbx, #L_FG*8]
     LDV rsi, dn_x
     LDV rdx, dn_g
@@ -1598,16 +1626,10 @@ dn_ffn:
     LDV rsi, dn_x
     LDV rdx, dn_u
     LDV rcx, dn_st
-    bl dn_mul
-    mov r12, #0
-1:  TOK rsi, dn_g
-    TOK rdx, dn_u
-    LDV rcx, dn_v+V_FF*8
-    bl swiglu
-    add r12, r12, #1
-    LDV t0, dn_t
-    cmp r12, t0
-    b.lo 1b
+    bl dn_mul_same
+    LA rdi, 1f
+    bl dn_each
+    ldr rbx, [sp, #8]
     ldr rdi, [rbx, #L_FD*8]
     LDV rsi, dn_g
     LDV rdx, dn_x
@@ -1616,8 +1638,13 @@ dn_ffn:
     LA rdi, dd_ffn
     LDV rsi, dn_x
     bl dn_dump
-    POP x30
-    b dn_adds
+    bl dn_adds
+    ldp x30, rbx, [sp], #16
+    ret
+1:  TOK rsi, dn_g
+    TOK rdx, dn_u
+    LDV rcx, dn_v+V_FF*8
+    b swiglu
 
 # Open the dump file.  rdi = path.  Clobbers rax, rdx, rsi, rdi, r10, x8, t0, t6.
 dn_open:
@@ -1699,3 +1726,605 @@ dn_record:
     ret
 4:  LA rsi, de_dump
     b die
+
+# ---- src/zzdnmul.s: the weights ----
+
+# Behind the reading of the tensors, once: a second entry for a lookup table that is the
+# output matrix too, for the lookup needs the rows as the file has them; Q5_0 and Q5_1
+# matrices as Q8_0 rows; half of the rows for each half of the threads.
+# Clobbers all caller-saved registers, rbx, r12 .. r15.
+dnl_weights:
+    PUSH x30
+    LDV rax, dn_gt+G_EMBD*8
+    LDV rcx, dn_gt+G_OUT*8
+    cmp rax, rcx
+    b.ne 1f
+    LDV rdi, n_tensors
+    add t1, rdi, #1
+    STV t1, n_tensors, t0
+    LA rcx, tensors
+    add rdi, rcx, rdi, lsl #T_SHIFT
+    STV rdi, dn_gt+G_OUT*8, t0
+    ldp q0, q1, [rax]
+    ldp q2, q3, [rax, #32]
+    stp q0, q1, [rdi]
+    stp q2, q3, [rdi, #32]
+1:  mov r12, #0
+2:  LA rbx, tensors
+    add rbx, rbx, r12, lsl #T_SHIFT
+    ldr rax, [rbx, #T_DIMS+8]
+    lsr rax, rax, #1
+    LA rcx, t_split
+    str rax, [rcx, r12, lsl #3]
+    LDV t0, dn_gt+G_EMBD*8
+    cmp rbx, t0
+    b.eq 3f
+    ldr eax, [rbx, #T_TYPE]
+    sub eax, eax, #GT_Q5_0
+    cmp eax, #GT_Q5_1-GT_Q5_0
+    b.hi 3f
+    bl dnl_open
+3:  add r12, r12, #1
+    LDV t0, n_tensors
+    cmp r12, t0
+    b.lo 2b
+    POP x30
+    ret
+
+# The Q5_0 or Q5_1 tensor rbx (index r12) as Q8_0 rows of a multiple of 256 values in
+# private memory.  Keeps rbx, r12, r13.  Clobbers the other registers.
+dnl_open:
+    PUSH x30
+    STV rbx, dnl_t, t0
+    ldr r14, [rbx, #T_DIMS]
+    add r14, r14, #255
+    and r14, r14, #-256             // r14 = the new length
+    ldr r15, [rbx, #T_DIMS+8]
+    lsr rdi, r14, #5
+    mov t0, #34
+    mul rdi, rdi, t0
+    mul rdi, rdi, r15
+    bl alloc
+    STV rax, dnl_dst, t0
+    ldr eax, [rbx, #T_TYPE]
+    cmp eax, #GT_Q5_1
+    b.ne 1f
+    lsr rdi, r14, #3
+    mul rdi, rdi, r15
+    bl alloc
+    STV rax, dnl_ob, t0
+    LA rcx, dnl_off
+    str rax, [rcx, r12, lsl #3]
+    mov t1, #1
+    STV t1, dnl_any, t0
+1:  LA rdi, dnl_job
+    bl pool_run
+    str r14, [rbx, #T_DIMS]
+    mov eax, #GT_Q8_0
+    str eax, [rbx, #T_TYPE]
+    LDV rax, dnl_dst
+    str rax, [rbx, #T_DATA]
+    POP x30
+    ret
+
+# Its job.  rdi = thread index.
+dnl_job:
+    SAVE
+    LDV rbx, dnl_t
+    mov rsi, rdi
+    ldr rdi, [rbx, #T_DIMS+8]
+    LDV rcx, pool_n
+    bl part_range
+    mov r12, rax                    // row
+    mov rbp, rdx
+    ldr edi, [rbx, #T_TYPE]
+    ldr rsi, [rbx, #T_DIMS]
+    bl type_row_bytes
+    mov r13, rax                    // bytes of a row in the file
+    ldr r14, [rbx, #T_DIMS]
+    lsr r14, r14, #5                // its blocks
+    add r15, r14, #7
+    and r15, r15, #-8               // and those of a new row
+    LA t0, q5_bit
+    ldr q18, [t0]
+    movi v16.16b, #15
+    movi v17.16b, #0xf0
+1:  cmp r12, rbp
+    b.hs 9f
+    ldr rsi, [rbx, #T_DATA]
+    madd rsi, r13, r12, rsi
+    mov t0, #34
+    mul t0, t0, r15
+    LDV rdi, dnl_dst
+    madd rdi, t0, r12, rdi
+    LDV r8, dnl_ob
+    lsl t0, r15, #2
+    madd r8, t0, r12, r8
+    mov rcx, r14
+    ldr r9d, [rbx, #T_TYPE]
+2:  ldrh eax, [rsi], #2
+    strh eax, [rdi], #2
+    cmp r9d, #GT_Q5_1
+    b.ne 3f
+    fmov s0, eax                    // m + 16 d
+    fcvt s0, h0
+    fmov s1, #16.0
+    fmul s0, s0, s1
+    ldr h1, [rsi], #2
+    fcvt s1, h1
+    fadd s0, s0, s1
+    str s0, [r8], #4
+3:  ldr q2, [rsi, #4]               // without the fifth bit q - 16 is the lower four with
+    ushr v3.16b, v2.16b, #4         // the upper half of the byte set
+    and v2.16b, v2.16b, v16.16b
+    ldrb t0w, [rsi]
+    ldrb t1w, [rsi, #1]
+    dup v0.8b, t0w
+    dup v1.8b, t1w
+    ins v0.d[1], v1.d[0]
+    cmtst v0.16b, v0.16b, v18.16b
+    bic v0.16b, v17.16b, v0.16b
+    orr v2.16b, v2.16b, v0.16b
+    ldrb t0w, [rsi, #2]
+    ldrb t1w, [rsi, #3]
+    dup v0.8b, t0w
+    dup v1.8b, t1w
+    ins v0.d[1], v1.d[0]
+    cmtst v0.16b, v0.16b, v18.16b
+    bic v0.16b, v17.16b, v0.16b
+    orr v3.16b, v3.16b, v0.16b
+    stp q2, q3, [rdi], #32
+    add rsi, rsi, #20
+    subs rcx, rcx, #1
+    b.ne 2b
+    add r12, r12, #1
+    b 1b
+9:  RESTORE
+    ret
+
+# ---- work on every token ----
+
+.equ DN_FEW, 8                      // tokens: fewer are done by the main thread alone
+# Call the routine rdi for every token of the batch, r12 = its index, rbx = dn_lcur, the
+# block: on all threads, or on this one when they are few.  The routine keeps rbx, rbp
+# and r12 and may clobber the other registers.  Clobbers rbx and all but rbp, r13 .. r15.
+dn_each:
+    STV rdi, dn_ef, t0
+    LA rdi, dn_ejob
+    LDV t1, dn_t
+    cmp t1, #DN_FEW
+    b.hs pool_run
+    stp x30, r13, [sp, #-32]!
+    stp r14, r15, [sp, #16]
+    LDV rbx, dn_lcur
+    mov r12, #0
+1:  LDV t0, dn_ef
+    blr t0
+    add r12, r12, #1
+    LDV t0, dn_t
+    cmp r12, t0
+    b.lo 1b
+    ldp r14, r15, [sp, #16]
+    ldp x30, r13, [sp], #32
+    ret
+dn_ejob:
+    SAVE
+    mov rsi, rdi
+    LDV rdi, dn_t
+    LDV rcx, pool_n
+    bl part_range
+    mov r12, rax
+    mov rbp, rdx
+    LDV rbx, dn_lcur
+    b 2f
+1:  LDV t0, dn_ef
+    blr t0
+    add r12, r12, #1
+2:  cmp r12, rbp
+    b.lo 1b
+    RESTORE
+    ret
+
+# ---- the products ----
+
+# One product for all tokens.  rdi = the matrix, rsi = the activation of the first token
+# (the others dn_st apart), rdx = its result, rcx = bytes from a result to the next.
+# dn_mul_same: the activations are those of the product before; when the kernel wants them
+# in the form they have, they are not quantized again.
+# Clobbers all caller-saved registers.
+dn_mul:
+    mov t1, #-1
+    STV t1, dn_akey, t0
+dn_mul_same:
+    SAVE
+    mov rbx, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov r15, rcx
+    bl mv_begin
+    STV r13, dn_ax, t0
+    LDV rax, mv_kern
+    LA t0, kern_float
+    cmp rax, t0
+    b.eq 20f
+    LA t0, kern_q8                  // the form: 1 as Q8_0 has it, 2 as K blocks
+    cmp rax, t0
+    mov t1, #2
+    csinc rbp, t1, xzr, ne
+    LDV t1, mv_nin                  // and the length: Q5 rows are longer than Q8_0 rows
+    add t1, rbp, t1, lsl #3
+    LDV t0, dn_akey
+    cmp t1, t0
+    b.eq 4f
+    STV t1, dn_akey, t0
+    PUSH rbx
+    LA rdi, dn_act
+    bl dn_each
+    POP rbx
+4:  cmp rbp, #1
+    b.ne 6f
+    LA t1, dn_kq8
+    STV t1, mv_kern, t0
+    LA rcx, tensors                 // the part of Q5_1 that a signed byte does not hold
+    sub rax, rbx, rcx
+    lsr rax, rax, #T_SHIFT
+    LA rcx, dnl_off
+    ldr rax, [rcx, rax, lsl #3]
+    cbz rax, 6f
+    STV rax, dn_ob, t0
+    LA t1, dn_offs
+    STV t1, mv_post, t0
+6:  mov rdi, rbx
+    mov rsi, #0
+    ldr rdx, [rbx, #T_DIMS+8]
+    bl mv_seg
+    mov r12, #0
+7:  mov rdi, r12
+    mov rsi, r14
+    bl mv_pair
+    add r14, r14, r15
+    add r12, r12, #1
+    LDV t0, dn_t
+    cmp r12, t0
+    b.lo 7b
+    bl mv_run
+9:  RESTORE
+    ret
+20: STV r14, fj_y, t0               // floats
+    STV r15, fj_ys, t0
+    STV rbx, dnl_t, t0
+    LA rcx, tensors
+    sub rax, rbx, rcx
+    lsr rax, rax, #T_SHIFT
+    LA rcx, t_split
+    ldr rsi, [rcx, rax, lsl #3]     // rows of node 0, of node 1
+    ldr rdx, [rbx, #T_DIMS+8]
+    LDV t0, pool_n
+    lsl t0, t0, #4
+    udiv rcx, rdx, t0
+    lsl rcx, rcx, #2
+    add rcx, rcx, #4                // by fours, about four shares a thread
+    sub rdx, rdx, rsi
+    LA rdi, dn_fjob
+    bl pool_rows
+    b 9b
+
+# dn_each: the activation of token r12, and for Q5_1 matrices what dn_offs needs of it.
+dn_act:
+    PUSH x30
+    LDV rsi, dn_ax
+    LDV t0, dn_st
+    madd rsi, t0, r12, rsi
+    mov rdi, r12
+    bl mv_act
+    LDV t0, dnl_any
+    cbz t0, 9f
+    LDV t0, dn_akey
+    and t0, t0, #7
+    cmp t0, #1
+    b.ne 9f
+    LA rsi, act_d
+    add rsi, rsi, r12, lsl #10
+    LA rdx, act_bs
+    add rdx, rdx, r12, lsl #10
+    LA rdi, dn_ds
+    add rdi, rdi, r12, lsl #10
+    LDV rcx, mv_nin
+    lsr rcx, rcx, #5
+1:  ldr q1, [rdx], #16
+    ldp q2, q3, [rsi], #32
+    sxtl v0.4s, v1.4h
+    sxtl2 v1.4s, v1.8h
+    scvtf v0.4s, v0.4s
+    scvtf v1.4s, v1.4s
+    fmul v0.4s, v0.4s, v2.4s
+    fmul v1.4s, v1.4s, v3.4s
+    stp q0, q1, [rdi], #32
+    subs rcx, rcx, #8
+    b.hi 1b
+9:  POP x30
+    ret
+
+# After the kernel (mv_post): y[r] += the sum over the blocks of m + 16 d times what dn_act
+# has written.  rbp = view, rsi = first row, rdx = end row, rcx = the pair, whose index is
+# the token: a product here has one segment.
+dn_offs:
+    LA rax, mv_pairs
+    sub rcx, rcx, rax
+    LA r8, dn_ds
+    add r8, r8, rcx, lsl #5
+    LDV r9, mv_nin
+    lsr r9, r9, #3                  // bytes of a row
+    LDV rdi, dn_ob
+    madd rdi, r9, rsi, rdi
+    ldr r10, [rbp, #SEG_Y]
+1:  movi v0.4s, #0
+    movi v1.4s, #0
+    mov rcx, r8
+    mov rax, r9
+2:  ldp q2, q3, [rcx], #32
+    ldp q4, q5, [rdi], #32
+    fmul v2.4s, v2.4s, v4.4s
+    fmul v3.4s, v3.4s, v5.4s
+    fadd v0.4s, v0.4s, v2.4s
+    fadd v1.4s, v1.4s, v3.4s
+    subs rax, rax, #32
+    b.hi 2b
+    fadd v0.4s, v0.4s, v1.4s
+    faddp v0.4s, v0.4s, v0.4s
+    faddp s0, v0.2s
+    ldr s1, [r10, rsi, lsl #2]
+    fadd s0, s0, s1
+    str s0, [r10, rsi, lsl #2]
+    add rsi, rsi, #1
+    cmp rsi, rdx
+    b.lo 1b
+    ret
+
+# One Q8_0 block: the four sums of its products to \sum, its scale to place \i of v7.
+.macro Q8_ONE sum, i
+    ldur q2, [r14, #2]
+    ldur q3, [r14, #18]
+    ldp q4, q5, [r8], #32
+    movi \sum\().4s, #0
+    sdot \sum\().4s, v2.16b, v4.16b
+    sdot \sum\().4s, v3.16b, v5.16b
+    ld1 {v7.h}[\i], [r14], t1
+.endm
+# The products of the four blocks whose sums are in v16 .. v19 to \acc.
+.macro Q8_FOUR acc
+    addp v16.4s, v16.4s, v17.4s
+    addp v18.4s, v18.4s, v19.4s
+    addp v16.4s, v16.4s, v18.4s
+    scvtf v16.4s, v16.4s
+    fcvtl v7.4s, v7.4h
+    fmul v7.4s, v7.4s, v6.4s        // weight scale * activation scale (v6)
+    fmul v16.4s, v16.4s, v7.4s
+    fadd \acc\().4s, \acc\().4s, v16.4s
+.endm
+# Q8_0 rows as the file has them (a kernel as those of qdot.s): the sums of eight blocks,
+# each times its two scales, to eight sums, which are added at the end.  Blocks that are
+# missing to a multiple of eight count as 0.
+dn_kq8:
+    LDV r14, mv_rb
+    mul r14, r14, r12
+    ldr t0, [rbp, #SEG_W]
+    add r14, r14, t0
+    ldr r15, [rbp, #SEG_Y]
+    LDV rbx, mv_nin
+    lsr rbx, rbx, #5
+    mov t1, #34
+1:  ldr r8, [rbp, #SEG_Q]
+    ldr r9, [rbp, #SEG_D]
+    mov rcx, rbx
+    movi v0.4s, #0
+    movi v1.4s, #0
+2:  cmp rcx, #8
+    b.lo 3f
+    Q8_ONE v16, 0
+    Q8_ONE v17, 1
+    Q8_ONE v18, 2
+    Q8_ONE v19, 3
+    ldr q6, [r9], #16
+    Q8_FOUR v0
+    Q8_ONE v16, 0
+    Q8_ONE v17, 1
+    Q8_ONE v18, 2
+    Q8_ONE v19, 3
+    ldr q6, [r9], #16
+    Q8_FOUR v1
+    sub rcx, rcx, #8
+    b 2b
+3:  cbz rcx, 6f                     // fewer: four, then what is left
+    mov t2, #2
+4:  movi v7.4s, #0
+    movi v6.4s, #0                  // (behind the row lie the scales of an earlier product)
+    .irp i, 0, 1, 2, 3
+    movi v1\i\().4s, #0
+    .endr
+    .irp i, 0, 1, 2, 3
+    cbz rcx, 5f
+    Q8_ONE v1\i, \i
+    ld1 {v6.s}[\i], [r9], #4
+    sub rcx, rcx, #1
+    .endr
+5:  mov v16.16b, v10.16b
+    mov v17.16b, v11.16b
+    mov v18.16b, v12.16b
+    mov v19.16b, v13.16b
+    cmp t2, #2
+    b.ne 51f
+    Q8_FOUR v0
+    mov t2, #1
+    b 4b
+51: Q8_FOUR v1
+6:  fadd v0.4s, v0.4s, v1.4s
+    faddp v0.4s, v0.4s, v0.4s
+    faddp s0, v0.2s
+    str s0, [r15, r12, lsl #2]
+    add r12, r12, #1
+    cmp r12, r13
+    b.lo 1b
+    ret
+
+# The row job of floats: rows rsi .. rdx of the half rdi of the matrix dnl_t, of any type,
+# with the activation of every token: the sum of eight places, of the upper and the lower
+# four, of two pairs.  Four rows at a time are opened to f32, FJ_W bytes of each; rows that
+# are missing to four are the last one again.
+# The frame: 0 the end of the rows, 8 bytes of a row in the file, 16 of a part of it, 24
+# bytes done of an opened row, 32 of the part, 40 bytes done of a row in the file; 64 the
+# opened rows; behind them the sums, four a token.
+.equ FJ_W, 4096
+.equ FJ_S, 64+4*FJ_W
+dn_fjob:
+    SAVE
+    sub sp, sp, #8, lsl #12
+    sub sp, sp, #64
+    LDV rbx, dnl_t
+    cbz rdi, 1f
+    LA rcx, tensors                 // the rows of the second half follow
+    sub rax, rbx, rcx
+    lsr rax, rax, #T_SHIFT
+    LA rcx, t_split
+    ldr rax, [rcx, rax, lsl #3]
+    add rsi, rsi, rax
+    add rdx, rdx, rax
+1:  mov r12, rsi                    // r12 = row
+    str rdx, [sp]
+    ldr edi, [rbx, #T_TYPE]
+    ldr rsi, [rbx, #T_DIMS]
+    bl type_row_bytes
+    str rax, [sp, #8]
+    ldr edi, [rbx, #T_TYPE]
+    mov rsi, #FJ_W/4
+    bl type_row_bytes
+    str rax, [sp, #16]
+2:  stp xzr, xzr, [sp, #32]
+    str xzr, [sp, #24]
+3:  ldr rcx, [rbx, #T_DIMS]         // the next part of four rows
+    ldr t0, [sp, #24]
+    sub rcx, t0, rcx, lsl #2
+    neg rcx, rcx
+    mov t0, #FJ_W
+    cmp rcx, t0
+    csel rcx, t0, rcx, hi
+    str rcx, [sp, #32]
+    mov rbp, r12
+    mov r13, #0
+    add r14, sp, #64
+4:  ldr edi, [rbx, #T_TYPE]
+    ldr rsi, [rbx, #T_DATA]
+    ldr t0, [sp, #8]
+    madd rsi, t0, rbp, rsi
+    ldr t0, [sp, #40]
+    add rsi, rsi, t0
+    mov rdx, r14
+    ldr rcx, [sp, #32]
+    lsr rcx, rcx, #2
+    bl dequant
+    add r14, r14, #FJ_W
+    ldr t0, [sp]
+    add t1, rbp, #1
+    cmp t1, t0
+    csel rbp, t1, rbp, lo
+    add r13, r13, #1
+    cmp r13, #4
+    b.lo 4b
+    mov r13, #0                     // r13 = token, r14 = its sums
+    mov t0, #FJ_S
+    add r14, sp, t0
+5:  LDV rsi, dn_ax
+    LDV t0, dn_st
+    madd rsi, t0, r13, rsi
+    ldr t0, [sp, #24]
+    add rsi, rsi, t0
+    cbnz t0, 6f
+    .irp i, 0, 1, 2, 3, 4, 5, 6, 7
+    movi v\i\().4s, #0
+    .endr
+    b 7f
+6:  ldp q0, q1, [r14]
+    ldp q2, q3, [r14, #32]
+    ldp q4, q5, [r14, #64]
+    ldp q6, q7, [r14, #96]
+7:  ldr rcx, [sp, #32]
+    add rdi, sp, #64
+    add rdx, rdi, #FJ_W
+    add r8, rdx, #FJ_W
+    add r9, r8, #FJ_W
+8:  ldp q16, q17, [rsi], #32
+    ldp q18, q19, [rdi], #32
+    ldp q20, q21, [rdx], #32
+    ldp q22, q23, [r8], #32
+    ldp q24, q25, [r9], #32
+    fmul v18.4s, v18.4s, v16.4s
+    fmul v19.4s, v19.4s, v17.4s
+    fmul v20.4s, v20.4s, v16.4s
+    fmul v21.4s, v21.4s, v17.4s
+    fmul v22.4s, v22.4s, v16.4s
+    fmul v23.4s, v23.4s, v17.4s
+    fmul v24.4s, v24.4s, v16.4s
+    fmul v25.4s, v25.4s, v17.4s
+    fadd v0.4s, v0.4s, v18.4s
+    fadd v1.4s, v1.4s, v19.4s
+    fadd v2.4s, v2.4s, v20.4s
+    fadd v3.4s, v3.4s, v21.4s
+    fadd v4.4s, v4.4s, v22.4s
+    fadd v5.4s, v5.4s, v23.4s
+    fadd v6.4s, v6.4s, v24.4s
+    fadd v7.4s, v7.4s, v25.4s
+    subs rcx, rcx, #32
+    b.hi 8b
+    stp q0, q1, [r14]
+    stp q2, q3, [r14, #32]
+    stp q4, q5, [r14, #64]
+    stp q6, q7, [r14, #96]
+    ldp t0, t1, [sp, #24]
+    add t0, t0, t1
+    ldr t1, [rbx, #T_DIMS]
+    cmp t0, t1, lsl #2
+    b.lo 10f
+    fadd v0.4s, v0.4s, v1.4s        // the last part: the results
+    fadd v2.4s, v2.4s, v3.4s
+    fadd v4.4s, v4.4s, v5.4s
+    fadd v6.4s, v6.4s, v7.4s
+    faddp v0.4s, v0.4s, v2.4s
+    faddp v4.4s, v4.4s, v6.4s
+    faddp v0.4s, v0.4s, v4.4s
+    LDV rdi, fj_y
+    LDV t0, fj_ys
+    madd rdi, t0, r13, rdi
+    add rdi, rdi, r12, lsl #2
+    ldr rcx, [sp]
+    sub rcx, rcx, r12               // rows there are
+    cmp rcx, #4
+    b.lo 9f
+    str q0, [rdi]
+    b 10f
+9:  str s0, [rdi], #4
+    ext v0.16b, v0.16b, v0.16b, #4
+    subs rcx, rcx, #1
+    b.ne 9b
+10: add r14, r14, #128
+    add r13, r13, #1
+    LDV t0, dn_t
+    cmp r13, t0
+    b.lo 5b
+    ldp t0, t1, [sp, #24]
+    add t0, t0, t1
+    ldr t1, [sp, #40]
+    ldr t2, [sp, #16]
+    add t1, t1, t2
+    str t0, [sp, #24]
+    str t1, [sp, #40]
+    ldr t1, [rbx, #T_DIMS]
+    cmp t0, t1, lsl #2
+    b.lo 3b
+    add r12, r12, #4
+    ldr t0, [sp]
+    cmp r12, t0
+    b.lo 2b
+    add sp, sp, #64
+    add sp, sp, #8, lsl #12
+    RESTORE
+    ret

@@ -361,7 +361,8 @@ quantizing of activations, the kernels, the thread pool, `expf` and the norms. T
 no code above that, on purpose. `model.s` has the sizes of its one model as constants of
 the source, in its loops, its workspaces and the split of every matrix between the
 sockets, and that is part of its speed ([D7](decisions.md#d7)). `zzdense.s` reads every
-size from the file and is written for generality first.
+size from the file; [`src/zzdnmul.s`](../src/zzdnmul.s) has its products and says where its weights
+lie ([D115](decisions.md#d115), [below](#the-speed-of-the-second-pass)).
 
 **What makes a model.** [`src/dense.inc`](../src/dense.inc) is a table, and both builds, x86-64 and AArch64, read
 it: the architectures with their flags, the metadata keys with their kinds, the tensors
@@ -385,9 +386,8 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
-file behind the kernels ([`src/zzblk.s`](../src/zzblk.s)). `mv_begin` has no integer kernel for
-these two, so their rows are opened to floats, once for a batch, and multiplied with the
-activations as they are (`kern_float_m`); all other quantized rows get quantized activations.
+file behind the kernels ([`src/zzblk.s`](../src/zzblk.s)). All quantized rows get quantized
+activations, those of these two types as the Q8_0 rows they become in memory.
 
 **The chat server** ([D113](decisions.md#d113)) is the one of the language model. `http.s`, `zserve.s` and
 `chat.s` read, queue, answer and stream a request; [`src/zzchat.s`](../src/zzchat.s) is what differs:
@@ -438,11 +438,32 @@ carries a familiar name but computes something else (experts, a sliding window, 
 positions) has such a key or tensor; without the rule it would give wrong tokens and no
 error ([R4](standards.md#r4)).
 
-A pass takes 1 to 128 tokens. The products are formed for all of them at once, matrix by
-matrix, as in `model.s`; the threads then share the heads of all tokens. The keys and
-values are kept as f32, one head after the other. Tokens in batches of any size, with any
-number of threads, with the kernels of any level and in both builds give the same bits
-(T-DENSE).
+<a id="the-speed-of-the-second-pass"></a>**The speed of the second pass** ([D115](decisions.md#d115)). A pass takes 1 to 128
+tokens and goes from matrix to matrix with all of them, as in `model.s`.
+
+- *Weights.* `dnl_weights` gives every matrix but the lookup table to `model_localize`, which copies it into
+  private memory, each half of the rows on the node that multiplies with it, in the private forms of the
+  kernels. Where `model.s` would leave its expert stacks in the file (little memory, or a processor on
+  which a copy changes nothing), these matrices stay there too, but for Q8_0 where the processor has a form of its own for
+  it. `INFERASM_MEM` decides it as for the language model. "Little memory" is less than 1.5 times the copy
+  and, beside it, the rows that are written anew on the way (Q5_0, Q5_1, and Q8_0 with a row that is no multiple of 256).
+- *Q5_0 and Q5_1* become Q8_0 rows without loss: `q - 16` is a signed byte, the scale stays. Q5_1 is
+  `x = d q + m`; what a signed byte does not hold is `m + 16 d` for every block, and that times the sum
+  of the activation over the block is added behind the product (`dn_offs`). Where the matrices stay in
+  the file, `dn_kq8` writes one row at a time in this form, just before its product; only the
+  `m + 16 d`, a sixth of the bytes in the file, are in memory.
+- *Float matrices* (`dn_fjob`): a group of up to 48 rows is opened to f32 in parts of 8 KB, which stay in the
+  second-level cache while all tokens of the batch are multiplied with them, three rows with three tokens at
+  a time.
+- *Activations* are quantized once for the matrices that read the same ones (q, k and v; the gate and
+  its partner), as long as their kernels want them in the same form.
+- *The work on single tokens*, the norms, the heads, the rotation, the additions and the SwiGLU, is shared
+  among the threads too (`dn_each`), from eight tokens on.
+- *Keys and values* are half floats, one head after the other. A thread takes one head of up to 16 tokens
+  at a time and opens a block of cells once for all of them (`dn_ajob`).
+
+Tokens in batches of any size, with any number of threads, with the kernels of any level, the matrices in
+private memory or in the file, and in both builds give the same bits (T-DENSE).
 
 ## State and its versions
 

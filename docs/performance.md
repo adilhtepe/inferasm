@@ -46,9 +46,35 @@ were kept; a request with three questions 3.3 s and 1.15 s. 272 questions of
 prompt tokens were not read again.
 
 An embedding ([usage.md](usage.md#embeddings), [D109](decisions.md#d109)) comes from the
-second forward pass, which nothing was done for yet: Qwen3-Embedding-0.6B as Q8_0, with 24
-threads and other work on the machine, reads 300 tokens/s of short texts and 121 of a text
-of 5,874 tokens (F16: 235 and 109).
+second forward pass. Before [D115](decisions.md#d115), Qwen3-Embedding-0.6B as Q8_0, with 24
+threads and other work on the machine, read 300 tokens/s of short texts and 121 of a text
+of 5,874 tokens (F16: 235 and 109). It was not timed again.
+
+<a id="other-models"></a>**Other models** ([usage.md](usage.md#with-another-model)) run in the second forward pass. On this server
+(2026-12-28), the chat server's own times for a prompt of 983 or 987 tokens and 96 tokens of answer, the median of three requests behind a
+first one that is not counted, with temperature 0; llama.cpp's server with the same file and thread count and one slot. Before every
+run the machine was at least 93% idle, with the main service loaded beside it and its memory nearly full. One run was repeated:
+the new build with Llama 3.2 1B as F16 and 12 threads gave 54 / 8.2 the first time.
+
+| Tokens a second, prompt / answer | Threads | D113 | D115 | llama.cpp |
+|---|---|---|---|---|
+| Qwen3 0.6B, F16 | 12 | 109 / 28.2 | **263 / 37.9** | 223 / 21.3 |
+| Qwen3 0.6B, F16 | 24 | 213 / 42.6 | **506 / 51.6** | 434 / 29.0 |
+| Qwen2.5 0.5B, F16 | 12 | 151 / 32.7 | **353 / 49.0** | 322 / 34.0 |
+| Qwen2.5 0.5B, F16 | 24 | 301 / 41.6 | **666 / 62.9** | 616 / 40.1 |
+| Qwen2.5 0.5B, `Q4_K_M` | 12 | 172 / 29.4 | **395 / 106** | 200 / 46.0 |
+| Qwen2.5 0.5B, `Q4_K_M` | 24 | 312 / 31.4 | **762 / 110** | 285 / 26.3 |
+| Llama 3.2 1B, F16 | 12 | 55 / 17.3 | **136 / 23.5** | 142 / 16.5 |
+| Llama 3.2 1B, F16 | 24 | 112 / 25.5 | **258 / 31.3** | 260 / 19.5 |
+| Llama 3.2 1B, `Q4_K_M` | 12 | 110 / 59.4 | **163 / 72.1** | 153 / 31.8 |
+| Llama 3.2 1B, `Q4_K_M` | 24 | 208 / 71.7 | **332 / 88.2** | 284 / 38.9 |
+| Qwen3 0.6B, F16, a prompt of 5,739 tokens | 24 | 106 / 19.0 | **282 / 29.6** | 202 / 13.8 |
+
+So the pass of D115 reads a prompt 1.5 to 2.5 times as fast as the one before and writes 1.2 to 3.6 times as
+fast. Beside llama.cpp it reads as fast with the F16 file of Llama and up to 2.7 times as fast
+with the others, and writes 1.4 to 4.2 times as fast. The server is ready 0.1 to 0.9 s after
+its start, where it was 0.1 s: it copies the weights. How the pass does it:
+[architecture.md](architecture.md#the-speed-of-the-second-pass).
 
 ## The limit is the memory bus
 

@@ -94,7 +94,7 @@ under the old name: `Q4ASM_ISA=sse` ends with `inferasm: INFERASM_ISA must be ..
 | Variable | Effect |
 |---|---|
 | `INFERASM_ISA=avx`, `avx2`, `vnni` or `avx512` | The kernels of that level instead of the highest. A level the processor does not have is refused |
-| `INFERASM_MEM=copy` or `file` | Every matrix in the private copy, or the expert stacks in the mapped file, whatever the memory |
+| `INFERASM_MEM=copy` or `file` | Every matrix in the private copy, or the expert stacks in the mapped file, whatever the memory. With a [model of another architecture](#with-another-model) `file` leaves all matrices there |
 | `INFERASM_TEST=localize` | `test-linear` and `test-linear-at` place the weights as a model run does before they compute (tests T-ISA, T-KFILE) |
 
 ## Server
@@ -572,8 +572,8 @@ of the model's card, two queries and two documents, whose similarities the card 
 0.7646, 0.1414, 0.1355 and 0.6000 with transformers: the F16 file gives these four digits,
 the Q8_0 file differs by at most 0.0034.
 
-**How fast it is** on the development server (2026-12-28, 24 threads, other work on the
-machine, the best of three requests to the server):
+**How fast it was before [D115](decisions.md#d115)** on the development server (2026-12-28, 24 threads,
+other work on the machine, the best of three requests to the server):
 
 | | F16 | Q8_0 |
 |---|---|---|
@@ -582,10 +582,10 @@ machine, the best of three requests to the server):
 | One text of 5,874 tokens | 54 s, 109 tokens/s | 49 s, 121 tokens/s |
 
 With `-t 8` it was 91 and 125 tokens/s for the 25 texts and 41 and 47 for the long one. A
-long text costs more for each token: every token attends to all before it, and the pass
-that does it was written for generality, not for speed
-([plan.md](plan.md#embeddings)). The server is ready 0.1 s after its start: the weights
-stay in the mapped file. The speed of llama.cpp with the same files was not measured.
+long text costs more for each token: every token attends to all before it. These files were
+not timed again since. Qwen3 0.6B, a chat model of the same sizes and the same pass, reads a prompt
+of 5,700 tokens 2.7 times as fast since D115 ([performance.md](performance.md#other-models)). The speed of
+llama.cpp with the embedding files was not measured.
 
 **Not built:** the AArch64 build tokenizes these files (`tokenize`) and computes their
 logits (`fwd`), and has neither the command nor a server ([arm64.md](arm64.md)); other
@@ -815,9 +815,11 @@ llama.cpp) `gen` puts it there; `tokenize` prints the ids of the text alone. The
 `tokenize`, `gen` and `serve` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files) and `llama-bpe`
 (Llama 3). `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
-timers are not printed. The types are those `list` reads, with Q5_0 and Q5_1 among them, which `llama-quantize` writes
-in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`). A product with those two is computed
-with floats: exact, and slower than one with the other types. The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
+timers are not printed. At the start the matrices are copied into private memory, as those of the language model
+are, if the machine has 1.5 times that much memory; else, and with `INFERASM_MEM=file`, they are read from the
+mapped file, slower and with the same result ([D115](decisions.md#d115)). The types are those `list` reads, with Q5_0 and Q5_1 among them, which `llama-quantize` writes
+in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`). These two are
+Q8_0 rows in memory, about 1.5 times their bytes in the file, without loss. The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
 part and of all heads together, 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
 16, a vocabulary of 1,048,576. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
 and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.

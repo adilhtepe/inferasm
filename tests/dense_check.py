@@ -8,14 +8,15 @@ the feed-forward part of every block add, the stream after every block, the logi
 them are compared with a pass written here in NumPy in double precision from the definition
 of the architecture (RMS norm, grouped-query attention with rotary positions, SwiGLU), on
 the weights as gguf-py dequantizes them. A product with a quantized matrix takes the
-activation quantized as the kernels define it (see tests/kfile_check.py), but not with one of
-Q5_0 or Q5_1, whose rows are opened to floats and multiplied as such, so the bound is
-for rounding, not for the loss of the type.  Where an activation lies at a half, f32 and f64
-can round it to different sides; the bound is then twice what such a choice moves (Model.sides).
-With the seeds as they are no such value goes the other way.
+activation quantized as the kernels define it (see tests/kfile_check.py), and keys and values
+are rounded to half floats, as the caches hold them, so the bound is
+for rounding, not for the loss of the type.  Where an activation or such a value lies at a half,
+f32 and f64 can round it to different sides; the bound is then twice what such a choice moves
+(Model.sides). So that such a choice does not grow from block to block, every half of a block
+is computed from the stream as the program under test has written it.
 
 The same model must give the same bits with every number of tokens per batch, every number
-of threads, every level of kernels the processor has (INFERASM_ISA) and in every binary given
+of threads, its matrices in private memory and in the file (INFERASM_MEM), every level of kernels the processor has (INFERASM_ISA) and in every binary given
 (the AArch64 port beside the x86 engine). `--bits <sha256>` asks for the logits with that
 checksum, where the x86 engine cannot be built; DENSE_BITS=1 prints it.
 
@@ -41,7 +42,7 @@ from gguf import GGMLQuantizationType
 from gguf.quants import dequantize
 
 FLOATS = {"f32": (0, 4), "f16": (1, 2), "bf16": (30, 2)}
-# Types whose products are computed with floats: kind -> type, bytes and values per block, scales.
+# Types that become Q8_0 rows in memory: kind -> type, bytes and values per block, scales.
 OPENED = {"q50": (GGMLQuantizationType.Q5_0, 22, 32, (0,)), "q51": (GGMLQuantizationType.Q5_1, 24, 32, (0, 2))}
 U16, U32, I32, F32, STR, ARR, U64 = 2, 4, 5, 6, 8, 9, 10
 
@@ -95,7 +96,11 @@ class Model:
         self.seed, self.refs = seed, {}
         self.twice = []                     # (name, type, value) of keys written behind the others
         kinds = kinds or {}
-        kind = lambda name: kinds.get(name, kinds.get("", "f32"))
+        asked = set()
+
+        def kind(name):
+            asked.add(name)
+            return kinds.get(name, kinds.get("", "f32"))
         a = arch + "."
         self.keys = {"general.architecture": (STR, arch), a + "block_count": (U32, blocks), a + "embedding_length": (U32, D),
                      a + "feed_forward_length": (U32, FF), a + "attention.head_count": (U32, H),
@@ -131,8 +136,10 @@ class Model:
             if qknorm:
                 t[b + "attn_q_norm.weight"], t[b + "attn_k_norm.weight"] = (("f32", (self.KL,), 0.3, 1.2),) * 2
             t[b + "ffn_norm.weight"] = ("f32", (D,), 0.3, 1.0)
-            t[b + "ffn_gate.weight"], t[b + "ffn_up.weight"] = ((kind("ffn"), (D, FF)),) * 2
+            t[b + "ffn_gate.weight"] = (kind("gate"), (D, FF))
+            t[b + "ffn_up.weight"] = (kind("up"), (D, FF))
             t[b + "ffn_down.weight"] = (kind("down"), (FF, D))
+        assert set(kinds) <= asked | {"", "output"}, f"no matrix has one of the types {kinds}"
         self.tensors = t
 
     def write_split(self, first, second):
@@ -165,8 +172,8 @@ class Model:
     # The definition, in double precision.
     def mul(self, name, x):
         w, kind = self.w[name]
-        if kind not in FLOATS and kind not in OPENED:
-            b = x.reshape(len(x), -1, TYPES[kind][2] if kind != "q8" else 32)
+        if kind not in FLOATS:
+            b = x.reshape(len(x), -1, TYPES[kind][2] if kind != "q8" and kind not in OPENED else 32)
             d = np.abs(b).max(axis=2, keepdims=True) / 127
             b = b / np.where(d > 0, d, 1)
             q = np.rint(b)
@@ -175,6 +182,15 @@ class Model:
                 q = np.where(half, 2 * np.floor(b) + 1 - q, q)
             x = (q * d).reshape(x.shape)
         return x @ w.T
+
+    def half(self, y):                      # as a cache holds it
+        r = y.astype(np.float16)
+        s = np.spacing(np.abs(r)).astype(np.float64)
+        r = r.astype(np.float64)
+        d = (y - r) / s
+        if self.other is not None:          # a value between two half floats: either one
+            r = np.where((np.abs(np.abs(d) - 0.5) < 5e-3) & (self.other.random(y.shape) < 0.5), r + np.sign(d) * s, r)
+        return r
 
     def norm(self, x, name):
         return x / np.sqrt((x * x).mean(axis=-1, keepdims=True) + np.float64(np.float32(self.eps))) * self.w[name][0][0]
@@ -191,20 +207,23 @@ class Model:
         y = (x[..., 0::2] + 1j * x[..., 1::2]) * z
         return np.stack([y.real, y.imag], axis=-1).reshape(x.shape)
 
-    def sides(self, ids, ref):
+    def sides(self, ids, ref, seen):
         """How far the result can move because activations lie at a half, where the last bit of an
         f32 decides to which side they are rounded: by record, the largest of eight trials."""
         moved = {key: 0.0 for key in ref}
         for trial in range(8):
-            for key, y in self.run(ids, np.random.default_rng(trial)).items():
+            for key, y in self.run(ids, np.random.default_rng(trial), seen).items():
                 moved[key] = np.maximum(moved[key], distance(y, ref[key]))
         return moved
 
-    def run(self, ids, other=None):
+    def run(self, ids, other=None, seen=None):
+        """All records. seen: those of the program, which the next step then starts from."""
         self.other = other
+        at = lambda name, block, own: own if seen is None else seen[name, block]
         out, n = {}, len(ids)
         h = self.w["token_embd.weight"][0][ids]
         out["embd", -1] = h
+        h = at("embd", -1, h)
         for i in range(self.blocks):
             b = f"blk.{i}."
             x = self.norm(h, b + "attn_norm.weight")
@@ -218,6 +237,8 @@ class Model:
                     if self.qknorm:
                         y = self.norm(y, b + f"attn_{m}_norm.weight")
                     y = self.rope(y)
+                if m != "q":
+                    y = self.half(y)
                 heads[m] = np.repeat(y, self.H // c, axis=1)
             s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) / np.sqrt(self.KL)
             s = np.where(np.tri(n, dtype=bool), s, -np.inf)
@@ -225,13 +246,14 @@ class Model:
             s /= s.sum(axis=2, keepdims=True)
             a = self.mul(b + "attn_output.weight", np.einsum("hij,jhd->ihd", s, heads["v"]).reshape(n, -1))
             out["attn_out", i] = a
-            h = h + a
+            h = h + at("attn_out", i, a)
             x = self.norm(h, b + "ffn_norm.weight")
             g = self.mul(b + "ffn_gate.weight", x)
             f = self.mul(b + "ffn_down.weight", g / (1 + np.exp(-g)) * self.mul(b + "ffn_up.weight", x))
             out["ffn_out", i] = f
-            h = h + f
+            h = h + at("ffn_out", i, f)
             out["l_out", i] = h
+            h = at("l_out", i, h)
         last = self.norm(h, "output_norm.weight")
         self.last = last                    # (tests/embed_check.py: the vector of an embedding is of these)
         out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last)
@@ -251,16 +273,40 @@ MODELS = {
     "qwen3": Model("qwen3", KL=32, qknorm=True, base=1e6, blocks=12, D=40, H=2, KV=1),
     "qwen3-q8": Model("qwen3", KL=32, qknorm=True, kinds={"": "q8"}, own_output=False, FF=160),
     "llama-k": Model("llama", D=256, FF=512, H=4, KV=2, vocab=300, kinds=K),
-    "qwen3-k": Model("qwen3", D=512, FF=768, H=4, KV=2, KL=64, qknorm=True, vocab=300, kinds=K),
+    "qwen3-k": Model("qwen3", D=512, FF=768, H=4, KV=2, KL=64, qknorm=True, vocab=300, kinds={**K, "v": "q6k", "gate": "q6k"}),
     "qwen2-q50": Model("qwen2", D=224, FF=608, H=14, KV=2, bias="qkv", kinds={"": "q50", "v": "q8", "o": "q8", "output": "q8"}),
     "llama-q51": Model("llama", D=96, FF=288, H=2, KV=1, own_output=False, kinds={"": "q51", "down": "q50"}),
     "wide-heads": Model("qwen3", FF=32, KL=64, qknorm=True, eps=1e-6, tokens=17),
     "wide-stream": Model("llama", D=128, FF=32, H=2, KL=16, bias="v", tokens=17),
+    "wide-rows": Model("llama", D=48, FF=4712, H=3, KV=1, KL=16, blocks=1, kinds={"": "f16", "up": "f32"}),
+    "wide-q8": Model("llama", D=96, FF=4704, H=3, KV=3, KL=32, blocks=1, tokens=40, kinds={"": "q8", "up": "q51", "gate": "q50"}),
     "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
     "long": Model("qwen3", KL=16, qknorm=True, blocks=1, tokens=1500, D=32, H=2, KV=2, FF=32),
 }
+# Weights so large that some tokens overflow: no comparison with NumPy, but every run gives the same bits,
+# where all NaN count as one. The keys leave the range of a half float; the feed-forward part the f32 range,
+# and the block behind it must not see those infinities where its own vectors have none. True: there are
+# infinite activations of Q8_0 matrices, for which the port has other products (a64/qdot.s), so each binary
+# is held to its own first run.
+OVERFLOW = {
+    "large keys": (Model("llama", tokens=20, blocks=1), {"blk.0.attn_k.weight": 7e3}, False),
+    "infinite blocks": (Model("llama", D=96, FF=288, H=2, KV=1, blocks=1, tokens=20, kinds={"": "q8", "k": "q50"}), {"blk.0.ffn_up.weight": 2e37}, True),
+}
 BOUND = 2e-5                            # relative error of a vector (Euclidean norm)
-RUNS = ((1, 1), (1, 4), (3, 2), (16, 1), (128, 4))      # tokens per batch, threads
+# Tokens per batch, threads, where the matrices lie (INFERASM_MEM; the port has it not). "node": as the
+# engine decides on the processors of one memory node alone, where kernels from AVX2 on copy only Q8_0.
+RUNS = ((1, 1, ""), (1, 4, ""), (3, 2, ""), (16, 1, ""), (128, 4, ""), (1, 2, "file"), (16, 3, "file"), (7, 2, "copy"), (5, 3, "node"))
+
+
+def placed(memory, env):
+    """The arguments of subprocess.run for the third field of RUNS."""
+    if memory != "node":
+        return {"env": {**env, "INFERASM_MEM": memory} if memory else env}
+    mine, node = os.sched_getaffinity(0), set()
+    for part in Path("/sys/devices/system/node/node0/cpulist").read_text().strip().split(","):
+        first, _, last = part.partition("-")
+        node |= set(range(int(first), int(last or first) + 1))
+    return {"env": env, "preexec_fn": lambda: os.sched_setaffinity(0, mine & node or mine)}
 
 
 def levels(binary):
@@ -283,6 +329,48 @@ def records(raw):
         out[key] = raw[at + 40:at + 40 + 4 * n]
         at += 40 + 4 * n
     return out
+
+
+def overflow(folder, args):
+    """The models of OVERFLOW -> how many runs, how many failures."""
+    runs = bad = 0
+    for name, (model, scales, infinite) in OVERFLOW.items():
+        for tensor_name, scale in scales.items():
+            model.tensors[tensor_name] = ("f32", model.tensors[tensor_name][1], scale)
+        path, first = folder / "overflow.gguf", None
+        model.write(path)
+        for binary in args:
+            if infinite:
+                first = None
+            for level, env in levels(binary):
+                for batch, threads, memory in RUNS:
+                    if memory and not level:
+                        continue
+                    what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads} {memory}"
+                    dump = folder / "dump"
+                    dump.unlink(missing_ok=True)
+                    r = subprocess.run([binary, "-t", str(threads), "-b", str(batch), "fwd", str(dump), ",".join(map(str, token_ids(model))), str(path)],
+                                       capture_output=True, timeout=600, **placed(memory, env))
+                    runs += 1
+                    if r.returncode:
+                        print(f"  FAIL {what}: status {r.returncode}, {r.stderr.decode(errors='replace').strip()}")
+                        bad += 1
+                        continue
+                    got = {}
+                    for key, raw in records(dump.read_bytes()).items():
+                        x = np.frombuffer(raw, np.float32)
+                        got[key] = np.where(np.isnan(x), np.float32(np.nan), x)
+                    if first is None:
+                        first = got
+                        fine = [np.isfinite(x).all() for x in got.values()]
+                        if infinite and (all(fine) or not any(fine[len(fine) // 2:])):
+                            print(f"  FAIL {what}: {sum(fine)} of {len(fine)} vectors are finite, which tests nothing")
+                            bad += 1
+                    other = [key for key in first if key not in got or got[key].tobytes() != first[key].tobytes()]
+                    if other:
+                        print(f"  FAIL {what}: other bits than the first run, in {len(other)} vectors from {other[:1]} on")
+                        bad += 1
+    return runs, bad
 
 
 def token_ids(model):
@@ -413,18 +501,18 @@ def main():
             path = folder / f"{name}.gguf"
             model.write(path)
             ids = token_ids(model)
-            ref = model.run(ids)
             worst, first, moved = 0.0, None, None
             for binary in args:
                 for level, env in levels(binary):
-                    for batch, threads in RUNS:
-                        if model.tokens > 100 and batch < 100:
+                    for batch, threads, memory in RUNS:
+                        if model.tokens > 100 and batch < 100 or memory and not level:
                             continue
-                        what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads}"
+                        what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads} {memory}"
                         dump = folder / "dump"
                         dump.unlink(missing_ok=True)
                         r = subprocess.run([binary, "-t", str(threads), "-b", str(batch), "fwd", str(dump),
-                                            ",".join(map(str, ids)), str(path)], capture_output=True, env=env, timeout=600)
+                                            ",".join(map(str, ids)), str(path)], capture_output=True, timeout=600,
+                                           **placed(memory, env))
                         if r.returncode:
                             print(f"  FAIL {what}: status {r.returncode}, {r.stderr.decode(errors='replace').strip()}")
                             bad += 1
@@ -438,22 +526,31 @@ def main():
                                 bad += 1
                             continue
                         first = (got, r.stdout)
-                        if set(got) != {(n, b, p) for (n, b) in ref for p in range(len(ids))}:
+                        names = [("embd", -1)] + [(n, b) for b in range(model.blocks) for n in ("attn_out", "ffn_out", "l_out")] + [("logits", -1)]
+                        if set(got) != {(n, b, p) for (n, b) in names for p in range(len(ids))}:
                             print(f"  FAIL {what}: other records than expected")
                             bad += 1
                             continue
+                        seen = {(n, b): np.stack([np.frombuffer(got[n, b, p], np.float32) for p in range(len(ids))]).astype(np.float64)
+                                for n, b in names}
+                        width = {"logits": model.vocab}
+                        if any(seen[n, b].shape != (len(ids), width.get(n, model.D)) for n, b in names):
+                            print(f"  FAIL {what}: a record of another length")
+                            bad += 1
+                            continue
+                        ref = model.run(ids, None, seen)
                         for (n, b), want in ref.items():
-                            have = np.stack([np.frombuffer(got[n, b, p], np.float32) for p in range(len(ids))]).astype(np.float64)
+                            have = seen[n, b]
                             if have.shape != want.shape:
                                 print(f"  FAIL {what}: {n} of block {b} has the shape {have.shape}, not {want.shape}")
                                 bad += 1
                                 continue
                             error = distance(have, want)
                             worst = max(worst, error.max())
-                            if not error.max() <= BOUND and any(k not in FLOATS and k not in OPENED for _, k in model.w.values()):
+                            if not error.max() <= BOUND:
                                 if moved is None:
-                                    moved = model.sides(ids, ref)
-                                    print(f"  {name}: from {n} of block {b} on, activations at a half are rounded to either side")
+                                    moved = model.sides(ids, ref, seen)
+                                    print(f"  {name}: in {n} of block {b}, the first, a value at a half is rounded to the other side")
                                 error = np.where(error <= 2 * moved[n, b], 0, error)
                             if not error.max() <= BOUND:
                                 print(f"  FAIL {what}: {n} of block {b}, token {error.argmax()}: relative error {error.max():.3g}")
@@ -482,6 +579,8 @@ def main():
                                 print(f"  FAIL {what}: -l writes something else than the logits")
                                 bad += 1
             print(f"  {name}: largest relative error {worst:.2e} (bound {BOUND:g})")
+        n, b = overflow(folder, args)
+        compared, bad = compared + n, bad + b
         refused = 0
         for binary in args:
             n, b = refusals(folder, binary)
@@ -491,7 +590,7 @@ def main():
     if asked and total.hexdigest() != asked:
         print(f"  FAIL: the logits have the checksum {total.hexdigest()}, not {asked}")
         bad += 1
-    print(f"T-DENSE: {len(MODELS)} models, {compared} runs of {len(args)} binaries, {refused} files and command lines to refuse, failures: {bad}")
+    print(f"T-DENSE: {len(MODELS) + len(OVERFLOW)} models, {compared} runs of {len(args)} binaries, {refused} files and command lines to refuse, failures: {bad}")
     sys.exit(bad > 0)
 
 
