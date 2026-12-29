@@ -536,7 +536,8 @@ Checks:
 
 - T-SPEC, T-SRV, T-PART, T-ISA, T-DECIDE and T-TWO with Qwen4-35B-A3B on the final build of the port: they need an ARM
   machine that holds the model (36 GB); under emulation they were ended or not begun
-  ([arm64.md](arm64.md#what-has-been-checked)).
+  ([arm64.md](arm64.md#what-has-been-checked)). T-ISA, `fwd` and a few tokens could be tried on the machine at hand, from its disk and
+  with its services stopped for hours ([arm64.md](arm64.md#what-this-machine-cannot-do)); not tried.
 
 ### Needs the model
 

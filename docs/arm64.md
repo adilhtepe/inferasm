@@ -13,7 +13,8 @@ architectures](architecture.md#other-models), adapters, kept conversations. Unti
 products, the tokenizer and the pass of those other models; since [D117](decisions.md#d117)
 most of its files are made from `src/` by a program. On 2026-12-29 every check without a model passed on the
 machine described below, and Qwen3.5 with 2 and 9 billion weights gave the bytes of the x86 engine there
-([with their speed](#models-on-an-arm-processor)). Qwen4-35B-A3B has run in an emulator only: that machine cannot hold it
+([with their speed](#models-on-an-arm-processor)). Qwen4-35B-A3B has run in an emulator only: it does not fit into the memory of that machine, and to
+run it there from the disk [has not been tried](#what-this-machine-cannot-do)
 ([What has been checked](#what-has-been-checked)).
 
 ## The machine it was begun for
@@ -39,7 +40,7 @@ the integer kernels in one instruction), `fphp` and `asimdhp` (half floats, for 
 scales of Q8_0 rows and the attention caches, where the server uses F16C) and `atomics`
 (compare-and-swap for the claim words of the thread pool).
 
-**What this machine cannot do, whatever the port becomes.** The model is 36 GB of files.
+<a id="what-this-machine-cannot-do"></a>**What this machine cannot do, whatever the port becomes.** The model is 36 GB of files.
 Left in the mapped file as on the laptop ([machines/laptop.md](machines/laptop.md)), the expert stacks are 20.4 GiB that a
 pass picks rows from; the copy of the other weights is 2.3 GiB, the state sets 1.1 GB,
 and each token of context adds 22 KB. With 11.6 GiB shared with other programs the
@@ -47,6 +48,10 @@ weights of a pass come from the disk, not from memory, and two cores read what t
 server reads with 24. No model file was found on the machine. The port was asked for
 (2026-12-24) in that knowledge: it makes the engine run on AArch64, and it will run
 the model at a useful speed only on an ARM machine with the memory for it.
+Slowly it may run: the disk has room for the files, the engine reads experts that are not in memory from the file, and with the
+other programs stopped the copy and the state sets fit. The disk gave about 120 MB a second when a model was loaded; by that a token would
+take 15 to 25 seconds, an estimate and no measurement. That would do for `fwd` and a few tokens beside the x86 engine and for T-ISA; the checks that
+write thousands of tokens would take days, and the waits of the server's checks would run out.
 What fits a machine like this one are the models of A9: one of a billion weights is about 1 GB in 8 bits.
 
 ## How the port is written
@@ -214,8 +219,9 @@ where it did not run.
 | A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
 | A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110); and `qwen35` ([D123](decisions.md#d123)) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only), `zzdnmul.s`, `zzdnlin.s` | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, `qwen35` 2026-12-29, under emulation; `embed` and the chat server with A8 |
 
-Not decided by a measurement, for want of an ARM machine that holds the model: the chunks of the
-row jobs, the length of the spin before a thread sleeps, the number of threads. The timers count
+Not decided by a measurement, for want of an ARM machine with more than two cores: the chunks of the
+row jobs, the length of the spin before a thread sleeps, the number of threads. (With two, both threads were
+busy through a whole prompt: [D134](decisions.md#d134).) The timers count
 ticks of the system's counter (`cntvct_el0`), so what `gen` and `fwd` print as `Mcycles` are
 millions of ticks of it; the one place where a time decides something, the cost of a draft
 (`ct_now` in `a64/gen.s`), is scaled to the unit of the first values it is compared with.
