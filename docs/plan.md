@@ -395,8 +395,8 @@ Engine code:
 Checks:
 
 - `deploy/install` on a real systemd, the rest of it (T-INSTALL uses stand-ins). `apply
-  --restart` has run once, on the development server on 2026-12-28
-  ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)). Open:
+  --restart` has run twice, on the development server on 2026-12-28 and 2026-12-29
+  ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-29)). Open:
   `rollback --restart` and a server made to fail, with the times and the memory of the
   process beside the numbers `plan` printed. The speeds behind its two timeouts (36 MB/s
   written, where the development server wrote 63 on 2026-12-26, and 200 MB/s read) are assumed ([D94](decisions.md#d94)).
@@ -410,8 +410,9 @@ Checks:
   downloaded draft block, the `MTP` of its `local.mk`. With the block the service serves they
   are run by naming it (`make check-spec check-again MTP=<file>`), last on 2026-12-26
   ([D92](decisions.md#d92)).
-- `make check` has not run with the served model, a Mako file: its references are those of
-  the Heretic model ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)).
+- On the development server `make check` runs with the served model and its experts in the
+  file, since a copy does not fit beside the service: the copied form, which the service
+  uses, is checked there without the model only ([D121](decisions.md#d121)).
 - T-CTX is outside `make check`: about 50 minutes with the service stopped. Its last run is of
   2026-12-27, 252,147 tokens ([D100](decisions.md#d100)). Open after it: two requests near the
   limit at once. The service holds 262,144 tokens since 2026-12-27, and the framework is told

@@ -340,9 +340,11 @@ kanıtladığıyla birlikte listeler.
 Motor yapılış amacını yerine getiriyor ve sunucusunda servis olarak çalışıyor. Modelle yapılan
 testler orada 2026-12-28'de, kararları ve embedding'leri olan derlemeyle geçti; servis o günden
 beri bu derlemeyi çalıştırıyor ([D109](docs/decisions.md#d109)). Testler
-[Hızlı başlangıç](#hızlı-başlangıç) bölümünde adı geçen model dosyalarıyla koşuldu; serviste
-modelin başka bir türevi olan Mako Pro var ve test takımı onunla koşulmadı
-([docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-25)).
+[Hızlı başlangıç](#hızlı-başlangıç) bölümünde adı geçen model dosyalarıyla koşuldu. 2026-12-29'dan
+beri orada servis de testler de aynı modelin 8 bitlik üçüncü sürümünü (61 GB dosya) kullanıyor;
+testler uzmanları dosyada bırakıyor; T-SRV, T-DECIDE ve T-SPEC'in bir bölümü bu dosyalarla henüz
+geçmedi ([D121](docs/decisions.md#d121),
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)).
 [Sonuçlar](#sonuçlar) bölümündeki hızlar 2026-12-20'ye kadarki derlemelerindir.
 
 Kullanmadan önce bilinmesi gerekenler:

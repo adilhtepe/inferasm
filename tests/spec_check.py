@@ -51,6 +51,9 @@ if "-F" in args:
     ids_list = args[i:i + 2]
     del args[i:i + 2]
 exe, files = args[0], args[1:3]
+# Seconds a run may take: a hang, not a slow machine, is to end here.  With the experts in
+# the file on a loaded server the long prompt took more than 600 (D121).
+LIMIT = 1800
 N = 96
 PROMPTS = [
     "The capital of France is",
@@ -128,7 +131,7 @@ said = ""
 def run(depth, text, block=()):
     global said
     out = subprocess.run([exe, "-s", str(depth)] + list(block) + ["gen", str(N), text] + files,
-                         capture_output=True, text=True, timeout=600)
+                         capture_output=True, text=True, timeout=LIMIT)
     if out.returncode != 0:
         raise SystemExit("inferasm failed: " + out.stderr[-300:])
     said = out.stderr
@@ -141,7 +144,7 @@ def run(depth, text, block=()):
     return ids + [int(st.group(1))], (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
-out = subprocess.run([exe, "tokenize", PROMPTS[-1]] + files, capture_output=True, text=True, timeout=600)
+out = subprocess.run([exe, "tokenize", PROMPTS[-1]] + files, capture_output=True, text=True, timeout=LIMIT)
 if len(out.stdout.split()) < 2100:
     raise SystemExit("the long prompt has %d tokens; it must pass 2051" % len(out.stdout.split()))
 

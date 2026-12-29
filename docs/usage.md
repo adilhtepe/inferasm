@@ -222,9 +222,10 @@ take longer: one of 250,000 tokens can be stopped some fifty times.
 
 `deploy/install` installs inferasm as a systemd user service fitted to the machine (Python 3.9
 or later, nothing else; [D94](decisions.md#d94)). Its checks run with
-stand-ins for systemd. On a real one there is a record of one `apply --restart`: on 2026-12-28
-it moved the service of the development server from `q4asm.service` to `inferasm.service`
-([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)). There is none yet
+stand-ins for systemd. On a real one there is a record of two `apply --restart`, both on the
+development server: on 2026-12-28 from `q4asm.service` to `inferasm.service`, and on 2026-12-29
+to another model
+([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-29)). There is none yet
 of `rollback`, or of the way back that `apply` takes by itself when a new server fails.
 
 ```bash
@@ -771,7 +772,7 @@ the converted ones too. Another overlay, or one written again, makes the server 
 conversations anew, as another model file does.
 
 The conversion loses precision. What was measured and tested is in
-[machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25), for one model
+[machines/dl360p.md](machines/dl360p.md#the-served-model-from-2026-12-25-to-2026-12-29), for one model
 and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 
 ## Other commands

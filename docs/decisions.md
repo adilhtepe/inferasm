@@ -3615,7 +3615,7 @@ of [D93](#d93), by which short ones give way first, would do that; the log does 
 one that went. T-STUB has the case with a stand-in for the model.
 
 **Installed** on the service on 2026-12-26, after this run
-([the machine's record](machines/dl360p.md#the-served-model-since-2026-12-25)); "the installed
+([the machine's record](machines/dl360p.md#the-served-model-from-2026-12-25-to-2026-12-29)); "the installed
 build" above is the one before it.
 
 <a id="d93"></a>**D93 - Short conversations give way first, and `-c` says how many are kept (2026-12-26, with [D92](#d92)).**
@@ -3689,7 +3689,7 @@ its real model and service. **Not verified:** `apply` and `rollback` against a r
 
 <a id="d95"></a>**D95 - The conversion of BF16 matrices is an explicit file (2026-12-26).** The
 matrices of the served model were converted by a script outside the repository
-([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-25)); prompts are read
+([machines/dl360p.md](machines/dl360p.md#the-served-model-from-2026-12-25-to-2026-12-29)); prompts are read
 18 to 20% faster since. `tools/q8_convert.py` does it for any model file. By default it writes
 an overlay, a small file with the converted matrices alone that is given before the model.
 
@@ -5295,6 +5295,54 @@ had neither the memory nor the time free beside its service. Of that model's pat
 of the architecture `qwen35`, which has linear attention in three of four blocks: a pass of its own ([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)).
 T-DECIDE's three requests were not run against llama.cpp with a small model; T-DNDECIDE's definition is this project's own.
 The AArch64 port is not changed.
+
+<a id="d121"></a>**D121 - The development server serves and checks Heretic v3 in 8 bits (2026-12-29, on request).**
+The service of the development server changed from Mako Pro to `Qwen4-35B-A3B-Uncensored-Heretic-v3` in the
+quantization UD-Q8_K_XL, and `make check` there from the first version of that model in UD-Q4_K_XL to the same files.
+The user chose the version, the quantization, that both change, and the form in which the checks load it. The files, the unit
+and the way back are in [the machine's record](machines/dl360p.md#the-served-model-since-2026-12-29).
+
+**Converted first.** 316 BF16 matrices of the file became Q8_0 with `tools/q8_convert.py` ([D95](#d95)), for the integer
+kernels; the largest relative error is 1.09%. The files as published are kept. What this costs in the answers and gives in speed
+was not measured with this model.
+
+**The experts stay in the file for the checks.** The service holds 38 GB of the model in private memory. A check that copies
+it too does not fit beside it: the kernel ended the service four times between 02:58 and 03:23, during such a run. So
+`deploy/dl360p/local.mk` sets `INFERASM_MEM=file` for the targets that load the model. Not taken: the smaller first version
+as the model of the checks (they would say nothing of the files that are served), and the copied form with the service stopped
+for every run. The price is that the copied form, which the service uses, is checked with the model on that machine no more.
+It was once, on this day and with these files, before the setting: T-CHAT, T-FWD against llama.cpp, T-BATCH and T-TWO passed.
+
+**T-ISA took a difference that is none for a fault.** It asked for the same bytes of logits from the copied form and from the
+experts in the file. This is the first model here whose stacks of experts are Q8_0, and those two forms add the products of a Q8_0
+stack in another order, which the part of T-ISA without a model already allowed for. One product differs by 4e-7 at most
+(blk.3.ffn_up_exps, 512 rows, values to 2.07; an attention matrix does not differ); over 48 tokens the logits differ by up to 3, with
+the same most likely token at all 48. That the choice of the experts is what enlarges it was concluded from the design and not
+measured. Neither form is nearer to llama.cpp: over the five tokens of the reference the largest difference of a logit is 0.13 to
+1.36 for the copy and 0.14 to 1.39 for the file. Such a model is now compared as [testing.md](testing.md) says at T-ISA.
+
+**Checked** on the development server on 2026-12-29 (load average 70 to 120 from other work), with these files, the experts left in the
+file, and the engine of the commit before [D120](#d120): this change touches nothing under `src/`.
+
+- *Passed*: T-ISA, T-CHAT, T-FWD against llama.cpp, T-BATCH (also with `-P`), T-TWO, T-AGAIN and T-PART; and the checks without the model, those also on the
+  tree with [D120](#d120), but for T-STUB there (below).
+- *T-SPEC*: every run of the first six prompts and two of the long one, then the test's limit of 600 seconds for a run. The limit is 1,800 now.
+- *T-SRV*: 41 cases passed and one failed, then the client's limit of 300 seconds ended the test twice, at prompts the server read to their end in 316 and
+  304 seconds (3.5 and 7.9 tokens a second). **The cases behind it did not run with this model**: the prompt cache, two requests at a time, the
+  malformed requests, the return after a restart.
+
+**`make check` had not passed as a whole with these files when this was published**, on the owner's word not to wait. T-DECIDE, the rest of
+T-SPEC, T-SRV from its start, and T-STUB as corrected were still to run, on the tree of this change with [D123](#d123); what they give is to be added here.
+
+**The tests assumed a speed and a model.** The case of T-SRV that failed asked for a stop at `five` where this model writes `Five`; it
+takes the word as the model writes it now. T-SRV's bounds on how soon the server answers beside a prompt (5 and 8 seconds) were in truth bounds on a batch,
+which takes about 37 seconds at 3.5 tokens a second: they are twice the time of a batch now, measured in the test, and never less than before. T-STUB
+counted at most 7 chunks for a wait of 1.5 seconds and the start of a client; the bound comes from the time that passed. With that it passed three times
+on the laptop, still finds a server that sends every 150 or 170 ms, and on the development server passed once and failed once, on gaps between chunks at a load of 115;
+that the load was the cause is presumed.
+
+**Review** by two readers who had not seen the work, before the changes to T-SRV, which nobody else has read. The first found that T-ISA as first changed
+compared a run with itself on this machine; the second found no serious fault. No speed was measured.
 
 <a id="d123"></a>**D123 - The models trained for decisions: the architecture `qwen35` (2026-12-29, on request: make the engine run Karar-4B and its kind).**
 [D120](#d120) left the small models poor at decisions and those trained for them out of reach. Karar-4B, Deem-4B and Wähler-4B

@@ -339,9 +339,11 @@ what it proves.
 The engine does what it was built for and runs as a service on its server. The checks with the
 model have passed there on 2026-12-28 with the build that has decisions and embeddings, which
 the service runs since that day ([D109](docs/decisions.md#d109)). They ran with the model files
-named under [Quick start](#quick-start); the service has another variant of the model, Mako
-Pro, with which the suite has not run
-([docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-25)). The
+named under [Quick start](#quick-start). Since 2026-12-29 the service and the checks there have
+the third version of that model in 8 bits, 61 GB of files, and the checks leave its experts
+in the file; T-SRV, T-DECIDE and a part of T-SPEC have not passed with it yet
+([D121](docs/decisions.md#d121),
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)). The
 speeds under [Results](#results) are of builds up to 2026-12-20.
 
 What to know before using it:

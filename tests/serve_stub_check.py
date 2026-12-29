@@ -1454,7 +1454,9 @@ def queue_signs(program):
     time.sleep(1.5)
     check(all(c.t.is_alive() for c in both), "queue: the two that run still do")
     for c, name in ((a, "a long"), (b, "a short")):
-        check(5 <= len(c.beats()) <= 7, f"queue: {name} stream gets a chunk every 200 ms", c.beats())
+        # No more than were due by now: the clients made after this one took their time too.
+        beats, due = c.beats(), (time.time() - c.t0) / 0.2
+        check(5 <= len(beats) <= due, f"queue: {name} stream gets a chunk every 200 ms", (beats, due))
         check(c.got().startswith(HEAD) and c.got().count(b"HTTP/1.1") == 1, f"queue: {name} stream has its head", c.got())
     ids = [set(re.findall(rb'"id":"([^"]*)"', c.got())) for c in (a, b, *both)]
     check(all(len(i) == 1 for i in ids[:2]) and len(set().union(*ids[:2])) == 2 and not (ids[0] | ids[1]) & (ids[2] | ids[3]),

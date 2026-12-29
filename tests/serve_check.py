@@ -19,6 +19,7 @@ import os
 import re
 import socket
 import sys
+import time
 
 PORT = int(sys.argv[1])
 HOSTILE = "--hostile" in sys.argv
@@ -34,7 +35,13 @@ def case(name, ok, note=""):
         failed.append(name)
 
 
-def call(method, path, body=None, timeout=300):
+# The server looks at its connections between the batches of a prompt (128 tokens, D48), so the bounds on
+# how soon it answers there follow the time of a batch, measured below at the first long prompt.
+batch = 0.0
+
+
+# A long prompt takes most of an hour where the experts are read from the disk of a busy machine.
+def call(method, path, body=None, timeout=7200):
     c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     c.request(method, path, data, {"Content-Type": "application/json"} if data else {})
@@ -79,15 +86,15 @@ def stream(req):
 
 def alive():
     try:
-        return call("GET", "/health", timeout=20) == (200, b'{"status":"ok"}')
+        return call("GET", "/health", timeout=max(20, 3 * batch)) == (200, b'{"status":"ok"}')
     except Exception:
         return False
 
 
-def raw(payload, shut=False, timeout=60):
+def raw(payload, shut=False, timeout=None):
     """Sends bytes as they are; returns what came back (b'' on a closed connection).
     shut: close the sending side afterwards, for requests the server would wait on."""
-    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout)
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout or max(60, 10 * batch))
     try:
         try:
             s.sendall(payload)
@@ -309,12 +316,13 @@ case("a tool call of a request that asks for reasoning and gets none from the mo
 
 # ---- stop strings and tool_choice -----------------------------------------------------------------
 full = chat(q)["choices"][0]["message"]["content"]
-a = chat(dict(q, stop=["five"]))
+word = "five" if "five" in full else "Five"      # models differ in how they write the numbers
+a = chat(dict(q, stop=[word]))
 c = a["choices"][0]
 case("stop string ends the answer before it",
-     c["finish_reason"] == "stop" and "five" not in c["message"]["content"]
-     and full.startswith(c["message"]["content"]) and "four" in c["message"]["content"], repr(c["message"]["content"]))
-text, _, finish, _, done = stream(dict(q, stop="five"))
+     c["finish_reason"] == "stop" and word not in c["message"]["content"]
+     and full.startswith(c["message"]["content"]) and "four" in c["message"]["content"].lower(), repr(c["message"]["content"]))
+text, _, finish, _, done = stream(dict(q, stop=word))
 case("stop string, streamed, gives the same text", text == c["message"]["content"] and finish == "stop" and done, repr(text))
 # The model answers this request with a token that is the first two bytes of a box-drawing
 # character and then a token that does not complete it (llama.cpp gives the same tokens).
@@ -462,7 +470,10 @@ docC = " ".join("Line %d: the gauge on tank %d reads %d bar." % (i, 6 * i + 1, 9
 kC1 = {"messages": [{"role": "system", "content": docS},
                     {"role": "user", "content": docC + "\n\nWhat does the gauge of line 4 read? Answer with the number."}],
        "temperature": 0, "max_tokens": 8}
+t0 = time.time()
 rC1 = chat(kC1)                     # about 7,100 tokens: a minute and a half
+batch = 128 * (time.time() - t0) / (rC1["usage"]["prompt_tokens"] - rC1["usage"]["prompt_tokens_details"]["cached_tokens"])
+print("a batch of 128 tokens takes about %.1f s" % batch)
 kD1 = {"messages": [{"role": "system", "content": docS},
                     {"role": "user", "content": "Which shelf takes a crate of class 9? Answer with the number."}],
        "temperature": 0, "max_tokens": 8}
@@ -537,7 +548,6 @@ case("a request whose end changed twice goes back as far the second time",
 
 # ---- a second connection while a request runs --------------------------------------------------
 import threading
-import time
 docL = " ".join("Note %d: the crate on pallet %d weighs %d kilograms." % (i, 4 * i + 5, 13 * i % 29) for i in range(330))
 kL = {"messages": [{"role": "system", "content": docL},
                    {"role": "user", "content": "How many kilograms does the crate of note 6 weigh? Answer with the number."}],
@@ -558,9 +568,9 @@ time.sleep(3)
 h0 = time.time()
 ok = alive()
 h1 = time.time() - h0
-# The server looks at new connections between the batches of a prompt; a batch of 128
-# tokens (D48) takes up to about 3 s at this length, so an answer may wait that long.
-case("health answers while a prompt is processed", ok and h1 < 5 and th.is_alive(), "%.2f s" % h1)
+# The server looks at new connections between the batches of a prompt, so an answer may wait
+# for one batch.
+case("health answers while a prompt is processed", ok and h1 < max(5, 2 * batch) and th.is_alive(), "%.2f s" % h1)
 ts = threading.Thread(target=run, args=("short", kS))
 ts.start()
 ts.join()
@@ -702,7 +712,6 @@ if HOSTILE:
     case("hostile: body beyond the limit", st in (413, 0) and alive(), "status %d" % st)
     # A client that stops reading must not hold the server for ever, and one that leaves
     # while its prompt is processed or its answer generated must not either.
-    import time
     gone = socket.create_connection(("127.0.0.1", PORT))
     LONG = "Write the numbers from 1 to 3000, one per line, without anything else."   # minutes of output
     gone.sendall(body(json.dumps({"messages": [{"role": "user", "content": LONG}], "temperature": 0}).encode()))
@@ -710,7 +719,7 @@ if HOSTILE:
     gone.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves a request without a stream", up and time.time() - t0 < 8,
+    case("hostile: client leaves a request without a stream", up and time.time() - t0 < max(8, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     gone = socket.create_connection(("127.0.0.1", PORT))
     gone.sendall(body(json.dumps({"messages": [{"role": "user", "content": "Summarize: " + "The quick brown fox. " * 3000}],
@@ -719,7 +728,7 @@ if HOSTILE:
     gone.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves while its prompt is processed", up and time.time() - t0 < 8,
+    case("hostile: client leaves while its prompt is processed", up and time.time() - t0 < max(8, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     a = chat(q)
     case("hostile: normal answer after an abandoned prompt", "ten" in a["choices"][0]["message"]["content"].lower())
@@ -732,7 +741,7 @@ if HOSTILE:
     idle.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves during a stream", up and time.time() - t0 < 8,
+    case("hostile: client leaves during a stream", up and time.time() - t0 < max(8, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     a = chat(q)
     case("hostile: normal answer afterwards", "ten" in a["choices"][0]["message"]["content"].lower())

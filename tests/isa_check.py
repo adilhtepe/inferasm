@@ -19,7 +19,13 @@ kernels of every level asked for.
 
 With a directory, token ids and the model's files, the logits of those tokens (16 a
 batch) are then compared, byte for byte, between the machine's own choice and the kernels
-of every level with the experts in the file.  That part covers the kernels for several
+of every level with the experts in the file.  Of a model whose expert stacks are Q8_0 the
+levels are compared with a run that has the experts in the file as well, and that run
+with the machine's own choice by the token each position gives: the exception above, on
+the model.  With INFERASM_MEM=file in the environment of the check the machine's own
+choice of the form is not run: the levels below the machine's own are compared with it,
+the experts in the file, and where the processor has one level the model is not run at
+all; the result says which.  That part covers the kernels for several
 activations on the model; T-KFILE (tests/kfile_check.py) covers them on a written file.
 
 usage: isa_check.py <inferasm> [<directory for the dumps> <id,id,...> <split 1> <split 2>]
@@ -189,26 +195,84 @@ def levels(binary):
 
 
 def model_part(binary, isa, where, ids, files):
-    """The logits of the model's tokens with every level against the machine's own choice."""
+    """The logits of the model's tokens with every level against the machine's own choice,
+    or, where the experts must stay in the file, against the machine's own level."""
     own = Path(where) / "isa-own.bin"
     other = Path(where) / "isa-choice.bin"
+    tokens = ids.count(",") + 1
 
     def dump(env, path):
         done = subprocess.run([binary, "-b", "16", "-l", "fwd", str(path), ids, *files],
                               capture_output=True, env={**clean(), **env})
         if done.returncode:
             raise SystemExit(f"T-ISA: fwd with {env} failed: {done.stderr.decode().strip()[-300:]}")
-        return path.read_bytes()
+        raw = path.read_bytes()
+        if len(raw) < 1 << 20 or len(raw) % (4 * tokens):
+            raise SystemExit(f"T-ISA: the dump of the logits has {len(raw)} bytes, not rows of {tokens} tokens")
+        return raw
+    # INFERASM_MEM=file in the environment of the check (under its name of before D107
+    # too): a machine where a copy of the model does not fit beside what else runs.  The
+    # machine's own choice of the form is then not run; the levels below the machine's own
+    # are compared with the machine's own level, the experts in the file in both.
+    in_file = os.environ.get("INFERASM_MEM", os.environ.get("Q4ASM_MEM")) == "file"
+    if in_file:
+        lower = isa[:-1]
+        if not lower:
+            print(f"T-ISA: the model is not run: INFERASM_MEM=file is set for the check, which leaves "
+                  f"out the machine's own choice, and the processor has the kernels of {isa[0]} "
+                  "alone, so no two choices are left to compare")
+            return
+        base = dump({"INFERASM_MEM": "file"}, own)
+        for level in lower:
+            if dump({"INFERASM_ISA": level, "INFERASM_MEM": "file"}, other) != base:
+                raise SystemExit(f"T-ISA: the logits with INFERASM_ISA={level} INFERASM_MEM=file differ "
+                                 "from those of INFERASM_MEM=file alone")
+        print(f"T-ISA: the logits of {tokens} tokens of the model, {len(base)} bytes, are the same "
+              f"with the kernels of {', '.join(lower)} as with the machine's own, {isa[-1]}, the "
+              "experts in the file; not run: the machine's own choice of the form "
+              "(INFERASM_MEM=file is set for the check)")
+        return
     first = dump({}, own)
-    if len(first) < 1 << 20:
-        raise SystemExit("T-ISA: the dump of the logits is too small to be one")
-    for level in isa:
-        if dump({"INFERASM_ISA": level, "INFERASM_MEM": "file"}, other) != first:
+    # A model whose expert stacks are Q8_0: the copy and the file multiply them in another
+    # order (see above), a difference in the last bit of a product that the choice of the
+    # experts then carries on.  There the levels are compared, byte for byte, with a run
+    # that has the experts in the file too, and that run with the machine's own choice by
+    # the token each position gives.  Two tokens that are nearly as likely at a position
+    # can so fail the check on a model or a machine where it has not run.
+    listed = subprocess.run([binary, "list", *files], capture_output=True, text=True, env=clean())
+    if listed.returncode:
+        raise SystemExit(f"T-ISA: list failed: {listed.stderr.strip()[-300:]}")
+    rows = [line.split("\t") for line in listed.stdout.splitlines()]
+    q8_experts = any(r[0].endswith("_exps.weight") and r[1] == str(Q8_0) for r in rows if len(r) > 2)
+    base, levels = first, isa
+    if q8_experts:
+        levels = isa[:-1]                           # the last is the machine's own: base has it
+        base = dump({"INFERASM_MEM": "file"}, own)
+
+        def choices(raw):                           # a row: ten values, then the logits
+            logits = np.frombuffer(raw, dtype="<f4").reshape(tokens, -1)[:, 10:]
+            if not np.isfinite(logits).all():
+                raise SystemExit("T-ISA: a logit of the model is not finite")
+            return logits.argmax(axis=1)
+        if len(base) != len(first) or (choices(base) != choices(first)).any():
+            raise SystemExit("T-ISA: with the experts in the file the model gives other tokens "
+                             "than with the machine's own choice")
+    for level in levels:
+        if dump({"INFERASM_ISA": level, "INFERASM_MEM": "file"}, other) != base:
             raise SystemExit(f"T-ISA: the logits with INFERASM_ISA={level} INFERASM_MEM=file differ "
-                             "from those of the machine's own choice")
-    print(f"T-ISA: the logits of {ids.count(',') + 1} tokens of the model, {len(first)} bytes, are "
-          f"the same with the kernels of {', '.join(isa)} (experts in the file) and with the "
-          "machine's own choice")
+                             "from those of " + ("INFERASM_MEM=file alone" if q8_experts else
+                                                 "the machine's own choice"))
+    if q8_experts:
+        print(f"T-ISA: {tokens} tokens of the model get the same most likely token from the machine's "
+              "own choice and with the experts in the file (Q8_0 expert stacks: a copy and the file "
+              "add in another order; a machine that chooses the file itself compares nothing here); "
+              + (f"the logits, {len(first)} bytes, are the same with the kernels of {', '.join(levels)} "
+                 f"as with the machine's own, {isa[-1]}, the experts in the file" if levels else
+                 f"the processor has the kernels of {isa[0]} alone, so no levels are compared"))
+    else:
+        print(f"T-ISA: the logits of {tokens} tokens of the model, {len(first)} bytes, are "
+              f"the same with the kernels of {', '.join(isa)} (experts in the file) and with the "
+              "machine's own choice")
 
 
 def main():

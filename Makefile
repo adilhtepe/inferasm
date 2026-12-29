@@ -300,7 +300,8 @@ check-exp: $(Q)
 # run (src/zenv.s) gives the same products: a small file with one matrix of every integer
 # type against NumPy and among the choices (no model needed), then the logits of 48 tokens
 # of the model, 16 a batch, with the kernels of every level and the experts in the file
-# against the machine's own choice.
+# against the machine's own choice (of a model with Q8_0 stacks of experts, and with
+# INFERASM_MEM=file set for the check: tests/isa_check.py says what is compared then).
 # The check asks the program which levels the processor has (`inferasm env`) when it runs.
 check-isa: $(Q) need-model
 	@mkdir -p build
