@@ -5332,7 +5332,14 @@ file, and the engine of the commit before [D120](#d120): this change touches not
   malformed requests, the return after a restart.
 
 **`make check` had not passed as a whole with these files when this was published**, on the owner's word not to wait. T-DECIDE, the rest of
-T-SPEC, T-SRV from its start, and T-STUB as corrected were still to run, on the tree of this change with [D123](#d123); what they give is to be added here.
+T-SPEC, T-SRV from its start, and T-STUB as corrected were still to run; what they give is added here.
+
+- *Later the same day, passed*: T-DECIDE, with the engine named above; and on the tree of this change with [D123](#d123) T-STUB as corrected,
+  T-MAKE, and T-ISA, which does not run the model on that machine.
+- *T-SRV from its start*: stopped by hand after 4 hours and 25 minutes, without a result. It had read about 23,000 of some 70,000 tokens of
+  prompts, the last 8,413 of them in 5,800 seconds (1.5 tokens a second, near the client's limit of 7,200), and held 9 GB of private memory
+  while the machine had less than 8 GB left for the service and all else.
+- *Still open with these files*: T-SRV, and T-SPEC beyond the two runs of its long prompt. They need the machine with less other work on it.
 
 **The tests assumed a speed and a model.** The case of T-SRV that failed asked for a stop at `five` where this model writes `Five`; it
 takes the word as the model writes it now. T-SRV's bounds on how soon the server answers beside a prompt (5 and 8 seconds) were in truth bounds on a batch,
