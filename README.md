@@ -347,7 +347,7 @@ model have passed there on 2026-12-28 with the build that has decisions and embe
 the service runs since that day ([D109](docs/decisions.md#d109)). They ran with the model files
 named under [Quick start](#quick-start). Since 2026-12-29 the service and the checks there have
 the third version of that model in 8 bits, 61 GB of files, and the checks leave its experts
-in the file; T-SRV and a part of T-SPEC have not passed with it yet
+in the file; the long prompt of T-SPEC has not passed with it yet
 ([D121](docs/decisions.md#d121),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)). The
 speeds under [Results](#results) are of builds up to 2026-12-20.
