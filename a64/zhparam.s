@@ -180,6 +180,8 @@ hp_pres:
     .ascii "dbrx"
     .byte 6, TK_QWEN35
     .ascii "qwen35"
+    .byte 15, TK_GPT2               // (Granite 4.2) the expression of GPT-2
+    .ascii "granite-docling"
     .byte 0
 hp_kpre:
     .asciz "tokenizer.ggml.pre"

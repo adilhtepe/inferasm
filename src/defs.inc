@@ -104,6 +104,7 @@
 .equ TK_SMAUG, 3         # "smaug-bpe"
 .equ TK_REFACT, 4        # "refact"
 .equ TK_QWEN35, 5        # "qwen35"
+.equ TK_GPT2, 6          # "granite-docling"
 .equ MAX_KVS, 1024
 
 # ggml tensor types used by the model

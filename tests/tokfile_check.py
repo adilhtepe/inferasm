@@ -126,7 +126,7 @@ PIECE = re.compile(r"'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD]"
 PIECE_LLAMA = re.compile(PIECE.pattern.replace("|0|", "|0{1,3}|"), re.S)     # "llama-bpe": up to three numbers
 assert PIECE_LLAMA.pattern != PIECE.pattern
 # "refact": cut before and behind every number, then what lies between by the expression of GPT-2
-PIECE_GPT2 = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?[^\sA-Za-z]+|\s+(?!\S)|\s+")
+PIECE_GPT2 = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?0+| ?[^\sA-Za-z0]+|\s+(?!\S)|\s+")     # (alone it is "granite-docling")
 
 
 def pieces(text, kind="qwen4"):
@@ -139,7 +139,7 @@ def pieces(text, kind="qwen4"):
                 at += len(piece)
         assert at == len(text)
         return out
-    expression = PIECE_LLAMA if kind in ("llama-bpe", "smaug-bpe") else PIECE
+    expression = PIECE_LLAMA if kind in ("llama-bpe", "smaug-bpe") else PIECE_GPT2 if kind == "granite-docling" else PIECE
     while at < len(text):
         end = expression.match(coded, at).end()
         out.append(text[at:end].encode())
@@ -595,6 +595,7 @@ def main():
         # "llama-bpe" (Llama 3): a mark is no letter, and up to three numbers are one piece.
         # "smaug-bpe" (SmolLM3): pieces as with "llama-bpe", merged as with "qwen2".
         # "refact" (Granite): pieces of its own, merged as with "qwen2".
+        # "granite-docling" (Granite 4.2): the same without its cuts at every number.
         # "qwen35" (Qwen3.5): a mark is a letter, a piece that is a token is merged.
         marked = f"{MARKED} x{MARKED}x {MARKED}{MARKED}"
         numbers = ("1 12 123 1234 12345 123456 1234567 x12y123z1234 -123.4567 \u00b2\u00b31 \u0661\u0662\u0663\u0664 "
@@ -634,7 +635,7 @@ def main():
             wrong = [rest] if parts[-1] != "z" else [wide + wide[:2], wide[2:], b"z"]
             assert encode(text, tokens, ranks, "refact") != [i for p in (b"x", *wrong) for i in bpe(p, tokens, ranks, "refact")], text
         blanks += ["".join(parts) for parts in cuts]
-        for kind in ("qwen2", "llama-bpe", "smaug-bpe", "refact", "dbrx", "qwen35"):
+        for kind in ("qwen2", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "qwen35"):
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
                     + strings("tokenizer.ggml.merges", lines)
                     + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))
@@ -664,6 +665,9 @@ def main():
             if kind == "refact":
                 assert encode(blanks[0], tokens, ranks, kind) != encode(blanks[0], tokens, ranks, "qwen2")
                 assert all(encode("x" + c, tokens, ranks, kind)[1:] == [tokens[c.encode()]] for c in ("'s", "'t", "'m", "'d", "'ll", "'re", "'ve"))
+            if kind == "granite-docling":     # " 1" is one piece here, "123" too, and of blanks before a number the last goes with it
+                assert encode("x 1", tokens, ranks, kind)[-1] == tokens[b" 1"] != encode("x 1", tokens, ranks, "refact")[-1]
+                assert sum(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "refact") for t in (numbers, *blanks)) >= 3
             kind_note += f"; {other} of them other tokens with the tokenizer {kind}, as in Python"
         # The same vocabulary without the bytes that no character has.
         fewer = [t for t, r in zip(file_tokens, raw) if not (len(r) == 1 and r[0] in NO_TEXT)]

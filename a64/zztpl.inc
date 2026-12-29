@@ -1,6 +1,6 @@
 # AArch64.  Written by tools/a64/port.py from src/zztpl.inc.
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 234 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 236 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x0071d6b07d892002
@@ -159,6 +159,7 @@
     .quad 0xa0d53c12cb6d0000
     .quad 0xa41d6bae9b910000
     .quad 0xa4f215691f5e0000  // tests/dnchat_check.py: ChatML, twice
+    .quad 0xa6c61ec67f384002  // ibm-granite/granite-4.2-8b-GGUF
     .quad 0xa6f815010a550020
     .quad 0xa72a487d0e220000  // mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF
     .quad 0xa8351e906ad80000
@@ -227,6 +228,7 @@
     .quad 0xee10982e8cb40060  // tests/dnchat_check.py: ChatML, eos_token
     .quad 0xf00d7d97742f0000
     .quad 0xf07c510f47fb0402
+    .quad 0xf3e5311bec504002  // tests/dnchat_check.py: Granite 4.2
     .quad 0xf55699c49f250000
     .quad 0xf6f6dfeabf070006  // tests/dnchat_check.py: Qwen3, white reasoning
     .quad 0xf7393cc8f7bf0000

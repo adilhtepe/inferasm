@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-528 KB'lık tek bir statik program.**
+533 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -30,7 +30,7 @@ O günden beri daha da hızlandı.
   bir kez okunur.
 - **Başka ailelerin küçük modelleri**, `llama`, `qwen2`, `qwen3`, `qwen35`, `smollm3` ve `granite` ile uzman
   karışımlı `qwen2moe`, `qwen3moe` ve `granitemoe`: komut satırında metin üretir, sohbet
-  şablonu tanınan dosyalarla aynı sunucuda sohbet eder; SmolLM3 ve Granite 3.0-4.1 de bunların arasındadır.
+  şablonu tanınan dosyalarla aynı sunucuda sohbet eder; SmolLM3 ve Granite 3.0-4.2 de bunların arasındadır.
 - **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
 - **AVX ve F16C'si olan her x86-64 Linux makinesi için tek derleme.** Program açılırken
   işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.
@@ -212,7 +212,7 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır, yalnız araçlar yoktur. Şimdiye kadar llama.cpp
 ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
-Granite 3.1 2B ve 1B-A400M, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B.
+Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B.
 
 ### Servis olarak
 
@@ -227,7 +227,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-45.600 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+45.800 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -268,7 +268,7 @@ gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kend
 **İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve uzmanlı ya da uzmansız
 dokuz başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 247 şablondan biriyse onun biçiminde, örnekleme ve
+yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 248 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
 ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
 [D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124)).
@@ -359,10 +359,10 @@ Kullanmadan önce bilinmesi gerekenler:
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
 - Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
-  Granite 3.1 2B ve 1B-A400M, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
+  Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3,
-  Llama 3, SmolLM3 ve Granite'inkiler olan, yayımlanmış 247 sohbet şablonunu bilir; şablonu bunlardan
-  biri olmayan dosyayı, örneğin Granite 4.2'yi, reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124)). llama.cpp'nin
+  Llama 3, SmolLM3 ve Granite'inkiler olan, yayımlanmış 248 sohbet şablonunu bilir; şablonu bunlardan
+  biri olmayan dosyayı, örneğin Mistral'inkini, reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)). llama.cpp'nin
   yanında hızları: [docs/performance.md](docs/performance.md#other-models).
 - Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
@@ -401,7 +401,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D124 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D126 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

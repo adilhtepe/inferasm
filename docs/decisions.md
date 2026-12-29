@@ -5659,3 +5659,42 @@ had run out of time there, on a server busy with other work; they pass with the 
 
 **Not done.** Granite 4.2, the most downloaded of the 159: a form of ChatML with an empty reasoning before every answer, and a tokenizer of its own (`granite-docling`).
 The `thinking` setting of Granite 3.2 and 3.3. Granite's models for guarding and for images, whose templates are programs of another kind. Tools.
+
+<a id="d126"></a>**D126 - Granite 4.2 (2026-12-29, on request: go on with the open topics).**
+What [D124](#d124) left open: the files of Granite 4.2 were the most downloaded whose template the server did not know.
+
+*What was built.*
+
+- **The template of Granite 4.2.** ChatML with a system turn always, also an empty one; `<think></think>` before the answers to earlier questions, whose reasoning is left
+  out; an answer behind the last question keeps the reasoning it came with; and `{reasoning effort: low}` at the end of the last question when little effort is
+  asked for. The prompt opens the reasoning, or closes it with nothing behind. One bit of the row in the table (`DTB_BARE`), which leaves one free. One published
+  template has the form, that of IBM's own files: 248 templates now.
+- **The tokenizer `granite-docling`**: `refact` without its cuts at every digit, which leaves the expression of GPT-2. It is the same routine, `tk_gpt2`, which asks for
+  the kind in three places.
+- **Limits of time**, on from [D117](#d117): those that T-DNCHAT still had fixed follow `CHECK_SLOW` too, and `make check-a64` takes the value the user gives, where it
+  set 4 over it.
+
+*Not as the template has it.* The word on a low effort is written only where the answer may reason; the template writes it with `enable_thinking` false too. The
+settings `low_effort` and `truncate_history_thinking` are not read. `llama-server` sets the second to false unless told otherwise, so its prompt
+keeps the reasoning of earlier answers, where the template by itself, and this server, leave it out.
+
+**A fault that the real file showed.** Asked to reason, the model's reasoning came as the answer. The server takes an answer that does not begin with `<think>` for one
+without reasoning; here the prompt has the mark already, as with Qwen3-Thinking in [D124](#d124). The test had the case and did not reach it: its model had no logit scale and was
+refused at the start.
+
+**Review:** independent, by three readers with a part each (the assembly, the prompts, the tests). They found the same fault in the engine while it was being corrected, and no other. The
+prompts of more than 16,000 random conversations were jinja2's with the published template, on x86-64, and of 400 on the port; 15,946 short texts had the
+tokens of the definition, 10,346 on the port. In the tests, six checks expected what a right engine does not do, and of 44 faults put in one at a time five went
+through that a conversation can show. Four conversations more and a count of the marks see these five now. The tool would have given the row to a
+template that says another thing at a low effort, or that has a system text of its own; it asks for both now.
+
+**Verified:** Granite 4.2 3B as `Q4_K_M` against llama.cpp by the rule of [D110](#d110) (`tests/dense_ref.py`): 39 of 39 texts have the same tokens; from the logits of the
+same weights as floats inferasm is 0.00297 away and llama.cpp 0.00310, by the mean of 1 - cosine; the most likely token is the same for 224 of 234, else
+0.65 apart at most; five beginnings go on alike for 5 to 48 tokens, and where they part the two largest logits lie less than 0.85 apart. Through the server, 12 of 14 prompts were
+`llama-server`'s token for token, and the other two differ in the reasoning of an earlier answer, as told above. The 72 templates of [D124](#d124)'s collection that have a row now give
+jinja2's prompts, Granite 4.2's with a low effort too. T-DNCHAT and T-DNDECIDE have the form, T-TOKFILE
+the tokenizer. The 36 checks of `make check-nomodel` pass on the server and the 28 of `make check-a64` on the port under emulation, side by side beside other work. Six
+did not at first. T-DNCHAT on x86-64, also through `inferasm-macemu`, asked of Qwen3's templates that a mark they leave in an answer be a token: the test's error, put right.
+T-KEEP on both, and T-DNCHAT and T-DENSE on the port, met a limit of time, and pass with a longer one.
+
+**Not done.** The speed was not timed: the server was busy with other work (load 110 to 160). Tools. The `thinking` setting of Granite 3.2 and 3.3.

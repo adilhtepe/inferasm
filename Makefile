@@ -159,7 +159,7 @@ build/a64/part/run: build/a64/part/inferasm
 # What T-HC, T-QSA, T-ISA and T-LOSSY do not run of a64/model.s, the experts and their sum, the
 # attention without a window, the tables of the embedding, the draft head, has no check here: that takes the model:
 #   make check-fwd check-tok check-batch check-two check-decide check-part Q=build/a64/run CHECK_SLOW=30
-A64SLOW := $(if $(A64NATIVE),,CHECK_SLOW=4)
+A64SLOW := $(if $(A64NATIVE),,CHECK_SLOW=$(or $(CHECK_SLOW),4))
 A64_X86 := $(if $(A64NATIVE),,./inferasm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363

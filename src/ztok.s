@@ -39,7 +39,8 @@ tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, z
 # three digits (characters of the class of numbers) are one piece, not each its own.
 # "smaug-bpe", of the SmolLM3 files, splits as "llama-bpe" does and merges a piece that is
 # a token as "qwen2" does.  "refact", of the Granite files, does that too and has another
-# expression (tk_gpt2).
+# expression (tk_gpt2).  "granite-docling", of the files of Granite 4.2, is "refact" without
+# its cuts at every digit.
 # "qwen35" has the expression of "qwen4" and merges every piece, as "qwen2" does.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
@@ -66,6 +67,8 @@ tk_whole:
 tk_len:
     cmp qword ptr [rip+tk_kind], TK_REFACT
     je tk_gpt2
+    cmp qword ptr [rip+tk_kind], TK_GPT2
+    je tk_gpt2
     call pretok_len
     cmp qword ptr [rip+tk_kind], TK_LLAMA
     jb 3f
@@ -91,17 +94,20 @@ tk_len:
 2:  pop rbx
 3:  ret
 
-# The length of a piece for "refact", with the input and output of pretok_len.  The text is
-# first cut before and behind every digit, and then what lies between two cuts by
-#   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
-# (small letters alone; CR and LF are whitespace as any other), so that whitespace before a
-# digit is whitespace at an end.
+# The length of a piece for "granite-docling" and "refact", with the input and output of
+# pretok_len: the expression of GPT-2,
+#   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? N+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
+# (small letters alone; CR and LF are whitespace as any other).  With "refact" the text is
+# first cut before and behind every digit: a digit is a piece, and whitespace before one is
+# whitespace at an end.
 tk_gpt2:
     mov r8, r12
     call tk_cls
     test dl, 4                      # CL_N of tok.s
-    jnz 8f
-    cmp eax, 39
+    jz 1f
+    cmp qword ptr [rip+tk_kind], TK_REFACT
+    je 8f
+1:  cmp eax, 39
     jne 3f
     lea r9, [r12+1]
     cmp r9, r13
@@ -125,17 +131,19 @@ tk_gpt2:
     jne 4f
     inc r8
 4:  call tk_cls
-    mov r9d, 1                      # CL_L: letters
-    test dl, 1
-    jnz 5f
-    test dl, 1 | 4 | 8 | 128        # ... or CL_N, CL_SP, CL_END: whitespace is left
+    test dl, 8 | 128                # CL_SP, CL_END: whitespace is left
     jnz 10f
-    xor r9d, r9d
-5:  add r8, rcx                     # the run of letters, or of what is none of the four
+    mov r9d, edx
+    and r9d, 1 | 4                  # CL_L letters, CL_N digits, 0 what is none of the four
+    cmp r9d, 4
+    jne 5f
+    cmp qword ptr [rip+tk_kind], TK_REFACT
+    je 10f
+5:  add r8, rcx                     # the run of its kind
     call tk_cls
-    test dl, 4 | 8 | 128
+    test dl, 8 | 128
     jnz 9f
-    and edx, 1
+    and edx, 1 | 4
     cmp edx, r9d
     je 5b
 9:  mov rax, r8
@@ -154,9 +162,13 @@ tk_gpt2:
     mov r9, r8                      # the last character of the run
     add r8, rcx
     jmp 11b
-12: test dl, 4 | 128                # at an end: all of it
+12: test dl, 128                    # at an end: all of it
     jnz 9b
-    cmp r9, r12                     # else all but the last, unless there is no other
+    test dl, 4
+    jz 13f
+    cmp qword ptr [rip+tk_kind], TK_REFACT
+    je 9b
+13: cmp r9, r12                     # else all but the last, unless there is no other
     je 9b
     mov rax, r9
     sub rax, r12

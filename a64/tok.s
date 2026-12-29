@@ -630,8 +630,9 @@ cls_at:
 // not taken whole.  "llama-bpe" has no marks beside the letters either, takes a whole piece
 // as "qwen4" does, and up to three digits are one piece, not each its own.  "smaug-bpe"
 // splits as "llama-bpe" does and merges a piece that is a token; so does "refact", which has
-// an expression of its own (tk_gpt2).  "qwen35" has the expression of "qwen4" and merges
-// every piece.  tok_init sets tk_kind from tokenizer.ggml.pre.
+// an expression of its own (tk_gpt2), and "granite-docling" is "refact" without its cuts at
+// every digit.  "qwen35" has the expression of "qwen4" and merges every piece.  tok_init sets
+// tk_kind from tokenizer.ggml.pre.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
     str x30, [sp, #-16]!
@@ -661,6 +662,8 @@ tk_len:
     ldr t0, [t0]
     cmp t0, #TK_REFACT
     b.eq tk_gpt2
+    cmp t0, #TK_GPT2
+    b.eq tk_gpt2
     stp x30, rbx, [sp, #-32]!
     bl pretok_len
     LA t0, tk_kind
@@ -687,18 +690,23 @@ tk_len:
 3:  ldp x30, rbx, [sp], #32
     ret
 
-// The length of a piece for "refact", with the input and output of pretok_len.  The text is
-// first cut before and behind every digit, and then what lies between two cuts by
-//   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
-// (small letters alone; CR and LF are whitespace as any other), so that whitespace before a
-// digit is whitespace at an end.
+// The length of a piece for "granite-docling" and "refact", with the input and output of
+// pretok_len: the expression of GPT-2,
+//   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? N+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
+// (small letters alone; CR and LF are whitespace as any other).  With "refact" the text is
+// first cut before and behind every digit: a digit is a piece, and whitespace before one is
+// whitespace at an end.
 tk_gpt2:
     str x30, [sp, #-16]!
     mov r8, r12
     bl tk_cls
     tst edx, #CL_N
-    b.ne 8f
-    cmp eax, #39
+    b.eq 1f
+    LA t0, tk_kind
+    ldr t0, [t0]
+    cmp t0, #TK_REFACT
+    b.eq 8f
+1:  cmp eax, #39
     b.ne 3f
     add r9, r12, #1
     cmp r9, r13
@@ -727,20 +735,25 @@ tk_gpt2:
     b.ne 4f
     add r8, r8, #1
 4:  bl tk_cls
-    mov r9, #CL_L                   // letters
-    tst edx, #CL_L
-    b.ne 5f
-    mov r9, #0
-    mov t0w, #CL_N | CL_SP | CL_END
+    mov t0w, #CL_SP | CL_END
     tst edx, t0w
     b.ne 10f                        // whitespace is left
-5:  add r8, r8, rcx                 // the run of letters, or of what is none of the four
+    mov t0w, #CL_L | CL_N
+    and r9d, edx, t0w               // letters, digits, or 0: what is none of the four
+    cmp r9d, #CL_N
+    b.ne 5f
+    LA t0, tk_kind
+    ldr t0, [t0]
+    cmp t0, #TK_REFACT
+    b.eq 10f
+5:  add r8, r8, rcx                 // the run of its kind
     bl tk_cls
-    mov t0w, #CL_N | CL_SP | CL_END
+    mov t0w, #CL_SP | CL_END
     tst edx, t0w
     b.ne 9f
-    and edx, edx, #CL_L
-    cmp rdx, r9
+    mov t0w, #CL_L | CL_N
+    and edx, edx, t0w
+    cmp edx, r9d
     b.eq 5b
 9:  sub rax, r8, r12
     b 13f
@@ -757,10 +770,15 @@ tk_gpt2:
     mov r9, r8                      // the last character of the run
     add r8, r8, rcx
     b 11b
-12: mov t0w, #CL_N | CL_END         // at an end: all of it
-    tst edx, t0w
+12: tst edx, #CL_END                // at an end: all of it
     b.ne 9b
-    cmp r9, r12                     // else all but the last, unless there is no other
+    tst edx, #CL_N
+    b.eq 14f
+    LA t0, tk_kind
+    ldr t0, [t0]
+    cmp t0, #TK_REFACT
+    b.eq 9b
+14: cmp r9, r12                     // else all but the last, unless there is no other
     b.eq 9b
     sub rax, r9, r12
 13: ldr x30, [sp], #16
