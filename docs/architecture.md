@@ -489,6 +489,10 @@ For calls in JSON the grammar is in [`src/zzcall.s`](../src/zzcall.s) ([D131](de
 `jc_step`, the reader of the JSON answers; `jt_byte` looks at the step it made and says whether it may be made: which key begins or ends, which value begins, which object ends. `dnc_tgt`, `dnc_take` and `dnc_first`
 ask it in the places where `gen.s` asks `tg_tok`, `tg_take` and `tg_first`, which stay the way for calls in XML.
 
+Qwen3-Coder's templates ([D132](decisions.md#d132)) have the calls of Qwen3.5 and the results of Granite 4.2, so only the list of the tools is new: [`src/zzcoder.s`](../src/zzcoder.s) writes it from the
+schema, with a writer of what Python's `str()` and `repr()` give. The row says which of four ways of showing a schema the template has (`dh_way`), and which system text stands there when there are tools and no other
+(without tools there is none). As that list has a key twice and an escape can make four bytes of one, the promise of `sv_fits`, that a request in the queue fits whatever it holds, is made for a quarter of the bytes with this form.
+
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
 of the file is put behind it, the tokens go through `dn_batch`, and the

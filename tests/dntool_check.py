@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D131): the form of
-Qwen2.5 and Qwen3, Granite 4's, and the two whose calls are those of the big model, Qwen3.5's and Granite 4.2's.
+"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D132): the form of
+Qwen2.5 and Qwen3, Granite 4's, and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
+Qwen3-Coder's (src/zzcoder.s).
 
     python3 tests/dntool_check.py ./inferasm
 
@@ -54,6 +55,34 @@ def later(is_so):
 NOW = {"type": "function", "function": {"name": "now", "strict": True, "parameters": {"type": "object", "properties": {}, "x": [1.5, -2, None, True, {"a": []}]}}}
 FREE = {"type": "function", "function": {"name": "a \"b\""}}       # with such a name the calls are held to nothing
 KITS = {"no tools": None, "one tool": [WEATHER], "two tools": [WEATHER, NOW], "four tools": [NOW, later(True), WEATHER, later(False)]}
+# What Qwen3-Coder's templates show of a schema: they write it out key by key, and what is no text as Python's str() does.
+QUOTED = ["it's", 'say "x"', "it's \"x\"", "\n\r\t\\ \x01\x7f", "\x80\x85\xa0\xad\xae \u200b\u2010\u2028\u1680\u202f\u2030\u205f\u3000\ue000\ufeff\ufffd ş🌊", "",
+          "\u0915\u0916 \u0e01", "\u200c\u200d\u200e\u200f\u2060\u2066a\u2069\u206f\uf8ff\uf900", "\x01" * 8, "\x7f" * 6, "\x1f"]     # (what grows most is moved up before it is written)
+KINDS_OF = function("every_kind", path={"type": "string", "description": " a \"path\" \n", "default": "it's", "examples": QUOTED},
+                    mode={"type": ["string", "null"], "enum": ["a`b", "c d", 3, None, 1.5, True, ["it's"], {"k": "v"}], "default": None, "x-kind of-key": True, "$comment": [False, {"a'b": [1, {}]}]},
+                    opts={"type": "object", "properties": {"x": {"type": "number"}}, "required": ["x"], "additionalProperties": False, "description": None},
+                    nothing={}, listed={"type": None, "enum": [], "required": [], "items": {"$ref": "#/$defs/d"}, "name": "n", "description": ""}, **{"a \"b\" <c>": {"type": "integer", "minimum": -1}},
+                    usual={"title": "T", "format": "date", "pattern": "^a$", "anyOf": [{"type": "string"}, {"type": "null"}], "$ref": "#/$defs/d", "minLength": 1, "maxItems": 2, "const": 1, "nullable": True, "strict": False, "x.y/z": 1})
+KINDS_OF["function"] |= {"title": "F", "cache_control": {"type": "ephemeral"}, "strict": False, "return": {"type": "array", "items": ["ş", "'"]}, "description": " \n It does\nevery kind. "}
+KINDS_OF["function"]["parameters"] = {"$schema": "http://json-schema.org/draft-07/schema#", "title": "P", **KINDS_OF["function"]["parameters"], "definitions": {}, "additionalProperties": False, "$defs": {"d": {"type": "string"}}, "x list": ["a", 'b"', None], "description": "all \n"}
+SCHEMAS = {"every kind of schema": [KINDS_OF, NOW, function("quiet") | {"function": {"name": "quiet", "description": None, "return": ["a text"], "parameters": {"type": "object", "properties": {}, "required": []}}}]}
+# What is no object has no keys, though the document goes on behind it.  Qwen's own templates show such a tool as shown()
+# says; Unsloth's and the short ones here fail.
+NO_FUNCTIONS = {"functions that are none": [{"function": "", "description": "abc"}, {"function": ["x", "y"], "type": "function"}, {"function": "name", ",": {":": 1}}, NOW],
+                "odd functions": [{"type": "function", "name": "bare", "description": "e", "parameters": {"type": "object", "properties": {}}}, {"type": "function", "function": {"name": "alone", "description": "d"}},
+                                  {"function": {"name": "f", "parameters": {"properties": ["a"]}}}, {"function": {"name": "g", "parameters": {"properties": {"a": ["x"], "b": "y", "c": {"type": "string"}}}}},
+                                  {"function": {"name": "h", "parameters": ["a"]}}]}
+NO_NAME = {"a function without a name": [{"type": "function", "function": {"description": "d", "parameters": {"type": "object", "properties": {}}}}, NOW]}
+
+
+def shown(t):
+    """The tool that the short templates show as Qwen's own show t."""
+    a = lambda x: x if isinstance(x, dict) else {}
+    f = a(t.get("function", t))
+    p = a(f.get("parameters"))
+    return {"function": {**f, "parameters": {**p, "properties": {k: a(v) for k, v in a(p.get("properties")).items()}}}}
+
+
 ODD = {"city": "İzmir <&> \"x\" it's\n\\ 🌊", "n": 1.25, "b": True, "z": None, "l": [1, [], {}], "o": {"k": "v"}}
 TALKS = {
     "a question": [user("a")],
@@ -65,6 +94,7 @@ TALKS = {
     "three system texts": [system("s"), system(" t\n"), system("u"), user("a")],
     "two system texts": [system("s"), system("t"), user("a")],
     "a call and what it gave": [user("a"), said("", tool_calls=[call("get_weather", '{"city":"Ankara","days":3}')]), tool("20")],
+    "a result behind the system text": [system("s"), tool("1"), user("a")],
     "with an answer": [user("a"), said("", tool_calls=[call("get_weather", '{ "city" : "Ankara" }')]), tool("20"), said("It is 20."), user("b")],
     "a text before a call": [system("s"), user("a"), said("Let me look.", tool_calls=[call("now", "{}")]), tool("20")],
     "a text with line feeds before a call": [user("a"), said("\n look\n", tool_calls=[call("now", "{}")]), tool("20"), said("\n", tool_calls=[call("now", "{}")]), tool("")],
@@ -171,6 +201,33 @@ def granite42():
                    ("""{{- '<|im_start|>assistant\\n' ~ content | trim ~ '<|im_end|>\\n' }}\n""", """{{- '<|im_start|>assistant\\n' ~ content | trim ~ '<|im_end|>\\n' }}{%- endif %}\n""" + gave))
 
 
+def coder(way, own="You are Qwen, a helpful AI assistant that can interact with a computer to solve tasks."):
+    """Qwen3-Coder's: way is dh_way of src/zzcoder.s; own: the system text that stands there with tools alone."""
+    show = "(v | tojson if v is mapping%s else v | string)" % (" or (v is sequence and v is not string)" if way == 3 else "")
+    key = "k | replace('-', '_') | replace(' ', '_') | replace('$', '')" if way == 1 else "k"
+    def rest(of, *but):
+        return r"{%- for k, v in OF|items if k not in BUT %}{%- set k = KEY %}{{- '\n<' ~ k ~ '>' ~ SHOW ~ '</' ~ k ~ '>' }}{%- endfor %}".replace("OF", of).replace("BUT", repr(list(but))).replace("KEY", key).replace("SHOW", show)
+    def names(of, tag):
+        return (r"{%- if OF %}{{- '\n<TAG>[' }}{%- for x in OF %}{{- ', ' if not loop.first else '' }}{{- '`' ~ x ~ '`' if x is string else x | string }}{%- endfor %}{{- ']</TAG>' }}{%- endif %}"
+                .replace("OF", of).replace("TAG", tag))
+    about = r"{%- if OF.description is defined %}{{- '\n<description>' ~ (OF.description | trim) ~ '</description>' }}{%- endif %}"
+    parameter = (names("p.enum", "enum") + rest("p", "type", "description", "enum", "required") + names("p.required", "required")) if way < 2 else rest("p", "name", "type", "description")
+    behind = names("f.parameters.required", "required") if way < 2 else rest("f.parameters", "type", "properties")
+    last = r"{%- if f.return is defined %}{%- set v = f.return %}{{- '\n<return>' ~ SHOW ~ '</return>' }}{%- endif %}".replace("SHOW", show) if way < 2 else rest("f", "type", "name", "description", "parameters")
+    return (r"""{%- set first = messages[0].role == 'system' %}{%- if first or tools %}{{- '<|im_start|>system\n' + (messages[0].content if first else 'DEFAULT') }}{%- endif %}
+{%- if tools %}{{- '\n\nHEAD' }}{%- for t in tools %}{%- set f = t.function %}{{- '\n<function>\n<name>' ~ f.name ~ '</name>' }}ABOUT{{- '\n<parameters>' }}
+{%- for name, p in f.parameters.properties|items %}{{- '\n<parameter>\n<name>' ~ name ~ '</name>' }}{%- if p.type is defined %}{{- '\n<type>' ~ (p.type | string) ~ '</type>' }}{%- endif %}OFP
+PARAMETER{{- '\n</parameter>' }}{%- endfor %}BEHIND{{- '\n</parameters>' }}LAST{{- '\n</function>' }}{%- endfor %}{{- 'TAIL' }}{%- endif %}{%- if first or tools %}{{- '<|im_end|>\n' }}{%- endif %}
+{%- for message in (messages[1:] if first else messages) %}{%- if message.role == 'assistant' and message.tool_calls %}{{- '<|im_start|>assistant' }}{%- if message.content | trim %}{{- '\n' + message.content | trim + '\n' }}{%- endif %}
+{%- for c in message.tool_calls %}{{- '\n' }}CALL{%- endfor %}{{- '<|im_end|>\n' }}
+{%- elif message.role == 'tool' %}{%- if loop.previtem and loop.previtem.role != 'tool' %}{{- '<|im_start|>user\n' }}{%- endif %}
+{{- '<tool_response>\n' + message.content + '\n</tool_response>\n' }}{%- if loop.last or loop.nextitem.role != 'tool' %}{{- '<|im_end|>\n' }}{%- endif %}
+{%- else %}{{- '<|im_start|>' + message.role + '\n' + message.content + '<|im_end|>\n' }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}{%- endif %}"""
+            .replace("DEFAULT", own).replace("HEAD", D.XHEAD if way == 3 else D.XHEAD.removeprefix(r"# Tools\n\n")).replace("TAIL", D.XTAIL).replace("OFP", about.replace("OF", "p"))
+            .replace("ABOUT", about.replace("OF", "f") if way > 1 else r"{{- '\n<description>' ~ (f.description | trim) ~ '</description>' }}").replace("PARAMETER", parameter).replace("BEHIND", behind).replace("LAST", last)
+            .replace("CALL", D.XCALL.replace("VALUE", D.XVALUE if way == 3 else "value | tojson if value is mapping else value | string" if way == 2 else "value | string")))
+
+
 # With <tool_response> as a token, as Qwen3's vocabulary has it; w298 and w299 give their places.
 TOKENS = [*D.TOKENS[:298], b"<tool_response>", b"</tool_response>", *MARKS]
 KINDS = np.array([1] * 298 + [4] * 2 + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7), dtype=np.int32)
@@ -197,11 +254,15 @@ TOOLED = {
     "Qwen3.8, merged": model("qwen3", D.qwen35(keeps=True, merges=True, says=True, tools=True, plain=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False, context=4096),
     "Qwen3.5, JSON values": model("qwen3", D.qwen35(tools=True, plain=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False, context=4096),
     "Granite 4.2": rich(model("granite", granite42(), b"<|im_end|>", pre="granite-docling", bos=False, context=4096, scales=D.GS)),
+    "Coder": rich(model("qwen3", coder(0), b"<|im_end|>", KL=32, qknorm=True, bos=False, context=8192)),
+    "Coder, other keys": model("qwen3", coder(1), b"<|im_end|>", KL=32, qknorm=True, bos=False, context=8192),
+    "Coder, every key": rich(model("qwen3", coder(2, "You are a helpful AI assistant that can interact with a computer to solve tasks."), b"<|im_end|>", KL=32, qknorm=True, bos=False, context=8192)),
+    "Coder, JSON lists": rich(model("qwen3", coder(3, "You are another coder."), b"<|im_end|>", KL=32, qknorm=True, bos=False, context=8192)),
     "Granite 4": rich(model("granite", granite4(), b"<|end_of_text|>", pre="dbrx", bos=False, scales=D.GS)),
 }
 # (their text about the tools is long, and here a token is a letter: a context of 4,096)
-XML = ("Qwen3.5", "Qwen3.5, kept and merged", "Qwen3.8", "Qwen3.8, merged", "Qwen3.5, JSON values", "Granite 4.2")     # those with calls as the big model's
-OWN = "Hermes, a text of its own"           # its row has the bit: a request with tools needs a system text
+XML = ("Qwen3.5", "Qwen3.5, kept and merged", "Qwen3.8", "Qwen3.8, merged", "Qwen3.5, JSON values", "Granite 4.2", "Coder", "Coder, other keys", "Coder, every key", "Coder, JSON lists")     # those with calls as the big model's
+OWN = "Hermes, a text of its own", "Coder, JSON lists"      # their rows have the bit: a request with tools needs a system text
 
 
 def pieces(binary, path, m, text):
@@ -216,20 +277,25 @@ def pieces(binary, path, m, text):
     return ids
 
 
+def waits(binary, folder):
+    """In the queue a schema is not promised a place for more than it can grow to: repr() makes four bytes of one."""
+    D.in_queue(binary, folder, "queue3.gguf", coder(0), 3, [{"tools": [WEATHER]}], {"a schema that grows": {"tools": [function("f", a={"type": "string", "examples": ["\x7f" * 9900]})]}})
+
+
 def prompts(binary, folder, form):
     m, path, n = TOOLED[form], folder / "tools.gguf", 0
     m.write(path)
     with Server(binary, path) as s:
-        for kit, tools in KITS.items():
+        for kit, tools in (KITS | (SCHEMAS | NO_NAME if form.startswith("Coder") else {}) | (NO_FUNCTIONS if form in ("Coder, every key", "Coder, JSON lists") else {})).items():
             for talk, messages in TALKS.items():
                 for think in (True, False) if form.startswith("Qwen3") or form == "Granite 4.2" else (None,):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
                     status, r = s.chat(messages, max_tokens=1, **({"tools": tools} if tools else {}), **({} if think is None else {"enable_thinking": think}))
                     n += 1
-                    if form == OWN and tools and messages[0]["role"] != "system":
+                    if form in OWN and tools and messages[0]["role"] != "system":
                         check(status == 400 and "system message" in r["error"]["message"], f"{what}: refused", (status, r))
                         continue
-                    want = D.rendered(m.template, plain(messages), tools=tools, enable_thinking=bool(think))
+                    want = D.rendered(m.template, plain(messages), tools=[shown(t) for t in tools] if kit in NO_FUNCTIONS else tools, enable_thinking=bool(think))
                     have = s.ids() if status == 200 else []
                     if D.text_of(m, have).decode(errors="replace") != want:
                         check(False, f"{what}: the text", (status, D.text_of(m, have).decode(errors="replace"), want))
@@ -858,6 +924,8 @@ def written(binary, folder, form):
             asked(s, q, f"{form}: one call of {n}", "", [made_now], "tool_calls", max_tokens=most, parallel_tool_calls=False, **kit)
         asked(s, q, f"{form}: a call that is cut behind another", "<tool_call>", [made_now], "tool_calls", max_tokens=5, **kit)
     for tokens, reason, content in (([b"hm", b"\n", b"</think>", b"\n\n", TC, now, ETC], "hm", ""), ([b"hm", TC, now, ETC], "hm", ""), ([b"hm", b"</think>", b"\n\n", b"So:", TC, now, ETC], "hm", "So:")):
+        if form == "Coder":             # (it has no reasoning: all of that is text)
+            reason, content = "", b"".join(tokens[:tokens.index(TC)]).decode()
         write(path, template, tokens, starts=(b"\n",))
         with Server(binary, path) as s:
             asked(s, q, f"{form}: reasoning before a call: {tokens}", content, [made_now], "tool_calls", reason, enable_thinking=True, **kit)
@@ -866,7 +934,7 @@ def written(binary, folder, form):
     with Server(binary, path) as s:
         asked(s, q, f"{form}: a function that must be called", "", [made("get_weather", '{"city":"a"}')], "tool_calls", tool_choice={"type": "function", "function": {"name": "get_weather"}}, **kit)
         at = D.text_of(type("", (), {"names": D.TOKENS}), s.ids()).decode()
-        check(at.endswith("</think>" + ("" if form == "Granite 4.2" else "\n\n") + "<tool_call>\n<function=get_weather>\n"), f"{form}: the prompt opens the call", at[-90:])
+        check(at.endswith(("assistant\n" if form == "Coder" else "</think>" if form == "Granite 4.2" else "</think>\n\n") + "<tool_call>\n<function=get_weather>\n"), f"{form}: the prompt opens the call", at[-90:])
     write(path, template, [now, ETC], starts=(TC, b"\n"))
     with Server(binary, path) as s:
         for more in ({}, {"enable_thinking": True}):
@@ -937,7 +1005,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), (answers, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), (answers, binary, folder), (waits, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

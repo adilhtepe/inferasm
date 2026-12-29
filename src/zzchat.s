@@ -93,6 +93,9 @@
 .equ DTB_TOOLS, 15                  # tools in a form of zztool.s; with that of Qwen2.5 and Qwen3
 .equ DTB_TWICE, 3                   # with doubled braces in the text behind them, and
 .equ DTB_OWN, 4                     # with another default system text than without tools
+.equ DTB_CODER, 11                  # Qwen3-Coder's form of tools (zzcoder.s): the bit of DTB_SMOL, without DTB_THINK.
+.equ DCB_WAY, 2                     # With it bits 2 and 3 are dh_way, DTB_OWN is as above, and
+.equ DCB_HELP, 7                    # the default system text does not name Qwen
 .equ DT_SMOL, 2                     # (dnc_tpl of the three)
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
@@ -149,7 +152,9 @@ dnc_part:   .skip 8                 # where the answer is: SP_*
 dnc_nheld:  .skip 8                 # bytes of it that may be the beginning of a mark,
 dnc_held:   .skip 32                # and these
 dh_form:    .skip 8                 # tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
-                                    # 4 Granite 4.2's, 0 none
+                                    # 4 Granite 4.2's, 5 Qwen3-Coder's, 0 none
+dh_way:     .skip 8                 # Qwen3-Coder's: what of a schema is shown, and how (zzcoder.s)
+dh_help:    .skip 8                 # 1: DCB_HELP
 dh_twice:   .skip 8                 # 1: DTB_TWICE
 dh_own:     .skip 8                 # 1: DTB_OWN: a request with tools must have a system text
 dh_tc:      .skip 8                 # the tokens <tool_call> and </tool_call>
@@ -176,7 +181,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .globl stop_first, tf_text, th_ends, fl_think, fl_done      # chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend     # zztool.s
-.globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
+.globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
@@ -379,7 +384,11 @@ dc_start:
 1:  mov ecx, 1
     sub rax, rdx
     cmovle rax, rcx
-    mov [rip+sv_most], rax
+    cmp qword ptr [rip+dh_form], 5  # Qwen3-Coder's list has a key twice, and repr() makes four bytes of one:
+    jne 2f                          # at most four of the prompt for each that is counted there
+    shr rax, 2
+    cmovz rax, rcx
+2:  mov [rip+sv_most], rax
     call dn_whole
     call dn_init
     call dn_ends
@@ -484,6 +493,8 @@ dc_template:
     mov [rip+dnc_tpl], rax
     bt ecx, DTB_SMOL
     jnc 71f
+    bt ecx, DTB_THINK
+    jnc 11f
     mov qword ptr [rip+dnc_tpl], DT_SMOL
     mov qword ptr [rip+dnc_date], 4
 71: bt ecx, DTB_BARE
@@ -554,6 +565,18 @@ dc_template:
     call dn_tokid
     mov [rip+dnc_bos], rax
 9:  ret
+11: mov qword ptr [rip+dh_form], 5  # Qwen3-Coder's (the other bits say something else here)
+    mov eax, ecx
+    shr eax, DCB_WAY
+    and eax, 3
+    mov [rip+dh_way], rax
+    bt ecx, DCB_HELP
+    adc qword ptr [rip+dh_help], 0
+    bt ecx, DTB_OWN
+    adc qword ptr [rip+dh_own], 0
+    bt ecx, DTB_EOS
+    adc qword ptr [rip+dnc_eos], 0
+    jmp 72b
 10: mov qword ptr [rip+dnc_tpl], DT_GRANITE     # (the other bits say something else here)
     mov qword ptr [rip+dnc_date], 3
     mov eax, ecx
@@ -1304,7 +1327,8 @@ dnc_prompt:
 
     xor eax, eax                    # ---- ChatML, and Qwen3's
     mov [rip+dh_first], rax
-    cmp [rip+dnc_opened], rax
+    call dq_first
+    cmp qword ptr [rip+dnc_opened], 0
     je 29f
     mov [rip+dh_first], rbx
     mov rax, [rip+dh_tools]

@@ -5871,6 +5871,31 @@ but the last, with the same counts; T-STUB missed one that sends short requests 
 
 **Not done.** Qwen3-Coder's and Llama 3's tools. The speed under the grammar was not timed.
 
+<a id="d132"></a>**D132 - The tools of Qwen3-Coder (2026-12-30, on request: go on with the open topics).**
+Seven published templates of the form of Qwen3-Coder, 2.4 million downloads together, were in the table since [D113](#d113), but not for tools: a request with some was refused.
+
+*What was built.*
+
+- **The list of the tools** (`src/zzcoder.s`). These templates write no JSON there but each function out: its name, its text, and for each parameter the name, the types, the text and what else the schema says, as `<key>value</key>`. What is no text
+  stands there as Python's `str()` gives it: `True`, `None`, `['string', 'null']`, with the quotation marks and the escapes of `repr()`.
+- **Four ways to show a schema**, by two bits of the row: Unsloth's (`enum` and `required` in a form of their own, and every other key of a parameter), the same with `-` and a blank in a key as `_`, Qwen's own (every key of the parameters and of the function too), and
+  that one with lists as JSON. The last bits say which system text stands there when a request with tools has none; one template has a persona of its own, so there such a request needs a system message ([D129](#d129)).
+- **All else was there**: calls are those of Qwen3.5, under the same grammar ([D130](#d130)), and results those of Granite 4.2. An argument that is an object stands as JSON or as Python writes it, by the same bits.
+- **The queue.** A request that waits is promised a place when it fits whatever it holds, counted from its bytes. This list has a key twice, and `repr()` makes four bytes of one, so with this form the promise is made for a quarter of the bytes.
+
+*Not as in the templates.* `repr()` writes a character that Python does not print as an escape; the server knows those below U+0100, the blanks, the marks of direction from U+200B on, the separators and the private ones up to U+F8FF, and writes the letters no script uses as they are.
+Unsloth's templates fail on a function without `parameters`; the server writes it without any. They take an `enum` or `required` that is a text or an object apart, letter by letter or key by key; the server leaves it out. A number stands as it was sent.
+
+**Review:** two independent readers. One found the serious fault: a `function` that is a text or a list was read as an object, so that what stands behind it in the request came into the prompt, and a request of 368 KB of such tools took 22 seconds of the processor, four times
+as much for each doubling. Now it has no keys, and the same request takes 0.04 s. The blank U+1680 was missing among the escapes. That reader compared 21,400 random requests in the seven published templates with jinja2. The other put 112 faults in, one at a time: 90 were seen, 15 that a client
+could notice were not, and the tests have a case for each kind of them now. With them came keys that the tool which writes the table did not try, and that tool now fails on an argument of `tojson` that it does not know.
+
+**Verified:** the prompts of the seven published templates through the program against jinja2, 4,200 of them, with none, one, two and four tools and with a list of schemas: no difference.
+The table of all templates, made again by the changed tool, is the same byte for byte. T-DNTOOL: 9,720 checks, 3,596 prompts of 17 templates among them; the program from before the review fails 128 of them. The whole suite of the processor of the server, 37 checks, and that of the ARM port
+on an ARM machine passed with the code as it is here.
+
+**Not done.** No Qwen3-Coder ran: the smallest file that was looked at is about 18 GB. Llama 3's tools. The speed was not timed.
+
 <a id="d134"></a>**D134 - The kernels of the K rows for an ARM processor (2026-12-30, on request: carry out the plan of the AArch64 port).**
 The port read a prompt at 0.6 to 0.7 of the speed of llama.cpp on two Neoverse-N1 cores ([D117](#d117)), and where the time goes was not known. The processor's counters say: over 90% of it in
 `a64/qdotf.s`, and there most samples lay behind the loads of the activations. Two changes, both in that file:

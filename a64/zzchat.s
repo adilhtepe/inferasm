@@ -96,6 +96,9 @@
 .equ DTB_TOOLS, 15                  // tools in a form of zztool.s; with that of Qwen2.5 and Qwen3
 .equ DTB_TWICE, 3                   // with doubled braces in the text behind them, and
 .equ DTB_OWN, 4                     // with another default system text than without tools
+.equ DTB_CODER, 11                  // Qwen3-Coder's form of tools (zzcoder.s): the bit of DTB_SMOL, without DTB_THINK.
+.equ DCB_WAY, 2                     // With it bits 2 and 3 are dh_way, DTB_OWN is as above, and
+.equ DCB_HELP, 7                    // the default system text does not name Qwen
 .equ DT_SMOL, 2                     // (dnc_tpl of the three)
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
@@ -185,7 +188,11 @@ dnc_held:
     .skip 32                        // and these
 dh_form:
     .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
-# 4 Granite 4.2's, 0 none
+# 4 Granite 4.2's, 5 Qwen3-Coder's, 0 none
+dh_way:
+    .skip 8                         // Qwen3-Coder's: what of a schema is shown, and how (zzcoder.s)
+dh_help:
+    .skip 8                         // 1: DCB_HELP
 dh_twice:
     .skip 8                         // 1: DTB_TWICE
 dh_own:
@@ -222,7 +229,7 @@ dnc_slots:
 .globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
-.globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
+.globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
@@ -529,7 +536,14 @@ dc_start:
 1:  mov ecx, #1
     subs rax, rax, rdx
     csel rax, rcx, rax, le
-    adrp t0, sv_most
+    adrp t1, dh_form                // Qwen3-Coder's list has a key twice, and repr() makes four bytes of one:
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
+    b.ne 2f                         // at most four of the prompt for each that is counted there
+    lsr rax, rax, #2
+    cmp rax, #0
+    csel rax, rcx, rax, eq
+2:  adrp t0, sv_most
     str rax, [t0, :lo12:sv_most]
     bl dn_whole
     bl dn_init
@@ -659,6 +673,7 @@ dc_template:
     adrp t0, dnc_tpl
     str rax, [t0, :lo12:dnc_tpl]
     tbz ecx, #11, 71f
+    tbz ecx, #1, 11f
     mov t0, #DT_SMOL
     adrp t1, dnc_tpl
     str t0, [t1, :lo12:dnc_tpl]
@@ -823,6 +838,36 @@ dc_template:
     str rax, [t0, :lo12:dnc_bos]
 9:  POP x30
     ret
+11: mov t0, #5                      // Qwen3-Coder's (the other bits say something else here)
+    adrp t1, dh_form
+    str t0, [t1, :lo12:dh_form]
+    mov eax, ecx
+    lsr eax, eax, #DCB_WAY
+    and eax, eax, #3
+    adrp t0, dh_way
+    str rax, [t0, :lo12:dh_way]
+    ubfx t0w, ecx, #DCB_HELP, #1
+    cmp wzr, t0w
+    adrp t1, dh_help
+    ldr t0, [t1, :lo12:dh_help]
+    cinc t0, t0, lo
+    adrp t2, dh_help
+    str t0, [t2, :lo12:dh_help]
+    ubfx t0w, ecx, #DTB_OWN, #1
+    cmp wzr, t0w
+    adrp t1, dh_own
+    ldr t0, [t1, :lo12:dh_own]
+    cinc t0, t0, lo
+    adrp t2, dh_own
+    str t0, [t2, :lo12:dh_own]
+    ubfx t0w, ecx, #DTB_EOS, #1
+    cmp wzr, t0w
+    adrp t1, dnc_eos
+    ldr t0, [t1, :lo12:dnc_eos]
+    cinc t0, t0, lo
+    adrp t2, dnc_eos
+    str t0, [t2, :lo12:dnc_eos]
+    b 72b
 10: mov t0, #DT_GRANITE             // (the other bits say something else here)
     adrp t1, dnc_tpl
     str t0, [t1, :lo12:dnc_tpl]
@@ -1836,10 +1881,10 @@ dnc_prompt:
     mov eax, #0                     // ---- ChatML, and Qwen3's
     adrp t0, dh_first
     str rax, [t0, :lo12:dh_first]
+    bl dq_first
     adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]
-    cmp t0, rax
-    b.eq 29f
+    cbz t0, 29f
     adrp t0, dh_first
     str rbx, [t0, :lo12:dh_first]
     adrp t0, dh_tools

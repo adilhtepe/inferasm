@@ -1,5 +1,5 @@
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 265 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 269 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x0071d6b07d89a002
@@ -17,8 +17,9 @@
     .quad 0x08f5e225d89a0802  # tests/dnchat_check.py: SmolLM3
     .quad 0x09281de34bd20000
     .quad 0x0a01800d6ec30000
-    .quad 0x0a906b6c3f8b0000  # unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
+    .quad 0x0a906b6c3f8b8800  # unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
     .quad 0x0aa998a60c310000  # limloop/MN-12B-LucidFaun-RP-RU-GGUF
+    .quad 0x0aaef265a4ae881c  # tests/dntool_check.py: Coder, JSON lists
     .quad 0x0ac29b9538e20039  # bartowski/Llama-3.2-3B-Instruct-GGUF
     .quad 0x0ae406bd6fd80021
     .quad 0x0b219ac78f970061
@@ -79,7 +80,7 @@
     .quad 0x407bbcdeb6278402  # jinaai/jina-embeddings-v5.1-omni-small-text-matching-GGUF
     .quad 0x4156e2e4dd6b0000
     .quad 0x460e5e34f2a38002
-    .quad 0x463d664d30880000
+    .quad 0x463d664d3088888c
     .quad 0x476ad79bd8690009
     .quad 0x4800521016850082
     .quad 0x4a99b26513ea8002
@@ -136,7 +137,7 @@
     .quad 0x7e17bdff3bc48402  # tests/dntool_check.py: Qwen3.5
     .quad 0x80d0e5a571350000
     .quad 0x81012400037c8002
-    .quad 0x81300faa41700000
+    .quad 0x81300faa41708804
     .quad 0x81e53c19523c0000
     .quad 0x81fb7dd5176c8010
     .quad 0x8257499ac6120001
@@ -158,10 +159,10 @@
     .quad 0x8cd8b2dba5910021  # mradermacher/DeepSeek-R1-Distill-Llama-70B-Uncensored-v2-Unbiased-i1-GGUF
     .quad 0x8e8c961ddb870021
     .quad 0x90797a6ca77f8002
-    .quad 0x907bc898d9e40000
+    .quad 0x907bc898d9e4881c
     .quad 0x90ee67f8e2870202  # tests/dnchat_check.py: Qwen3, always closed
     .quad 0x91fc4aaca7de0000
-    .quad 0x926dc789b2490000
+    .quad 0x926dc789b249880c
     .quad 0x92a5ed939ade0802
     .quad 0x92cc18bd8ad20000
     .quad 0x92fe6eaf27db8202
@@ -171,6 +172,7 @@
     .quad 0x959a4551391a8002  # superwhisper/s1-mini-GGUF
     .quad 0x9619285d0a788010
     .quad 0x9728dc5635ba1204  # tests/dnchat_check.py: Granite 3.2
+    .quad 0x9bafbdd29b118888  # tests/dntool_check.py: Coder, every key
     .quad 0x9c7e797089610202
     .quad 0x9dfd5d21fa378202
     .quad 0x9e3fae002b280000
@@ -181,7 +183,7 @@
     .quad 0xa622d0be663d8406  # ornith-ai/Ornith-1.0-9B-GGUF
     .quad 0xa6c61ec67f38c002  # ibm-granite/granite-4.2-8b-GGUF
     .quad 0xa6f815010a550020
-    .quad 0xa72a487d0e220000  # mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF
+    .quad 0xa72a487d0e228804  # mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF
     .quad 0xa8351e906ad80000
     .quad 0xa8cbc2a8fa658010
     .quad 0xa9a7c5fd0a068000  # LocalAI-io/LocalAI-functioncall-qwen2.5-7b-v0.5-Q4_K_M-GGUF
@@ -227,6 +229,7 @@
     .quad 0xcc0368e1ffb60029
     .quad 0xcd0d41a64dfca002  # Mungert/Qwen3-30B-A3B-Thinking-2507-GGUF
     .quad 0xd400423f1c608010
+    .quad 0xd4df636ada168800  # tests/dntool_check.py: Coder
     .quad 0xd5f67528d1130029
     .quad 0xd61ea923f1098010
     .quad 0xd72de6d493d08002
@@ -235,6 +238,7 @@
     .quad 0xd996d3867074840e  # tests/dntool_check.py: Qwen3.5, kept and merged
     .quad 0xdcdf2c79aa9a8010
     .quad 0xdd72c70778d5a002
+    .quad 0xdeb40b07065d8804  # tests/dntool_check.py: Coder, other keys
     .quad 0xdf31833185780000
     .quad 0xdf9a96fdf32f8010
     .quad 0xe01559c3b94b8002  # Alcoft/soob3123_amoral-qwen3-14B-GGUF
@@ -250,7 +254,7 @@
     .quad 0xeac4e730696a0002  # tests/dnchat_check.py: Qwen3, experts
     .quad 0xec12fc24770d8008
     .quad 0xec78de75eacf8402  # unsloth/Qwen3.5-9B-GGUF
-    .quad 0xed97b7712cb30000
+    .quad 0xed97b7712cb38808
     .quad 0xee10982e8cb40060  # tests/dnchat_check.py: ChatML, eos_token
     .quad 0xee6d7c230778a002  # tests/dntool_check.py: Qwen3, opened
     .quad 0xf00d7d97742f8000

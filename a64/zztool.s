@@ -8,7 +8,8 @@
 # and since D130 Qwen3.5's and Granite 4.2's, whose calls are those of the big model,
 # <tool_call> LF <function=NAME> LF <parameter=KEY> LF VALUE LF </parameter> LF ... </function> LF </tool_call>
 # the tools stand in the system turn as JSON between two fixed texts, and what they gave is
-# a user's turn with <tool_response> LF text LF </tool_response> for each.
+# a user's turn with <tool_response> LF text LF </tool_response> for each.  Qwen3-Coder (D132) has the
+# calls of Qwen3.5 and writes its tools out key by key (zzcoder.s).
 #
 # dh_start    dc_start        the fixed texts, once: a mark in them that the vocabulary has
 # as a token is one, any other is letters
@@ -23,7 +24,7 @@
 # marks while a request has tools, and -1 for every other, where the marks are text.
 # Since D131 a call in JSON is held to the grammar of zzcall.s; what is no object with a name (the
 # list did not fit, or max_tokens has cut the call) is given as text, marks and all.  A call of the
-# other two forms is held to the grammar of gen.s and read by tool_finish, as the big model's.
+# other three forms is held to the grammar of gen.s and read by tool_finish, as the big model's.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
 .include "defs.inc"
@@ -39,7 +40,7 @@
 .equ DH_ROOM, 1400                  // tokens of the beginning of a forced call at most
 
 .section zcode,"ax",@progbits
-.globl dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
+.globl dh_put, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
 
@@ -67,7 +68,9 @@ dh_both:
     .asciz "\n</tool_response>"
     .byte 0
 dh_x1:
-    .asciz "# Tools\n\nYou have access to the following functions:\n\n<tools>"
+    .ascii "# Tools\n\n"
+dh_xq:
+    .asciz "You have access to the following functions:\n\n<tools>"
 dh_x2:
     .ascii "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n"
     .ascii "<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n"
@@ -182,6 +185,15 @@ dh_start:
     b.eq 2f
     LA rsi, dh_x1
     LA r12, dh_x2
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
+    b.ne 2f
+    adrp t1, dh_way
+    ldr t0, [t1, :lo12:dh_way]
+    cmp t0, #3
+    b.eq 2f
+    LA rsi, dh_xq
 2:  bl dh_text
     mov rsi, r12
     bl dh_text
@@ -386,7 +398,18 @@ dh_system:
     cmp r15, r12                    // (Granite 4.2's: an empty text is none)
     b.eq 4f
     b 3f
-2:  adrp t0, dnc_sys
+2:  adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
+    b.ne 22f
+    LA rsi, dq_sys                  // Qwen3-Coder's, which stands there with tools only
+    adrp t1, dh_help
+    ldr t0, [t1, :lo12:dh_help]
+    cbz t0, 21f
+    LA rsi, dq_help
+21: bl pb_cstr
+    b 3f
+22: adrp t0, dnc_sys
     ldr rsi, [t0, :lo12:dnc_sys]
     cbz rsi, 4f
     bl pb_guard
@@ -404,6 +427,13 @@ dh_system:
 # The tools between the two texts.  Clobbers all caller-saved registers.
 dh_list:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
+    b.ne 199f
+    POP x30
+    b dq_list
+199:
     PUSH r12
     mov eax, #DH_HEAD
     bl dh_put
@@ -539,7 +569,7 @@ dh_bared:
     b pb_cstr
 
 # The calls of the answer rbx, behind its text; dh_some = 1: a line feed stands before the
-# first too, and with Qwen3.5's form two.  Clobbers all caller-saved registers.
+# first too, and with Qwen3.5's and Qwen3-Coder's form two; r12 = the text with the latter.  Clobbers all caller-saved registers.
 dh_calls:
     PUSH x30
     adrp t1, dh_form
@@ -549,12 +579,18 @@ dh_calls:
     b.eq 9f
     PUSH r12
     PUSH r13
-    mov r12, rax
+    PUSH rax
+    bl dq_trim                      // (r12 is the text yet)
+    POP r12
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
+    b.eq 0f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
     b.ne 1f
-    adrp t1, dh_some
+0:  adrp t1, dh_some
     ldr t0, [t1, :lo12:dh_some]
     cbz t0, 1f
     LA rsi, dh_nl
@@ -713,6 +749,10 @@ dh_params:
 # writes it, or with DTB_JSON as JSON, too.  (Numbers stay as sent.)  Clobbers all
 # caller-saved registers.
 dh_value:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #5
+    b.eq dq_value
     ldrb t0w, [rsi]
     bfi rax, t0, #0, #8
     uxtb t0w, eax
@@ -820,7 +860,7 @@ dh_past:
 dh_results:
     PUSH x30
     PUSH r12
-    adrp t1, dh_first               // (two templates open no turn for the first message)
+    adrp t1, dh_first               // (some templates open no turn for the first message, Qwen3-Coder's for the first behind the system text)
     ldr t0, [t1, :lo12:dh_first]
     cmp rbx, t0
     b.eq 1f
@@ -829,7 +869,7 @@ dh_results:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #4
-    b.ne 1f
+    b.lo 1f
     LA rsi, dh_nl
     bl pb_cstr
 1:  mov eax, #DH_RES

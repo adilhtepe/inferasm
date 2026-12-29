@@ -1144,50 +1144,52 @@ def asked(s, thinks, tokens, told={"enable_thinking": True}, messages=({"role": 
     check([joined(chunks), joined(chunks, "reasoning_content"), *ends] == want, f"{what}, in a stream", (chunks, want))
 
 
+def in_queue(binary, folder, name, template, long, good, wrong):
+    """The requests good get the head of a stream while long others run, and those of wrong status 400 when it is their turn."""
+    q = [system("s"), user("go")]
+    # Eight lie in the queue (PQ_N, http.s) beside the one that runs; a ninth would not be looked at while it waits.
+    assert long - 1 + len(good) + len(wrong) <= 8
+    path = folder / name
+    listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
+    with Server(binary, path) as s:
+        ask = lambda **body: s.open("POST", "/v1/chat/completions", {"messages": q, "temperature": 0, "stream": True, "max_tokens": 4, **body})
+        enough = threading.Event()
+
+        def reads(c):                       # a server whose client does not read waits for it
+            r = c.getresponse()
+            while not enough.is_set() and r.read(4000):
+                pass
+            r.close()
+            c.close()
+        readers = [threading.Thread(target=reads, args=(ask(max_tokens=None),)) for _ in range(long)]
+        for t in readers:
+            t.start()
+        time.sleep(0.5)
+        good = [ask(**body) for body in good]
+        wrong = {what: ask(**body) for what, body in wrong.items()}
+        begun = time.monotonic()
+        heads = [c.getresponse() for c in good]     # (while the long answers run)
+        waited = time.monotonic() - begun
+        time.sleep(1)
+        running = s.said().count(b"inferasm: prompt ") < long
+        enough.set()
+        for t in readers:
+            t.join()
+        check(running and waited > 5 and [r.status for r in heads] == [200] * len(heads), "in the queue: the head of a stream after ten seconds",
+              (running, waited, heads))
+        for r in heads:
+            check(b'"content":"a"' in r.read(), "in the queue: its answer")
+        for what, c in wrong.items():
+            r = c.getresponse()
+            raw = r.read()
+            check(r.status == 400 and b"invalid_request_error" in raw, f"in the queue, refused: {what}", (r.status, raw))
+
+
 def queued(binary, folder):
     """A stream that waited longer than KA_MS has had the head of its answer only when nothing can refuse it any more."""
     q = [system("s"), user("go")]
     tool = [{"type": "function", "function": {"name": "f", "parameters": {}}}]
     call = {"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "f", "arguments": "{}"}}]}
-
-    def wait(name, template, long, good, wrong):
-        # Eight lie in the queue (PQ_N, http.s) beside the one that runs; a ninth would not be looked at while it waits.
-        assert long - 1 + len(good) + len(wrong) <= 8
-        path = folder / name
-        listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
-        with Server(binary, path) as s:
-            ask = lambda **body: s.open("POST", "/v1/chat/completions", {"messages": q, "temperature": 0, "stream": True, "max_tokens": 4, **body})
-            enough = threading.Event()
-
-            def reads(c):                       # a server whose client does not read waits for it
-                r = c.getresponse()
-                while not enough.is_set() and r.read(4000):
-                    pass
-                r.close()
-                c.close()
-            readers = [threading.Thread(target=reads, args=(ask(max_tokens=None),)) for _ in range(long)]
-            for t in readers:
-                t.start()
-            time.sleep(0.5)
-            good = [ask(**body) for body in good]
-            wrong = {what: ask(**body) for what, body in wrong.items()}
-            begun = time.monotonic()
-            heads = [c.getresponse() for c in good]     # (while the long answers run)
-            waited = time.monotonic() - begun
-            time.sleep(1)
-            running = s.said().count(b"inferasm: prompt ") < long
-            enough.set()
-            for t in readers:
-                t.join()
-            check(running and waited > 5 and [r.status for r in heads] == [200] * len(heads), "in the queue: the head of a stream after ten seconds",
-                  (running, waited, heads))
-            for r in heads:
-                check(b'"content":"a"' in r.read(), "in the queue: its answer")
-            for what, c in wrong.items():
-                r = c.getresponse()
-                raw = r.read()
-                check(r.status == 400 and b"invalid_request_error" in raw, f"in the queue, refused: {what}", (r.status, raw))
-
     parts = [("queue.gguf", CHATML, 3, [{}, {"tools": tool, "tool_choice": "none"}],
               {"tools": {"tools": tool}, "a call of a tool": {"messages": [*q, call]}, "no messages": {"messages": []},
                "a role": {"messages": [*q, {"role": "tool", "content": "x"}]}}),
@@ -1195,7 +1197,7 @@ def queued(binary, folder):
               {"a prompt that is too long": {"messages": [user("x" * 32768)]},
                "a prompt that is too long with the template's own system text": {"messages": [user("x" * 15000)]}})]
     with ThreadPoolExecutor(2) as pool:         # (side by side: each waits for ten seconds)
-        for done in [pool.submit(wait, *part) for part in parts]:
+        for done in [pool.submit(in_queue, binary, folder, *part) for part in parts]:
             done.result()
 
 
