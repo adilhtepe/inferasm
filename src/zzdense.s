@@ -31,6 +31,9 @@ dn_lt:      .skip DN_MAXB << L_SHIFT    # and of the blocks
 dn_used:    .skip MAX_TENSORS       # 1: the tensor has a place
 dn_arch:    .skip 8                 # the entry of dn_archs
 dn_alen:    .skip 8                 # the length of its name
+dn_fl:      .skip 8                 # its flags, and DB_EXPERTS
+dn_isc:     .skip 8                 # f32: 1 / the scale of the logits
+dn_ku:      .skip 8                 # experts of a token
 dn_nused:   .skip 8
 dn_nbuf:    .skip 64                # a name of a tensor
 dn_inv:     .skip 8                 # f64: what a position turns every pair by
@@ -70,7 +73,7 @@ em_kept:    .skip 8                 # tokens of the request that were not read a
 dn_opts:    .skip 8                 # the options of the line, a bit each (main.s), from cmd_nums
 gn_nend:    .skip 8                 # gen: how many tokens end a text,
 gn_end:     .skip DN_NEND*4         # and which (u32)
-    .skip 10*4096-(.-dn_v)          # whole pages, so that the variables of the program end
+    .skip 18*4096-(.-dn_v)          # whole pages, so that the variables of the program end
                                     # where they did within one (zzio.s says why)
 
 .section zcode,"ax",@progbits
@@ -83,6 +86,7 @@ gn_end:     .skip DN_NEND*4         # and which (u32)
 .globl dn_params                    # zzchat.s
 .globl dn_check, dn_batch, dn_open, dn_opts
 .globl dn_gt, dn_st, dn_t, dn_lcur                 # zzdnmul.s
+.globl dn_x, dn_g, dn_u, dn_o, dn_fl, dn_ku, dn_softmax, dn_out, dd_ffn     # zzdnmoe.s
 .globl dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_last, dn_init, dn_whole     # zzchat.s
 .globl dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
 
@@ -125,6 +129,8 @@ dn_check:
     jmp 1b
 5:  mov [rip+dn_arch], rdi
     mov [rip+dn_alen], rdx
+    mov eax, [rdi+DN_NAME]
+    mov [rip+dn_fl], rax
     lea rsi, [rip+dm_fwd]
     mov rdi, [rbp+8]
     call str_eq
@@ -271,7 +277,12 @@ dn_params:
     jmp 32b
 33: add rdi, DN_FSIZE
     jmp 31b
-7:  mov ecx, [rbx+K_TYPE]
+7:  movzx eax, byte ptr [rdi+3]     # not with these flags: on to the next of the name
+    test eax, eax
+    jz 71f
+    bt [rip+dn_fl], rax
+    jnc 6b
+71: mov ecx, [rbx+K_TYPE]
     mov rsi, [rbx+K_VAL]
     movzx r8d, byte ptr [rdi+1]     # the place in dn_v
     movzx eax, byte ptr [rdi]
@@ -296,6 +307,8 @@ dn_params:
 8:  mov edx, [rsi]
 91: cmp rdx, 0x7fffffff
     ja 17f
+    cmp eax, DK_OPT
+    je 92f
     cmp eax, DK_ZERO
     jne 12f
     test rdx, rdx
@@ -305,6 +318,9 @@ dn_params:
     cmp ecx, 9
     je 12f
     jmp 17f
+92: test rdx, rdx
+    jz 19f
+    jmp 12f
 10: cmp ecx, 6                      # a finite number above 0
     jne 17f
     mov edx, [rsi]
@@ -340,9 +356,15 @@ dn_params:
 21: cmp byte ptr [rsi], 0
     je 22f
     movzx eax, byte ptr [rsi+1]
+    movzx ecx, byte ptr [rsi+3]
     cmp byte ptr [rsi+2], 0
     lea rsi, [rsi+DN_KSIZE]
     je 21b
+    test ecx, ecx
+    jz 211f
+    bt [rip+dn_fl], rcx
+    jnc 21b
+211:
     cmp qword ptr [rbx+rax*8], 0
     jne 21b
     sub rsi, DN_KSIZE-4
@@ -434,12 +456,50 @@ dn_params:
     mov [rdi+DM_F*8], rax
     test r11d, r11d
     jnz dl_params
-    ret
+    mov rcx, [rbx+V_E*8]            # experts
+    test rcx, rcx
+    jz 29f
+    mov [rdi+DM_E*8], rcx
+    cmp rcx, DN_MAXE
+    WANT V_E, a
+    mov r8, [rbx+V_EU*8]
+    lea rcx, [r8-1]
+    cmp rcx, DN_MAXU
+    WANT V_EU, ae
+    cmp r8, [rbx+V_E*8]
+    WANT V_EU, a
+    mov [rip+dn_ku], r8
+    mov rcx, [rbx+V_XF*8]           # their width: that of the feed-forward part without a
+    test rcx, rcx                   # key, as for the shared one
+    cmovz rcx, rax
+    mov [rbx+V_XF*8], rcx
+    mov [rdi+DM_X*8], rcx
+    mov rdx, rcx
+    cmp rdx, DN_MAXW
+    WANT V_XF, a
+    test edx, 7
+    WANT V_XF, nz
+    add rdx, 8191                   # slots for the activations of all of them (zzdnmul.s)
+    shr rdx, 13
+    imul rdx, r8
+    cmp rdx, DN_MAXU
+    WANT V_EU, a
+    mov rdx, [rbx+V_SF*8]
+    test rdx, rdx
+    cmovz rdx, rax
+    mov [rbx+V_SF*8], rdx
+    mov [rdi+DM_XS*8], rdx
+    cmp rdx, DN_MAXW
+    WANT V_SF, a
+    test edx, 7
+    WANT V_SF, nz
+    bts qword ptr [rip+dn_fl], DB_EXPERTS
+29: ret
 # ecx = a place of dn_v: stop, naming its key.
 dn_blame:
     lea rsi, [rip+dn_keys]
 dn_blame2:                          # the same, rsi = the table with the key; neither returns
-1:  cmp byte ptr [rsi], DK_F32
+1:  cmp byte ptr [rsi], DK_OPT
     jbe 4f
     cmp byte ptr [rsi], DK_ARR      # (the kinds between have no place)
     jne 2f
@@ -457,9 +517,9 @@ dn_blame2:                          # the same, rsi = the table with the key; ne
 dn_find:
     push rbx
     push r12
-1:  cmp byte ptr [rbx+4], 0
+1:  cmp byte ptr [rbx+DN_THEAD], 0
     je 9f
-    lea rsi, [rbx+4]                # the name
+    lea rsi, [rbx+DN_THEAD]         # the name
     mov rdi, r14
 2:  mov al, [rsi]
     mov [rdi], al
@@ -467,22 +527,22 @@ dn_find:
     inc rdi
     test al, al
     jnz 2b
-    mov rax, [rip+dn_arch]
-    mov eax, [rax+DN_NAME]
-    mov ecx, DN_QKNORM
-    cmp byte ptr [rbx+1], DT_QKN
-    je 21f
-    mov ecx, DN_FREQS
-    cmp byte ptr [rbx+1], DT_FRQ
-    jne 3f
-21: test eax, ecx
-    jz 8f
+    movzx ecx, byte ptr [rbx+5]     # the flag a model with it has,
+    test ecx, ecx
+    jz 21f
+    bt [rip+dn_fl], rcx
+    jnc 8f
+21: movzx ecx, byte ptr [rbx+6]     # and the one it has not
+    test ecx, ecx
+    jz 3f
+    bt [rip+dn_fl], rcx
+    jc 8f
 3:  lea rsi, [rip+dn_nbuf]
     call find_tensor
     test rax, rax
     jnz 4f
-    cmp byte ptr [rbx+1], DT_FRQ
-    jbe 8f
+    cmp byte ptr [rbx+1], 0
+    je 8f
     lea rsi, [rip+dn_nbuf]
     lea rdi, [rip+de_miss]
     jmp dn_stopz
@@ -502,7 +562,9 @@ dn_find:
     mov rax, [rcx+rax*8]
     cmp rax, [r12+T_DIMS+8]
     jne 7f
-    cmp qword ptr [r12+T_DIMS+16], 1
+    movzx eax, byte ptr [rbx+4]
+    mov rax, [rcx+rax*8]
+    cmp rax, [r12+T_DIMS+16]
     jne 7f
     cmp qword ptr [r12+T_DIMS+24], 1
     jne 7f
@@ -558,7 +620,7 @@ dn_init:
     lea rdi, [rip+de_split]
     jmp dn_stopz
 101:
-    lea rsi, [rip+dn_gtens+4]       # the vocabulary is as large as the lookup table
+    lea rsi, [rip+dn_gtens+DN_THEAD]       # the vocabulary is as large as the lookup table
     call find_tensor
     test rax, rax
     jz 1f
@@ -650,9 +712,11 @@ dn_init:
     mov rcx, [rip+dn_v+V_FF*8]
     cmp rax, rcx
     cmovb rax, rcx
-    mov rcx, [rip+dn_dim+DM_Q*8]
+    .irp m, DM_Q, DM_X, DM_XS
+    mov rcx, [rip+dn_dim+\m*8]
     cmp rax, rcx
     cmovb rax, rcx
+    .endr
     call dl_widest
     add rax, 255                    # (zeros behind a vector, for the rows with such: zzdnmul.s)
     and rax, -256
@@ -661,7 +725,17 @@ dn_init:
     imul r12, rax, TMAX
     lea rbx, [rip+dn_h]
 9:  mov rdi, r12
-    call alloc
+    lea rax, [rip+dn_g]             # of the gate and its partner one for every expert that
+    cmp rbx, rax                    # a token uses
+    je 91f
+    lea rax, [rip+dn_u]
+    cmp rbx, rax
+    jne 92f
+91: mov rax, [rip+dn_ku]
+    test rax, rax
+    jz 92f
+    imul rdi, rax
+92: call alloc
     mov [rbx], rax
     add rbx, 8
     lea rax, [rip+dn_lg]
@@ -709,15 +783,22 @@ dn_init:
     cmp r12, [rip+dn_dim+DM_R*8]
     jb 10b
     jmp 13f
-12: lea rsi, [rip+dn_gtens+G_FREQ*DN_TSIZE+4]
+12: lea rsi, [rip+dn_gtens+G_FREQ*DN_TSIZE+DN_THEAD]
     lea rdi, [rip+de_freq]
     jmp dn_stopz
 13: vcvtsi2ss xmm0, xmm0, qword ptr [rip+dn_dim+DM_H*8]
     vsqrtss xmm0, xmm0, xmm0
     vmovss xmm1, [rip+dc_one]
     vdivss xmm0, xmm1, xmm0
-    vmovss [rip+dn_kq], xmm0
-    ret
+    cmp dword ptr [rip+dn_v+V_KQ*8], 0
+    je 14f
+    vmovss xmm0, [rip+dn_v+V_KQ*8]
+14: vmovss [rip+dn_kq], xmm0
+    cmp dword ptr [rip+dn_v+V_SL*8], 0
+    je 15f
+    vdivss xmm1, xmm1, [rip+dn_v+V_SL*8]
+    vmovss [rip+dn_isc], xmm1
+15: ret
 
 .balign 4
 dc_one:     .float 1.0
@@ -1966,7 +2047,33 @@ dn_last:
     mov qword ptr [rip+dn_t], 1
     mov rdi, [rip+dn_gt+G_OUT*8]
     mov rdx, [rip+dn_lg]
-    jmp dn_mul
+    call dn_mul
+
+# The logits of all tokens of the batch at dn_lg by the scale of the file, where it has one.
+# Clobbers rax, rcx, rdx, rsi, ymm0, ymm1.
+dn_lscale:
+    cmp dword ptr [rip+dn_isc], 0
+    je 9f
+    vbroadcastss ymm1, [rip+dn_isc]
+    mov rcx, [rip+dn_dim+DM_V*8]
+    imul rcx, [rip+dn_t]
+    mov rsi, [rip+dn_lg]
+    mov rdx, rcx
+    and rdx, -8
+    xor eax, eax
+1:  cmp rax, rdx
+    jae 2f
+    vmulps ymm0, ymm1, [rsi+rax*4]
+    vmovups [rsi+rax*4], ymm0
+    add rax, 8
+    jmp 1b
+2:  cmp rax, rcx
+    jae 9f
+    vmulss xmm0, xmm1, [rsi+rax*4]
+    vmovss [rsi+rax*4], xmm0
+    inc rax
+    jmp 2b
+9:  ret
 
 # Does the file put a token before every text?  Its key says so; without one a "llama-bpe"
 # file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
@@ -2085,6 +2192,9 @@ dn_batch:
     TOK rdx, dn_h
     mov rcx, [rbx+T_DIMS]
     call dequant
+    TOK rsi, dn_h
+    vmovss xmm1, [rip+dn_v+V_SE*8]
+    call dn_scale
     call dn_angle
     inc r12
     cmp r12, [rip+dn_t]
@@ -2115,6 +2225,7 @@ dn_batch:
     mov rcx, [rip+dn_dim+DM_V*8]
     shl rcx, 2
     call dn_mul
+    call dn_lscale
     xor r12d, r12d
 3:  mov rdx, [rip+dn_dim+DM_V*8]
     mov rsi, rdx
@@ -2195,6 +2306,39 @@ dn_add:
     ja 1b
     ret
 
+# The stream-wide vector rsi times xmm1, which is 0 for "no scale".  Clobbers rax, rcx,
+# ymm0, ymm1.
+dn_scale:
+    vmovd eax, xmm1
+    test eax, eax
+    jz 2f
+    vshufps xmm1, xmm1, xmm1, 0
+    vinsertf128 ymm1, ymm1, xmm1, 1
+    mov rcx, [rip+dn_v+V_D*8]
+    xor eax, eax
+1:  vmulps ymm0, ymm1, [rsi+rax*4]
+    vmovups [rsi+rax*4], ymm0
+    add rax, 8
+    cmp rax, rcx
+    jb 1b
+2:  ret
+
+# What a half adds, dn_x of every token: by the scale of the file, to the dump under the
+# name rdi, and to the stream.  Clobbers all caller-saved registers, rbx and r12.
+dn_out:
+    push rdi
+    cmp dword ptr [rip+dn_v+V_SR*8], 0
+    je 1f
+    lea rdi, [rip+2f]
+    call dn_each
+1:  pop rdi
+    mov rsi, [rip+dn_x]
+    call dn_dump
+    jmp dn_adds
+2:  TOK rsi, dn_x
+    vmovss xmm1, [rip+dn_v+V_SR*8]
+    jmp dn_scale
+
 # dn_x of every token to its stream.  Clobbers all caller-saved registers, rbx and r12.
 dn_adds:
     lea rdi, [rip+1f]
@@ -2253,9 +2397,7 @@ dn_aout:
     mov rcx, [rip+dn_st]
     call dn_mul
     lea rdi, [rip+dd_attn]
-    mov rsi, [rip+dn_x]
-    call dn_dump
-    call dn_adds
+    call dn_out
     pop rbx
     pop r13
     ret
@@ -2330,12 +2472,17 @@ dn_heads:
     mov r8, r15
     vmovss xmm0, [rip+dn_v+V_EPS*8]
     call rms_norm
-2:  TOK r8, dn_cs                   # r8 = cos, r9 = sin
+2:  test byte ptr [rip+dn_fl], DN_NOROPE
+    jz 21f
+    mov eax, [rip+dn_il]            # (r13 = the head)
+    and eax, 3
+    cmp eax, 3
+    je 5f
+21: TOK r8, dn_cs                   # r8 = cos, r9 = sin
     mov rcx, [rip+dn_dim+DM_R*8]
     lea r9, [r8+rcx*4]
     mov rsi, r13
-    mov rax, [rip+dn_arch]
-    test dword ptr [rax+DN_NAME], DN_HALVES
+    test byte ptr [rip+dn_fl], DN_HALVES
     jz 4f
     lea rdx, [rsi+rcx*4]
 3:  vmovups ymm0, [rsi]             # x[i] with x[i + d/2], eight pairs
@@ -2766,6 +2913,8 @@ dn_ffn:
     mov r8, [rbx+L_FN*8]
     call dn_norms
     mov rbx, [rsp]
+    bt qword ptr [rip+dn_fl], DB_EXPERTS
+    jc dn_moe
     mov rdi, [rbx+L_FG*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_g]
@@ -2785,9 +2934,7 @@ dn_ffn:
     mov rcx, [rip+dn_st]
     call dn_mul
     lea rdi, [rip+dd_ffn]
-    mov rsi, [rip+dn_x]
-    call dn_dump
-    call dn_adds
+    call dn_out
     pop rbx
     ret
 1:  TOK rsi, dn_g

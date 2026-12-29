@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T-DNDECIDE: decisions with the dense decoders (POST /v1/systemone of `inferasm serve`, and the
-command `decide`, with a llama, qwen2, qwen3 or qwen35 model) on the small models of T-DNCHAT.
+command `decide`, with a model of the forms of T-DNCHAT, two of them with experts) on the small models of T-DNCHAT.
 
 - The prompt of a question: its tokens (-L writes them, `decide` shows them) are those of the text
   jinja2 gives for the chat template of the file, for a system turn (what is asked, and the options)

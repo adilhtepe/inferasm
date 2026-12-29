@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-507 KB'lık tek bir statik program.**
+523 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -28,8 +28,9 @@ O günden beri daha da hızlandı.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
   kısaltılmış vektörler, metinden ya da token numaralarından; birçok metnin ortak yönergesi
   bir kez okunur.
-- **Başka ailelerin küçük modelleri**, `llama`, `qwen2`, `qwen3` ve `qwen35`, aynı sohbet sunucusunda ve
-  komut satırında.
+- **Başka ailelerin küçük modelleri**, `llama`, `qwen2`, `qwen3`, `qwen35`, `smollm3` ve `granite` ile uzman
+  karışımlı `qwen2moe`, `qwen3moe` ve `granitemoe`: komut satırında metin üretir, sohbet
+  şablonu tanınan dosyalarla aynı sunucuda sohbet eder. SmolLM3 ve Granite'in şablonları tanınmıyor.
 - **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
 - **AVX ve F16C'si olan her x86-64 Linux makinesi için tek derleme.** Program açılırken
   işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.
@@ -202,7 +203,7 @@ curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another on
 
 ### Başka bir aileden küçük bir model
 
-`llama`, `qwen2`, `qwen3` ya da `qwen35` mimarisinde bir dosya verilirse aynı komut o modelin sohbet
+`llama`, `qwen2`, `qwen3`, `qwen35`, `qwen2moe` ya da `qwen3moe` mimarisinde bir dosya verilirse aynı komut o modelin sohbet
 sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decisions.md#d113)):
 
 ```bash
@@ -210,7 +211,8 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 ```
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır, yalnız araçlar yoktur. Şimdiye kadar llama.cpp
-ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B ile Karar-4B.
+ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
+Granite 3.1 2B ve 1B-A400M, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B.
 
 ### Servis olarak
 
@@ -225,7 +227,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-44.300 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+45.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -263,8 +265,8 @@ gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kend
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
-**İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve `llama`, `qwen2`, `qwen3`, `qwen35`
-mimarilerindeki modelleri hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
+**İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve uzmanlı ya da uzmansız
+dokuz başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
 yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 211 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
@@ -356,8 +358,8 @@ Kullanmadan önce bilinmesi gerekenler:
   sürdü ve yanıt, içine gizlenen bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
-- Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B llama.cpp
-  ile karşılaştırıldı.
+- Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
+  Granite 3.1 2B ve 1B-A400M, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3 ve
   Llama 3'ünkiler olan, yayımlanmış 211 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
   dosyayı reddeder ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). llama.cpp'nin
@@ -374,7 +376,7 @@ Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları v
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 45 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 46 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |

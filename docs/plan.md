@@ -977,8 +977,11 @@ makes each step useful by itself. Every step is made in both builds.
    on single tokens on all threads. The AArch64 build has the same operations, untimed. Open: drafts for these models, which nothing makes yet.
 5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models. Done with [D118](decisions.md#d118): a
    vector takes up to four of the slots that `blas.s` has for the quantized activation of a token.
-6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
-   whose stacks the products already know. `qwen35` is there since [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)), in both builds.
+6. More architectures. Done with [D119](decisions.md#d119): `smollm3` and `granite` with a flag each, and with experts `qwen2moe`,
+   `qwen3moe`, `granitemoe` and `llama`; the tokenizers `smaug-bpe` and `refact`. `qwen35` with [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)). Open: architectures whose blocks have another form (norms
+   behind the halves of a block as in `gemma3` and `olmo2`, one matrix for q, k and v as in `phi3`, sliding windows, `deepseek2` with its
+   compressed keys); the chat templates of SmolLM3 and Granite, so that `serve` takes their files; the tokenizers of the SPM kind, which Mixtral and Mistral files have; experts whose width is no multiple of 8;
+   drafts for any of these models.
 
 ### Embeddings
 

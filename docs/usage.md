@@ -800,7 +800,8 @@ port of `serve` has limits and a message of its own.
 
 ### With another model
 
-`serve`, `gen`, `decide` and `fwd` also take model files of the architectures `llama`, `qwen2`, `qwen3` and `qwen35`
+`serve`, `gen`, `decide` and `fwd` also take model files of the architectures `llama`, `qwen2`, `qwen3`, `qwen35`, and since
+[D119](decisions.md#d119) `smollm3`, `granite`, and with experts `qwen2moe`, `qwen3moe`, `granitemoe` and `llama`
 ([Other models](architecture.md#other-models), [D106](decisions.md#d106), [D110](decisions.md#d110)), with matrices of the
 types named below:
 
@@ -833,7 +834,7 @@ A file with a `pooling_type` makes the same command a server for [embeddings](#e
 #### Another chat template
 
 `inferasm: serve: the chat template of the model file is none of those the server knows` is said for
-other formats (Mistral's, DeepSeek's, Gemma's) and for templates that a fine-tuned model changed. If
+other formats (Mistral's, DeepSeek's, Gemma's, Granite's, SmolLM3's) and for templates that a fine-tuned model changed. If
 the model was trained with one of the three forms all the same, give the file the template of the model it
 comes from, with a tool of llama.cpp's `gguf-py`, which writes a second file:
 
@@ -856,7 +857,9 @@ llama.cpp) `gen` puts it there; `tokenize` prints the ids of the text alone. The
 128 tokens, or of `-b`; so does `serve`. `gen` draws no token: sampling is in the server.
 
 `tokenize`, `gen` and `serve` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe`
-(Llama 3) and `qwen35`. `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
+(Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3) and `refact` (Granite). Mixtral is `llama` with experts, and its files have a tokenizer
+of another kind (`tokenizer.ggml.model` is `llama`), so `fwd` alone takes them. `serve` refuses the
+files of SmolLM3 and Granite, whose chat templates have [forms of their own](#another-chat-template). `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
 timers are not printed. At the start the matrices are copied into private memory, as those of the language model
 are, if the machine has 1.5 times that much memory; else, and with `INFERASM_MEM=file`, they are read from the
@@ -864,12 +867,13 @@ mapped file, slower and with the same result ([D115](decisions.md#d115)). The ty
 in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`). These two are
 Q8_0 rows in memory, about 1.5 times their bytes in the file, without loss. The limits: 256 blocks; 32,768 for the width of the stream, of the feed-forward
 part and of all heads together ([D118](decisions.md#d118)), 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
-16, a vocabulary of 1,048,576. By their published sizes Llama 3 to 3.3 from 1B to 70B, Qwen2.5 and Qwen3 up to 32B
+16, a vocabulary of 1,048,576. With experts: 256 of them, 8 used by a token (fewer where an expert is wider than 8,192), widths that are multiples of 8. By their published sizes Llama 3 to 3.3 from 1B to 70B, Qwen2.5 and Qwen3 up to 32B
 and Qwen2.5 72B are within them.
 Real files that were compared with llama.cpp: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M` and Qwen3 0.6B as `Q8_0`, at
 their tokens, logits and generated text ([D110](decisions.md#d110)), these three also as F16 or `Q4_K_M` through the server
 ([D113](decisions.md#d113)), Llama 3.2 3B as `Q4_K_M` at its tokens, logits and generated text
-([D117](decisions.md#d117)), Qwen2.5 1.5B and Qwen3 4B as `Q4_K_M` at tokens and logits ([D118](decisions.md#d118)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), and Qwen3-Embedding-0.6B at its vectors
+([D117](decisions.md#d117)), Qwen2.5 1.5B and Qwen3 4B as `Q4_K_M` at tokens and logits ([D118](decisions.md#d118)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), in the same way as those of D118 SmolLM3 3B, Granite 3.1 2B and 1B-A400M and a mixture of
+four Qwen3 0.6B ([D119](decisions.md#d119)), and Qwen3-Embedding-0.6B at its vectors
 ([Embeddings](#embeddings), [D109](decisions.md#d109)). The others have not been run.
 
 ## What the program refuses
@@ -884,16 +888,16 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3) and `qwen35` (Qwen3.5). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3) and `refact` (Granite). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
-| The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
+| The vocabulary lacks one of the 256 bytes: a text with that byte would lose it. C0, C1, F1 and F5 to FF may be missing, which no character of Unicode has (as in the files of Granite); a text that is no UTF-8 and has one of them loses it, where llama.cpp puts U+FFFD | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |
 | Standard output cannot be written (a full disk; a closed pipe where SIGPIPE is ignored) | `inferasm: cannot write to standard output` |
 
 A key that the file does not have is not checked. `context_length` and
 `general.sampling.*` are not compared.
 
-A file of the architectures `llama`, `qwen2`, `qwen3` or `qwen35` has messages of its own; the key or
+A file of the [other architectures](#with-another-model) has messages of its own; the key or
 the tensor stands before each:
 
 | When | Message |
@@ -904,6 +908,7 @@ the tensor stands before each:
 | `serve`, with a file that is not one for embeddings: no chat template, or [one that is not known](#another-chat-template); no token for one of its marks; more tokens than rows; `-k`; a context of less than 2 tokens | `inferasm: serve: the chat template of the model file is none of those the server knows (docs/usage.md, With another model)`; `inferasm: serve: the vocabulary has no token for a mark of the chat template`; `... the tokenizer of the model file has more tokens than the model has rows for`; `... conversations with a model of this architecture are not written to a file (-k)`; `... the context_length of the model is below 2` |
 | A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
 | A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
+| A key or a tensor that belongs to another architecture, such as a scale in a `llama` file or a router without experts, is refused like one that is not known | as above and below |
 | A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
 | `decide` with an embedding model | `inferasm: decide: the model of the file is one for embeddings (pooling_type), which gives no answers` |
 | `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `inferasm: split.count: not all files of a model that is split were given` |

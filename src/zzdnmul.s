@@ -9,6 +9,8 @@
 #   - Q5_0 and Q5_1 rows become Q8_0 rows, without loss: q - 16 is a signed byte and the
 #     scale stays.  Of Q5_1, x = d q + m, there remains m + 16 d for every block; the sum
 #     of the activation over the block times that is added behind the product (dn_offs).
+#   - A stack of matrices, one for each expert, stays in the file where model.s would leave
+#     its own there.
 #   - Rows of these and of Q8_0 that are no multiple of 256 get blocks of 0 behind them, for
 #     the kernels take eight blocks at a time.  The vectors of the pass have 0 there.
 # When memory is short, or with INFERASM_MEM=file, the matrices stay in the file, and
@@ -38,19 +40,20 @@ dnl_t:      .skip 8                 # dnl_job, dn_fjob: the tensor,
 dnl_dst:    .skip 8                 # its new rows,
 dnl_ob:     .skip 8                 # and their m + 16 d
 dn_ob:      .skip 8                 # those of the product
+dn_data:    .skip 8                 # the rows of the product,
 dn_fb:      .skip 8                 # dnl_fb of the product,
 dn_ft:      .skip 8                 # and the type of those rows
 dn_akey:    .skip 8                 # the activations that are quantized: form + 8 * length, -1 = none
 dn_ax:      .skip 8                 # the vectors they were made of
+dn_sl:      .skip 8                 # the slots a vector of the product takes, 8,192 values each
 fj_y:       .skip 8                 # dn_fjob: the results of the first token
 fj_ys:      .skip 8                 # and the bytes to those of the next
 dn_ef:      .skip 8                 # dn_each: the routine
-dn_sl:      .skip 8                 # the slots a vector of the product takes, 8,192 values each
     .skip 281*4096-(.-dnl_off)       # whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl dnl_weights, dn_mul, dn_mul_same, dn_each
+.globl dnl_weights, dn_mul, dn_mul_same, dn_each, dn_mulx, dn_mulx_same
 
 # ---- the weights ----
 
@@ -59,8 +62,10 @@ dnl_weights:
     mov rax, [rip+dn_gt+G_EMBD*8]
     cmp rax, [rip+dn_gt+G_OUT*8]
     jne 1f
-    mov rsi, rax                    # the second entry (there is room: a model has at most
-    mov rdi, [rip+n_tensors]        # 3,588 tensors)
+    mov rsi, rax                    # the second entry
+    mov rdi, [rip+n_tensors]
+    cmp rdi, MAX_TENSORS
+    jae 92f
     shl rdi, T_SHIFT
     lea rcx, [rip+tensors]
     add rdi, rcx
@@ -68,6 +73,9 @@ dnl_weights:
     mov ecx, 1 << (T_SHIFT-3)
     rep movsq
     inc qword ptr [rip+n_tensors]
+    jmp 1f
+92: lea rsi, [rip+e_many]           # (gguf.s)
+    jmp die
 1:  mov [rip+g_tab], rax            # the table of the lookup stays in the file
     mov qword ptr [rip+g_tab+40], 0
     xor r12d, r12d
@@ -89,10 +97,12 @@ dnl_weights:
     mov edi, GT_Q8_0
     call type_row_bytes
     imul rax, [rbx+T_DIMS+8]
+    imul rax, [rbx+T_DIMS+16]
     add r14, rax
     jmp 22f
 21: call type_row_bytes
     imul rax, [rbx+T_DIMS+8]
+    imul rax, [rbx+T_DIMS+16]
 22: add r13, rax
 3:  inc r12
     cmp r12, [rip+n_tensors]
@@ -121,7 +131,13 @@ dnl_weights:
 5:  call dnl_entry
     cmp rbx, [rip+g_tab]
     je 6f
-    mov rsi, [rbx+T_DIMS]
+    test r13d, 1
+    jnz 50f
+    cmp qword ptr [rbx+T_DIMS+16], 1
+    jbe 50f
+    call dnl_stays                  # a stack that is not copied
+    jmp 6f
+50: mov rsi, [rbx+T_DIMS]
     mov edi, [rbx+T_TYPE]
     call dnl_opens
     jne 51f
@@ -132,7 +148,7 @@ dnl_weights:
     jmp 6f
 52: test r13d, 1
     jnz 6f
-    mov qword ptr [rbx+T_DIMS+16], 2        # as a stack of experts it is left alone
+    bts qword ptr [rbx+T_DIMS+16], 62       # as a stack of experts it is left alone
 6:  inc r12
     cmp r12, [rip+n_tensors]
     jb 5b
@@ -143,7 +159,7 @@ dnl_weights:
     mov qword ptr [rip+env_tl], 0
 61: xor r12d, r12d
 7:  call dnl_entry
-    mov qword ptr [rbx+T_DIMS+16], 1
+    btr qword ptr [rbx+T_DIMS+16], 62
     lea rax, [rip+dnl_area]
     mov rdi, [rax+r12*8]
     test rdi, rdi
@@ -152,6 +168,7 @@ dnl_weights:
     shr rsi, 5
     imul rsi, rsi, 34
     imul rsi, [rbx+T_DIMS+8]
+    imul rsi, [rbx+T_DIMS+16]
     mov eax, SYS_munmap
     syscall
 8:  inc r12
@@ -163,11 +180,7 @@ dnl_weights:
 1:  call dnl_entry
     cmp rbx, [rip+g_tab]
     je 2f
-    mov eax, [rbx+T_TYPE]
-    sub eax, GT_Q5_0
-    cmp eax, GT_Q5_1-GT_Q5_0
-    ja 2f
-    call dnl_leave
+    call dnl_stays
 2:  inc r12
     cmp r12, [rip+n_tensors]
     jb 1b
@@ -204,6 +217,7 @@ dnl_open:
     shr rdi, 8
     imul rdi, rdi, 34*8
     imul rdi, [rbx+T_DIMS+8]
+    imul rdi, [rbx+T_DIMS+16]
     call alloc
     lea rcx, [rip+dnl_area]
     mov [rcx+r12*8], rax
@@ -212,10 +226,15 @@ dnl_open:
     mov [rbx+T_DATA], rax
     ret
 
-# The Q5 tensor rbx (index r12) to be read as such rows, which dn_kq8 makes one by one.
-# Keeps and clobbers the same.
-dnl_leave:
+# The tensor rbx (index r12) stays in the file: Q5 rows are to be read as such rows, which
+# dn_kq8 makes one by one.  Keeps and clobbers the same.
+dnl_stays:
     mov edi, [rbx+T_TYPE]
+    lea eax, [rdi-GT_Q5_0]
+    cmp eax, GT_Q5_1-GT_Q5_0
+    jbe 1f
+    ret
+1:
     mov rsi, [rbx+T_DIMS]
     call type_row_bytes
     lea rcx, [rip+dnl_fb]
@@ -236,6 +255,7 @@ dnl_make:
     mov rdi, r14
     shr rdi, 3
     imul rdi, [rbx+T_DIMS+8]
+    imul rdi, [rbx+T_DIMS+16]
     call alloc
     mov [rip+dnl_ob], rax
     lea rcx, [rip+dnl_off]
@@ -260,6 +280,7 @@ dnl_job:
     mov rbx, [rip+dnl_t]
     mov rsi, rdi
     mov rdi, [rbx+T_DIMS+8]
+    imul rdi, [rbx+T_DIMS+16]
     mov rcx, [rip+pool_n]
     call part_range
     mov r12, rax                    # row
@@ -433,61 +454,14 @@ dn_mul_same:
     mov r14, rdx
     mov r15, rcx
     call dn_begin
-    xor edx, edx                    # the form of the activation: 0 floats, 1 for Q8_0 rows,
-    lea rax, [rip+kern_float]       # 2 for Q8R rows, 3 for K blocks but 4 for the private
-    cmp [rip+mv_kern], rax
-    jne 1f
+    call dn_key
+    test edx, edx
+    jnz 3f
     cmp qword ptr [rip+dn_t], 1
     jne 20f
-    jmp 3f
-1:  mov rax, [rip+mv_type]          # ones of Q6_K, which want other sums (act_q8kp)
-    mov edx, 1
-    cmp rax, GT_Q8_0
-    je 3f
-    inc edx
-    cmp rax, GT_Q8R
-    je 3f
-    inc edx
-    cmp rax, GT_Q6KP
-    jne 3f
-    inc edx
-3:  mov rax, [rip+mv_nin]           # and the length: Q5 rows are longer in memory than Q8_0
-    lea rdx, [rdx+rax*8]            # rows in the file, whose blocks end earlier
-    mov [rip+dn_ax], r13
-    cmp rdx, [rip+dn_akey]
-    je 4f
-    mov [rip+dn_akey], rdx
-    push rbx
-    push r12
-    lea rdi, [rip+dn_act]
-    call dn_each
-    pop r12
-    pop rbx
-4:  mov rdx, rbx
-    lea rcx, [rip+tensors]
-    sub rdx, rcx
-    shr rdx, T_SHIFT
-    lea rax, [rip+kern_q8]          # Q8_0 rows in the file, which mv_act has given the
-    cmp [rip+mv_kern], rax          # order of the file, or Q5 rows there
-    jne 5f
-    lea rax, [rip+dn_kq8]
-    mov [rip+mv_kern], rax
-    lea rcx, [rip+dnl_fb]
-    mov rax, [rcx+rdx*8]
-    mov [rip+dn_fb], rax
-    lea rcx, [rip+dnl_off]
-    cmp qword ptr [rcx+rdx*8], 1
-    mov eax, GT_Q5_1
-    sbb eax, 0                      # (GT_Q5_0, one less, where there is none)
-    mov [rip+dn_ft], rax
-5:  lea rcx, [rip+dnl_off]          # the part of Q5_1 that a signed byte does not hold
-    mov rax, [rcx+rdx*8]
-    test rax, rax
-    jz 6f
-    mov [rip+dn_ob], rax
-    lea rax, [rip+dn_offs]
-    mov [rip+mv_post], rax
-6:  mov rdi, rbx
+3:  call dn_quant
+    call dn_kern
+    mov rdi, rbx
     xor esi, esi
     mov rdx, [rbx+T_DIMS+8]
     call mv_seg
@@ -540,7 +514,7 @@ dn_mul_same:
     call pool_rows
     jmp 9b
 
-# Begin a product with the matrix rbx.  Clobbers rax, rcx, rdx, rsi, rdi, r12.
+# Begin a product with the matrix or the stack rbx.  Clobbers rax, rcx, rdx, rsi, rdi, r12.
 dn_begin:
     mov r12, [rbx+T_DIMS]           # mv_begin takes 8,192 values at most, the size of a
     lea rax, [r12+8191]             # slot, and picks the kernel by what is left of 256 and
@@ -559,6 +533,148 @@ dn_begin:
     mov rsi, r12
     call type_row_bytes
     mov [rip+mv_rb], rax
+    mov rax, [rbx+T_DATA]
+    mov [rip+dn_data], rax
+    ret
+
+# -> edx = the form of the activation: 0 floats, 1 for Q8_0 rows, 2 for Q8R rows, 3 for K
+# blocks but 4 for the private ones of Q6_K.  Clobbers rax.
+dn_key:
+    xor edx, edx
+    lea rax, [rip+kern_float]
+    cmp [rip+mv_kern], rax
+    je 3f
+    mov rax, [rip+mv_type]          # (other sums: act_q8kp)
+    inc edx
+    cmp rax, GT_Q8_0
+    je 3f
+    inc edx
+    cmp rax, GT_Q8R
+    je 3f
+    inc edx
+    cmp rax, GT_Q6KP
+    jne 3f
+    inc edx
+3:  ret
+
+# The activations r13 of the dn_t vectors in the form edx, unless they are there.
+# Clobbers the caller-saved registers.
+dn_quant:
+    mov rax, [rip+mv_nin]           # and the length: Q5 rows are longer in memory than Q8_0
+    lea rdx, [rdx+rax*8]            # rows in the file, whose blocks end earlier
+    mov [rip+dn_ax], r13
+    cmp rdx, [rip+dn_akey]
+    je 9f
+    mov [rip+dn_akey], rdx
+    push rbx
+    push r12
+    lea rdi, [rip+dn_act]
+    call dn_each
+    pop r12
+    pop rbx
+9:  ret
+
+# The kernel of this file where there is one, and what is behind it for Q5_1.
+# Clobbers rax, rcx, rdx.
+dn_kern:
+    mov rdx, rbx
+    lea rcx, [rip+tensors]
+    sub rdx, rcx
+    shr rdx, T_SHIFT
+    lea rax, [rip+kern_q8]          # Q8_0 rows in the file, which mv_act has given the
+    cmp [rip+mv_kern], rax          # order of the file, or Q5 rows there
+    jne 5f
+    lea rax, [rip+dn_kq8]
+    mov [rip+mv_kern], rax
+    lea rcx, [rip+dnl_fb]
+    mov rax, [rcx+rdx*8]
+    mov [rip+dn_fb], rax
+    lea rcx, [rip+dnl_off]
+    cmp qword ptr [rcx+rdx*8], 1
+    mov eax, GT_Q5_1
+    sbb eax, 0                      # (GT_Q5_0, one less, where there is none)
+    mov [rip+dn_ft], rax
+5:  lea rcx, [rip+dnl_off]          # the part of Q5_1 that a signed byte does not hold
+    mov rax, [rcx+rdx*8]
+    test rax, rax
+    jz 9f
+    mov [rip+dn_ob], rax
+    lea rax, [rip+dn_offs]
+    mov [rip+mv_post], rax
+9:  ret
+
+# The product of the stack rdi, a matrix for every expert, with the experts that the tokens
+# of the batch have chosen (dn_items, dn_icnt: zzdnmoe.s).  An item is an expert of a
+# token, token * dn_ku + rank.  rsi = the activations, one for each item with ecx = 1 or for
+# each token with 0; rdx = the results, one for each item.  Vectors lie dn_st bytes apart.
+# dn_mulx_same: the activations are those of the product before.
+# Clobbers all caller-saved registers.
+dn_mulx:
+    mov qword ptr [rip+dn_akey], -1
+dn_mulx_same:
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rbx, rdi
+    mov r13, rsi
+    mov r14, rdx
+    mov r15d, ecx
+    call dn_begin
+    call dn_key
+    push qword ptr [rip+dn_t]
+    test r15d, r15d
+    jz 1f
+    mov rax, [rip+dn_t]
+    imul rax, [rip+dn_ku]
+    mov [rip+dn_t], rax
+1:  call dn_quant
+    pop qword ptr [rip+dn_t]
+    call dn_kern
+    lea rbp, [rip+dn_items]         # the items lie expert by expert
+    xor r12d, r12d
+2:  lea rax, [rip+dn_icnt]
+    mov r13d, [rax+r12*4]
+    test r13d, r13d
+    jz 5f
+    mov rdi, rbx
+    mov rdx, [rbx+T_DIMS+8]
+    mov rsi, rdx
+    imul rsi, r12
+    call mv_seg
+3:  mov ecx, [rbp]                  # the slot of the activation
+    add rbp, 4
+    mov rsi, rcx
+    imul rsi, [rip+dn_st]
+    add rsi, r14
+    mov eax, ecx
+    test r15d, r15d
+    jnz 4f
+    xor edx, edx
+    div dword ptr [rip+dn_ku]
+4:  mov edi, eax
+    imul rdi, [rip+dn_sl]
+    call mv_pair
+    dec r13d
+    jnz 3b
+5:  inc r12
+    cmp r12, [rbx+T_DIMS+16]
+    jb 2b
+    lea rax, [rip+kern_float]       # floats: dn_kf1 for every pair by itself
+    cmp [rip+mv_kern], rax
+    jne 6f
+    lea rax, [rip+dn_kf1]
+    mov [rip+mv_kern], rax
+    mov qword ptr [rip+mv_kern_m], 0
+6:  call mv_run
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
     ret
 
 # dn_each: the activation of token r12, and for Q5_1 matrices what dn_offs needs of it.
@@ -601,18 +717,19 @@ dn_act:
 9:  ret
 
 # After the kernel (mv_post): y[r] += the sum over the blocks of m + 16 d times what dn_act
-# has written.  rbp = view, rsi = first row, rdx = end row, rcx = the pair: a product here has
-# one segment.
+# has written.  rbp = view, rsi = first row, rdx = end row, rcx = the pair.
 dn_offs:
     lea rax, [rip+act_d]            # the slot of the activation
     mov r8, [rcx+16]
     sub r8, rax
     lea rax, [rip+dn_ds]
     add r8, rax
+    call dn_row0
+    mov rdi, rax
+    add rdi, rsi
     mov r9, [rip+mv_nin]
     shr r9, 3                       # bytes of a row
-    mov rdi, r9
-    imul rdi, rsi
+    imul rdi, r9
     add rdi, [rip+dn_ob]
     mov r10, [rbp+SEG_Y]
 1:  vxorps ymm0, ymm0, ymm0
@@ -636,6 +753,16 @@ dn_offs:
     vzeroupper
     ret
 
+# rbp = view -> rax = the row of the tensor at which its segment begins.  Clobbers rcx.
+dn_row0:
+    push rdx
+    mov rax, [rbp+SEG_W]
+    sub rax, [rip+dn_data]
+    xor edx, edx
+    div qword ptr [rip+mv_rb]
+    pop rdx
+    ret
+
 # ---- kernels: the registers are those of the kernels of qdot.s ----
 
 # Q8_0 rows as the file has them, with the operations of kern_q8r in its order: the sums of
@@ -657,6 +784,8 @@ dn_kq8:
     mov rcx, [rip+mv_rb]
     xor eax, eax
     rep stosb
+    call dn_row0                    # rbx = the row of the tensor
+    lea rbx, [rax+r12]
 1:  mov rsi, [rip+dn_fb]
     test rsi, rsi
     jz 11f
@@ -668,8 +797,9 @@ dn_kq8:
     mov ecx, 24
 10: div rcx
     mov rcx, rax
-    imul rsi, r12
-    add rsi, [rbp+SEG_W]
+    imul rsi, rbx
+    inc rbx
+    add rsi, [rip+dn_data]
     lea r14, [rsp+KQ_ROW]
     mov rdi, r14
     mov edx, [rip+dn_ft]

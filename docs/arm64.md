@@ -8,8 +8,8 @@ plan and its record. It owns the milestones of the port (A1 to A9) as
 
 **State: all nine milestones are done, and the port runs on an ARM processor.** `inferasm-a64` has every command,
 option and endpoint of the x86 build: Qwen4-35B-A3B from the ids to the logits, to text with
-drafts and to the server, decisions, embeddings, the chat server for `llama`, `qwen2`,
-`qwen3` and `qwen35` models, adapters, kept conversations. Until 2026-12-28 it had no more than the
+drafts and to the server, decisions, embeddings, the chat server for models of [other
+architectures](architecture.md#other-models), adapters, kept conversations. Until 2026-12-28 it had no more than the
 products, the tokenizer and the pass of those other models; since [D117](decisions.md#d117)
 most of its files are made from `src/` by a program. On 2026-12-29 every check without a model passed on the
 machine described below. With a model it has run in an emulator only, and no speed has been measured
@@ -51,7 +51,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ## How the port is written
 
 - **Same files, same routines, same order.** `a64/io.s` is `src/io.s`, `gguf_load` is
-  `gguf_load`. Twenty-six files are made from those of `src/` by `tools/a64/port.py`
+  `gguf_load`. Twenty-seven files are made from those of `src/` by `tools/a64/port.py`
   ([below](#the-files-made-by-toolsa64portpy)): a change to `src/` reaches them by running it.
   The others are written by hand, and a change to `src/` is carried over where it was made:
   `io`, `util`, `gguf`, `math`, `math2`, `vec`, `dequant`, `tok`, `lora`, `qdot`, `qdotf`,

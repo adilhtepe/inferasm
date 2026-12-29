@@ -343,8 +343,15 @@ tok_ready:
     mov rdx, #1
     bl tok_find
     cmn rax, #1
-    b.eq 2f
-    add ebx, ebx, #1
+    b.ne 3f
+    cmp ebx, #0xf5                  // (ztok.s says which may be missing)
+    b.hs 3f
+    cmp ebx, #0xf1
+    b.eq 3f
+    and eax, ebx, #0xfffffffe
+    cmp eax, #0xc0
+    b.ne 2f
+3:  add ebx, ebx, #1
     cmp ebx, #256
     b.lo 1b
     ldp x30, rbx, [sp]
@@ -621,9 +628,10 @@ cls_at:
 // The kinds of tokenizers (llama.cpp names them).  "qwen2" differs from "qwen4" in two
 // things: its expression has no marks beside the letters, and a piece that is a token is
 // not taken whole.  "llama-bpe" has no marks beside the letters either, takes a whole piece
-// as "qwen4" does, and up to three digits are one piece, not each its own.  "qwen35" has the
-// expression of "qwen4" and merges every piece, as "qwen2" does.  tok_init sets
-// tk_kind from tokenizer.ggml.pre of the file.
+// as "qwen4" does, and up to three digits are one piece, not each its own.  "smaug-bpe"
+// splits as "llama-bpe" does and merges a piece that is a token; so does "refact", which has
+// an expression of its own (tk_gpt2).  "qwen35" has the expression of "qwen4" and merges
+// every piece.  tok_init sets tk_kind from tokenizer.ggml.pre.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
     str x30, [sp, #-16]!
@@ -637,26 +645,30 @@ tk_cls:
 1:  ldr x30, [sp], #16
     ret
 // tk_whole: the first tok_find of bpe_piece (is the whole piece a token?), with its input
-// and output: -> rax = -1 with "qwen2" and "qwen35".
+// and output: -> rax = -1 where such a piece is merged too.
 tk_whole:
     LA t0, tk_kind
     ldr t0, [t0]
-    cmp t0, #TK_QWEN2
-    b.eq 1f
-    cmp t0, #TK_QWEN35
-    b.ne tok_find
-1:  mov rax, #-1
+    tst t0, #~TK_LLAMA              // ("qwen4" is 0)
+    b.eq tok_find
+    mov rax, #-1
     ret
-// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe" a piece
-// that begins with a digit gets up to two more.  (No other piece has a digit in it, so only
-// the first character has to be looked at.)
+// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe" and
+// "smaug-bpe" a piece that begins with a digit gets up to two more.  (No other piece has a
+// digit in it, so only the first character has to be looked at.)
 tk_len:
+    LA t0, tk_kind
+    ldr t0, [t0]
+    cmp t0, #TK_REFACT
+    b.eq tk_gpt2
     stp x30, rbx, [sp, #-32]!
     bl pretok_len
     LA t0, tk_kind
     ldr t0, [t0]
     cmp t0, #TK_LLAMA
-    b.ne 3f
+    b.lo 3f
+    cmp t0, #TK_SMAUG
+    b.hi 3f
     str rax, [sp, #16]
     mov r8, r12
     bl cls_at
@@ -673,6 +685,85 @@ tk_len:
     b.ne 1b
 2:  sub rax, r8, r12
 3:  ldp x30, rbx, [sp], #32
+    ret
+
+// The length of a piece for "refact", with the input and output of pretok_len.  The text is
+// first cut before and behind every digit, and then what lies between two cuts by
+//   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
+// (small letters alone; CR and LF are whitespace as any other), so that whitespace before a
+// digit is whitespace at an end.
+tk_gpt2:
+    str x30, [sp, #-16]!
+    mov r8, r12
+    bl tk_cls
+    tst edx, #CL_N
+    b.ne 8f
+    cmp eax, #39
+    b.ne 3f
+    add r9, r12, #1
+    cmp r9, r13
+    b.hs 3f
+    ldrb eax, [r9]
+    .irp c, 's', 't', 'm', 'd'
+    cmp eax, #\c
+    b.eq 6f
+    .endr
+    add r9, r9, #1
+    cmp r9, r13
+    b.hs 3f
+    ldrb ecx, [r9]
+    cmp ecx, #'e'
+    b.ne 1f
+    cmp eax, #'r'
+    b.eq 7f
+    cmp eax, #'v'
+    b.eq 7f
+1:  cmp ecx, #'l'
+    b.ne 3f
+    cmp eax, #'l'
+    b.eq 7f
+3:  ldrb eax, [r12]                 // a blank goes with what follows
+    cmp eax, #' '
+    b.ne 4f
+    add r8, r8, #1
+4:  bl tk_cls
+    mov r9, #CL_L                   // letters
+    tst edx, #CL_L
+    b.ne 5f
+    mov r9, #0
+    mov t0w, #CL_N | CL_SP | CL_END
+    tst edx, t0w
+    b.ne 10f                        // whitespace is left
+5:  add r8, r8, rcx                 // the run of letters, or of what is none of the four
+    bl tk_cls
+    mov t0w, #CL_N | CL_SP | CL_END
+    tst edx, t0w
+    b.ne 9f
+    and edx, edx, #CL_L
+    cmp rdx, r9
+    b.eq 5b
+9:  sub rax, r8, r12
+    b 13f
+6:  mov rax, #2
+    b 13f
+7:  mov rax, #3
+    b 13f
+8:  mov rax, rcx
+    b 13f
+10: mov r8, r12
+11: bl tk_cls
+    tst edx, #CL_SP
+    b.eq 12f
+    mov r9, r8                      // the last character of the run
+    add r8, r8, rcx
+    b 11b
+12: mov t0w, #CL_N | CL_END         // at an end: all of it
+    tst edx, t0w
+    b.ne 9b
+    cmp r9, r12                     // else all but the last, unless there is no other
+    b.eq 9b
+    sub rax, r9, r12
+13: ldr x30, [sp], #16
     ret
 
 pretok_len:

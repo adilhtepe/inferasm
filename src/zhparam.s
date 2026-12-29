@@ -151,6 +151,10 @@ hp_pres:                                # tokenizer.ggml.pre of the tokenizers o
     .ascii "qwen2"
     .byte 9, TK_LLAMA
     .ascii "llama-bpe"
+    .byte 9, TK_SMAUG
+    .ascii "smaug-bpe"
+    .byte 6, TK_REFACT
+    .ascii "refact"
     .byte 6, TK_QWEN35
     .ascii "qwen35"
     .byte 0

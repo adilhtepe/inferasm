@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 507 KB.**
+static binary of 523 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -28,8 +28,10 @@ quality of text, and it has become faster since.
   small one.
 - **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
   vectors, of texts or token ids; an instruction that many texts share is read once.
-- **Small models of other families**, `llama`, `qwen2`, `qwen3` and `qwen35`, in the same chat server
-  and on the command line.
+- **Small models of other families**, `llama`, `qwen2`, `qwen3`, `qwen35`, `smollm3` and `granite`, and those
+  with experts, `qwen2moe`, `qwen3moe` and `granitemoe`: text on the command line, and answers
+  in the same chat server for the files whose chat template it knows, which those of SmolLM3 and
+  Granite are not.
 - **LoRA adapters** in GGUF form, up to eight at once.
 - **One build for every x86-64 Linux machine with AVX and F16C.** The program finds the
   processor, the cores and the memory when it starts, and takes the kernels that fit, up to
@@ -201,7 +203,7 @@ curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another on
 
 ### A small model of another family
 
-A file of the architectures `llama`, `qwen2`, `qwen3` or `qwen35` makes the same command a chat server for
+A file of the architectures `llama`, `qwen2`, `qwen3`, `qwen35`, `qwen2moe` or `qwen3moe` makes the same command a chat server for
 that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decisions.md#d113)):
 
 ```bash
@@ -209,7 +211,8 @@ that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decis
 ```
 
 Any OpenAI client works with it as above, without tools. Compared with llama.cpp so far:
-Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, and Karar-4B.
+Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
+Granite 3.1 2B and 1B-A400M, a mixture of four Qwen3 0.6B, and Karar-4B.
 
 ### As a service
 
@@ -223,7 +226,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 44,300 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 45,100 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -261,8 +264,8 @@ that a wrong guess costs a short pass and not the prompt's last batch again
 
 ![Speculative decoding](docs/img/speculative.svg)
 
-**A second forward pass** reads its sizes from the file and computes models of the
-architectures `llama`, `qwen2`, `qwen3` and `qwen35`. It gives the embeddings, logits through the command
+**A second forward pass** reads its sizes from the file and computes models of
+nine other architectures, with experts and without. It gives the embeddings, logits through the command
 `fwd`, text through the command `gen` (the most likely token every time, without a chat
 template), and the answers of the chat server and its decisions, in the form of the file's chat template when that is one
 of 211 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
@@ -355,8 +358,8 @@ What to know before using it:
   server, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)).
 - Not implemented: `n`, `logprobs`, images. A JSON schema makes the answer a JSON object, but
   the schema is not enforced.
-- Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, and Qwen3 0.6B and 4B were compared
-  with llama.cpp.
+- Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
+  Granite 3.1 2B and 1B-A400M, a mixture of four Qwen3 0.6B, and Karar-4B were compared with llama.cpp.
   With these the server answers one request at a time and has no tools. It knows the chat
   templates of 211 published kinds, Qwen2.5's, Qwen3's and Llama 3's among them, and refuses a file
   with another ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). Their speed, beside
@@ -374,7 +377,7 @@ All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 45 assembly files and what they include |
+| `src/` | The engine: 46 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |

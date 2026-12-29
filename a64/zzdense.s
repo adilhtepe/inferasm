@@ -41,6 +41,12 @@ dn_arch:
     .skip 8                         // the entry of dn_archs
 dn_alen:
     .skip 8                         // the length of its name
+dn_fl:
+    .skip 8                         // its flags, and DB_EXPERTS
+dn_isc:
+    .skip 8                         // f32: 1 / the scale of the logits
+dn_ku:
+    .skip 8                         // experts of a token
 dn_nused:
     .skip 8
 dn_nbuf:
@@ -119,7 +125,7 @@ gn_nend:
     .skip 8                         // gen: how many tokens end a text,
 gn_end:
     .skip DN_NEND*4                 // and which (u32)
-    .skip 10*4096-(.-dn_v)          // whole pages, so that the variables of the program end
+    .skip 18*4096-(.-dn_v)          // whole pages, so that the variables of the program end
 # where they did within one (zzio.s says why)
 
 .section zcode,"ax",@progbits
@@ -130,6 +136,7 @@ gn_end:
 .globl dn_params                    // zzchat.s
 .globl dn_check, dn_batch, dn_open, dn_opts
 .globl dn_gt, dn_st, dn_t, dn_lcur  // zzdnmul.s
+.globl dn_x, dn_g, dn_u, dn_o, dn_fl, dn_ku, dn_softmax, dn_out, dd_ffn // zzdnmoe.s
 .globl dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_last, dn_init, dn_whole // zzchat.s
 .globl dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
 
@@ -174,6 +181,9 @@ dn_check:
     str rdi, [t0, :lo12:dn_arch]
     adrp t0, dn_alen
     str rdx, [t0, :lo12:dn_alen]
+    ldr eax, [rdi, #DN_NAME]
+    adrp t0, dn_fl
+    str rax, [t0, :lo12:dn_fl]
     LA rsi, dm_fwd
     ldr rdi, [rbp, #8]
     bl str_eq
@@ -349,7 +359,15 @@ dn_params:
     b 32b
 33: add rdi, rdi, #DN_FSIZE
     b 31b
-7:  ldr ecx, [rbx, #K_TYPE]
+7:  ldrb eax, [rdi, #3]             // not with these flags: on to the next of the name
+    cbz eax, 71f
+    LA t2, dn_fl
+    lsr t0, rax, #6
+    add t1, t2, t0, lsl #3
+    ldr t3, [t1]
+    lsr t4, t3, rax
+    tbz t4, #0, 6b
+71: ldr ecx, [rbx, #K_TYPE]
     ldr rsi, [rbx, #K_VAL]
     ldrb r8d, [rdi, #1]             // the place in dn_v
     ldrb eax, [rdi]
@@ -375,6 +393,8 @@ dn_params:
 91: mov t0, #0x7fffffff
     cmp rdx, t0
     b.hi 17f
+    cmp eax, #DK_OPT
+    b.eq 92f
     cmp eax, #DK_ZERO
     b.ne 12f
     cbnz rdx, 17f
@@ -383,6 +403,8 @@ dn_params:
     cmp ecx, #9
     b.eq 12f
     b 17f
+92: cbz rdx, 19f
+    b 12f
 10: cmp ecx, #6                     // a finite number above 0
     b.ne 17f
     ldr edx, [rsi]
@@ -423,10 +445,19 @@ dn_params:
 21: ldrb t0w, [rsi]
     cbz t0w, 22f
     ldrb eax, [rsi, #1]
+    ldrb ecx, [rsi, #3]
     ldrb t0w, [rsi, #2]
     cmp t0w, #0
     add rsi, rsi, #DN_KSIZE
     b.eq 21b
+    cbz ecx, 211f
+    LA t2, dn_fl
+    lsr t0, rcx, #6
+    add t1, t2, t0, lsl #3
+    ldr t3, [t1]
+    lsr t4, t3, rcx
+    tbz t4, #0, 21b
+211:
     ldr t0, [rbx, rax, lsl #3]
     cbnz t0, 21b
     sub rsi, rsi, #(DN_KSIZE-4)
@@ -551,14 +582,74 @@ dn_params:
     ldr rax, [rbx, #(V_FF*8)]
     str rax, [rdi, #(DM_F*8)]
     cbnz r11d, dl_params
-    ret
+    ldr rcx, [rbx, #(V_E*8)]        // experts
+    cbz rcx, 29f
+    str rcx, [rdi, #(DM_E*8)]
+    cmp rcx, #DN_MAXE
+    // WANT V_E, a
+    mov ecx, #V_E
+    b.hi dn_blame
+    ldr r8, [rbx, #(V_EU*8)]
+    sub rcx, r8, #1
+    cmp rcx, #DN_MAXU
+    // WANT V_EU, ae
+    mov ecx, #V_EU
+    b.hs dn_blame
+    ldr t0, [rbx, #(V_E*8)]
+    cmp r8, t0
+    // WANT V_EU, a
+    mov ecx, #V_EU
+    b.hi dn_blame
+    adrp t0, dn_ku
+    str r8, [t0, :lo12:dn_ku]
+    ldr rcx, [rbx, #(V_XF*8)]       // their width: that of the feed-forward part without a
+    cmp rcx, #0                     // key, as for the shared one
+    csel rcx, rax, rcx, eq
+    str rcx, [rbx, #(V_XF*8)]
+    str rcx, [rdi, #(DM_X*8)]
+    mov rdx, rcx
+    cmp rdx, #32768
+    // WANT V_XF, a
+    mov ecx, #V_XF
+    b.hi dn_blame
+    tst edx, #7
+    // WANT V_XF, nz
+    mov ecx, #V_XF
+    b.ne dn_blame
+    add rdx, rdx, #4096             // slots for the activations of all of them (zzdnmul.s)
+    add rdx, rdx, #4095
+    lsr rdx, rdx, #13
+    mul rdx, rdx, r8
+    cmp rdx, #DN_MAXU
+    // WANT V_EU, a
+    mov ecx, #V_EU
+    b.hi dn_blame
+    ldr rdx, [rbx, #(V_SF*8)]
+    cmp rdx, #0
+    csel rdx, rax, rdx, eq
+    str rdx, [rbx, #(V_SF*8)]
+    str rdx, [rdi, #(DM_XS*8)]
+    cmp rdx, #32768
+    // WANT V_SF, a
+    mov ecx, #V_SF
+    b.hi dn_blame
+    tst edx, #7
+    // WANT V_SF, nz
+    mov ecx, #V_SF
+    b.ne dn_blame
+    adrp t1, dn_fl
+    ldr t0, [t1, :lo12:dn_fl]
+    orr t0, t0, #(1 << DB_EXPERTS)
+    adrp t2, dn_fl
+    str t0, [t2, :lo12:dn_fl]
+29: ret
 # ecx = a place of dn_v: stop, naming its key.
 dn_blame:
     LA rsi, dn_keys
 dn_blame2:
                                     // the same, rsi = the table with the key; neither returns
 1:  ldrb t0w, [rsi]
-    cmp t0w, #DK_F32
+    cmp t0w, #DK_OPT
     b.ls 4f
     ldrb t0w, [rsi]                 // (the kinds between have no place)
     cmp t0w, #DK_ARR
@@ -579,34 +670,38 @@ dn_find:
     PUSH x30
     PUSH rbx
     PUSH r12
-1:  ldrb t0w, [rbx, #4]
+1:  ldrb t0w, [rbx, #DN_THEAD]
     cbz t0w, 9f
-    add rsi, rbx, #4                // the name
+    add rsi, rbx, #DN_THEAD         // the name
     mov rdi, r14
-2:  ldrb eax, [rsi]
+2:  ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
     strb eax, [rdi]
     add rsi, rsi, #1
     add rdi, rdi, #1
-    cbnz eax, 2b
-    adrp t0, dn_arch
-    ldr rax, [t0, :lo12:dn_arch]
-    ldr eax, [rax, #DN_NAME]
-    mov ecx, #DN_QKNORM
-    ldrb t0w, [rbx, #1]
-    cmp t0w, #DT_QKN
-    b.eq 21f
-    mov ecx, #DN_FREQS
-    ldrb t0w, [rbx, #1]
-    cmp t0w, #DT_FRQ
-    b.ne 3f
-21: tst eax, ecx
-    b.eq 8f
+    uxtb t0w, eax
+    cbnz t0w, 2b
+    ldrb ecx, [rbx, #5]             // the flag a model with it has,
+    cbz ecx, 21f
+    LA t2, dn_fl
+    lsr t0, rcx, #6
+    add t1, t2, t0, lsl #3
+    ldr t3, [t1]
+    lsr t4, t3, rcx
+    tbz t4, #0, 8f
+21: ldrb ecx, [rbx, #6]             // and the one it has not
+    cbz ecx, 3f
+    LA t2, dn_fl
+    lsr t0, rcx, #6
+    add t1, t2, t0, lsl #3
+    ldr t3, [t1]
+    lsr t4, t3, rcx
+    tbnz t4, #0, 8f
 3:  LA rsi, dn_nbuf
     bl find_tensor
     cbnz rax, 4f
     ldrb t0w, [rbx, #1]
-    cmp t0w, #DT_FRQ
-    b.ls 8f
+    cbz t0w, 8f
     LA rsi, dn_nbuf
     LA rdi, de_miss
     b dn_stopz
@@ -633,8 +728,10 @@ dn_find:
     ldr t0, [r12, #(T_DIMS+8)]
     cmp rax, t0
     b.ne 7f
+    ldrb eax, [rbx, #4]
+    ldr rax, [rcx, rax, lsl #3]
     ldr t0, [r12, #(T_DIMS+16)]
-    cmp t0, #1
+    cmp rax, t0
     b.ne 7f
     ldr t0, [r12, #(T_DIMS+24)]
     cmp t0, #1
@@ -697,7 +794,7 @@ dn_init:
     POP x30
     b dn_stopz
 101:
-    LA rsi, dn_gtens+4              // the vocabulary is as large as the lookup table
+    LA rsi, dn_gtens+DN_THEAD       // the vocabulary is as large as the lookup table
     bl find_tensor
     cbz rax, 1f
     ldr rax, [rax, #(T_DIMS+8)]
@@ -817,6 +914,14 @@ dn_init:
     ldr rcx, [t0, :lo12:dn_dim+DM_Q*8]
     cmp rax, rcx
     csel rax, rcx, rax, lo
+    adrp t0, dn_dim+DM_X*8
+    ldr rcx, [t0, :lo12:dn_dim+DM_X*8]
+    cmp rax, rcx
+    csel rax, rcx, rax, lo
+    adrp t0, dn_dim+DM_XS*8
+    ldr rcx, [t0, :lo12:dn_dim+DM_XS*8]
+    cmp rax, rcx
+    csel rax, rcx, rax, lo
     bl dl_widest
     add rax, rax, #255              // (zeros behind a vector, for the rows with such: zzdnmul.s)
     and rax, rax, #0xffffffffffffff00
@@ -827,7 +932,17 @@ dn_init:
     lsl r12, rax, #7
     LA rbx, dn_h
 9:  mov rdi, r12
-    bl alloc
+    LA rax, dn_g                    // of the gate and its partner one for every expert that
+    cmp rbx, rax                    // a token uses
+    b.eq 91f
+    LA rax, dn_u
+    cmp rbx, rax
+    b.ne 92f
+91: adrp t0, dn_ku
+    ldr rax, [t0, :lo12:dn_ku]
+    cbz rax, 92f
+    mul rdi, rdi, rax
+92: bl alloc
     str rax, [rbx]
     add rbx, rbx, #8
     LA rax, dn_lg
@@ -894,7 +1009,7 @@ dn_init:
     cmp r12, t0
     b.lo 10b
     b 13f
-12: LA rsi, dn_gtens+G_FREQ*DN_TSIZE+4
+12: LA rsi, dn_gtens+G_FREQ*DN_TSIZE+DN_THEAD
     LA rdi, de_freq
     POP x30
     b dn_stopz
@@ -905,9 +1020,22 @@ dn_init:
     adrp t0, dc_one
     ldr s1, [t0, :lo12:dc_one]
     fdiv s0, s1, s0
-    adrp t0, dn_kq
+    adrp t1, dn_v+V_KQ*8
+    ldr t0w, [t1, :lo12:dn_v+V_KQ*8]
+    cbz t0w, 14f
+    adrp t0, dn_v+V_KQ*8
+    ldr s0, [t0, :lo12:dn_v+V_KQ*8]
+14: adrp t0, dn_kq
     str s0, [t0, :lo12:dn_kq]
-    POP x30
+    adrp t1, dn_v+V_SL*8
+    ldr t0w, [t1, :lo12:dn_v+V_SL*8]
+    cbz t0w, 15f
+    adrp t0, dn_v+V_SL*8
+    ldr s31, [t0, :lo12:dn_v+V_SL*8]
+    fdiv s1, s1, s31
+    adrp t0, dn_isc
+    str s1, [t0, :lo12:dn_isc]
+15: POP x30
     ret
 
 .balign 4
@@ -2456,6 +2584,7 @@ dn_gen:
 # The logits of the last token of the batch before, which computed none, to dn_lg.
 # Clobbers all caller-saved registers.
 dn_last:
+    PUSH x30
     adrp t0, dn_t
     ldr rsi, [t0, :lo12:dn_t]
     sub rsi, rsi, #1
@@ -2472,7 +2601,46 @@ dn_last:
     ldr rdi, [t0, :lo12:dn_gt+G_OUT*8]
     adrp t0, dn_lg
     ldr rdx, [t0, :lo12:dn_lg]
-    b dn_mul
+    bl dn_mul
+
+# The logits of all tokens of the batch at dn_lg by the scale of the file, where it has one.
+# Clobbers rax, rcx, rdx, rsi, ymm0, ymm1.
+    POP x30
+dn_lscale:
+    adrp t1, dn_isc
+    ldr t0w, [t1, :lo12:dn_isc]
+    cbz t0w, 9f
+    LA t0, dn_isc
+    ld1r {v1.4s}, [t0]
+    mov v17.16b, v1.16b
+    adrp t0, dn_dim+DM_V*8
+    ldr rcx, [t0, :lo12:dn_dim+DM_V*8]
+    adrp t1, dn_t
+    ldr t0, [t1, :lo12:dn_t]
+    mul rcx, rcx, t0
+    adrp t0, dn_lg
+    ldr rsi, [t0, :lo12:dn_lg]
+    mov rdx, rcx
+    and rdx, rdx, #0xfffffffffffffff8
+    mov eax, #0
+1:  cmp rax, rdx
+    b.hs 2f
+    add t0, rsi, rax, lsl #2
+    ldp q31, q30, [t0]
+    fmul v0.4s, v1.4s, v31.4s
+    fmul v16.4s, v17.4s, v30.4s
+    add t0, rsi, rax, lsl #2
+    stp q0, q16, [t0]
+    add rax, rax, #8
+    b 1b
+2:  cmp rax, rcx
+    b.hs 9f
+    ldr s31, [rsi, rax, lsl #2]
+    fmul s0, s1, s31
+    str s0, [rsi, rax, lsl #2]
+    add rax, rax, #1
+    b 2b
+9:  ret
 
 # Does the file put a token before every text?  Its key says so; without one a "llama-bpe"
 # file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
@@ -2631,6 +2799,17 @@ dn_batch:
     add rdx, rdx, t0
     ldr rcx, [rbx, #T_DIMS]
     bl dequant
+    // TOK rsi, dn_h
+    mov rsi, r12
+    adrp t1, dn_st
+    ldr t0, [t1, :lo12:dn_st]
+    mul rsi, rsi, t0
+    adrp t1, dn_h
+    ldr t0, [t1, :lo12:dn_h]
+    add rsi, rsi, t0
+    adrp t0, dn_v+V_SE*8
+    ldr s1, [t0, :lo12:dn_v+V_SE*8]
+    bl dn_scale
     bl dn_angle
     add r12, r12, #1
     adrp t1, dn_t
@@ -2676,6 +2855,7 @@ dn_batch:
     ldr rcx, [t0, :lo12:dn_dim+DM_V*8]
     lsl rcx, rcx, #2
     bl dn_mul
+    bl dn_lscale
     mov r12d, #0
 3:  adrp t0, dn_dim+DM_V*8
     ldr rdx, [t0, :lo12:dn_dim+DM_V*8]
@@ -2808,9 +2988,59 @@ dn_add:
     b.hi 1b
     ret
 
+# The stream-wide vector rsi times xmm1, which is 0 for "no scale".  Clobbers rax, rcx,
+# ymm0, ymm1.
+dn_scale:
+    fmov eax, s1
+    cbz eax, 2f
+    dup v1.4s, v1.s[0]
+    mov v17.16b, v1.16b
+    adrp t0, dn_v+V_D*8
+    ldr rcx, [t0, :lo12:dn_v+V_D*8]
+    mov eax, #0
+1:  add t0, rsi, rax, lsl #2
+    ldp q31, q30, [t0]
+    fmul v0.4s, v1.4s, v31.4s
+    fmul v16.4s, v17.4s, v30.4s
+    add t0, rsi, rax, lsl #2
+    stp q0, q16, [t0]
+    add rax, rax, #8
+    cmp rax, rcx
+    b.lo 1b
+2:  ret
+
+# What a half adds, dn_x of every token: by the scale of the file, to the dump under the
+# name rdi, and to the stream.  Clobbers all caller-saved registers, rbx and r12.
+dn_out:
+    PUSH x30
+    PUSH rdi
+    adrp t1, dn_v+V_SR*8
+    ldr t0w, [t1, :lo12:dn_v+V_SR*8]
+    cbz t0w, 1f
+    LA rdi, 2f
+    bl dn_each
+1:  POP rdi
+    adrp t0, dn_x
+    ldr rsi, [t0, :lo12:dn_x]
+    bl dn_dump
+    b dn_adds
+2:
+    // TOK rsi, dn_x
+    mov rsi, r12
+    adrp t1, dn_st
+    ldr t0, [t1, :lo12:dn_st]
+    mul rsi, rsi, t0
+    adrp t1, dn_x
+    ldr t0, [t1, :lo12:dn_x]
+    add rsi, rsi, t0
+    adrp t0, dn_v+V_SR*8
+    ldr s1, [t0, :lo12:dn_v+V_SR*8]
+    b dn_scale
+
 # dn_x of every token to its stream.  Clobbers all caller-saved registers, rbx and r12.
 dn_adds:
     LA rdi, 1f
+    POP x30
     b dn_each
 1:
     // TOK rsi, dn_h
@@ -2895,10 +3125,7 @@ dn_aout:
     ldr rcx, [t0, :lo12:dn_st]
     bl dn_mul
     LA rdi, dd_attn
-    adrp t0, dn_x
-    ldr rsi, [t0, :lo12:dn_x]
-    bl dn_dump
-    bl dn_adds
+    bl dn_out
     POP rbx
     POP r13
     POP x30
@@ -3028,7 +3255,15 @@ dn_heads:
     adrp t0, dn_v+V_EPS*8
     ldr s0, [t0, :lo12:dn_v+V_EPS*8]
     bl rms_norm
-2:
+2:  adrp t1, dn_fl
+    ldrb t0w, [t1, :lo12:dn_fl]
+    tbz t0w, #3, 21f
+    adrp t0, dn_il                  // (r13 = the head)
+    ldr eax, [t0, :lo12:dn_il]
+    and eax, eax, #3
+    cmp eax, #3
+    b.eq 5f
+21:
     // TOK r8, dn_cs  // r8 = cos, r9 = sin
     mov r8, r12
     adrp t1, dn_st
@@ -3041,9 +3276,8 @@ dn_heads:
     ldr rcx, [t0, :lo12:dn_dim+DM_R*8]
     add r9, r8, rcx, lsl #2
     mov rsi, r13
-    adrp t0, dn_arch
-    ldr rax, [t0, :lo12:dn_arch]
-    ldr t0w, [rax, #DN_NAME]
+    adrp t1, dn_fl
+    ldrb t0w, [t1, :lo12:dn_fl]
     tbz t0w, #0, 4f
     add rdx, rsi, rcx, lsl #2
 3:  ldp q0, q16, [rsi]              // x[i] with x[i + d/2], eight pairs
@@ -3734,6 +3968,11 @@ dn_ffn:
     ldr r8, [rbx, #(L_FN*8)]
     bl dn_norms
     ldr rbx, [sp]
+    adrp t1, dn_fl
+    ldr t0, [t1, :lo12:dn_fl]
+    ubfx t2, t0, #DB_EXPERTS, #1
+    cmp xzr, t2
+    b.lo dn_moe
     ldr rdi, [rbx, #(L_FG*8)]
     adrp t0, dn_x
     ldr rsi, [t0, :lo12:dn_x]
@@ -3762,10 +4001,7 @@ dn_ffn:
     ldr rcx, [t0, :lo12:dn_st]
     bl dn_mul
     LA rdi, dd_ffn
-    adrp t0, dn_x
-    ldr rsi, [t0, :lo12:dn_x]
-    bl dn_dump
-    bl dn_adds
+    bl dn_out
     POP rbx
     POP x30
     ret

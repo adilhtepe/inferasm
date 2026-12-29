@@ -37,6 +37,9 @@ tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, z
 # taken whole: it is merged like any other piece.  "llama-bpe", of the Llama 3 files, has
 # no marks beside the letters either; it takes a whole piece as "qwen4" does; and up to
 # three digits (characters of the class of numbers) are one piece, not each its own.
+# "smaug-bpe", of the SmolLM3 files, splits as "llama-bpe" does and merges a piece that is
+# a token as "qwen2" does.  "refact", of the Granite files, does that too and has another
+# expression (tk_gpt2).
 # "qwen35" has the expression of "qwen4" and merges every piece, as "qwen2" does.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
@@ -50,22 +53,24 @@ tk_cls:
 1:  ret
 
 # In bpe_piece (tok.s), in the place of its first call of tok_find (is the whole piece a
-# token?), with its input and output: -> rax = -1 with "qwen2" and "qwen35".
+# token?), with its input and output: -> rax = -1 where such a piece is merged too.
 tk_whole:
-    cmp qword ptr [rip+tk_kind], TK_QWEN2
-    je 1f
-    cmp qword ptr [rip+tk_kind], TK_QWEN35
-    jne tok_find
-1:  mov rax, -1
+    test qword ptr [rip+tk_kind], ~TK_LLAMA     # ("qwen4" is 0)
+    jz tok_find
+    mov rax, -1
     ret
 
 # In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:
-# with "llama-bpe" a piece that begins with a digit gets up to two more.  (No other piece
-# has a digit in it, so only the first character has to be looked at.)
+# with "llama-bpe" and "smaug-bpe" a piece that begins with a digit gets up to two more.
+# (No other piece has a digit in it, so only the first character has to be looked at.)
 tk_len:
+    cmp qword ptr [rip+tk_kind], TK_REFACT
+    je tk_gpt2
     call pretok_len
     cmp qword ptr [rip+tk_kind], TK_LLAMA
-    jne 3f
+    jb 3f
+    cmp qword ptr [rip+tk_kind], TK_SMAUG
+    ja 3f
     push rbx
     push rax
     mov r8, r12
@@ -86,6 +91,78 @@ tk_len:
 2:  pop rbx
 3:  ret
 
+# The length of a piece for "refact", with the input and output of pretok_len.  The text is
+# first cut before and behind every digit, and then what lies between two cuts by
+#   's | 't | 're | 've | 'm | 'll | 'd | " "? L+ | " "? [^ \s L N]+ | \s+ (?!\S) | \s+
+# (small letters alone; CR and LF are whitespace as any other), so that whitespace before a
+# digit is whitespace at an end.
+tk_gpt2:
+    mov r8, r12
+    call tk_cls
+    test dl, 4                      # CL_N of tok.s
+    jnz 8f
+    cmp eax, 39
+    jne 3f
+    lea r9, [r12+1]
+    cmp r9, r13
+    jae 3f
+    mov al, [r9]
+    .irp c, 's', 't', 'm', 'd'
+    cmp al, \c
+    je 6f
+    .endr
+    inc r9
+    cmp r9, r13
+    jae 3f
+    mov ax, [r12+1]                 # two characters
+    cmp ax, 'r' | 'e' << 8
+    je 7f
+    cmp ax, 'v' | 'e' << 8
+    je 7f
+    cmp ax, 'l' | 'l' << 8
+    je 7f
+3:  cmp byte ptr [r12], ' '         # a blank goes with what follows
+    jne 4f
+    inc r8
+4:  call tk_cls
+    mov r9d, 1                      # CL_L: letters
+    test dl, 1
+    jnz 5f
+    test dl, 1 | 4 | 8 | 128        # ... or CL_N, CL_SP, CL_END: whitespace is left
+    jnz 10f
+    xor r9d, r9d
+5:  add r8, rcx                     # the run of letters, or of what is none of the four
+    call tk_cls
+    test dl, 4 | 8 | 128
+    jnz 9f
+    and edx, 1
+    cmp edx, r9d
+    je 5b
+9:  mov rax, r8
+    sub rax, r12
+    ret
+6:  mov eax, 2
+    ret
+7:  mov eax, 3
+    ret
+8:  mov eax, ecx
+    ret
+10: mov r8, r12
+11: call tk_cls
+    test dl, 8
+    jz 12f
+    mov r9, r8                      # the last character of the run
+    add r8, rcx
+    jmp 11b
+12: test dl, 4 | 128                # at an end: all of it
+    jnz 9b
+    cmp r9, r12                     # else all but the last, unless there is no other
+    je 9b
+    mov rax, r9
+    sub rax, r12
+    ret
+.text
+
 # Reached by a jump from tok_init when the array of tokens (tok_none) or of merges
 # (mrg_none) has no element: stops the program with the message.  No return.
 tok_none:
@@ -95,8 +172,11 @@ mrg_none:
     lea rsi, [rip+e_mrgn0]
     jmp die
 
-# The end of tok_init.  Each of the 256 bytes must be a token: bpe_piece writes a symbol
-# that is no token as its bytes, and a byte without a token would be lost without a word.
+# The end of tok_init.  Each byte that a character of Unicode has must be a token: bpe_piece
+# writes a symbol that is no token as its bytes, and a byte without a token would be lost
+# without a word.  C0, C1 and F5 to FF are in no UTF-8 text, and F1 begins characters of the
+# planes 4 to 7, where there are none: the files of Granite have no tokens for these, and a
+# text that is no UTF-8 and has such a byte loses it (llama.cpp puts U+FFFD in its place).
 # Then the tables of bpe_piece are those of tok.s.  No input, no output; stops the
 # program when a byte has no token.  Clobbers rax, rcx, rdx, rsi, rdi, r8-r11.
 tok_ready:
@@ -108,8 +188,16 @@ tok_ready:
     call tok_find
     pop rbx
     cmp rax, -1
-    je 2f
-    inc ebx
+    jne 3f
+    cmp ebx, 0xf5
+    jae 3f
+    cmp ebx, 0xf1
+    je 3f
+    mov eax, ebx
+    and eax, -2
+    cmp eax, 0xc0
+    jne 2f
+3:  inc ebx
     cmp ebx, 256
     jb 1b
     pop rbx

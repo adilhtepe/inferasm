@@ -5365,6 +5365,66 @@ pass is translated from this source.
 
 **Not done.** No file wider than 32,768 values is known to me. The 8B models have not been run: only their widths, in T-DENSE.
 
+<a id="d119"></a>**D119 - More architectures, and models with experts (2026-12-29, on request).**
+Step 6 of [Other models](plan.md#other-models). The pass knew `llama`, `qwen2` and `qwen3`. It knows five more now: `smollm3`, `granite`, and with
+experts `granitemoe`, `qwen2moe` and `qwen3moe`; and `llama` with experts, the form of Mixtral.
+
+*Which ones, and why these.* The rule was: what the table in [`dense.inc`](../src/dense.inc) can say with a flag, a key or an optional
+tensor, and nothing that needs another form of block. SmolLM3 is Llama without rotation in every fourth block. Granite is Llama with four
+numbers of the file as factors. The ones with experts share all but the feed-forward half. Left out for that reason: `gemma3` and `olmo2` (norms behind
+the halves of a block), `phi3` (one matrix for q, k and v), `deepseek2` (compressed keys), everything with a sliding window.
+
+*What was built.*
+
+- **Flags that a key or a tensor can ask for.** A scale in a `llama` file or a router in a dense one is refused by name, as an unknown
+  key is: a number that is passed over in silence gives a model that is wrong and still talks.
+- **Experts** ([`src/zzdnmoe.s`](../src/zzdnmoe.s), new; [how](architecture.md#experts-in-the-second-pass)). The items of a batch, an expert
+  of a token each, are sorted by expert, and every matrix is one product over all of them. So all threads share the work also
+  where one expert has most of the tokens, and an expert's rows are read once for all its tokens. Up to 256 experts, 8 of them for a token.
+- **What the experts give is added in the order of their rank,** not in the order in which they were computed: a result has the same bits
+  for every size of a batch. Of equal scores the expert with the lower number comes first.
+- **Two tokenizers,** `smaug-bpe` (SmolLM3) and `refact` (Granite). The first differs from `llama-bpe` in the
+  treatment of a piece that is a token itself. The second cuts the text at every digit first and then uses the expression of GPT-2.
+- **A vocabulary may lack the bytes that no character of Unicode has** (C0, C1, F1, F5 to FF; F1 begins only characters of planes that are
+  empty). Granite's lacks fourteen of the 256, and the check of every byte refused the file. A text that is no UTF-8 and has one of
+  them loses it, where llama.cpp puts U+FFFD.
+
+*What the real files found.* Two faults that the written tests had passed. The check of the bytes, above. And with Granite 11 of 70 texts had other
+tokens: `'s`, `'t`, `'m` and `'d` were not kept together. GNU as does not replace a macro argument inside quotes, so that
+`cmp al, '\c'` compared with the letter c. The vocabulary of the test had no merges for contractions, and without them both ways of cutting give the same
+tokens. It has them now, for every kind of tokenizer.
+
+*Against llama.cpp,* files of `Q4_K_M`, the tokens of 70 texts and the logits of the tokens of four:
+
+| | Tokens that differ | Logits: relative distance, median | 99% | Largest | Same largest logit |
+|---|---|---|---|---|---|
+| SmolLM3 3B | 0 of 48,916 | 5.5e-2 | 1.0e-1 | 2.7e-1 | 1,464 of 1,541 |
+| Granite 3.1 2B | 0 of 50,281 | 5.5e-2 | 9.9e-2 | 3.7e-1 | 1,490 of 1,549 |
+| Granite 3.1 1B-A400M (32 experts, 8 for a token) | 0 of 50,281 | 7.0e-2 | 1.3e-1 | 1.8e-1 | 1,444 of 1,549 |
+| A mixture of four Qwen3 0.6B (2 for a token) | 0 of 49,659 | 6.2e-2 | 1.1e-1 | 1.8e-1 | 1,444 of 1,541 |
+
+The distances are those of the dense files ([D118](#d118)): llama.cpp rounds activations otherwise.
+
+*Speed:* not timed. The server was busy with other work when this step was finished, and a number taken beside that work would say nothing. SmolLM3 and Granite 3.1 2B
+run the pass whose speeds [D115](#d115) gives for other models; a model with experts has no time yet.
+
+**Verified:** T-DENSE has fourteen models more, thirty-six in all beside the nine of [D123](#d123): 381 runs, no logit further from NumPy's than rounding explains, and 124 files and command lines refused, and the same bits with the kernels of AVX2 under emulation
+for all that this step and the one before added. T-DNCHAT and T-DNDECIDE have two models with experts, `qwen3moe` and `qwen2moe`. T-TOKFILE reads every text with six kinds of tokenizer, that of D123 among them, and refuses eight vocabularies with a byte left out. All 36 checks of `make check-nomodel`
+pass on the server, side by side. So do the 28 of `make check-a64` on the port, under emulation. Three of them had run out of time
+on the busy server; they pass with the limits of time that [D117](#d117) gives them.
+
+**Review:** independent, twice, with a second reader for each finding. The first round found two faults: a vector shorter than the one before left old values
+behind its end, and where those were infinite a token's result became no number and reached others (found by reading; a model whose shared expert
+overflows shows it now, and failed with either half of the correction taken out); and a file with the full 4,096 tensors and no
+output matrix wrote past the table. The second round read the tokenizers and the corrections. In the engine it found nothing: 648 random texts of up to 125 KB, 2.2 million
+tokens, are the same as llama.cpp's with both real vocabularies, and 26 more models with experts, 18 of them with values that overflow, gave the same bits in every
+setting. It found two constants missing in the port, a sentence that claimed too much of llama.cpp, and that T-TOKFILE passed five of 23 faults in
+the cutting of texts and two in the check of the bytes. It has merges across the places of the cuts now and finds all 23.
+
+**Not done.** The chat server refuses the files of SmolLM3 and Granite, whose chat templates have forms of their own; `gen` and `fwd` take them. Files
+of Mixtral have a tokenizer of the SPM kind, so `fwd` alone takes them, with ids; none was run. An expert whose width is no multiple of 8 is refused, and so is a shared
+expert in a `granitemoe` file. `qwen2moe` was checked only with small models that the test writes, in the engine's definition and in llama.cpp.
+
 <a id="d120"></a>**D120 - Decisions with the small models, and more of the embeddings interface (2026-12-29, on request: develop the engines for decisions and embeddings).**
 Two things were open since [D108](#d108) and [D109](#d109): `POST /v1/systemone` answered 404 with a model of
 `llama`, `qwen2` or `qwen3`, and the embedding server refused `dimensions` and lists of token ids and began every text

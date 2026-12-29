@@ -38,6 +38,7 @@ model: not reached: ret
 model: the upper lanes of a scalar result: vmulss xmm0, xmm0, [rip+lossy_rs]
 zzdense: the upper lanes of a scalar result: vcvtsi2sd xmm7, xmm7, qword ptr [rip+dn_dim+DM_R*8]
 zzdense: the upper lanes of a scalar result: vcvtsi2sd xmm7, xmm7, rax
+zzdnmoe: the upper lanes of a scalar result: vsubss xmm0, xmm1, xmm0
 zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm1, xmm1, [rip+q5_pick]
 zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm3, xmm3, [rip+q5_pick]
 zzwake: clone: its fourth and fifth argument change places: syscall

@@ -92,9 +92,14 @@ class Model:
     ffn_norm = "ffn_norm.weight"
 
     def __init__(self, arch, D=64, FF=96, H=4, KV=2, KL=None, blocks=2, vocab=131, kinds=None, bias="",
-                 own_output=True, freqs=False, base=None, qknorm=False, tokens=40, eps=1e-5, context=2048, spare=True, seed=0):
+                 own_output=True, freqs=False, base=None, qknorm=False, tokens=40, eps=1e-5, context=2048, spare=True, seed=0,
+                 experts=None, used=None, width=None, shared=None, scales=None):
         self.arch, self.D, self.FF, self.H, self.KV, self.blocks, self.vocab = arch, D, FF, H, KV, blocks, vocab
-        self.KL, self.qknorm, self.halves = KL or D // H, qknorm, arch != "llama"
+        self.KL, self.qknorm, self.halves = KL or D // H, qknorm, arch.startswith("qwen")
+        self.experts, self.used, self.shared = experts, used, shared
+        self.divided = arch != "qwen2moe"  # the weights of the chosen experts are divided by their sum
+        # What the scores, the embeddings and what a half adds are multiplied with, what the logits are divided by.
+        self.scales = {"attention.scale": self.KL ** -0.5, "embedding_scale": 1.0, "residual_scale": 1.0, "logit_scale": 1.0} | (scales or {})
         self.rot = self.KL                  # what rope turns of a head
         self.base, self.eps, self.tokens = base or 10000.0, eps, tokens
         self.seed, self.refs = seed, {}
@@ -122,6 +127,13 @@ class Model:
                       "mradermacher.quantize_version": (STR, "2"), a + "expert_count": (U32, 0), a + "rope.scaling.type": (STR, "none"),
                       a + "tensor_data_layout": (STR, "Meta AI original pth"), a + "rope.dimension_count": (U32, self.KL),
                       a + "expert_used_count": (U32, 0), a + "vocab_size": (U32, vocab)}
+        self.keys |= {a + name: (F32, v) for name, v in (scales or {}).items()}
+        if experts:
+            self.keys |= {a + "expert_count": (U32, experts), a + "expert_used_count": (U32, used)}
+        if width:
+            self.keys[a + "expert_feed_forward_length"] = (U32, width)
+        if shared and shared != FF:         # (without the key it is that of the feed-forward part)
+            self.keys[a + "expert_shared_feed_forward_length"] = (U32, shared)
         q, k = H * self.KL, KV * self.KL
         t = {"token_embd.weight": (kind("embd"), (D, vocab)), "output_norm.weight": ("f32", (D,), 0.3, 1.0)}
         if own_output:
@@ -140,9 +152,21 @@ class Model:
             if qknorm:
                 t[b + "attn_q_norm.weight"], t[b + "attn_k_norm.weight"] = (("f32", (self.KL,), 0.3, 1.2),) * 2
             t[b + "ffn_norm.weight"] = ("f32", (D,), 0.3, 1.0)
-            t[b + "ffn_gate.weight"] = (kind("gate"), (D, FF))
-            t[b + "ffn_up.weight"] = (kind("up"), (D, FF))
-            t[b + "ffn_down.weight"] = (kind("down"), (FF, D))
+            if not experts:
+                t[b + "ffn_gate.weight"] = (kind("gate"), (D, FF))
+                t[b + "ffn_up.weight"] = (kind("up"), (D, FF))
+                t[b + "ffn_down.weight"] = (kind("down"), (FF, D))
+                continue
+            X = width or FF
+            t[b + "ffn_gate_inp.weight"] = (kind("router"), (D, experts))
+            t[b + "ffn_gate_exps.weight"] = (kind("gate"), (D, X, experts))
+            t[b + "ffn_up_exps.weight"] = (kind("up"), (D, X, experts))
+            t[b + "ffn_down_exps.weight"] = (kind("down"), (X, D, experts))
+            if shared:
+                t[b + "ffn_gate_inp_shexp.weight"] = ("f32", (D,), 0.5)
+                t[b + "ffn_gate_shexp.weight"] = (kind("gate"), (D, shared))
+                t[b + "ffn_up_shexp.weight"] = (kind("up"), (D, shared))
+                t[b + "ffn_down_shexp.weight"] = (kind("down"), (shared, D))
         assert set(kinds) <= asked | {"", "output"}, f"no matrix has one of the types {kinds}"
         self.tensors = t
 
@@ -174,8 +198,10 @@ class Model:
         path.write_bytes(header + bytes(-len(header) % 32) + data)
 
     # The definition, in double precision.
-    def mul(self, name, x):
+    def mul(self, name, x, expert=None):
         w, kind = self.w[name]
+        if expert is not None:              # one matrix of a stack
+            w = w.reshape(self.experts, -1, w.shape[1])[expert]
         if kind not in FLOATS:
             b = x.reshape(len(x), -1, TYPES[kind][2] if kind != "q8" and kind not in OPENED else 32)
             d = np.abs(b).max(axis=2, keepdims=True) / 127
@@ -212,6 +238,28 @@ class Model:
         y = (x[..., 0::2] + 1j * x[..., 1::2]) * z
         return np.stack([y.real, y.imag], axis=-1).reshape(x.shape)
 
+    def gated(self, b, end, x, expert=None):
+        g = self.mul(b + f"ffn_gate{end}.weight", x, expert)
+        return self.mul(b + f"ffn_down{end}.weight", g / (1 + np.exp(-g)) * self.mul(b + f"ffn_up{end}.weight", x, expert), expert)
+
+    def feed_forward(self, b, x):
+        if not self.experts:
+            return self.gated(b, "", x)
+        p = self.mul(b + "ffn_gate_inp.weight", x)
+        p = np.exp(p - p.max(axis=1, keepdims=True))
+        p /= p.sum(axis=1, keepdims=True)
+        kept = np.zeros_like(p)             # the probabilities of the chosen, 0 of the others
+        rows = np.arange(len(x))[:, None]
+        chosen = np.argsort(-p, axis=1, kind="stable")[:, :self.used]
+        kept[rows, chosen] = p[rows, chosen]
+        if self.divided:
+            kept /= kept.sum(axis=1, keepdims=True)
+        self.chosen.update(map(tuple, chosen))
+        y = sum(kept[:, e:e + 1] * self.gated(b, "_exps", x, e) for e in range(self.experts))
+        if self.shared:
+            y = y + self.gated(b, "_shexp", x) / (1 + np.exp(-(x @ self.w[b + "ffn_gate_inp_shexp.weight"][0][0])))[:, None]
+        return y
+
     def sides(self, ids, ref, seen):
         """How far the result can move because activations lie at a half, where the last bit of an
         f32 decides to which side they are rounded: by record, the largest of eight trials."""
@@ -221,7 +269,7 @@ class Model:
                 moved[key] = np.maximum(moved[key], distance(y, ref[key]))
         return moved
 
-    def attention(self, b, x):
+    def attention(self, b, x, scale=None, turned=True):
         n, heads = len(x), {}
         gate = None
         for m, c in (("q", self.H), ("k", self.KV), ("v", self.KV)):
@@ -235,11 +283,12 @@ class Model:
             if m != "v":
                 if self.qknorm:
                     y = self.norm(y, b + f"attn_{m}_norm.weight")
-                y = self.rope(y)
+                if turned:
+                    y = self.rope(y)
             if m != "q":
                 y = self.half(y)
             heads[m] = np.repeat(y, self.H // c, axis=1)
-        s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) / np.sqrt(self.KL)
+        s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) * (self.KL ** -0.5 if scale is None else scale)
         s = np.where(np.tri(n, dtype=bool), s, -np.inf)
         s = np.exp(s - s.max(axis=2, keepdims=True))
         s /= s.sum(axis=2, keepdims=True)
@@ -250,28 +299,28 @@ class Model:
 
     def run(self, ids, other=None, seen=None):
         """All records. seen: those of the program, which the next step then starts from."""
-        self.other = other
+        self.other, self.chosen = other, set()
+        by = {name: np.float64(np.float32(v)) for name, v in self.scales.items()}
         at = lambda name, block, own: own if seen is None else seen[name, block]
         out, n = {}, len(ids)
-        h = self.w["token_embd.weight"][0][ids]
+        h = self.w["token_embd.weight"][0][ids] * by["embedding_scale"]
         out["embd", -1] = h
         h = at("embd", -1, h)
         for i in range(self.blocks):
             b = f"blk.{i}."
             x = self.norm(h, b + "attn_norm.weight")
-            a = self.attention(b, x)
+            a = self.attention(b, x, by["attention.scale"], self.arch != "smollm3" or i % 4 != 3) * by["residual_scale"]
             out["attn_out", i] = a
             h = h + at("attn_out", i, a)
             x = self.norm(h, b + self.ffn_norm)
-            g = self.mul(b + "ffn_gate.weight", x)
-            f = self.mul(b + "ffn_down.weight", g / (1 + np.exp(-g)) * self.mul(b + "ffn_up.weight", x))
+            f = self.feed_forward(b, x) * by["residual_scale"]
             out["ffn_out", i] = f
             h = h + at("ffn_out", i, f)
             out["l_out", i] = h
             h = at("l_out", i, h)
         last = self.norm(h, "output_norm.weight")
         self.last = last                    # (tests/embed_check.py: the vector of an embedding is of these)
-        out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last)
+        out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last) / by["logit_scale"]
         return out
 
 
@@ -319,7 +368,7 @@ class Hybrid(Model):
             t[b + "ssm_norm.weight"] = ("f32", (S,), 0.3, 1.0)
             t[b + "ssm_out.weight"] = (kind("so"), (T * S, D))
 
-    def attention(self, b, x):
+    def attention(self, b, x, *more):
         if b + "ssm_a" not in self.w:
             return super().attention(b, x)
         n, S, G, T, w = len(x), self.S, self.G, self.T, lambda name: self.w[b + name][0]
@@ -366,9 +415,24 @@ MODELS = {
     "wider-q8": Model("qwen3", D=64, FF=24608, H=64, KV=2, KL=160, qknorm=True, blocks=1, tokens=20, kinds={"": "q8", "o": "q51"}),
     "wider-q51": Model("llama", D=64, FF=32768, H=2, KV=1, blocks=1, tokens=100, kinds={"": "f16", "down": "q51", "up": "q50"}),
     "wider-float": Model("qwen3", D=64, FF=32760, H=64, KV=2, KL=512, qknorm=True, blocks=1, tokens=20, kinds={"": "f16", "o": "bf16"}),
+    "smollm3": Model("smollm3", blocks=9, own_output=False, base=5e6, eps=1e-6),
+    "granite": Model("granite", own_output=False, scales={"attention.scale": 0.0625, "embedding_scale": 12.0, "residual_scale": 0.22, "logit_scale": 8.0}),
+    "granite-k": Model("granite", D=256, FF=512, H=4, KV=2, vocab=300, kinds=K, scales={"logit_scale": 0.3}),
+    "granitemoe": Model("granitemoe", FF=40, experts=32, used=8, own_output=False, kinds={"router": "f16"}, scales={"attention.scale": 0.03, "embedding_scale": 7.0, "residual_scale": 0.3, "logit_scale": 6.0}),
+    "llama-experts": Model("llama", FF=72, experts=8, used=2, KV=4, kinds={"": "f16"}, context=None),
+    "llama-experts-k": Model("llama", D=256, FF=512, H=4, KV=2, vocab=300, experts=5, used=3, kinds={**K, "router": "q8"}),
+    "one-expert": Model("llama", D=32, FF=32, H=2, KV=1, experts=1, used=1, kinds={"": "q8"}),
+    "qwen3moe": Model("qwen3moe", D=96, FF=640, width=64, H=2, KV=1, KL=32, qknorm=True, experts=256, used=8, kinds={"": "q8", "router": "f32"}),
+    "qwen3moe-q5": Model("qwen3moe", D=64, FF=640, width=96, KL=16, qknorm=True, experts=6, used=4, kinds={"": "q51", "gate": "q50", "embd": "q8", "v": "q8"}),
+    "qwen2moe": Model("qwen2moe", FF=88, width=48, shared=88, bias="qkv", experts=10, used=4, kinds={"": "f16"}, base=1e6),
+    "qwen2moe-q8": Model("qwen2moe", FF=640, width=32, shared=128, bias="qkv", experts=60, used=4, kinds={"": "q8", "router": "f32"}, own_output=False),
+    "wide-experts": Model("llama", D=64, FF=14336, experts=3, used=4 - 1, blocks=1, tokens=20, kinds={"": "q8", "down": "q51"}),
+    "even-experts": Model("qwen3moe", FF=32, width=32, KL=16, qknorm=True, blocks=1, experts=12, used=3),
     "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
     "long": Model("qwen3", KL=16, qknorm=True, blocks=1, tokens=1500, D=32, H=2, KV=2, FF=32),
 }
+# A router that finds all experts equally likely: those with the lowest numbers are taken.
+MODELS["even-experts"].tensors["blk.0.ffn_gate_inp.weight"] = ("f32", (64, 12), 0.0)
 # With linear attention.
 HYBRIDS = {
     "hybrid": Hybrid(blocks=5, full=(1, 4), KL=32, rot=16, base=1e7, eps=1e-6),
@@ -394,6 +458,8 @@ OVERFLOW = {
     # What block 1 leaves behind the 96 values that block 0 gives its last matrix, in rows of 256 in memory
     "infinite gates": (Hybrid(S=16, G=3, T=6, blocks=2, full=(1,), D=96, FF=160, H=2, KV=1, KL=64, tokens=20, kinds={"so": "q50"}),
                        {"blk.1.attn_v.weight": 1e7}, True),
+    "infinite shared": (Model("qwen2moe", D=64, H=2, KV=1, KL=16, FF=64, width=32, shared=128, bias="qkv", experts=10, used=4, tokens=20,
+                              kinds={"": "q8", "router": "f32"}), {"blk.0.ffn_up_shexp.weight": 2e37}, True),
 }
 BOUND = 2e-5                            # relative error of a vector (Euclidean norm)
 # Tokens per batch, threads, where the matrices lie (INFERASM_MEM; the port has it not). "node": as the
@@ -485,7 +551,10 @@ def token_ids(model):
 def refusals(folder, binary):
     """Runs what has to be refused -> how many cases, how many failures."""
     def file(change, arch="qwen3"):
-        m = Model(arch, KL=32, qknorm=arch == "qwen3")
+        more = {"experts": 8, "used": 2, "width": 48} if arch.endswith("moe") else {}
+        if arch.startswith("granite"):
+            more = {**more, "width": None, "scales": {"logit_scale": 8.0}}
+        m = Model(arch, KL=32, qknorm=arch.startswith("qwen3"), shared=arch == "qwen2moe" and 96, **more)
         change(m)
         path = folder / "bad.gguf"
         m.write(path)
@@ -568,6 +637,45 @@ def refusals(folder, binary):
     freq = lambda v: lambda m: m.tensors.__setitem__("rope_freqs.weight", ("f32", (16,), 0.0, v))
     for v in (0.0, float("nan"), 1e-40, -1.0, float("inf")):
         out.append((f"frequencies divided by {v}", lambda c: file(c, "llama"), freq(v), ["fwd", "-", "1,2", "FILE"], "rope_freqs.weight: a value"))
+    of = lambda arch: lambda c: file(c, arch)
+    states = lambda name, v, kind=U32: lambda m: m.keys.__setitem__(name, (kind, v))
+    omits = lambda name: lambda m: m.keys.pop(name)
+    drops = lambda name: lambda m: m.tensors.pop(name)
+    for what, arch, change, word in (
+            ("no number of experts", "qwen3moe", omits("qwen3moe.expert_count"), "expert_count: missing"),
+            ("0 experts", "qwen3moe", states("qwen3moe.expert_count", 0), "expert_count: missing"),
+            ("257 experts", "qwen3moe", states("qwen3moe.expert_count", 257), "expert_count: missing"),
+            ("no experts of a token", "qwen3moe", omits("qwen3moe.expert_used_count"), "expert_used_count: missing"),
+            ("9 experts of a token", "qwen3moe", states("qwen3moe.expert_used_count", 9), "expert_used_count: missing"),
+            ("more of a token than there are", "granitemoe", lambda m: [states("granitemoe.expert_count", 4)(m), states("granitemoe.expert_used_count", 5)(m)],
+             "expert_used_count: missing"),
+            ("no width of an expert", "qwen3moe", omits("qwen3moe.expert_feed_forward_length"), "expert_feed_forward_length: missing"),
+            ("a width of 50", "qwen3moe", states("qwen3moe.expert_feed_forward_length", 50), "expert_feed_forward_length: missing"),
+            ("a width above 32768", "qwen3moe", states("qwen3moe.expert_feed_forward_length", 32776), "expert_feed_forward_length: missing"),
+            ("5 wide experts of a token", "qwen3moe", lambda m: [states("qwen3moe.expert_feed_forward_length", 8200)(m), states("qwen3moe.expert_used_count", 5)(m)],
+             "expert_used_count: missing"),
+            ("a shared width of 50", "qwen2moe", states("qwen2moe.expert_shared_feed_forward_length", 50), "expert_shared_feed_forward_length: missing"),
+            ("a shared expert in qwen3moe", "qwen3moe", states("qwen3moe.expert_shared_feed_forward_length", 48), "expert_shared_feed_forward_length: this metadata"),
+            ("a width of the experts of llama", "llama", states("llama.expert_feed_forward_length", 48), "expert_feed_forward_length: this metadata"),
+            ("a scale in llama", "llama", states("llama.logit_scale", 2.0, F32), "llama.logit_scale: this metadata"),
+            ("no scale of the logits", "granite", omits("granite.logit_scale"), "logit_scale: missing"),
+            ("experts of granite", "granite", states("granite.expert_count", 8), "expert_count: missing"),
+            ("no router", "qwen3moe", drops("blk.1.ffn_gate_inp.weight"), "blk.1.ffn_gate_inp.weight: the model has no such"),
+            ("no gate of the shared expert", "qwen2moe", drops("blk.0.ffn_gate_inp_shexp.weight"), "blk.0.ffn_gate_inp_shexp.weight: the model has no such"),
+            ("a stack of 7 for 8 experts", "qwen3moe", lambda m: m.tensors.__setitem__("blk.0.ffn_up_exps.weight", ("f32", (64, 48, 7))),
+             "blk.0.ffn_up_exps.weight: the tensor has another shape"),
+            ("a dense part beside the experts", "qwen3moe", lambda m: m.tensors.__setitem__("blk.0.ffn_up.weight", ("f32", (64, 96))), "blk.0.ffn_up.weight: the engine does not use"),
+            ("a router without experts", "llama", lambda m: m.tensors.__setitem__("blk.0.ffn_gate_inp.weight", ("f32", (64, 8))), "blk.0.ffn_gate_inp.weight: the engine does not use"),
+            ("frequencies in smollm3", "smollm3", freq(1.0), "rope_freqs.weight: the engine does not use")):
+        out.append((what, of(arch), change, ["fwd", "-", "1,2", "FILE"], word))
+    def full(m):                                    # as many tensors as the table has, and no output matrix
+        m.__dict__.update(Model("qwen2moe", D=16, H=1, KV=1, FF=8, width=8, shared=16, bias="qkv", experts=1, used=1, blocks=256, own_output=False).__dict__)
+        for name in [n for n in m.tensors if n.endswith(".bias")][:len(m.tensors) - 4096]:
+            m.tensors.pop(name)
+        assert len(m.tensors) == 4096
+    out.append(("4,096 tensors and no output matrix", of("qwen2moe"), full, ["fwd", "-", "1,2", "FILE"], "too many tensors"))
+    for v in (0.0, float("nan"), -1.0, float("inf")):
+        out.append((f"logits divided by {v}", of("granite"), states("granite.logit_scale", v, F32), ["fwd", "-", "1,2", "FILE"], "logit_scale: missing"))
     out += [("norm of q in llama", lambda c: file(c, "llama"), llama, ["fwd", "-", "1,2", "FILE"], "attn_q_norm.weight: the engine does not use"),
             ("id past the vocabulary", file, good, ["fwd", "-", "131,1", "FILE"], "not in the vocabulary"),
             ("id past 2^32", file, good, ["fwd", "-", "4294967297", "FILE"], ("not in the vocabulary", "usage: ")),
@@ -683,6 +791,9 @@ def main():
                             bad += 1
                             continue
                         ref = model.run(ids, None, seen)
+                        if model.experts and model.used < model.experts and len(model.chosen) < 3 and name != "even-experts":
+                            print(f"  FAIL {name}: {len(model.chosen)} choices of experts in all, which tests nothing")
+                            bad += 1
                         for (n, b), want in ref.items():
                             have = seen[n, b]
                             if have.shape != want.shape:

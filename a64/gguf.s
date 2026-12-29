@@ -3,6 +3,7 @@
 .include "defs.inc"
 
 .bss
+.globl e_many                       // zzdnmul.s
 .globl tensors, n_tensors, kvs, n_kvs, opt_list, gguf_id
 .lcomm gguf_id, 8                   // from size and modification time of every file loaded
 .lcomm tensors, MAX_TENSORS << T_SHIFT

@@ -69,7 +69,7 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
 1. `gguf.s` maps the two split files and fills a table of tensors and metadata. Nothing
    is read yet.
 2. `tok.s` builds the tokenizer from the vocabulary and merge tables in the file. Each
-   of the 256 bytes must be a token, so that no byte of a text is lost. A file that names
+   byte that a character of Unicode can have must be a token, so that nothing of a text is lost. A file that names
    another kind of tokenizer is refused (`hp_tok` in `zhparam.s`).
 3. `model.s` first has the numbers the engine is built for compared with the metadata of
    the file (`hp_check` in `zhparam.s`: 38 keys, among them the architecture, the widths,
@@ -349,8 +349,9 @@ they are announced as soon as the router has chosen them.
 ## Other models
 
 Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
-the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`; since
-[D123](decisions.md#d123) also for `qwen35`, where [most blocks have linear attention](#blocks-with-linear-attention). Three
+the form of Llama: `llama`, `qwen2`, `qwen3`, and since [D119](decisions.md#d119) `smollm3`, `granite`,
+`granitemoe`, `qwen2moe` and `qwen3moe`, the names in `general.architecture`; since [D123](decisions.md#d123)
+also for `qwen35`, where [most blocks have linear attention](#blocks-with-linear-attention). Three
 commands run it: `fwd`; since [D109](decisions.md#d109) `embed`, with a server of its own
 for a model that was trained for embeddings ([An embedding](#an-embedding)); and since
 [D110](decisions.md#d110) `gen`.
@@ -359,7 +360,7 @@ for a model that was trained for embeddings ([An embedding](#an-embedding)); and
 flowchart LR
     f["model file"] --> a{"dn_check<br/>architecture"}
     a -- "qwen4exp, or unknown" --> h["hp_check: its numbers<br/>are those of model.s?"] --> m["model.s"]
-    a -- "llama, qwen2, qwen3, qwen35" --> p["dn_params: every key known,<br/>every number possible"] --> t["dn_find: every tensor has a place<br/>and the right extents"] --> d["dn_batch"]
+    a -- "llama, qwen2, qwen3, ..." --> p["dn_params: every key known,<br/>every number possible"] --> t["dn_find: every tensor has a place<br/>and the right extents"] --> d["dn_batch"]
     m & d --> k["mv_begin ... mv_run: quantizing,<br/>kernels, thread pool"]
 ```
 
@@ -373,12 +374,34 @@ lie ([D115](decisions.md#d115), [below](#the-speed-of-the-second-pass)).
 
 **What makes a model.** [`src/dense.inc`](../src/dense.inc) is a table, and both builds, x86-64 and AArch64, read
 it: the architectures with their flags, the metadata keys with their kinds, the tensors
-with their extents. An architecture that differs from the three only in what a flag
-says already is one line there. The flags are which elements rope turns together
-(`DN_HALVES`), whether every head of q and k has a norm (`DN_QKNORM`) and whether the file may
-have `rope_freqs.weight` (`DN_FREQS`); a fourth, `DN_LIN`, brings in the file of the next section. What a file may
+with their extents. An architecture that differs from the others only in what a flag
+says already is one line there. A key or a tensor can ask for a flag, and is refused by name
+where the architecture has it not. What a file may
 have or not is taken where it is there: biases of q, k and v, an output matrix of its own
 (else the lookup table serves).
+
+| Flag | What it says | Who has it |
+|---|---|---|
+| `DN_HALVES` | rope turns the elements i and i + n/2 together, not neighbours | `qwen2`, `qwen3`, `qwen2moe`, `qwen3moe`, `qwen35` |
+| `DN_QKNORM` | every head of q and k has a norm | `qwen3`, `qwen3moe`, `qwen35` |
+| `DN_FREQS` | the file may have `rope_freqs.weight` | `llama` |
+| `DN_NOROPE` | every fourth block turns nothing | `smollm3` |
+| `DN_SCALES` | four numbers of the file: on the embeddings, on what each half of a block adds, on the scores of the attention, and a divisor of the logits | `granite`, `granitemoe` |
+| `DN_MOE`, `DN_MOEREQ` | the file may have, or must have, experts | `llama`; the three with `moe` |
+| `DN_XWIDTH` | the width of an expert is a key of its own | `qwen2moe`, `qwen3moe` |
+| `DN_XSUM` | the weights of the experts that were taken are divided by their sum | all with experts but `qwen2moe` |
+| `DN_SHARED` | one more expert that every token uses, with a gate of its own | `qwen2moe` |
+| `DN_LIN` | most blocks have linear attention, and the others a gate ([below](#blocks-with-linear-attention)) | `qwen35` |
+
+<a id="experts-in-the-second-pass"></a>**Experts** ([D119](decisions.md#d119), [`src/zzdnmoe.s`](../src/zzdnmoe.s)). The matrices of all experts of a block lie
+behind each other in one tensor. The router is a product like any other; a softmax over its results gives
+every token its experts, the largest first and of equal ones the lower number, up to eight of up to 256.
+Then the *items* of the batch, an expert of a token each, are sorted by expert, and `dn_mulx` forms one
+product for the whole batch and matrix: a segment of rows for every expert that anyone uses, with the activations
+of those tokens. So the work is shared among all threads whatever the experts are, and an expert's rows
+are read once for all its tokens. What the experts give is added up in the order of their rank, for the same
+bits with every size of a batch. Stacks of experts are copied into private memory or stay in the file by the
+rule of `model.s`.
 
 <a id="blocks-with-linear-attention"></a>**Blocks with linear attention.** Of the blocks of a `qwen35` model (Qwen3.5, and the models for decisions
 made from it: Karar-4B, Deem-4B, Wähler-4B) every fourth has the attention of `qwen3`, with a gate for each value it gives, and the
@@ -405,6 +428,8 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
 | `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
 | `qwen35` (Qwen3.5) | yes | merged like any other | 1 |
+| `smaug-bpe` (SmolLM3) | no | merged like any other | up to 3 |
+| `refact` (Granite) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
@@ -460,7 +485,7 @@ fibers, no queue. The main server answers the route with status 501.
 
 **Nothing is passed over.** A key of the architecture that is not in the table stops the
 program, one of a family the table does not name (`general.`, `tokenizer.` and three more) too, and so does a tensor without a place, with a message that names it. A model that
-carries a familiar name but computes something else (experts, a sliding window, scaled
+carries a familiar name but computes something else (experts in an architecture that has none here, a sliding window, scaled
 positions) has such a key or tensor; without the rule it would give wrong tokens and no
 error ([R4](standards.md#r4)).
 

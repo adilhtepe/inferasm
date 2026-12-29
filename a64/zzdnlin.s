@@ -78,33 +78,33 @@ dl_keys:
 
 dl_ftens:
                                     // after "blk.<block>.", a block with attention
-    DN_TEN "attn_norm.weight", L_AN, DT_REQ, DM_D
-    DN_TEN "attn_q.weight", L_Q, DT_REQ, DM_D, DM_Q2
-    DN_TEN "attn_k.weight", L_K, DT_REQ, DM_D, DM_K
-    DN_TEN "attn_v.weight", L_V, DT_REQ, DM_D, DM_K
-    DN_TEN "attn_output.weight", L_O, DT_REQ, DM_Q, DM_D
-    DN_TEN "attn_q_norm.weight", L_QN, DT_REQ, DM_H
-    DN_TEN "attn_k_norm.weight", L_KN, DT_REQ, DM_H
+    DN_TEN "attn_norm.weight", L_AN, 1, DM_D
+    DN_TEN "attn_q.weight", L_Q, 1, DM_D, DM_Q2
+    DN_TEN "attn_k.weight", L_K, 1, DM_D, DM_K
+    DN_TEN "attn_v.weight", L_V, 1, DM_D, DM_K
+    DN_TEN "attn_output.weight", L_O, 1, DM_Q, DM_D
+    DN_TEN "attn_q_norm.weight", L_QN, 1, DM_H
+    DN_TEN "attn_k_norm.weight", L_KN, 1, DM_H
 .macro DL_FFN
-    DN_TEN "post_attention_norm.weight", L_FN, DT_REQ, DM_D
-    DN_TEN "ffn_gate.weight", L_FG, DT_REQ, DM_D, DM_F
-    DN_TEN "ffn_up.weight", L_FU, DT_REQ, DM_D, DM_F
-    DN_TEN "ffn_down.weight", L_FD, DT_REQ, DM_F, DM_D
+    DN_TEN "post_attention_norm.weight", L_FN, 1, DM_D
+    DN_TEN "ffn_gate.weight", L_FG, 1, DM_D, DM_F
+    DN_TEN "ffn_up.weight", L_FU, 1, DM_D, DM_F
+    DN_TEN "ffn_down.weight", L_FD, 1, DM_F, DM_D
     .skip DN_TSIZE
 .endm
     DL_FFN
 dl_ltens:
                                     // and a linear one
-    DN_TEN "attn_norm.weight", L_AN, DT_REQ, DM_D
-    DN_TEN "attn_qkv.weight", X_QKV, DT_REQ, DM_D, DM_C
-    DN_TEN "attn_gate.weight", X_Z, DT_REQ, DM_D, DM_I
-    DN_TEN "ssm_alpha.weight", X_ALPHA, DT_REQ, DM_D, DM_T
-    DN_TEN "ssm_beta.weight", X_BETA, DT_REQ, DM_D, DM_T
-    DN_TEN "ssm_a", X_A, DT_REQ, DM_T
-    DN_TEN "ssm_dt.bias", X_DT, DT_REQ, DM_T
-    DN_TEN "ssm_conv1d.weight", X_CONV, DT_REQ, DM_4, DM_C
-    DN_TEN "ssm_norm.weight", X_NORM, DT_REQ, DM_S
-    DN_TEN "ssm_out.weight", X_OUT, DT_REQ, DM_I, DM_D
+    DN_TEN "attn_norm.weight", L_AN, 1, DM_D
+    DN_TEN "attn_qkv.weight", X_QKV, 1, DM_D, DM_C
+    DN_TEN "attn_gate.weight", X_Z, 1, DM_D, DM_I
+    DN_TEN "ssm_alpha.weight", X_ALPHA, 1, DM_D, DM_T
+    DN_TEN "ssm_beta.weight", X_BETA, 1, DM_D, DM_T
+    DN_TEN "ssm_a", X_A, 1, DM_T
+    DN_TEN "ssm_dt.bias", X_DT, 1, DM_T
+    DN_TEN "ssm_conv1d.weight", X_CONV, 1, DM_4, DM_C
+    DN_TEN "ssm_norm.weight", X_NORM, 1, DM_S
+    DN_TEN "ssm_out.weight", X_OUT, 1, DM_I, DM_D
     DL_FFN
     NAMED dl_e_pos, "inferasm: internal error: a batch begins where no state of the linear attention is\n"
 .balign 4

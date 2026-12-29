@@ -343,6 +343,8 @@ FORMS = {
     "Llama 3.1": model("llama", LLAMA31, b"<|eot_id|>", pre="llama-bpe", bos=False),
     "Llama 3.2": model("llama", LLAMA32, b"<|eot_id|>", pre="llama-bpe", freqs=True),
     "Qwen3.5": model("qwen35", QWEN35, b"<|im_end|>", pre="qwen35", bos=False, blocks=3, KL=32, rot=16),
+    "Qwen3, experts": model("qwen3moe", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, experts=8, used=2, width=48),
+    "ChatML, experts": model("qwen2moe", CHATML, b"<|im_end|>", bias="qkv", bos=False, experts=6, used=3, width=48, shared=96),
 }
 # (marks the user of a vocabulary defined, kind 4, are marks too)
 FORMS["ChatML, marks"].keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * FIRST + [4 if b"think" in t else 3 for t in MARKS], dtype=np.int32))
