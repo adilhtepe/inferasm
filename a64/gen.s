@@ -92,7 +92,8 @@ g_2m24:
 .bss
 .section fbss,"aw",@nobits          // per fiber, see fiber.s
 .balign 64
-.globl tg_st, tg_tmp, tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step // zzcall.s
 tg_on:
     .space 8                        // tool calls are sampled under the grammar (tg_feed)
 tg_min:
@@ -2970,7 +2971,10 @@ jc_take:
     PUSH x30
     adrp t1, tg_on
     ldr t0, [t1, :lo12:tg_on]
-    cbnz t0, tg_take
+    cbz t0, 199f                    // tg_take, and more for another model (zzchat.s)
+    POP x30
+    b dnc_take
+199:
     mov eax, edi
     adrp t1, jc_spec
     ldr t0, [t1, :lo12:jc_spec]
@@ -3167,13 +3171,12 @@ tg_tok:
 # Token edi was chosen: the reader takes it.  Clobbers rax, rcx, rdx, rsi, rdi, r8 - r11.
 tg_take:
     LA r8, tg_st
-    b .Ltg_feed_in
+    b tg_feed
 
 # The reader at r8 takes token edi -> carry set when the token cannot come here (the
 # reader is then in no defined state).  Clobbers rax, rcx, rdx, rsi, rdi, r9, r10, r11.
 tg_feed:
     PUSH x30
-.Ltg_feed_in:
     PUSH rbx
     PUSH r12
     mov ebx, edi

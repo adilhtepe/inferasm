@@ -5836,3 +5836,33 @@ line feed where llama.cpp gives an empty text. An optional parameter may come tw
 The language model's grammar also has, by reading, the dead end behind a value that the second review found.
 
 **Not done.** Qwen3-Coder's tools (its XML has other fixed texts), Llama 3's, a grammar for calls in JSON, and templates that change more than these four things (two distilled ones with 4.3 million downloads together). The speed under the grammar was not timed.
+
+<a id="d131"></a>**D131 - A grammar for tool calls in JSON (2026-12-29, on request: go on with the open topics).**
+What [D129](#d129) and [D130](#d130) left open: the calls of Qwen2.5, Qwen3 and Granite 4.0 and 4.1 were read as they came, and nothing kept the model from a tool that is not there.
+
+*What was built.*
+
+- **The reader** (`src/zzcall.s`). A call is `<tool_call>`, white space, one object with `name` and then `arguments`, white space, `</tool_call>`. The name is one of the tools, the keys of the arguments are the parameters of that
+  tool, each once, the required ones are there before the object ends, and a value has a type that the schema names. Other keys may come where `additionalProperties` is true or an object, or where a schema names
+  no properties at all, as in llama.cpp.
+- **It is made of what was there.** The tools stand in the table that `tg_build` makes for the calls in XML, and the state is the one of that reader, so a kept conversation, the sampler and the trial of a token go on as they did.
+  `jc_step`, the reader of the JSON answers ([D33](#d33)), reads the JSON; the new code looks at each step it made and says whether it may be made.
+- **`tool_choice`** `required` and a named function: the reader begins with what the prompt has already said of the call.
+- No measured file changed its length (T-PLACE): in `gen.s` one jump has another target.
+
+*Not as in llama.cpp.* The keys may come in any order, and a value is held to its type only, not to what the schema says of its inside (`enum`, the fields of an object). At most 32 bytes of white space stand in a row. With names that JSON writes with an escape
+the calls of the request are held to nothing.
+
+*Real models.* Qwen2.5 1.5B and Qwen3 0.6B, seven requests and what follows their calls, greedy, beside llama.cpp. The first five answers are llama.cpp's to the byte with both models, calls and all; with [D129](#d129) Qwen2.5 wrote `{{"name"` there. Of the nine answers behind
+calls two differ by a few words. The last two requests differ on purpose: `required` opens the call, where llama.cpp let both models answer without one, and `none` leaves the tools out of the prompt, where with llama.cpp both wrote a call as text.
+
+**Review:** independent, by three readers with a part each: the assembly, behaviour by random requests, the tests and the documents. They found no call that was wrongly refused and none let through for a list as clients send it; the faults were in odd lists. Names were looked at
+as one run of text, so half a character at the end of one could be completed by the next, and then no token could come; a parameter that the list has twice could make a call that never ends; a tool with an empty name, and one that `tool_choice` leaves out, put the table out of step with the
+list; `additionalProperties` as null let every key through; a key written with `\u` could be a parameter's second one; and stderr did not say that the calls are held to nothing. All are put right, and the new cases fail with the program as it was. The first enumerated
+all states of 15 lists and compared 44,599 calls for 1,489 random lists with a validator of its own, the second 10.4 million questions whether a byte may come next, both without a difference otherwise. The third put 72 single faults in: 49 were seen, 15 of the others
+could be noticed by a client. Above all no check saw a state from which no token can come, since the answer then has the same end as a long one; every answer is looked at for that now, and there are cases for the rest.
+
+**Verified:** the 37 checks of `make check-nomodel` pass on the server, side by side beside other work: T-DNTOOL with 7,865 checks, 3,242 of them calls in JSON under the grammar. On a machine with an ARM processor (Neoverse-N1) every check of `make check-a64` passed
+but the last, with the same counts; T-STUB missed one that sends short requests while a long one is read, with a second suite on the same two cores, and passed four times of four when it was repeated by itself.
+
+**Not done.** Qwen3-Coder's and Llama 3's tools. The speed under the grammar was not timed.

@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-585 KB'lık tek bir statik program.**
+598 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-47.700 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+48.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -363,7 +363,7 @@ Kullanmadan önce bilinmesi gerekenler:
 - Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
   Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar. Araçlar yalnız Qwen2.5, Qwen3, Qwen3.5-3.8 ve Granite 4
-  şablonlarında vardır; çağrıların JSON olduğu yerde (Qwen2.5, Qwen3, Granite 4.0 ve 4.1) onları listeye bağlayan bir gramer yoktur ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130)). Aralarında Qwen2.5, Qwen3, Qwen3.5,
+  şablonlarında vardır; bir gramer çağrıları isteğin araçlarına bağlar ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131)). Aralarında Qwen2.5, Qwen3, Qwen3.5,
   Llama 3, SmolLM3 ve Granite'inkiler olan, yayımlanmış 259 sohbet şablonunu bilir; şablonu bunlardan
   biri olmayan dosyayı, örneğin Mistral'inkini, reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)). llama.cpp'nin
   yanında hızları: [docs/performance.md](docs/performance.md#other-models).
@@ -379,7 +379,7 @@ Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları v
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 47 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 48 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -404,7 +404,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D130 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D131 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

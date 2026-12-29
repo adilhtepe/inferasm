@@ -478,12 +478,16 @@ there, and gives the rest to the reasoning or to the answer. What is held when t
 there. While a request has tools `id_tc` and `id_etc` hold their ids, so that `chat.s` collects a call as it does for the language model; in every other request they are -1
 and the marks are text. `dh_system`, `dh_calls` and `dh_results` write the three places of the prompt, `dh_force` opens a call that must be made, and `dh_find` stands
 in `tool_finish` where the XML of the language model is looked for: it reads the text as JSON, takes the name and the letters of the arguments, and goes on where the answer
-is written. No grammar keeps such a model from opening a call inside another, so `take_token` asks `dh_again` there, which gives what stood in the open one first. The bits of the row that mean a date in Llama's form say two things about this one: that the text behind the tools has doubled braces, and that the
+is written. Without a grammar (a list that does not fit) such a model may open a call inside another, so `take_token` asks `dh_again` there, which gives what stood in the open one first. The bits of the row that mean a date in Llama's form say two things about this one: that the text behind the tools has doubled braces, and that the
 template has another system text of its own when there are tools.
 
 The calls of Qwen3.5 and Granite 4.2 are the XML of the language model ([D130](decisions.md#d130)), so the model answers under the same grammar (`tg_feed` in `gen.s`) and `tool_finish` reads the
 call; `dh_find` only looks whether it is whole. The grammar takes ids from a bound on as marks. In these vocabularies a mark may have any id, so `gen.s` asks `dnc_tgt`, which looks at the
 kind of the token first, and `dnc_first`, which gives each mark a first byte that the sampler always lets through to the reader. In the prompt `dh_params` writes the arguments and `dh_past` an earlier answer of Granite 4.2.
+
+For calls in JSON the grammar is in [`src/zzcall.s`](../src/zzcall.s) ([D131](decisions.md#d131)). It works on the table that `tg_build` makes of the tools and on the state of `tg_feed`, with three states more. The JSON itself is read by
+`jc_step`, the reader of the JSON answers; `jt_byte` looks at the step it made and says whether it may be made: which key begins or ends, which value begins, which object ends. `dnc_tgt`, `dnc_take` and `dnc_first`
+ask it in the places where `gen.s` asks `tg_tok`, `tg_take` and `tg_first`, which stay the way for calls in XML.
 
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token

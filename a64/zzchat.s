@@ -223,7 +223,7 @@ dnc_slots:
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
-.globl dnc_tgt, dnc_first           // gen.s
+.globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -1483,7 +1483,8 @@ dnc_tok:
     POP x30
     ret
 
-# The same for its call of tg_tok, the grammar of calls: in a call no mark may come.
+# The same for its call of tg_tok, the grammar of calls: in a call no mark may come.  (jt_tok of
+# zzcall.s asks dh_tok when the calls are not JSON; jt_take and jt_first ask tg_take and tg_first.)
 dnc_tgt:
     PUSH x30
     adrp t1, dnc_on
@@ -1497,7 +1498,7 @@ dnc_tgt:
     ldr rcx, [t0, :lo12:dnc_types]
     cbnz rcx, 199f
     POP x30
-    b dh_tok
+    b jt_tok
 199:
     ldr ecx, [rcx, rax, lsl #2]
     cmp ecx, #1
@@ -1510,7 +1511,7 @@ dnc_tgt:
 2:  subs rcx, rcx, #1
     b.pl 199f
     POP x30
-    b dh_tok
+    b jt_tok
 199:
     ldr t0w, [rsi, rcx, lsl #2]
     cmp t0w, eax
@@ -1520,12 +1521,19 @@ dnc_tgt:
     PUSH t0
     adrp t0, jc_spec                // (what ends an answer or a call is looked at before it)
     str xzr, [t0, :lo12:jc_spec]
-    bl dh_tok
+    bl jt_tok
     POP t0
     adrp t1, jc_spec
     str t0, [t1, :lo12:jc_spec]
     POP x30
     ret
+
+# In jc_take (gen.s), in the place of its jump to tg_take: token edi was chosen.
+dnc_take:
+    adrp t1, dnc_on
+    ldr t0, [t1, :lo12:dnc_on]
+    cbz t0, tg_take
+    b jt_take
 
 # In sample_logits (gen.s), in the place of its call of tg_first: the bytes that may come next inside
 # a tool call.  The sampler asks for the first byte of a token before it asks jc_ok, but not of
@@ -1542,7 +1550,7 @@ dnc_first:
     LA t1, tok_fb                   // 0: the first time, tg_first makes the table
     ldr t0, [t1]
     PUSH t0
-    bl tg_first
+    bl jt_first
     adrp t1, tg_fs+31
     ldrb t0w, [t1, :lo12:tg_fs+31]
     orr t0w, t0w, #0x80

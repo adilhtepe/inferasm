@@ -63,7 +63,8 @@ g_2m24:     .float 5.9604644775390625e-8
 .bss
 .section fbss,"aw",@nobits        # per fiber, see fiber.s
 .balign 64
-.globl tg_st, tg_tmp, tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step    # zzcall.s
 tg_on:  .space 8                    # tool calls are sampled under the grammar (tg_feed)
 tg_min: .space 8                    # the answer must have a call (tool_choice required or named)
 tg_par: .space 8                    # further calls may follow the first
@@ -2259,7 +2260,7 @@ jc_ok:
 # Token edi was chosen: the reader takes its bytes.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 jc_take:
     cmp qword ptr [rip+tg_on], 0
-    jne tg_take
+    jne dnc_take                    # tg_take, and more for another model (zzchat.s)
     mov eax, edi
     cmp rax, [rip+jc_spec]
     jae 9f

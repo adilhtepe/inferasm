@@ -228,7 +228,7 @@ def_top_k:
 .globl lit23, lit24, lit27, k_stream, k_messages // zserve.s
 .globl max_new                      // zpark.s
 .globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start // zzsys.s
-.globl tc_force, content, id_im_start, id_im_end, id_think, id_ethink // zzsys.s
+.globl tc_force, ty_of_schema, content, id_im_start, id_im_end, id_think, id_ethink // zzsys.s, zzcall.s
 .globl id_eot, th_eff               // zzwith.s
 .globl rb_esc                       // zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key // zzchat.s
@@ -236,6 +236,7 @@ def_top_k:
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice // zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop // zzchat.s
 .globl schema_type, keybuf, in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments, m_function // zztool.s
+.globl k_parameters, k_properties   // zzcall.s
 .globl k_effort, k_nested_effort, k_reasoning, th_tab // zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n // zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find

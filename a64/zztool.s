@@ -21,9 +21,9 @@
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
-# JSON has no grammar here: what is no object with a name is given as text, marks and all.  A
-# call of the other two forms is held to the grammar of gen.s and read by tool_finish, as
-# the big model's; one that max_tokens has cut is text here, too.
+# Since D131 a call in JSON is held to the grammar of zzcall.s; what is no object with a name (the
+# list did not fit, or max_tokens has cut the call) is given as text, marks and all.  A call of the
+# other two forms is held to the grammar of gen.s and read by tool_finish, as the big model's.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
 .include "defs.inc"
@@ -254,8 +254,7 @@ dh_begin:
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.hs 0f
-    adrp t0, tg_on                  // (tg_build has made the grammar of the big model's calls)
-    str rax, [t0, :lo12:tg_on]
+    bl jt_begin                     // (tg_build has made the grammar, for the big model's calls)
 0:  mov t0w, #-1
     adrp t1, id_tc
     str t0w, [t1, :lo12:id_tc]
@@ -881,7 +880,12 @@ dh_force:
     str rax, [t0, :lo12:cap_p]
     mov edi, #1
     bl tg_forced
-    adrp t1, tc_force
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #3
+    b.hs 0f
+    bl jt_open
+0:  adrp t1, tc_force
     ldr t0, [t1, :lo12:tc_force]
     cmp t0, #2
     b.ne 8f
@@ -941,6 +945,9 @@ dh_force:
     bl js_esc
     LA rsi, dh_behind
     bl dh_copy
+    adrp t0, cap
+    ldr rsi, [t0, :lo12:cap]
+    bl jt_given
 2:  adrp t0, cap_p
     str rdi, [t0, :lo12:cap_p]
     adrp t0, cap
@@ -987,7 +994,7 @@ dh_expect:
     ret
 
 # In take_token (chat.s), at the token that opens a call, in the place of its call of
-# flush_content.  No grammar keeps a small model from opening a call inside another: what stood
+# flush_content.  Where no grammar holds the calls a model may open one inside another: what stood
 # in that one is a call or text, as at the end of an answer.  When it was the only call allowed, or
 # text with a stop string, the new one is not opened.  Clobbers all caller-saved registers.
 dh_again:

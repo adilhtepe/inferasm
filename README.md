@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 585 KB.**
+static binary of 598 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -227,7 +227,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 47,700 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 48,400 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -363,7 +363,7 @@ What to know before using it:
 - Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
   Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, a mixture of four Qwen3 0.6B, and Karar-4B were compared with llama.cpp.
   With these the server answers one request at a time. It has tools for the templates of Qwen2.5, Qwen3, Qwen3.5
-  to 3.8 and Granite 4 only, and where the calls are JSON (Qwen2.5, Qwen3, Granite 4.0 and 4.1) no grammar holds them to the list ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130)). It knows the chat
+  to 3.8 and Granite 4 only; a grammar holds the calls to the tools of the request ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131)). It knows the chat
   templates of 259 published kinds, Qwen2.5's, Qwen3's, Qwen3.5's, Llama 3's, SmolLM3's and Granite's among them,
   and refuses a file with another, such as Mistral's ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)). Their speed, beside
   that of llama.cpp: [docs/performance.md](docs/performance.md#other-models).
@@ -380,7 +380,7 @@ All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 47 assembly files and what they include |
+| `src/` | The engine: 48 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |
@@ -404,7 +404,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D130) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D131) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

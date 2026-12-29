@@ -212,7 +212,7 @@
 .equ JM_DONE, 20
 .equ JC_DEPTH, 32
 .equ JC_WS, 32                      # at most so many white-space bytes in a row between the parts
-# Those of the reader of tool calls (gen.s tg_feed).
+# Those of the reader of tool calls (gen.s tg_feed), and of that of calls in JSON (zzcall.s).
 .equ TG_CONTENT, 0                  # states of the reader
 .equ TG_LIT, 1                      # a fixed text, then the state TS_LN
 .equ TG_FNAME, 2                    # the name of the tool
@@ -224,6 +224,10 @@
 .equ TG_VTAIL, 8                    # white space after it, then "</parameter>\n"
 .equ TG_ETC, 9                      # the token </tool_call>
 .equ TG_AFTER, 10                   # after a call
+.equ JT_OPEN, 11                    # behind <tool_call>: white space, then '{'
+.equ JT_IN, 12                      # in the object
+.equ JT_TAIL, 13                    # behind it: white space, then the token </tool_call>
+.equ JT_ANY, 24                     # in the entry of a tool: the types of what other keys give, 0: none may come
 
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.
 .equ O_B, 1
