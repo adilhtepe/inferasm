@@ -5306,8 +5306,9 @@ and the way back are in [the machine's record](machines/dl360p.md#the-served-mod
 kernels; the largest relative error is 1.09%. The files as published are kept. What this costs in the answers and gives in speed
 was not measured with this model.
 
-**The experts stay in the file for the checks.** The service holds 38 GB of the model in private memory. A check that copies
-it too does not fit beside it: the kernel ended the service four times between 02:58 and 03:23, during such a run. So
+**The experts stay in the file for the checks.** The service holds 38 GB in private memory after its
+start, and up to about 68 GB with its kept conversations ([machines/dl360p.md](machines/dl360p.md)). A check that copies
+the model too does not fit beside it: the kernel ended the service four times between 02:58 and 03:23, during such a run. So
 `deploy/dl360p/local.mk` sets `INFERASM_MEM=file` for the targets that load the model. Not taken: the smaller first version
 as the model of the checks (they would say nothing of the files that are served), and the copied form with the service stopped
 for every run. The price is that the copied form, which the service uses, is checked with the model on that machine no more.
