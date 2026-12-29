@@ -493,6 +493,7 @@ def today():
 
 def rendered(template, messages, **more):
     env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True)
+    env.filters["tojson"] = lambda x: json.dumps(x, ensure_ascii=False)     # (as transformers and llama.cpp have it)
     extra = {"strftime_now": lambda form: datetime.datetime.now(datetime.timezone.utc).strftime(form)} if "strftime_now" in template else {}
     return env.from_string(template).render(messages=messages, add_generation_prompt=True, bos_token="<|begin_of_text|>", eos_token="<|im_end|>", **extra, **more)
 
@@ -1372,7 +1373,7 @@ def refusals(binary, folder):
 
 
 def job(work):
-    counts = work[0].__globals__                # (of the function's own file: in a process of a pool __main__ is another copy)
+    counts = work[0].__globals__["check"].__globals__   # (those that the function's own check counts in: in a process of a pool __main__ is another copy)
     counts["checks"] = counts["bad"] = 0
     result = work[0](work[1], Path(tempfile.mkdtemp(dir=work[2])), *work[3:])
     assert counts["checks"], work

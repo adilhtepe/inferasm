@@ -11,6 +11,7 @@ import sys
 import tempfile
 
 INFERASM = sys.argv[1]
+LIMIT = 120 * float(os.environ.get("CHECK_SLOW", 1))     # seconds for a file: a slow machine or an emulator needs more
 os.makedirs(sys.argv[2], exist_ok=True)
 TMP = tempfile.mkdtemp(dir=sys.argv[2])     # of this run alone: two may run at a time
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
@@ -336,10 +337,10 @@ for i, (name, cmd, (body, size), want) in enumerate(cases):
         if size:
             f.truncate(size)
     try:
-        r = subprocess.run([INFERASM] + cmd + [path], capture_output=True, timeout=120)
+        r = subprocess.run([INFERASM] + cmd + [path], capture_output=True, timeout=LIMIT)
         status, err = r.returncode, r.stderr.decode(errors="replace")
     except subprocess.TimeoutExpired:
-        status, err = "no end after 120 s", ""
+        status, err = f"no end after {LIMIT:g} s", ""
     if want is None:
         ok = status == 0
     else:

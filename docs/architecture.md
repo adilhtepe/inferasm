@@ -474,6 +474,13 @@ The marks of the reasoning are tokens in every vocabulary but that of Granite 3,
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand
 there, and gives the rest to the reasoning or to the answer. What is held when the answer ends is text (`dnc_rest`).
 
+**Tools** ([D129](decisions.md#d129)) are in [`src/zztool.s`](../src/zztool.s), for the templates whose row says so (`DTB_TOOLS`). `<tool_call>` and `</tool_call>` are tokens
+there. While a request has tools `id_tc` and `id_etc` hold their ids, so that `chat.s` collects a call as it does for the language model; in every other request they are -1
+and the marks are text. `dh_system`, `dh_calls` and `dh_results` write the three places of the prompt, `dh_force` opens a call that must be made, and `dh_find` stands
+in `tool_finish` where the XML of the language model is looked for: it reads the text as JSON, takes the name and the letters of the arguments, and goes on where the answer
+is written. No grammar keeps such a model from opening a call inside another, so `take_token` asks `dh_again` there, which gives what stood in the open one first. The bits of the row that mean a date in Llama's form say two things about this one: that the text behind the tools has doubled braces, and that the
+template has another system text of its own when there are tools.
+
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
 of the file is put behind it, the tokens go through `dn_batch`, and the

@@ -86,6 +86,9 @@
 .equ DGB_HEADS, 9                   // the answer has <think> and <response>, or two headings
 .equ DTB_ALWAYS, 13                 // the template opens the reasoning, whatever is asked
 .equ DTB_BARE, 14                   // Granite 4.2's form, with DTB_THINK
+.equ DTB_TOOLS, 15                  // tools in the form of zztool.s; in ChatML's form then
+.equ DTB_TWICE, 3                   // with doubled braces in the text behind them, and
+.equ DTB_OWN, 4                     // with another default system text than without tools
 .equ DT_SMOL, 2                     // (dnc_tpl of the three)
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
@@ -167,6 +170,24 @@ dnc_nheld:
     .skip 8                         // bytes of it that may be the beginning of a mark,
 dnc_held:
     .skip 32                        // and these
+dh_form:
+    .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 0 none
+dh_twice:
+    .skip 8                         // 1: DTB_TWICE
+dh_own:
+    .skip 8                         // 1: DTB_OWN: a request with tools must have a system text
+dh_tc:
+    .skip 8                         // the tokens <tool_call> and </tool_call>
+dh_etc:
+    .skip 8
+dh_tools:
+    .skip 8                         // the first tool of the request, or 0
+dh_one:
+    .skip 8                         // 1: one call at most
+dh_some:
+    .skip 8                         // the answer in work has a text before its calls
+dh_t:
+    .skip 7*16                      // the fixed texts: address and length
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -182,6 +203,8 @@ dnc_slots:
 .section zcode,"ax",@progbits
 .globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
+.globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls // zztool.s
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -250,6 +273,8 @@ dc_role2:
     .asciz "assistant"
 dc_role3:
     .asciz "developer"
+dc_role4:
+    .asciz "tool"
 dc_nl:
     .asciz "\n"
 dc_nl2:
@@ -350,11 +375,13 @@ dc_jm:
     NAMED dc_e_pool, "inferasm: decide: the model of the file is one for embeddings (pooling_type), which gives no answers\n"
     NAMED dc_e_ctx, "inferasm: serve: the context_length of the model is below 2\n"
 dc_m_tools:
-    .asciz "tools are not built for a model of this architecture"
+    .asciz "tools are not built for the chat template of this model"
+dc_m_own:
+    .asciz "with the chat template of this model a request with tools must begin with a system message"
 dc_m_none:
     .asciz "messages must have at least one message"
 dc_m_role:
-    .asciz "every message must be an object with the role system, user or assistant"
+    .asciz "every message must be an object with the role system, user, assistant or, where the model has tools, tool"
 dc_m_long:
     .asciz "the prompt does not fit the context of this engine\",\"code\":\"context_length_exceeded"
 
@@ -502,6 +529,7 @@ dc_start:
     bl dc_tokens
     bl dc_kinds
     bl dc_sysmarks
+    bl dh_start
     b dc_places
 
 # ---- the form of the template ----
@@ -677,7 +705,26 @@ dc_template:
     cinc t0, t0, lo
     adrp t2, dnc_opened
     str t0, [t2, :lo12:dnc_opened]
-    ubfx t0w, ecx, #DTB_DATE, #1
+    tbz ecx, #15, 74f
+    mov t0, #1
+    adrp t1, dh_form
+    str t0, [t1, :lo12:dh_form]
+    ubfx t0w, ecx, #DTB_TWICE, #1
+    cmp wzr, t0w
+    adrp t1, dh_twice
+    ldr t0, [t1, :lo12:dh_twice]
+    cinc t0, t0, lo
+    adrp t2, dh_twice
+    str t0, [t2, :lo12:dh_twice]
+    ubfx t0w, ecx, #DTB_OWN, #1
+    cmp wzr, t0w
+    adrp t1, dh_own
+    ldr t0, [t1, :lo12:dh_own]
+    cinc t0, t0, lo
+    adrp t2, dh_own
+    str t0, [t2, :lo12:dh_own]
+    b 72f
+74: ubfx t0w, ecx, #DTB_DATE, #1
     cmp wzr, t0w
     adrp t1, dnc_date
     ldr t0, [t1, :lo12:dnc_date]
@@ -737,6 +784,11 @@ dc_template:
     and eax, eax, #3
     adrp t0, dnc_marks
     str rax, [t0, :lo12:dnc_marks]
+    mov eax, ecx
+    lsr eax, eax, #DTB_TOOLS
+    add eax, eax, eax
+    adrp t0, dh_form                // 2 or 0
+    str rax, [t0, :lo12:dh_form]
     ubfx t0w, ecx, #DTB_EOS, #1
     cmp wzr, t0w
     adrp t1, dnc_eos
@@ -881,18 +933,27 @@ dc_said:
 # registers.
 dc_sysmarks:
     PUSH x30
-    adrp t1, dnc_sys
-    ldr t0, [t1, :lo12:dnc_sys]
-    cbz t0, 9f
+    adrp t0, dnc_sys
+    ldr rsi, [t0, :lo12:dnc_sys]
+    cbz rsi, 1f
+    bl cstr_len
+    bl dc_markup
+    adrp t0, dnc_sys
+    str rax, [t0, :lo12:dnc_sys]
+    adrp t0, dnc_sysn
+    str rdx, [t0, :lo12:dnc_sysn]
+1:  POP x30
+    ret
+
+# The same for the text of rdx bytes at rsi -> rax = the new one, rdx = its length.
+dc_markup:
+    PUSH x30
     PUSH rbx
     PUSH r12
     PUSH r13
     PUSH r14
     PUSH r15
-    adrp t0, dnc_sys
-    ldr r12, [t0, :lo12:dnc_sys]
-    mov rsi, r12
-    bl cstr_len
+    mov r12, rsi
     add r13, r12, rdx               // r12 .. r13 = what is left
     add rdi, rdx, rdx, lsl #2
     add rdi, rdi, #1
@@ -931,17 +992,15 @@ dc_sysmarks:
     add r12, r12, #1
     add r14, r14, #1
     b 1b
-5:  adrp t0, dnc_sys
-    str rbx, [t0, :lo12:dnc_sys]
-    sub r14, r14, rbx
-    adrp t0, dnc_sysn
-    str r14, [t0, :lo12:dnc_sysn]
+5:  mov rax, rbx
+    mov rdx, r14
+    sub rdx, rdx, rbx
     POP r15
     POP r14
     POP r13
     POP r12
     POP rbx
-9:  POP x30
+    POP x30
     ret
 
 # The tokens of the template's marks.  chat_init has looked up those of ChatML.  id_im_start
@@ -949,12 +1008,16 @@ dc_sysmarks:
 # Clobbers all caller-saved registers.
 dc_tokens:
     PUSH x30
-    mov t0w, #-1                    // nothing opens a tool call
-    adrp t1, id_tc
-    str t0w, [t1, :lo12:id_tc]
-    mov t0w, #-1
-    adrp t1, id_etc
-    str t0w, [t1, :lo12:id_etc]
+    mov eax, #-1                    // nothing opens a tool call, but in a request with tools
+    LA t0, id_tc
+    swpal eax, eax, [t0]
+    adrp t0, dh_tc
+    str rax, [t0, :lo12:dh_tc]
+    mov eax, #-1
+    LA t0, id_etc
+    swpal eax, eax, [t0]
+    adrp t0, dh_etc
+    str rax, [t0, :lo12:dh_etc]
     PUSH rbx
     PUSH r12
     LA rsi, dc_t_sh
@@ -1363,7 +1426,15 @@ dnc_next:
     b gen_next
 199:
     PUSH rbx
-    adrp t0, dnc_pend
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    adrp t1, dh_one                 // one call was allowed, and it is there
+    ldr t0, [t1, :lo12:dh_one]
+    cbz t0, 5f
+    adrp t1, n_tc
+    ldr t0, [t1, :lo12:n_tc]
+    cbnz t0, 8f
+5:  adrp t0, dnc_pend
     ldr rbx, [t0, :lo12:dnc_pend]
     cmn rbx, #1
     b.eq 1f                         // the first: the logits of the prompt
@@ -1494,6 +1565,7 @@ dnc_prompt:
     str rax, [t0, :lo12:dnc_nheld]
     bl sy_is
     b.ne .Ldc_decide
+    bl dh_begin
     adrp t1, dnc_marks
     ldr t0, [t1, :lo12:dnc_marks]
     cbz t0, 12f
@@ -1532,7 +1604,15 @@ dnc_prompt:
     ldr t0, [t1, :lo12:jc_on]
     cmp t0, rax
     b.ne 11f
-    adrp t1, th_eff
+    adrp t1, tc_force               // (a call that must be made comes at once)
+    ldr t0, [t1, :lo12:tc_force]
+    cmp t0, rax
+    b.eq 13f
+    adrp t1, id_tc
+    ldr t0w, [t1, :lo12:id_tc]
+    cmn t0w, #1
+    b.ne 11f
+13: adrp t1, th_eff
     ldr t0w, [t1, :lo12:th_eff]
     cmp t0w, eax
     b.ne 11f
@@ -1579,7 +1659,13 @@ dnc_prompt:
     cmp t0, #DT_BARE
     b.eq .Ldc_bare
 
-    bl dc_role                      // ---- ChatML, and Qwen3's
+    adrp t1, dh_tools               // ---- ChatML, and Qwen3's
+    ldr t0, [t1, :lo12:dh_tools]
+    cbz t0, 30f
+    bl dh_system
+    cbz rbx, .Ldc_turn
+    b 3f
+30: bl dc_role
     cbz eax, 3f
     adrp t1, dnc_sys
     ldr t0, [t1, :lo12:dnc_sys]
@@ -1611,7 +1697,11 @@ dnc_prompt:
     cmp r12, #0
     csel r14, r12, r14, ne
 4:  bl dc_role
-    mov r13d, eax                   // r13 = the role
+    cmp eax, #3
+    b.ne 41f
+    bl dh_results
+    b 53f
+41: mov r13d, eax                   // r13 = the role
     bl dc_open
     mov r12, r15                    // r12 = the text
     bl dc_content
@@ -1621,15 +1711,22 @@ dnc_prompt:
     cbnz t0, .Ldc_long
     cmp r13d, #2
     b.ne 5f
+    mov eax, #0
+    cmp r15, r12
+    cset t0w, ne
+    bfi rax, t0, #0, #8
+    adrp t0, dh_some
+    str rax, [t0, :lo12:dh_some]
     adrp t1, dnc_think
     ldr t0, [t1, :lo12:dnc_think]
-    cbz t0, 5f
+    cbz t0, 42f
     bl dc_hist
+42: bl dh_calls
 5:  bl dc_close
     mov rsi, rbx
     bl js_next
     mov rbx, rax
-    cbnz rax, 4b
+53: cbnz rbx, 4b
 .Ldc_turn:
     mov eax, #2                     // the answer begins
     bl dc_open
@@ -1722,7 +1819,12 @@ dnc_prompt:
 
 .Ldc_granite:
                                     // ---- Granite's
-    bl dc_role
+    adrp t1, dh_tools
+    ldr t0, [t1, :lo12:dh_tools]
+    cbz t0, 2f
+    bl dh_system
+    b 4f
+2:  bl dc_role
     b.ne 3f
     adrp t1, dnc_empty
     ldr t0, [t1, :lo12:dnc_empty]
@@ -1739,12 +1841,30 @@ dnc_prompt:
     bl js_next
     mov rbx, rax
 3:  bl dc_gsys                      // no system turn: the one of the template
-    cbz rbx, .Ldc_turng
+4:  cbz rbx, .Ldc_turng
 1:  bl dc_role
+    cmp eax, #3
+    b.ne 5f
+    bl dh_results
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    b 4b
+5:  mov r13d, eax
     bl dc_rname
     bl dc_head
+    mov r12, r15
     bl dc_content
-    bl dc_gend
+    cmp r13d, #2
+    b.ne 6f
+    mov eax, #0
+    cmp r15, r12
+    cset t0w, ne
+    bfi rax, t0, #0, #8
+    adrp t0, dh_some
+    str rax, [t0, :lo12:dh_some]
+    bl dh_calls
+6:  bl dc_gend
     adrp t1, pb_over
     ldr t0, [t1, :lo12:pb_over]
     cbnz t0, .Ldc_long
@@ -1872,6 +1992,14 @@ dnc_prompt:
 # A decision: the prompt the template gives for a system turn (what is asked, and the
 # options) and a user turn (the text), without reasoning, up to where the answer begins.
 .Ldc_decide:
+    adrp t0, tc_force               // (keys of a chat request mean nothing here: dh_force)
+    str xzr, [t0, :lo12:tc_force]
+    mov t0w, #-1
+    adrp t1, id_tc
+    str t0w, [t1, :lo12:id_tc]
+    mov t0w, #-1
+    adrp t1, id_etc
+    str t0w, [t1, :lo12:id_etc]
     adrp t0, th_eff
     str wzr, [t0, :lo12:th_eff]
     adrp t0, in_think
@@ -1974,6 +2102,7 @@ dnc_prompt:
     ldr t0, [t1, :lo12:pb_over]
     cbnz t0, .Ldc_long
     bl prompt_tokens
+    bl dh_force
     adrp t1, dn_ctx
     ldr t0, [t1, :lo12:dn_ctx]
     cmp rax, t0
@@ -2090,6 +2219,8 @@ dc_refuse:
     PUSH x30
     PUSH rbx
     PUSH r12
+    PUSH r13
+    mov r13d, #0                    // 1: the first message must be a system text
     bl js_ws
     mov r12, rsi
     LA rdi, k_tool_choice           // (in a request at work "none" has made the tools unreadable,
@@ -2104,7 +2235,12 @@ dc_refuse:
     bl js_get
     mov rsi, rax
     bl js_first
-    cbnz rax, 6f
+    cbz rax, 2f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cbz t0, 6f
+    adrp t0, dh_own
+    ldr r13, [t0, :lo12:dh_own]
 2:  mov rsi, r12
     LA rdi, k_messages
     bl js_get
@@ -2116,21 +2252,29 @@ dc_refuse:
     bl dc_role
     LA rcx, dc_m_role
     b.mi 9f
+    b.eq 31f
+    LA rcx, dc_m_own
+    cbnz r13d, 9f
+31: mov r13d, #0
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cbnz t0, 32f
     bl dc_calls
     b.ne 6f
-    mov rsi, rbx
+32: mov rsi, rbx
     bl js_next
     cbnz rax, 3b
     mov ecx, #0
     b 9f
 6:  LA rcx, dc_m_tools
-9:  POP r12
+9:  POP r13
+    POP r12
     POP rbx
     POP x30
     ret
 
-# The role of the message rbx (dc_rolev: rsi) -> eax: 0 system, 1 user, 2 assistant, or -1,
-# and the flags of eax.  "developer" is the newer name of "system".  Keeps rsi; clobbers
+# The role of the message rbx (dc_rolev: rsi) -> eax: 0 system, 1 user, 2 assistant, 3 tool (with a
+# template that has the form of zztool.s), or -1, and the flags of eax.  "developer" is the newer name of "system".  Keeps rsi; clobbers
 # rcx, rdx, rdi, r8, r9.
 dc_role:
     mov rsi, rbx
@@ -2153,6 +2297,14 @@ dc_rolev:
     LA rdi, dc_role2
     bl js_is_str
     b.eq 5f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cbz t0, 8f
+    LA rdi, dc_role4
+    bl js_is_str
+    b.ne 8f
+    mov eax, #3
+    b 6f
 8:  mov eax, #-1
     b 6f
 3:  mov eax, #0
@@ -2390,6 +2542,10 @@ dc_answer:
     POP r12
     mov rcx, r15
     mov r15, r13
+    adrp t1, pb_over                // (too long: the text went to the beginning again, before r13)
+    ldr t0, [t1, :lo12:pb_over]
+    cmp t0, #0
+    b.ne 8f
     adrp t1, dnc_holds
     ldr t0, [t1, :lo12:dnc_holds]
     cbnz t0, 7f
@@ -3559,7 +3715,13 @@ dc_hist:
     b.eq 51f
     REP_MOVSB                       // (to a lower address or another buffer)
 51:
-6:  cmp rbx, r14                    // before the last question: the content alone
+6:  mov eax, #0
+    cmp r13, r15
+    cset t0w, lo
+    bfi rax, t0, #0, #8
+    adrp t0, dh_some                // (as the text is before it loses line feeds below)
+    str rax, [t0, :lo12:dh_some]
+    cmp rbx, r14                    // before the last question: the content alone
     b.ls 7f
     adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
-(docs/decisions.md, D113, D124, D126): the table src/zztpl.inc.
+(docs/decisions.md, D113, D124, D126, D129): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
@@ -9,7 +9,8 @@
 A template is a program in Jinja, and the engine has no interpreter for it: it writes six forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
-know.  The default system text of a ChatML template is left out of the hash, since that is what most
+know.  Those of ChatML and Granite are compared once more with tools (src/zztool.s) on the
+conversations of tests/dntool_check.py.  The default system text of a ChatML template is left out of the hash, since that is what most
 fine-tuned models change.  FILE is a JSON object {template: {"repos": [[name, downloads], ...]}}.
 
 Needs jinja2; `check` also what tests/dnchat_check.py needs.
@@ -30,7 +31,8 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "src" / "zztpl.inc"
-LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL, GRANITE, ALWAYS, BARE = (1 << n for n in range(15))
+LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL, GRANITE, ALWAYS, BARE, TOOLS = (1 << n for n in range(16))
+DOUBLED, OWN = DATE, TODAY       # with TOOLS and ChatML's form: doubled braces behind the tools; a default system text of the tools' branch alone
 TAGS, HEADS = 1 << 8, 1 << 9     # with GRANITE: asked to reason, the marks of 3.3 or the headings of 3.2
 # With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
 TEXT, SPACE, EMPTY = 1 << 1, 1 << 4, 1 << 7
@@ -105,27 +107,61 @@ def text(m):
     return m["content"] if isinstance(m["content"], str) else ""
 
 
-def chatml(messages, flags, system, think):
+ABOUT = ("You may call one or more functions to assist with the user query.\n\nYou are provided with function signatures within <tools></tools> XML tags:\n<tools>",
+         "\n</tools>\n\nFor each function call, return a json object with function name and arguments within <tool_call></tool_call> XML tags:\n<tool_call>\n"
+         "{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>")
+GRANITES_ABOUT = ("You are a helpful assistant with access to the following tools. " + ABOUT[0].replace("functions to", "tools to"),
+                  ABOUT[1].replace("function call,", "tool call,") + ". If a tool does not exist in the provided list of tools, notify the user that you do not have the ability to fulfill the request.")
+
+
+def tojson(x):
+    return json.dumps(x, ensure_ascii=False)
+
+
+def called(m, body):
+    """The calls of an answer, behind its text; body: whether that is empty decides on a line feed."""
+    return "".join(("\n" if n or body else "") + '<tool_call>\n{"name": "' + c["function"]["name"] + '", "arguments": ' + tojson(c["function"]["arguments"]) + "}\n</tool_call>"
+                   for n, c in enumerate(m.get("tool_calls") or []))
+
+
+def gave(messages, n, begin, end):
+    """What a tool gave, message n: those in a row are one turn of the user."""
+    return ((begin if not n or messages[n - 1]["role"] != "tool" else "") + "\n<tool_response>\n" + text(messages[n]) + "\n</tool_response>"
+            + (end if n == len(messages) - 1 or messages[n + 1]["role"] != "tool" else ""))
+
+
+def chatml(messages, flags, system, think, tools=None):
     out = f"<|im_start|>system\n{system}<|im_end|>\n" if system is not None and messages[0]["role"] != "system" else ""
+    first = 0
+    if tools:
+        first = messages[0]["role"] == "system"
+        head = text(messages[0]) if first else system
+        about = ABOUT[1].replace("{", "{{").replace("}", "}}") if flags & DOUBLED else ABOUT[1]
+        out = "<|im_start|>system\n" + (head + "\n\n" if head is not None else "") + "# Tools\n\n" + ABOUT[0] + "".join("\n" + tojson(t) for t in tools) + about + "<|im_end|>\n"
     def given(t):                       # by a tool
         t = t.strip() if flags & OPENED else t
         return "<tool_response>" in t and "</tool_response>" in t if flags & HOLDS else t.startswith("<tool_response>") and t.endswith("</tool_response>")
     asked = [n for n, m in enumerate(messages) if m["role"] == "user" and not given(text(m))]
     last = asked[-1] if asked else len(messages) - 1
     for n, m in enumerate(messages):
-        body = text(m).strip() if flags & OPENED else text(m)
+        if n < first:
+            continue
+        if m["role"] == "tool":
+            out += gave(messages, n, "<|im_start|>user", "<|im_end|>\n")
+            continue
+        body = said_so = text(m).strip() if flags & OPENED else text(m)
         if flags & THINK and m["role"] == "assistant":
             reason = m.get("reasoning_content")
             if not isinstance(reason, str):
                 reason = ""
                 if "</think>" in body:
                     reason = body.split("</think>")[0].rstrip("\n").split("<think>")[-1].lstrip("\n")
-                    body = body.split("</think>")[-1].lstrip("\n")
+                    body = said_so = body.split("</think>")[-1].lstrip("\n")
             if flags & OPENED:
                 reason = reason.strip()
             if n > last and (flags & OPENED or n == len(messages) - 1 or (reason.strip() if flags & BLANK else reason)):
                 body = "<think>\n" + reason.strip("\n") + "\n</think>\n\n" + body.lstrip("\n")
-        out += f"<|im_start|>{m['role']}\n{body}<|im_end|>\n"
+        out += f"<|im_start|>{m['role']}\n{body}{called(m, said_so) if m['role'] == 'assistant' else ''}<|im_end|>\n"
     return out + "<|im_start|>assistant\n" + ("<think>\n" if flags & ALWAYS or flags & OPENED and think else
                                               "<think>\n\n</think>\n\n" if flags & THINK and not flags & PLAIN and (flags & CLOSED or not think) else "")
 
@@ -143,7 +179,7 @@ def llama3(messages, flags, day):
     return out + "".join(head(m["role"]) + text(m).strip() + "<|eot_id|>" for m in messages) + head("assistant")
 
 
-def granite(messages, flags, now, think=False):
+def granite(messages, flags, now, think=False, tools=None):
     from dnchat_check import GRANITES, THOUGHTS
     default = GRANITES[flags // TEXT & 7]
     if think and flags & (TAGS | HEADS):
@@ -153,11 +189,16 @@ def granite(messages, flags, now, think=False):
         for p in m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": text(m)}]:
             out += ("\n" if out else "") + p["text"] if p["type"] == "text" else ""
         return out
-    if flags & EMPTY and messages[0]["role"] == "system" and not joined(messages[0]):
+    if tools:
+        head = joined(messages[0]) + "\n\n" if messages[0]["role"] == "system" else ""
+        messages = [{"role": "system", "content": head + GRANITES_ABOUT[0] + "".join("\n" + tojson(t) for t in tools) + GRANITES_ABOUT[1]}, *messages[messages[0]["role"] == "system":]]
+    elif flags & EMPTY and messages[0]["role"] == "system" and not joined(messages[0]):
         messages = messages[1:]
     if default and (not messages or messages[0]["role"] != "system"):
         messages = [{"role": "system", "content": default.replace("DATE", now.strftime("%B %d, %Y"))}, *messages]
-    return "".join(f"<|start_of_role|>{m['role']}<|end_of_role|>{joined(m)}<|end_of_text|>" + (" " if flags & SPACE else "\n") for m in messages) + (
+    end = "<|end_of_text|>" + (" " if flags & SPACE else "\n")
+    return "".join(gave(messages, n, "<|start_of_role|>user<|end_of_role|>", end) if m["role"] == "tool" else
+                   f"<|start_of_role|>{m['role']}<|end_of_role|>{joined(m)}{called(m, joined(m)) if m['role'] == 'assistant' else ''}{end}" for n, m in enumerate(messages)) + (
         "<|start_of_role|>assistant<|end_of_role|>")
 
 
@@ -238,8 +279,8 @@ def parts():
     return PARTS
 
 
-def prompts(template, end, bos=BOS_TEXT, **more):
-    """more: other settings of the template.
+def prompts(template, end, bos=BOS_TEXT, about=None, tools=None, **more):
+    """about: the conversations; more: other settings of the template.
     -> {(talk, enable_thinking): the prompt, None where the template refuses the talk}, or None when it is no template."""
     now = datetime.datetime.now(datetime.timezone.utc)
     try:
@@ -248,13 +289,52 @@ def prompts(template, end, bos=BOS_TEXT, **more):
         return None
     out = {}
     for think in (None, False, True):
-        for name, messages in talks().items():
+        for name, messages in (about or talks()).items():
             try:
                 out[name, think] = t.render(messages=json.loads(json.dumps(messages)), add_generation_prompt=True, bos_token=bos,
-                                            eos_token=end, tools=None, **more, **({} if think is None else {"enable_thinking": think, **({"thinking": think} if "<|start_of_role|>" in template else {})}))
+                                            eos_token=end, tools=tools, **more, **({} if think is None else {"enable_thinking": think, **({"thinking": think} if "<|start_of_role|>" in template else {})}))
             except Exception:
                 out[name, think] = None
     return out
+
+
+def tooled():
+    """-> ({name: conversation}, {name: list of tools or None}) of tests/dntool_check.py, as a template gets them: arguments are objects."""
+    talks()
+    from dntool_check import KITS, TALKS, plain
+    return {name: plain(m) for name, m in TALKS.items()}, KITS
+
+
+def tools_of(template, end, flags):
+    """The flags of a template of a known form for tools: those of src/zztool.s, or 0."""
+    if flags & (LLAMA3 | SMOL | BARE | OPENED) or flags & GRANITE and flags & (TAGS | HEADS):
+        return 0
+    about, kits = tooled()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    system = None if flags & GRANITE else said(template.encode())
+    want = {(kit, *k): w for kit, tools in kits.items() for k, w in prompts(template, end, about=about, tools=tools).items()}
+    asks = [k for k in want if not (not flags & GRANITE and flags & THINK and not flags & (PLAIN | CLOSED | ALWAYS) and k[2] is None)]
+    # Every one must be there: a template that refuses one that the server takes has no tools here.
+    if any(want[k] is None for k in asks):
+        return 0
+    # Another eos_token or bos_token must do with tools what the row says of the prompts without.
+    for kit, tools in kits.items():
+        ends = prompts(template, "<|other|>", about=about, tools=tools)
+        first = prompts(template, end, "<|first|>", about=about, tools=tools)
+        for k in ends:
+            w = want[(kit, *k)]
+            if w is not None and (not flags & EOS and ends[k] != w or first[k] != ("<|first|>" + w[len(BOS_TEXT):] if flags & BOS else w)):
+                return 0
+    # A default text that is left out of the hash in one place only may be another one in the branch for tools.
+    once = system is not None and not (LONG <= len(system.encode()) <= MUCH and not set(system) & set("'\""))
+    for bits in [TOOLS] if flags & GRANITE else [TOOLS | a | b for b in ([OWN] if once else [0, OWN]) for a in (0, DOUBLED)]:
+        def written(kit, name, think):
+            m, tools = about[name], kits[kit]
+            return ((BOS_TEXT if flags & BOS else "") + (granite(m, flags, now, bool(think), tools) if flags & GRANITE else
+                                                         chatml(m, flags & ~(DOUBLED | OWN) | bits, system, bool(think), tools)))
+        if all(want[k] == written(*k) or bits & OWN and kits[k[0]] and about[k[1]][0]["role"] != "system" for k in asks):
+            return bits
+    return 0
 
 
 NEEDED = ("one question", "a system text", "several turns")     # (no system text is what some refuse, and then the server is let off)
@@ -299,7 +379,8 @@ def flags_of(template):
                 first = prompts(template, end, "<|first|>")     # bos_token, and not its text
                 if any(w is not None and first[k] != ("<|first|>" + w[len(BOS_TEXT):] if bos else w) for k, w in want.items()):
                     return None, []
-                return flags | bos | (EOS if other != want else 0), 0
+                flags |= bos | (EOS if other != want else 0)
+                return flags | tools_of(template, end, flags), 0
             if best is None or len(wrong) < len(best):
                 best = wrong
     return None, best
@@ -335,12 +416,17 @@ def fetch(path, pages=150):
 
 def table(files):
     from dnchat_check import FORMS, TRIED, UNTRIED
+    from dntool_check import TOOLED
     # A row that is there was compared when it was added, and stays (but for those of the test).
     known, lines = {int(k, 16): (int(f, 16), 0, name) for k, f, name in ROW.findall(TABLE.read_text()) if not name.startswith("tests/")}, []
     for name, t in [*((name, m.template) for name, m in FORMS.items()), ("63 marks", TRIED), ("64 marks", UNTRIED)]:
         flags, _ = flags_of(t)
         assert flags is not None, name
         known[key(t.encode())] = flags, 0, f"tests/dnchat_check.py: {name}"
+    for name, m in TOOLED.items():
+        flags, _ = flags_of(m.template)
+        assert flags and flags & TOOLS, name
+        known[key(m.template.encode())] = flags, 0, f"tests/dntool_check.py: {name}"
     counts = collections.Counter()
     fresh = {t: repos for t, repos in read(files).items() if len(t.encode()) <= MOST}
     with concurrent.futures.ProcessPoolExecutor(8) as pool:
@@ -353,6 +439,8 @@ def table(files):
             continue
         was = known.get(k)
         if was and flags & GRANITE and was[0] == flags & ~(TAGS | HEADS):  # (a row from before D127: the reasoning is new)
+            was = known[k] = flags, was[1], was[2]
+        if was and flags & TOOLS and was[0] == flags & ~(TOOLS if flags & GRANITE else TOOLS | DOUBLED | OWN):     # (one from before D129)
             was = known[k] = flags, was[1], was[2]
         assert was is None or was[0] == flags, (name, was, flags)
         if was is None or was[1]:       # (of a row that was there the name stays)
@@ -372,7 +460,7 @@ def compare(job):
     program, path, template, flags = job
     import dnchat_check as D
     end = "<|end_of_text|>" if flags & GRANITE else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
-    m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False)
+    m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False, context=8192)   # (some have a long system text)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
         m.write(file)
@@ -394,6 +482,21 @@ def compare(job):
                     wrong.append((path, name, think, have, want))
                 elif name == "one question" and not think and s.ids() != D.pieces(program, file, want):
                     wrong.append((path, name, "other tokens", s.ids(), want))
+            if flags & TOOLS:
+                about, kits = tooled()
+                from dntool_check import TALKS as sent
+                for kit, tools in kits.items():
+                    for (name, think), want in prompts(template, end, about=about, tools=tools).items():
+                        if not flags & GRANITE and flags & THINK and not flags & (PLAIN | CLOSED | ALWAYS) and think is None:
+                            continue
+                        status, _ = s.chat(sent[name], max_tokens=1, **({} if think is None else {"enable_thinking": think}), **({"tools": tools} if tools else {}))
+                        if not flags & GRANITE and flags & OWN and tools and sent[name][0]["role"] != "system":
+                            have, want = status, 400
+                        else:
+                            have = D.text_of(m, s.ids()).decode(errors="replace") if status == 200 else status
+                        n += 1
+                        if have != want:
+                            wrong.append((path, kit, name, think, have, want))
             if flags & BARE:
                 for (name, think), want in prompts(template, end, reasoning_effort="low").items():
                     if think and name not in parts():

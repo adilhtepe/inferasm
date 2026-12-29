@@ -169,7 +169,7 @@ A64_DENSE_BITS := 29902d335d49cf465aae9da20b7befaa9fe481e6e4d2ad70e495ff1334eadc
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
 A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f
-A64_CHECKS := check-args check-embed check-dnchat check-dndecide check-q8convert check-isa-file
+A64_CHECKS := check-args check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file
 check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/port_check.py
 	python3 tests/version_check.py --a64 build/a64/run inferasm-a64
@@ -432,6 +432,11 @@ check-embed: $(Q)
 .PHONY: check-dnchat
 check-dnchat: $(Q)
 	python3 tests/dnchat_check.py $(Q)
+# T-DNTOOL: tools with those models: the prompts as jinja2 writes them, the calls that come
+# out of answers. No model needed; needs jinja2.
+.PHONY: check-dntool
+check-dntool: $(Q)
+	python3 tests/dntool_check.py $(Q)
 
 # T-DNDECIDE: decisions (`decide`, POST /v1/systemone) with those models.
 .PHONY: check-dndecide
@@ -496,7 +501,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-lossy check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -523,7 +528,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-lossy check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

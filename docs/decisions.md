@@ -5760,3 +5760,41 @@ the fourth of the list, and long ones. There are cases for them now (that of 253
 busy server two checks had failed before by their limits: T-EMBED by a request that may take 60 s, and T-STUB, where a request gave way 11 times and the test allows 8; the first passed with a longer limit, the second in three further runs.
 
 **Not done.** The checks that load the language model: its server was not stopped for this. The two routines run once for a token, and their time was not measured.
+
+<a id="d129"></a>**D129 - Tools with the small models (2026-12-29, on request: go on with the open topics).**
+What [D113](#d113) left open: a request with tools was refused for every model but the language model. Two forms are built now, those whose calls are JSON between two marks that are tokens:
+that of Qwen2.5 and Qwen3 (Hermes's) and that of Granite 4.0 and 4.1. They are 101 of the 251 templates in the table.
+
+*What was built.*
+
+- **The prompt** (`src/zztool.s`): the tools as JSON in the system turn between the two fixed texts of the template, the calls of earlier answers, and what tools gave in a turn of the
+  user. A client sends `arguments` as a string; what it holds is written as the object it is, as `llama-server` hands it to the template. The marks in the fixed texts are tokens where the
+  vocabulary has them, and those in a client's texts are letters.
+- **The answer.** `chat.s` collects a call between the two tokens as it does for the language model. In `tool_finish` a call of the same length goes to `dh_find`, which reads the text
+  as JSON and gives the arguments as the model wrote them. No measured file changed its length (T-PLACE).
+- **`tool_choice`.** `required` and a named function open the call in the prompt. `none` keeps the tools out of the prompt and bans the mark, whatever the request before was.
+- **The table.** `tools/chat_templates.py` compares every template of a known form once more, with tools, calls and results, and one more bit says that all prompts were equal. Three rows have doubled
+  braces in the text behind the tools, a slip of Qwen's own files. 28 of the 101 templates have another system text for a request with tools than for one without; it is not in the
+  program, so such a request must bring its own.
+- Three templates more are known, the one of `unsloth/Qwen3.5-9B-GGUF` among them: 251 in place of 248.
+
+*What a real model showed.* With the doubled braces in its prompt Qwen2.5 1.5B writes its calls so too: `{{"name": …}`. In llama.cpp a grammar keeps it from that. The first version
+gave such a call as text; now a second brace before the object, and one more behind it, are passed over. No valid JSON begins with two braces.
+
+*Left as the client or the model wrote it.* Numbers and keys in schemas and arguments keep their letters (`1e3`, `-0`, a key twice), where jinja2 or llama.cpp would write `1000.0`, `0` and one key.
+A string of arguments that holds no JSON object stands in the prompt as it is.
+
+*Not as llama.cpp has it.* There is no grammar: a call may name a tool that is not in the list. A call that `max_tokens` cut is text, not a call with half an object. With
+`tool_choice` `none` llama.cpp leaves the tools in the prompt, and Qwen3 0.6B then wrote a call as text; with `required` it does not open the call, and the same model wrote none.
+
+**Review:** independent, by three readers. One sent 5,050 random conversations, 50 for each of the 101 templates; 545 were refused for want of a system message, and the text of the others was jinja2's but for the numbers and keys named above. One compared
+8,898 answers of random calls, marks and cuts with rules of its own, 468 of them in the AArch64 build under qemu. They found, all put right: a decision that names a `tool_choice` got a call opened in
+its prompt when the request before it had tools; a call that was opened before the one in front was closed threw that one away, whole or not; `tool_choice` `none` banned the mark in a request without tools too;
+what stood behind a byte 0 in a call was dropped; with a system turn of one certain length, 4 MiB and one byte, 16 bytes before the buffer of the prompt were read; the log spoke of a grammar these models do not have; and
+`make check-dntool` as a whole always ended with an assertion, since it counted in another file. The new cases of T-DNTOOL fail with the program as it was before. The third looked at the tests: of 99 single faults they saw 61, and 13 of the others were real gaps, for which there are cases now. The tool that makes the table did not ask for everything that a template may
+do otherwise when there are tools (another `eos_token` or `bos_token`, `name` in what a tool gave, blanks around a call, more than two tools or three calls); it does now, and every row stayed as it was.
+
+**Verified:** the 37 checks of `make check-nomodel` pass on the server, side by side beside other work, and `make check-a64` as a whole on a machine with an ARM processor (Neoverse-N1): T-DNTOOL with 2,082 checks there, 960 prompts of 7 templates among them,
+T-DNCHAT with 4,648.
+
+**Not done.** The forms whose calls are XML (Qwen3.5, Granite 4.2, Qwen3-Coder) and Llama 3's; a grammar. Granite 4 was compared with its published templates, not with a real model of it. The speed was not timed.

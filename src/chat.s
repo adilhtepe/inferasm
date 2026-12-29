@@ -166,6 +166,7 @@ def_top_k:  .long 20
 .globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut       # zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice          # zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop              # zzchat.s
+.globl in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments     # zztool.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -1478,7 +1479,7 @@ tool_finish:
     mov rdx, [rip+cap_p]
     mov byte ptr [rdx], 0
     lea rdi, [rip+m_function]
-    call mem_find
+    call dh_find                    # (mem_find, but for the small models: zztool.s)
     test rax, rax
     jz 90f
     lea r12, [rax+10]               # name
@@ -1593,6 +1594,7 @@ tool_finish:
     add rbx, 12                     # after "</parameter>" (or past the end)
     cmp rbx, [rip+cap_p]
     jb 3b
+tf_emit:
 20: mov byte ptr [r14], '}'
     inc r14
     mov rbx, [rip+tmp]              # the object without its braces, in tmp
@@ -1681,7 +1683,7 @@ take_token:
     call tk_pre                     # cmp eax, [rip+id_tc], unless the token is reasoning (D83)
     nop
     jne 1f
-    call flush_content
+    call dh_again                   # flush_content, and what stood in an open call (zztool.s)
     mov qword ptr [rip+in_tool], 1
     mov qword ptr [rip+ex_t0], 0
     mov qword ptr [rip+ex_tk], 0
@@ -2677,7 +2679,7 @@ chat_answer:                        # (from here on for the models of zzchat.s t
     sub rax, [rip+tcall]
     cmp rax, OUT_MAX
     jae 19f
-    call tool_expect
+    call dh_expect
     mov edi, [rip+id_im_end]
     mov esi, [rip+id_eot]
     call dnc_next                   # gen_next

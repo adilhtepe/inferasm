@@ -56,14 +56,15 @@
 0000000000402499 T prompt_tokens chat.s
 0000000000402531 T sse_begin chat.s
 0000000000402556 T sse_end chat.s
-00000000004025a7 t utf8_cut chat.s
-00000000004025e8 t flush_content chat.s
+00000000004025a7 T utf8_cut chat.s
+00000000004025e8 T flush_content chat.s
 000000000040264e t schema_type chat.s
 0000000000402718 t ty_of_schema chat.s
 00000000004027df t tg_build chat.s
 0000000000402c2c t kind_bit chat.s
 0000000000402c6a t type_bit chat.s
 0000000000402c93 t tool_finish chat.s
+0000000000402e44 T tf_emit chat.s
 0000000000402f7c t cpy_cstr chat.s
 0000000000402f8d t take_token chat.s
 0000000000403091 t stop_find chat.s
@@ -71,7 +72,7 @@
 00000000004031e5 t req_format chat.s
 00000000004032c8 t req_tool_choice chat.s
 0000000000403366 t force_tool chat.s
-00000000004034ca t tool_expect chat.s
+00000000004034ca T tool_expect chat.s
 0000000000403857 t ex_cat chat.s
 0000000000403864 t ex_catn chat.s
 000000000040388d t ex_last chat.s
@@ -93,20 +94,20 @@
 0000000000404740 t gen_tail chat.s
 0000000000404755 t gen_done chat.s
 0000000000404796 t tk_pre chat.s
-00000000004048e3 t th_end chat.s
-000000000040490c t fl_reason chat.s
+00000000004048e3 T th_end chat.s
+000000000040490c T fl_reason chat.s
 0000000000404948 t rb_tail chat.s
 000000000040499b t th_sys chat.s
 00000000004049be t th_xhigh chat.s
 00000000004049c4 t th_high chat.s
 00000000004049c9 t th_low chat.s
-00000000004049cd t th_key chat.s
+00000000004049cd T th_key chat.s
 00000000004049e3 t th_json chat.s
 00000000004049fa t k_nested_effort chat.s
 0000000000404a01 t k_nested_enabled chat.s
 0000000000404a09 t k_effort chat.s
 0000000000404a1a t k_enable chat.s
-0000000000404a2a t k_ctk chat.s
+0000000000404a2a T k_ctk chat.s
 0000000000404a3f t th_tab chat.s
 0000000000404ae8 t lang_prime chat.s
 0000000000404be9 code 1075 dequant.s
@@ -151,7 +152,7 @@
 000000000040612e t ng_sync gen.s 19:a12ad830ad51
 000000000040617b t ng_find gen.s 26:5e0bfc40221a
 00000000004061d5 t corp_slot gen.s 10:1071f1c39e18
-0000000000406200 t corp_add gen.s 28:4f844194de55
+0000000000406200 T corp_add gen.s 28:4f844194de55
 0000000000406264 t corp_find gen.s 27:e292569de7af
 00000000004062c9 t cp_fill gen.s 21:2c0ef06d116d
 0000000000406318 T gen_begin gen.s 24:40fd9d658e1e
@@ -160,7 +161,7 @@
 0000000000406b4a T sample gen.s 35:8dbab08ca060
 0000000000406bf8 t jc_step gen.s 256:205254eacb5c
 0000000000407018 T jc_reset gen.s 5:6f00c7cf1be5
-000000000040702a t jc_tok gen.s 34:e073605724bc
+000000000040702a T jc_tok gen.s 34:e073605724bc
 00000000004070a9 t jc_ok gen.s 26:939aab6a627a
 00000000004070de t jc_take gen.s 18:861b97d11d1d
 0000000000407121 T tg_reset gen.s 6:9867193de9d4
@@ -338,7 +339,7 @@
 0000000000412911 T mtp_draft_end model.s 7:45ada3d5a675
 000000000041292d T fwd_batch model.s 189:c50c3ed33439
 0000000000412db3 T fwd_batch2 model.s 45:3b2b5ca73291
-0000000000412e8e t lay_solo model.s 7:f160a5041c36
+0000000000412e8e T lay_solo model.s 7:f160a5041c36
 0000000000412eaf t lay_seg model.s 35:37811eaf141d
 0000000000412f47 T model_swap model.s 17:dcdef2f78a1a
 0000000000412f95 T state_save model.s 23:6ae1f76f98fc

@@ -243,6 +243,9 @@ zr_print:
 # the list, as before.  A line with the numbers, once a request (one that gave way comes here
 # again).  Ends as tg_build does, whose frame is on the stack.
 tg_nofit:
+    adrp t1, dh_form                // (a small model whose calls no list holds: zztool.s)
+    ldr t0, [t1, :lo12:dh_form]
+    cbnz t0, 9f
     bl rq_ent
     ldr t0, [rax, #RQ_FLAG]
     ubfx t1, t0, #RQB_NOFIT, #1

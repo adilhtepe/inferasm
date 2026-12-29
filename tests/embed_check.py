@@ -38,6 +38,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
 from tokfile_check import mapped
 
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 BOOL = 7
 bad = checks = 0
 
@@ -90,7 +91,7 @@ MODELS = {"f32": model(), "q8": model(kinds={"": "q8"}, FF=160), "f16": model(ki
 
 
 def run(binary, words, env=None):
-    return subprocess.run([binary, *words], capture_output=True, env=env, timeout=600, stdin=subprocess.DEVNULL)
+    return subprocess.run([binary, *words], capture_output=True, env=env, timeout=600 * SLOW, stdin=subprocess.DEVNULL)
 
 
 def near(m, ids, got):
@@ -117,7 +118,7 @@ def post(port, route, body, raw=False):
     data = body if raw else json.dumps(body).encode()
     request = urllib.request.Request(f"http://127.0.0.1:{port}{route}", data, {"Content-Type": "application/json"})
     try:
-        with urllib.request.urlopen(request, timeout=60) as r:
+        with urllib.request.urlopen(request, timeout=60 * SLOW) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
@@ -125,7 +126,7 @@ def post(port, route, body, raw=False):
 
 def get(port, route):
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=30) as r:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{route}", timeout=30 * SLOW) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
@@ -404,7 +405,7 @@ def main():
             check(r.returncode == 1 and said in r.stderr and not r.stdout, f"refused: {what}", r.stderr[-200:])
         # the command writes to its output alone: a file given as its input stays empty
         with open(folder / "input", "w+b") as f:
-            r = subprocess.run([binary, "-t", "1", "embed", TEXTS[0], str(folder / "f32.gguf")], capture_output=True, stdin=f, timeout=600)
+            r = subprocess.run([binary, "-t", "1", "embed", TEXTS[0], str(folder / "f32.gguf")], capture_output=True, stdin=f, timeout=600 * SLOW)
             check(r.returncode == 0 and r.stdout == firsts["f32", 0] and os.path.getsize(folder / "input") == 0,
                   "nothing is written but the vector", (r.returncode, os.path.getsize(folder / "input")))
         # the context of 8 tokens holds seven and the end token, not eight

@@ -235,6 +235,7 @@ def_top_k:
 .globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut // zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice // zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop // zzchat.s
+.globl in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments // zztool.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n // zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -1816,7 +1817,7 @@ tool_finish:
     ldr rdx, [t0, :lo12:cap_p]
     strb wzr, [rdx]
     LA rdi, m_function
-    bl mem_find
+    bl dh_find                      // (mem_find, but for the small models: zztool.s)
     cbz rax, 90f
     add r12, rax, #10               // name
     mov rbx, r12
@@ -1945,6 +1946,7 @@ tool_finish:
     ldr t0, [t1, :lo12:cap_p]
     cmp rbx, t0
     b.lo 3b
+tf_emit:
 20: mov t0w, #'}'
     strb t0w, [r14]
     add r14, r14, #1
@@ -2057,7 +2059,7 @@ take_token:
     PUSH x30
     bl tk_pre                       // cmp eax, [rip+id_tc], unless the token is reasoning (D83)
     b.ne 1f
-    bl flush_content
+    bl dh_again                     // flush_content, and what stood in an open call (zztool.s)
     mov t0, #1
     adrp t1, in_tool
     str t0, [t1, :lo12:in_tool]
@@ -3328,7 +3330,7 @@ chat_answer:
     sub rax, rax, t0
     cmp rax, #8388608
     b.hs 19f
-    bl tool_expect
+    bl dh_expect
     adrp t0, id_im_end
     ldr edi, [t0, :lo12:id_im_end]
     adrp t0, id_eot
