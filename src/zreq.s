@@ -198,8 +198,10 @@ zr_print:
 # the list, as before.  A line with the numbers, once a request (one that gave way comes here
 # again).  Ends as tg_build does, whose frame is on the stack.
 tg_nofit:
-    cmp qword ptr [rip+dh_form], 0  # (a small model whose calls no list holds: zztool.s)
-    jne 9f
+    mov rax, [rip+dh_form]          # (1 and 2: a small model whose calls are JSON, which no list
+    dec rax                         # holds: zztool.s)
+    cmp rax, 2
+    jb 9f
     call rq_ent
     bts qword ptr [rax+RQ_FLAG], RQB_NOFIT
     jc 9f

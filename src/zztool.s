@@ -2,13 +2,15 @@
 # has too, and Granite 4's, whose calls are the same.  A call is a JSON object between two
 # marks that are tokens,
 #   <tool_call> LF {"name": "NAME", "arguments": {...}} LF </tool_call>
+# and since D130 Qwen3.5's and Granite 4.2's, whose calls are those of the big model,
+#   <tool_call> LF <function=NAME> LF <parameter=KEY> LF VALUE LF </parameter> LF ... </function> LF </tool_call>
 # the tools stand in the system turn as JSON between two fixed texts, and what they gave is
 # a user's turn with <tool_response> LF text LF </tool_response> for each.
 #
 #   dh_start    dc_start        the fixed texts, once: a mark in them that the vocabulary has
 #                               as a token is one, any other is letters
 #   dh_begin    dnc_prompt      what a request says about tools
-#   dh_system, dh_calls, dh_results     the three places in the prompt
+#   dh_system, dh_list, dh_calls, dh_past, dh_results     the places in the prompt
 #   dh_force    dnc_prompt      tool_choice "required" or a function: the prompt opens the call
 #   dh_again    take_token      (chat.s) a call that is opened inside another
 #   dh_find     tool_finish     (chat.s) the text of a call, read as JSON
@@ -16,7 +18,9 @@
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
-# There is no grammar: what is no JSON object with a name is given as text, marks and all.
+# JSON has no grammar here: what is no object with a name is given as text, marks and all.  A
+# call of the other two forms is held to the grammar of gen.s and read by tool_finish, as
+# the big model's; one that max_tokens has cut is text here, too.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
 .include "defs.inc"
@@ -33,7 +37,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl dh_start, dh_begin, dh_system, dh_calls, dh_results, dh_force, dh_again, dh_find, dh_expect
+.globl dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
 
@@ -54,6 +58,43 @@ dh_both:    .asciz "<tool_call>\n{\"name\": \""   # DH_CALL and on
             .asciz "\n<tool_response>\n"
             .asciz "\n</tool_response>"
             .byte 0
+dh_x1:      .asciz "# Tools\n\nYou have access to the following functions:\n\n<tools>"
+dh_x2:      .ascii "\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n"
+            .ascii "<tool_call>\n<function=example_function_name>\n<parameter=example_parameter_1>\nvalue_1\n</parameter>\n"
+            .ascii "<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n</parameter>\n"
+            .ascii "</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n"
+            .ascii "- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested within <tool_call></tool_call> XML tags\n"
+            .ascii "- Required parameters MUST be specified\n"
+            .ascii "- You may provide optional reasoning for your function call in natural language BEFORE the function call, but NOT after\n"
+            .ascii "- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n"
+            .asciz "</IMPORTANT>"
+dh_x35:     .asciz "<tool_call>\n<function="
+            .asciz ">\n"
+            .asciz "</function>\n</tool_call>"
+            .asciz "\n<tool_response>\n"
+            .asciz "\n</tool_response>"
+            .byte 0
+dh_x42:     .asciz "<tool_call>\n<function="
+            .asciz ">\n"
+            .asciz "</function>\n</tool_call>"
+            .asciz "<tool_response>\n"
+            .asciz "\n</tool_response>\n"
+            .byte 0
+dh_p1:      .asciz "<parameter="
+dh_p2:      .asciz ">\n"
+dh_p3:      .asciz "\n</parameter>\n"
+dh_true:    .asciz "True"
+dh_false:   .asciz "False"
+dh_null:    .asciz "None"
+dh_xopen:   .asciz "\n<function="
+dh_t_vend:  .asciz "\n</parameter>\n"
+dh_xend:    .ascii "</function>"
+.equ DH_XEND, .-dh_xend
+dh_k_strict: .asciz "strict"
+dh_k_defer: .asciz "defer_loading"
+dh_colon:   .asciz ": "
+dh_comma:   .asciz ", "
+dh_brace:   .asciz "{"
 dh_bare1:   .asciz "{\"type\": \"function\", \"function\": "
 dh_bare2:   .asciz "}"
 dh_nl:      .asciz "\n"
@@ -88,13 +129,21 @@ dh_start:
     je 1f
     lea r12, [rip+dh_c3]
 1:  cmp qword ptr [rip+dh_form], 2
-    jne 2f
+    jb 2f
     lea rsi, [rip+dh_g1]
     lea r12, [rip+dh_g2]
+    je 2f
+    lea rsi, [rip+dh_x1]
+    lea r12, [rip+dh_x2]
 2:  call dh_text
     mov rsi, r12
     call dh_text
     lea r12, [rip+dh_both]
+    cmp qword ptr [rip+dh_form], 3
+    jb 3f
+    lea r12, [rip+dh_x35]
+    je 3f
+    lea r12, [rip+dh_x42]
 3:  mov rsi, r12
     call dh_text
     mov rsi, r12
@@ -140,8 +189,10 @@ dh_begin:
     mov [rip+dh_one], rax
     cmp [rip+dh_form], rax
     je 9f
+    cmp qword ptr [rip+dh_form], 3
+    jae 0f
     mov [rip+tg_on], rax            # (tg_build has made the grammar of the big model's calls)
-    mov dword ptr [rip+id_tc], -1
+0:  mov dword ptr [rip+id_tc], -1
     mov dword ptr [rip+id_etc], -1
     cmp qword ptr [rip+ban_id], -1  # tool_choice "none": the model cannot open a call either
     je 1f                           # (req_tool_choice took the id of the request before)
@@ -207,8 +258,8 @@ dh_end:
     jmp dc_close
 
 # The system turn of a request with tools, rbx = its first message: the system text, or that
-# of the template, and the tools -> rbx = the message behind it, or 0.  Clobbers all
-# caller-saved registers.
+# of the template, and the tools -> rbx = the message behind it, or 0.  (Qwen3.5's: dc_sys35.)
+# Clobbers all caller-saved registers.
 dh_system:
     push r12
     call dc_role
@@ -221,10 +272,15 @@ dh_system:
     call pb_cstr
 1:  test r12d, r12d
     jnz 2f
+    mov r12, r15
     call dc_content
     mov rsi, rbx
     call js_next
     mov rbx, rax
+    cmp qword ptr [rip+dh_form], 4
+    jne 3f
+    cmp r15, r12                    # (Granite 4.2's: an empty text is none)
+    je 4f
     jmp 3f
 2:  mov rsi, [rip+dnc_sys]
     test rsi, rsi
@@ -236,16 +292,27 @@ dh_system:
     mov r15, rdi
 3:  lea rsi, [rip+dh_nl2]
     call pb_cstr
-4:  mov eax, DH_HEAD
+4:  call dh_list
+    pop r12
+    jmp dh_end
+
+# The tools between the two texts.  Clobbers all caller-saved registers.
+dh_list:
+    push r12
+    mov eax, DH_HEAD
     call dh_put
     mov r12, [rip+dh_tools]
 5:  cmp byte ptr [r12], '{'         # (anything that is not an object is left out)
     jne 8f
+    call dh_later
+    je 8f
     lea rsi, [rip+dh_nl]
     call pb_cstr
     mov rsi, r12
     lea rdi, [rip+k_function]
     call js_get
+    cmp qword ptr [rip+dh_form], 4
+    je 9f
     test rax, rax
     jz 6f
     push rax
@@ -278,12 +345,82 @@ dh_system:
     test rax, rax
     jnz 5b
     mov eax, DH_TAIL
-    call dh_put
     pop r12
-    jmp dh_end
+    jmp dh_put
+9:  test rax, rax                   # Granite 4.2: the function alone
+    cmovz rax, r12
+    mov rsi, rax
+    call dh_bared
+    jmp 8b
+
+# Is the object r12 a tool that Granite 4.2's template leaves out of the list, to be loaded later?
+# -> ZF set = yes.  Clobbers all caller-saved registers.
+dh_later:
+    cmp qword ptr [rip+dh_form], 4
+    jne 9f
+    mov rsi, r12
+    lea rdi, [rip+k_function]
+    call js_get
+    test rax, rax
+    cmovz rax, r12
+    mov rsi, rax
+    lea rdi, [rip+dh_k_defer]
+    call js_get
+    test rax, rax
+    jz 8f
+    cmp byte ptr [rax], 't'
+    ret
+8:  or eax, 1
+9:  ret
+
+# Append the object rsi (a function) without its members "strict" and "defer_loading".  Clobbers all
+# caller-saved registers.
+dh_bared:
+    cmp byte ptr [rsi], '{'
+    jne pb_json
+    push rbx
+    push r12
+    push rsi
+    lea rsi, [rip+dh_brace]
+    call pb_cstr
+    pop rsi
+    mov r12, r15                    # r12 = the first member goes here
+    call js_obj_first
+1:  mov rbx, rax                    # rbx = a key
+    test rax, rax
+    jz 5f
+    mov rsi, rbx
+    lea rdi, [rip+dh_k_strict]
+    call js_is_str
+    je 4f
+    mov rsi, rbx
+    lea rdi, [rip+dh_k_defer]
+    call js_is_str
+    je 4f
+    cmp r15, r12
+    je 2f
+    lea rsi, [rip+dh_comma]
+    call pb_cstr
+2:  mov rsi, rbx
+    call pb_json
+    lea rsi, [rip+dh_colon]
+    call pb_cstr
+    mov rsi, rbx
+    call js_obj_val
+    mov rsi, rax
+    call pb_json
+4:  mov rsi, rbx
+    call js_obj_val
+    mov rsi, rax
+    call js_obj_next
+    jmp 1b
+5:  pop r12
+    pop rbx
+    lea rsi, [rip+dh_bare2]
+    jmp pb_cstr
 
 # The calls of the answer rbx, behind its text; dh_some = 1: a line feed stands before the
-# first too.  Clobbers all caller-saved registers.
+# first too, and with Qwen3.5's form two.  Clobbers all caller-saved registers.
 dh_calls:
     cmp qword ptr [rip+dh_form], 0
     je 9f
@@ -292,6 +429,12 @@ dh_calls:
     push r12
     push r13
     mov r12, rax
+    cmp qword ptr [rip+dh_form], 3
+    jne 1f
+    cmp qword ptr [rip+dh_some], 0
+    je 1f
+    lea rsi, [rip+dh_nl]
+    call pb_cstr
 1:  cmp qword ptr [rip+dh_some], 0
     je 2f
     lea rsi, [rip+dh_nl]
@@ -333,6 +476,8 @@ dh_calls:
 # A string that holds none is written as it is, and nothing is {}.  Clobbers all caller-saved
 # registers.
 dh_args:
+    cmp qword ptr [rip+dh_form], 3
+    jae dh_params
     test rsi, rsi
     jz 5f
     cmp byte ptr [rsi], 'n'         # null
@@ -370,30 +515,181 @@ dh_args:
 5:  lea rsi, [rip+dh_none]
     jmp pb_cstr
 
+# The same as a parameter for each member; what is no object has none.
+dh_params:
+    test rsi, rsi
+    jz 9f
+    cmp byte ptr [rsi], '"'
+    jne 1f
+    mov rdi, [rip+tmp]
+    call js_str
+    mov byte ptr [rdi], 0
+    mov rsi, [rip+tmp]
+    call cstr_len
+    add rdx, rsi
+    cmp rdx, rdi                    # (js_valid stops at a byte 0, behind which there may be more)
+    jne 9f
+    call js_valid
+    cmp eax, 1
+    jne 9f
+    mov rsi, [rip+tmp]
+    call js_ws
+1:  cmp byte ptr [rsi], '{'
+    jne 9f
+    push rbx
+    push r12
+    call js_obj_first
+2:  mov rbx, rax                    # rbx = a key, r12 = its value
+    test rax, rax
+    jz 8f
+    lea rsi, [rip+dh_p1]
+    call pb_cstr
+    mov rsi, rbx
+    call pb_str
+    lea rsi, [rip+dh_p2]
+    call pb_cstr
+    mov rsi, rbx
+    call js_obj_val
+    mov r12, rax
+    mov rsi, rax
+    call dh_value
+    lea rsi, [rip+dh_p3]
+    call pb_cstr
+    mov rsi, r12
+    call js_obj_next
+    jmp 2b
+8:  pop r12
+    pop rbx
+9:  ret
+
+# Append the value rsi of a parameter: a text as it is, an object or an array as JSON, the rest as Python
+# writes it, or with DTB_JSON as JSON, too.  (Numbers stay as sent.)  Clobbers all
+# caller-saved registers.
+dh_value:
+    mov al, [rsi]
+    cmp al, '"'
+    je pb_str
+    cmp qword ptr [rip+dh_json], 0
+    jne pb_json
+    lea rcx, [rip+dh_true]
+    cmp al, 't'
+    je 1f
+    lea rcx, [rip+dh_false]
+    cmp al, 'f'
+    je 1f
+    lea rcx, [rip+dh_null]
+    cmp al, 'n'
+    jne pb_json
+1:  mov rsi, rcx
+    jmp pb_cstr
+
+# Granite 4.2's: the text of the earlier answer rbx, which has calls, and the calls, r14 = the last
+# question or 0.  Behind that question the text is dc_past's; before it <think></think> and the text
+# without its reasoning and the white space around it, with no line feed between them.  Clobbers all
+# caller-saved registers, r12 and r13.
+dh_past:
+    cmp rbx, r14
+    jb 1f
+    call dc_past
+    jmp 8f
+1:  mov eax, [rip+id_think]
+    call pb_special
+    mov eax, [rip+id_ethink]
+    call pb_special
+    mov r12, r15
+    call dc_content
+    cmp qword ptr [rip+pb_over], 0
+    jne 9f
+    mov byte ptr [r15], 0
+    xor r13d, r13d                  # r13 = behind the last </think>
+    mov rsi, r12
+2:  mov rdx, r15
+    lea rdi, [rip+dc_t_ethink]
+    call mem_find
+    test rax, rax
+    jz 3f
+    lea r13, [rax+8]
+    mov rsi, r13
+    jmp 2b
+3:  test r13, r13
+    jnz 5f
+    mov r13, r12
+    mov rsi, rbx                    # none: a <think> alone ends the text, unless the reasoning came
+    lea rdi, [rip+k_reasoning_content]      # beside it, which has both marks
+    call js_get
+    test rax, rax
+    jz 4f
+    cmp byte ptr [rax], '"'
+    jne 4f
+    push r15
+    mov rsi, rax
+    lea rdi, [r15+1]
+    call js_str
+    mov r15, rdi
+    mov rdi, [rsp]
+    inc rdi
+    push rdi
+    call dc_trim
+    pop rdi
+    cmp r15, rdi
+    pop r15
+    jne 5f
+4:  mov rsi, r12
+    mov rdx, r15
+    lea rdi, [rip+dc_t_think]
+    call mem_find
+    test rax, rax
+    cmovnz r15, rax
+5:  mov rsi, r13
+    mov rcx, r15
+    sub rcx, rsi
+    mov rdi, r12
+    rep movsb
+    mov r15, rdi
+    mov rdi, r12
+    call dc_trim
+8:  lea rsi, [rip+dh_nl]
+    call pb_cstr
+    mov qword ptr [rip+dh_some], 0
+    call dh_calls
+    lea rsi, [rip+dh_nl]
+    jmp pb_cstr
+9:  ret
+
 # What tools gave: the message rbx and all behind it that have the role "tool", in the order
 # they came, in one turn of the user -> rbx = the message behind them, or 0.  Clobbers all caller-saved
 # registers.
 dh_results:
+    push r12
+    cmp rbx, [rip+dh_first]         # (two templates open no turn for the first message)
+    je 1f
     lea rsi, [rip+dh_user]
     call dh_turn
+    cmp qword ptr [rip+dh_form], 4
+    jne 1f
+    lea rsi, [rip+dh_nl]
+    call pb_cstr
 1:  mov eax, DH_RES
     call dh_put
+    mov r12, r15
     call dc_content
+    call dc_trim35
     mov eax, DH_ENDR
     call dh_put
     mov rsi, rbx
     call js_next
     mov rbx, rax
     test rax, rax
-    jz dh_end
+    jz 2f
     call dc_role
     cmp eax, 3
     je 1b
+2:  pop r12
     jmp dh_end
 
 # Behind prompt_tokens, rax = n_ids: a call that must be made is opened, with a named function up to
-# its arguments, and that text is in cap as if the model had written it -> rax = n_ids.
-# Clobbers all caller-saved registers.
+# its arguments, and that text is in cap as if the model had written it, and the reader of the grammar
+# is behind it -> rax = n_ids.  Clobbers all caller-saved registers.
 dh_force:
     cmp qword ptr [rip+tc_force], 0
     je 9f
@@ -409,6 +705,8 @@ dh_force:
     mov qword ptr [rip+in_tool], 1
     mov rax, [rip+cap]
     mov [rip+cap_p], rax
+    mov edi, 1
+    call tg_forced
     cmp qword ptr [rip+tc_force], 2
     jne 8f
     mov rsi, [rip+body]
@@ -440,7 +738,21 @@ dh_force:
     call js_str
     mov rbx, rdi
     mov rdi, [rip+cap]
-    lea rsi, [rip+dh_open]
+    cmp qword ptr [rip+dh_form], 3
+    jb 1f
+    lea rsi, [rip+dh_xopen]
+    call dh_copy
+    mov byte ptr [rbx], 0
+    mov rsi, [rip+tmp]
+    call dh_copy
+    lea rsi, [rip+dh_p2]
+    call dh_copy
+    push rdi
+    mov edi, 2
+    call tg_forced
+    pop rdi
+    jmp 2f
+1:  lea rsi, [rip+dh_open]
     call dh_copy
     mov rsi, [rip+tmp]
     mov rdx, rbx
@@ -448,7 +760,7 @@ dh_force:
     call js_esc
     lea rsi, [rip+dh_behind]
     call dh_copy
-    mov [rip+cap_p], rdi
+2:  mov [rip+cap_p], rdi
     mov rsi, [rip+cap]
     mov rdx, rdi
     sub rdx, rsi
@@ -500,6 +812,109 @@ dh_again:
 8:  add rsp, 8                      # (back to the caller of take_token)
     ret
 
+# In dnc_tgt (zzchat.s), in the place of tg_tok: may the token edi come next in a call?  The reader
+# takes "<parameter=" also when no parameter is left that it could name, and no token goes on from
+# there: here that is no.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
+dh_tok:
+    call tg_tok
+    test eax, eax
+    jz 9f
+    cmp qword ptr [rip+tg_st+TS_ST], TG_CONTENT
+    je 9f                           # (tg_tmp may be that of another token)
+    lea r8, [rip+tg_tmp]            # the reader behind the token
+    mov rcx, [r8+TS_ST]
+    cmp rcx, TG_VTAIL
+    jne 2f
+    cmp qword ptr [r8+TS_NL], 0     # (a value ends with a line feed: the last of the white space must be one)
+    jne 9f
+    cmp qword ptr [r8+TS_WS], JC_WS
+    jae 8f
+    ret
+2:
+    cmp rcx, TG_LIT
+    cmove rcx, [r8+TS_LN]
+    cmp rcx, TG_PNAME
+    jne 9f
+    cmp qword ptr [r8+TS_NLEN], 0   # (a name that has begun is one that may come)
+    jne 9f
+    mov rdx, [r8+TS_TOOL]
+    shl rdx, 5
+    add rdx, [rip+tg_tab]
+    mov rcx, [rdx+16]
+    cmp rcx, [r8+TS_SEEN]
+    jne 9f                          # required ones are missing
+    mov ecx, [rdx+12]
+    mov edx, [rdx+8]
+    shl rdx, 4
+    add rdx, [rip+tg_tab]
+1:  sub ecx, 1
+    jb 8f
+    cmp dword ptr [rdx+TG_POFF+12], 0
+    lea rdx, [rdx+16]
+    jne 1b
+    ret                             # an optional one
+8:  xor eax, eax
+9:  ret
+
+# In tool_finish, in the place of its call of mem_find for the end of a value, whose arguments these are:
+# under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.
+dh_vend:
+    cmp qword ptr [rip+dh_form], 0
+    je mem_find
+    cmp qword ptr [rip+tg_on], 0
+    je mem_find
+    lea rdi, [rip+dh_t_vend]
+    call mem_find
+    test rax, rax
+    jz 9f
+    inc rax                         # (the line feed is not part of it)
+9:  ret
+
+# In tool_finish, in the place of its call of schema_type: the types of the parameter keybuf of the function
+# r12, r13 = its name and length.  The table of the grammar has the names as they are, the request may
+# have them with escapes.  -> eax.  Clobbers all caller-saved registers.
+dh_type:
+    cmp qword ptr [rip+dh_form], 0
+    je schema_type
+    cmp qword ptr [rip+tg_on], 0
+    je schema_type
+    lea rsi, [rip+keybuf]
+    call cstr_len
+    mov r8, rdx                     # r8 = the length of the parameter's name
+    mov r9, [rip+tg_tab]
+    mov r10, r9                     # r10 = a tool
+    mov r11, [rip+tg_nt]
+1:  sub r11, 1
+    jb schema_type
+    mov ecx, [r10+4]
+    cmp rcx, r13
+    jne 2f
+    mov edi, [r10]
+    lea rdi, [r9+rdi+TG_NOFF]
+    mov rsi, r12
+    repe cmpsb
+    je 3f
+2:  add r10, 32
+    jmp 1b
+3:  mov r11d, [r10+12]
+    mov r10d, [r10+8]
+    shl r10, 4
+    lea r10, [r9+r10+TG_POFF]       # r10 = a parameter of it
+4:  sub r11, 1
+    jb schema_type
+    mov ecx, [r10+4]
+    cmp rcx, r8
+    jne 5f
+    mov edi, [r10]
+    lea rdi, [r9+rdi+TG_NOFF]
+    lea rsi, [rip+keybuf]
+    repe cmpsb
+    je 6f
+5:  add r10, 16
+    jmp 4b
+6:  mov eax, [r10+8]
+    ret
+
 # In tool_finish (chat.s), in the place of its call of mem_find, whose arguments these are, with
 # five registers and the return address on the stack: the text of a call, cap .. cap_p, closed
 # by a 0.  A JSON object with a name goes on at tf_emit: r12, r13 = the name and its length, argj .. r14 =
@@ -507,10 +922,54 @@ dh_again:
 # Anything else is no call -> rax = 0, and the text gets its marks back.
 # A second brace before the object, and one more behind it, are passed over: the text of some
 # templates shows a call so (DTB_TWICE), and Qwen2.5 1.5B writes what it was shown.
+# A call of the forms of dh_params is one when it names a function and ends with </function>: it goes on in
+# tool_finish, as mem_find has it -> rax = its beginning.
 dh_find:
     cmp qword ptr [rip+dh_form], 0
     je mem_find
     xor ebx, ebx                    # the place of a brace that was taken away
+    cmp qword ptr [rip+dh_form], 3
+    jb 10f
+    call mem_find                   # (rdx, the end, stays)
+    test rax, rax
+    jz 9f
+    lea rcx, [rax+10]
+    cmp byte ptr [rcx], '>'
+    je 9f
+4:  cmp byte ptr [rcx], 0
+    je 9f
+    cmp byte ptr [rcx], '>'
+    lea rcx, [rcx+1]
+    jne 4b
+    cmp qword ptr [rip+tg_on], 0    # under the grammar its reader knows whether the function has ended
+    je 5f                           # (the text of a value may end as a function does)
+    mov rsi, [rip+tg_st+TS_ST]
+    cmp rsi, TG_CONTENT
+    je 5f
+    cmp rsi, TG_ETC
+    je 6f
+    cmp rsi, TG_AFTER
+    je 6f
+    cmp rsi, TG_LIT
+    jne 9f
+    cmp qword ptr [rip+tg_st+TS_LN], TG_ETC
+    jne 9f
+    mov rsi, [rip+tg_st+TS_LP]
+    cmp byte ptr [rsi], 10          # (all but its line feed is there)
+    jne 9f
+6:  ret
+5:  lea rsi, [rdx-DH_XEND]
+    cmp rsi, rcx
+    jb 9f
+    dec rdx
+    cmp byte ptr [rdx], ' '
+    jbe 5b
+    lea rdi, [rip+dh_xend]
+    mov ecx, DH_XEND
+    repe cmpsb
+    jne 9f
+    ret
+10:
     mov rsi, [rip+cap]
     call cstr_len                   # (js_valid stops at a byte 0, behind which there may be more)
     add rdx, rsi

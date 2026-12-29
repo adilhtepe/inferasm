@@ -235,7 +235,8 @@ def_top_k:
 .globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut // zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice // zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop // zzchat.s
-.globl in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments // zztool.s
+.globl schema_type, keybuf, in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments, m_function // zztool.s
+.globl k_effort, k_nested_effort, k_reasoning, th_tab // zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n // zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -1871,7 +1872,7 @@ tool_finish:
     adrp t0, cap_p
     ldr rdx, [t0, :lo12:cap_p]
     LA rdi, m_eparameter
-    bl mem_find
+    bl dh_vend                      // (mem_find, but for the small models: zztool.s)
     cbnz rax, 7f
     adrp t0, cap_p
     ldr rax, [t0, :lo12:cap_p]
@@ -1902,7 +1903,7 @@ tool_finish:
     mov t0w, #0x3a22                // '":'
     strh t0w, [r14]
     add r14, r14, #2
-    bl schema_type                  // the value is sent as JSON when it is a JSON value
+    bl dh_type                      // the value is sent as JSON when it is a JSON value
     adrp t0, ty_mask                // of a type the schema allows, else as a string
     str eax, [t0, :lo12:ty_mask]
     cmp eax, #64

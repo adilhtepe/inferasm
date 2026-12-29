@@ -38,7 +38,7 @@ rng:
     .quad 0x9e3779b97f4a7c15
 spec_on:
     .quad 1                         // speculative decoding with the MTP block
-.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, tg_reset, tg_forced
+.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, tg_tok, tg_first, tg_fs, tok_fb, tg_reset, tg_forced
 ban_id:
     .quad -1                        // a token sample never gives, or -1
 jc_on:
@@ -92,7 +92,7 @@ g_2m24:
 .bss
 .section fbss,"aw",@nobits          // per fiber, see fiber.s
 .balign 64
-.globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_st, tg_tmp, tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
 tg_on:
     .space 8                        // tool calls are sampled under the grammar (tg_feed)
 tg_min:
@@ -2414,7 +2414,7 @@ sample:
     PUSH rsi                        // inside a tool call: the first bytes the reader takes
     PUSH rcx
     PUSH rdx
-    bl tg_first
+    bl dnc_first                    // tg_first, and more for another model (zzchat.s)
     POP rdx
     POP rcx
     POP rsi
@@ -2448,29 +2448,6 @@ sample:
 # The state (r8): +0 mode, +8 count (hex digits or bytes of a character still to come),
 # +16 depth, +24 the open containers (bit 0 = the innermost, 1 = object), +32 the string
 # is a key, +40 rest of a literal, +48 white-space bytes in a row.
-.equ JM_TOP, 0                      // before the object: '{'
-.equ JM_VALUE, 1                    // a value must come
-.equ JM_ARR0, 2                     // after '[': a value or ']'
-.equ JM_OBJ0, 3                     // after '{': a key or '}'
-.equ JM_KEY, 4                      // after ',' in an object: a key
-.equ JM_COLON, 5                    // after a key: ':'
-.equ JM_AFTER, 6                    // after a value: ',' or the end of the container
-.equ JM_STR, 7
-.equ JM_ESC, 8
-.equ JM_HEX, 9
-.equ JM_UTF, 10
-.equ JM_MINUS, 11
-.equ JM_ZERO, 12
-.equ JM_INT, 13
-.equ JM_DOT, 14
-.equ JM_FRAC, 15
-.equ JM_E, 16
-.equ JM_ESIGN, 17
-.equ JM_EXP, 18
-.equ JM_LIT, 19
-.equ JM_DONE, 20
-.equ JC_DEPTH, 32
-.equ JC_WS, 32                      // at most so many white-space bytes in a row between the parts
 .section .rodata
 .balign 4
 jc_tab:
@@ -2521,7 +2498,7 @@ jc_step:
     add t0, t0, #1
     str t0, [r8, #48]
     ldr t0, [r8, #48]
-    cmp t0, #JC_WS
+    cmp t0, #32
     b.hi 2f
     uxtb t0w, eax                   // ZF set
     uxtb t1w, eax
@@ -2564,26 +2541,26 @@ jc_step:
     cmp t0w, #'"'
     b.ne 1f
     str xzr, [r8, #32]
-    mov t0, #JM_STR
+    mov t0, #7
     str t0, [r8]
     b .Lj_good
 1:  uxtb t0w, eax
     cmp t0w, #'-'
     b.ne 2f
-    mov t0, #JM_MINUS
+    mov t0, #11
     str t0, [r8]
     b .Lj_good
 2:  uxtb t0w, eax
     cmp t0w, #'0'
     b.ne 3f
-    mov t0, #JM_ZERO
+    mov t0, #12
     str t0, [r8]
     b .Lj_good
 3:  sub ecx, eax, #49
     uxtb t0w, ecx
     cmp t0w, #8
     b.hi 4f
-    mov t0, #JM_INT
+    mov t0, #13
     str t0, [r8]
     b .Lj_good
 4:  LA rcx, jc_true
@@ -2599,20 +2576,20 @@ jc_step:
     cmp t0w, #'n'
     b.ne .Lj_bad
 5:  str rcx, [r8, #40]
-    mov t0, #JM_LIT
+    mov t0, #19
     str t0, [r8]
     b .Lj_good
 .Lj_open_obj:
     mov ecx, #1
-    mov t0, #JM_OBJ0
+    mov t0, #3
     str t0, [r8]
     b 1f
 .Lj_open_arr:
     mov ecx, #0
-    mov t0, #JM_ARR0
+    mov t0, #2
     str t0, [r8]
 1:  ldr t0, [r8, #16]
-    cmp t0, #JC_DEPTH
+    cmp t0, #32
     b.hs .Lj_bad
     ldr t0, [r8, #16]
     add t0, t0, #1
@@ -2636,13 +2613,13 @@ jc_step:
     ldr t0, [r8, #24]
     lsr t0, t0, #1
     str t0, [r8, #24]
-    mov t0, #JM_AFTER
+    mov t0, #6
     str t0, [r8]
     ldr t0, [r8, #16]
     subs t0, t0, #1
     str t0, [r8, #16]
     b.ne .Lj_good
-    mov t0, #JM_DONE
+    mov t0, #20
     str t0, [r8]
     b .Lj_good
 .Lj_obj0:
@@ -2660,7 +2637,7 @@ jc_step:
     b.ne .Lj_bad
     mov t0, #1
     str t0, [r8, #32]
-    mov t0, #JM_STR
+    mov t0, #7
     str t0, [r8]
     b .Lj_good
 .Lj_colon:
@@ -2669,7 +2646,7 @@ jc_step:
     uxtb t0w, eax
     cmp t0w, #':'
     b.ne .Lj_bad
-    mov t0, #JM_VALUE
+    mov t0, #1
     str t0, [r8]
     b .Lj_good
 .Lj_after:
@@ -2685,28 +2662,28 @@ jc_step:
     uxtb t0w, eax
     cmp t0w, #','
     b.ne .Lj_bad
-    mov t0, #JM_VALUE
+    mov t0, #1
     str t0, [r8]
     ldr t0, [r8, #24]
     tbz t0, #0, .Lj_good
-    mov t0, #JM_KEY
+    mov t0, #4
     str t0, [r8]
     b .Lj_good
 .Lj_str:
     uxtb t0w, eax
     cmp t0w, #'"'
     b.ne 1f
-    mov t0, #JM_AFTER
+    mov t0, #6
     str t0, [r8]
     ldr t0, [r8, #32]
     cbz t0, .Lj_good
-    mov t0, #JM_COLON
+    mov t0, #5
     str t0, [r8]
     b .Lj_good
 1:  uxtb t0w, eax
     cmp t0w, #0x5c
     b.ne 2f
-    mov t0, #JM_ESC
+    mov t0, #8
     str t0, [r8]
     b .Lj_good
 2:  uxtb t0w, eax
@@ -2731,7 +2708,7 @@ jc_step:
     cmp t0w, #0xf4
     b.hi .Lj_bad
 3:  str rcx, [r8, #8]
-    mov t0, #JM_UTF
+    mov t0, #10
     str t0, [r8]
     b .Lj_good
 .Lj_utf:
@@ -2745,11 +2722,11 @@ jc_step:
     subs t0, t0, #1
     str t0, [r8, #8]
     b.ne .Lj_good
-    mov t0, #JM_STR
+    mov t0, #7
     str t0, [r8]
     b .Lj_good
 .Lj_esc:
-    mov t0, #JM_STR
+    mov t0, #7
     str t0, [r8]
     uxtb t0w, eax
     cmp t0w, #'"'
@@ -2780,7 +2757,7 @@ jc_step:
     b.ne .Lj_bad
     mov t0, #4
     str t0, [r8, #8]
-    mov t0, #JM_HEX
+    mov t0, #9
     str t0, [r8]
     b .Lj_good
 .Lj_hex:
@@ -2800,21 +2777,21 @@ jc_step:
     subs t0, t0, #1
     str t0, [r8, #8]
     b.ne .Lj_good
-    mov t0, #JM_STR
+    mov t0, #7
     str t0, [r8]
     b .Lj_good
 .Lj_minus:
     uxtb t0w, eax
     cmp t0w, #'0'
     b.ne 1f
-    mov t0, #JM_ZERO
+    mov t0, #12
     str t0, [r8]
     b .Lj_good
 1:  sub ecx, eax, #49
     uxtb t0w, ecx
     cmp t0w, #8
     b.hi .Lj_bad
-    mov t0, #JM_INT
+    mov t0, #13
     str t0, [r8]
     b .Lj_good
 .Lj_int:
@@ -2826,7 +2803,7 @@ jc_step:
     uxtb t0w, eax
     cmp t0w, #'.'
     b.ne .Lj_frac_e
-    mov t0, #JM_DOT
+    mov t0, #14
     str t0, [r8]
     b .Lj_good
 .Lj_dot:
@@ -2834,7 +2811,7 @@ jc_step:
     uxtb t0w, ecx
     cmp t0w, #9
     b.hi .Lj_bad
-    mov t0, #JM_FRAC
+    mov t0, #15
     str t0, [r8]
     b .Lj_good
 .Lj_frac:
@@ -2849,7 +2826,7 @@ jc_step:
     uxtb t0w, ecx
     cmp t0w, #'e'
     b.ne .Lj_num_end
-    mov t0, #JM_E
+    mov t0, #16
     str t0, [r8]
     b .Lj_good
 .Lj_e:
@@ -2859,7 +2836,7 @@ jc_step:
     uxtb t0w, eax
     cmp t0w, #'-'
     b.ne .Lj_esign
-1:  mov t0, #JM_ESIGN
+1:  mov t0, #17
     str t0, [r8]
     b .Lj_good
 .Lj_esign:
@@ -2867,7 +2844,7 @@ jc_step:
     uxtb t0w, ecx
     cmp t0w, #9
     b.hi .Lj_bad
-    mov t0, #JM_EXP
+    mov t0, #18
     str t0, [r8]
     b .Lj_good
 .Lj_exp:
@@ -2877,7 +2854,7 @@ jc_step:
     b.ls .Lj_good
 .Lj_num_end:
                                     // the number is over: the byte is what comes after a value
-    mov t0, #JM_AFTER
+    mov t0, #6
     str t0, [r8]
     str xzr, [r8, #48]
     b .Lj_after
@@ -2891,7 +2868,7 @@ jc_step:
     str rcx, [r8, #40]
     ldrb t0w, [rcx]
     cbnz t0w, .Lj_good
-    mov t0, #JM_AFTER
+    mov t0, #6
     str t0, [r8]
     b .Lj_good
 
@@ -2918,7 +2895,7 @@ jc_tok:
 1:  mov eax, #0                     // the end of the answer: when the object is complete
     adrp t1, jc_st
     ldr t0, [t1, :lo12:jc_st]
-    cmp t0, #JM_DONE
+    cmp t0, #20
     cset t0w, eq
     bfi eax, t0w, #0, #8
     POP x30
@@ -2929,7 +2906,7 @@ jc_tok:
     b.hs 8f
     adrp t1, jc_st
     ldr t0, [t1, :lo12:jc_st]
-    cmp t0, #JM_DONE
+    cmp t0, #20
     b.eq 8f
     LA rsi, jc_st
     LA rdi, jc_tmp
@@ -2974,7 +2951,7 @@ jc_ok:
     cbnz t0, 1f
     bl dnc_tok                      // jc_tok, and more for another model (zzchat.s)
     b 2f
-1:  bl tg_tok
+1:  bl dnc_tgt                      // tg_tok, and more for another model (zzchat.s)
 2:  cmp eax, #0
     POP r11
     POP r10
@@ -3027,17 +3004,6 @@ jc_take:
 # end without a call.  The same here: tg_feed is that grammar as a reader of the tokens,
 # and the sampler asks it, as it asks the reader of JSON (jc_ok, jc_take).  Where
 # llama.cpp checks a JSON value against the whole schema, this checks its type only.
-.equ TG_CONTENT, 0                  // states of the reader
-.equ TG_LIT, 1                      // a fixed text, then the state TS_LN
-.equ TG_FNAME, 2                    // the name of the tool
-.equ TG_ARGS, 3                     // '<' of a parameter or of the end of the function
-.equ TG_ARGS2, 4                    // 'p' or '/' after it
-.equ TG_PNAME, 5                    // the name of a parameter
-.equ TG_VSTR, 6                     // a value that is text, to "\n</parameter>\n"
-.equ TG_VJSON, 7                    // a value that is JSON
-.equ TG_VTAIL, 8                    // white space after it, then "</parameter>\n"
-.equ TG_ETC, 9                      // the token </tool_call>
-.equ TG_AFTER, 10                   // after a call
 .section .rodata
 .balign 4
 tg_jt:
@@ -3081,10 +3047,10 @@ tg_forced:
     LA rax, tg_l_fn
     adrp t0, tg_st+TS_LP
     str rax, [t0, :lo12:tg_st+TS_LP]
-    mov t0, #TG_FNAME
+    mov t0, #2
     adrp t1, tg_st+TS_LN
     str t0, [t1, :lo12:tg_st+TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     adrp t1, tg_st+TS_ST
     str t0, [t1, :lo12:tg_st+TS_ST]
     adrp t0, tg_st+TS_NLEN
@@ -3094,7 +3060,7 @@ tg_forced:
     str xzr, [t0, :lo12:tg_st+TS_TOOL]
     adrp t0, tg_st+TS_SEEN
     str xzr, [t0, :lo12:tg_st+TS_SEEN]
-    mov t0, #TG_ARGS
+    mov t0, #3
     adrp t1, tg_st+TS_ST
     str t0, [t1, :lo12:tg_st+TS_ST]
 9:  ret
@@ -3248,7 +3214,7 @@ tg_feed:
     b.lo 1b
     b 90f
 50: ldr rax, [r8]                   // the end of the answer: after a call, or in free text
-    cmp rax, #TG_AFTER              // when no call is required
+    cmp rax, #10                    // when no call is required
     b.eq 90f
     cbnz rax, 91f
     adrp t1, tg_min
@@ -3258,26 +3224,26 @@ tg_feed:
 60: ldr rax, [r8]                   // <tool_call>: in free text, or after a call when
                                     // further calls may follow
     cbz rax, 61f
-    cmp rax, #TG_AFTER
+    cmp rax, #10
     b.ne 91f
     adrp t1, tg_par
     ldr t0, [t1, :lo12:tg_par]
     cbz t0, 91f
 61: LA rax, tg_l_fn
     str rax, [r8, #TS_LP]
-    mov t0, #TG_FNAME
+    mov t0, #2
     str t0, [r8, #TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
     str xzr, [r8, #TS_NLEN]
     b 90f
 70: ldr t0, [r8]                    // </tool_call>: where the function ended
-    cmp t0, #TG_ETC
+    cmp t0, #9
     b.ne 91f
     ldr t0, [r8, #TS_CALLS]
     add t0, t0, #1
     str t0, [r8, #TS_CALLS]
-    mov t0, #TG_AFTER
+    mov t0, #10
     str t0, [r8]
     str xzr, [r8, #TS_WS]
 90: cmp xzr, xzr
@@ -3336,9 +3302,9 @@ tg_byte:
     str xzr, [r8, #TS_SEEN]
     LA rcx, tg_l_nl
     str rcx, [r8, #TS_LP]
-    mov t0, #TG_ARGS
+    mov t0, #3
     str t0, [r8, #TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
     b .Lg_good
 .Lg_append:
@@ -3354,7 +3320,7 @@ tg_byte:
 .Lg_args:
     cmp r11d, #'<'
     b.ne .Lg_bad
-    mov t0, #TG_ARGS2
+    mov t0, #4
     str t0, [r8]
     b .Lg_good
 .Lg_args2:
@@ -3362,9 +3328,9 @@ tg_byte:
     b.ne 1f
     LA rcx, tg_l_par
     str rcx, [r8, #TS_LP]
-    mov t0, #TG_PNAME
+    mov t0, #5
     str t0, [r8, #TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
     str xzr, [r8, #TS_NLEN]
     b .Lg_good
@@ -3377,9 +3343,9 @@ tg_byte:
     b.ne .Lg_bad
     LA rcx, tg_l_efn
     str rcx, [r8, #TS_LP]
-    mov t0, #TG_ETC
+    mov t0, #9
     str t0, [r8, #TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
     b .Lg_good
 .Lg_pname:
@@ -3421,17 +3387,17 @@ tg_byte:
     str rax, [r8, #(TS_JS+32)]
     str rax, [r8, #(TS_JS+40)]
     str rax, [r8, #(TS_JS+48)]
-    mov t0, #JM_VALUE
+    mov t0, #1
     str t0, [r8, #TS_JS]
     LA rcx, tg_l_nl
     str rcx, [r8, #TS_LP]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
-    mov t0, #TG_VSTR
+    mov t0, #6
     str t0, [r8, #TS_LN]
     ldr t0, [r8, #TS_MASK]
     tbnz t0, #6, .Lg_good
-    mov t0, #TG_VJSON
+    mov t0, #7
     str t0, [r8, #TS_LN]
     b .Lg_good
 .Lg_vstr:
@@ -3445,7 +3411,7 @@ tg_byte:
     str rcx, [r8, #TS_VPOS]
     ldrb t0w, [rdx, rcx]
     cbnz t0w, .Lg_good
-    mov t0, #TG_ARGS
+    mov t0, #3
     str t0, [r8]
     b .Lg_good
 1:  mov ecx, #0                     // ("\n" occurs in it only at the start and the end)
@@ -3458,7 +3424,7 @@ tg_byte:
     ldr t0, [r8, #(TS_JS+16)]
     cbnz t0, 5f                     // inside an object or array: the reader of JSON
     ldr rax, [r8, #TS_JS]
-    cmp rax, #JM_VALUE
+    cmp rax, #1
     b.ne 2f
     cmp r11d, #' '                  // before the value: white space (the reader counts it),
     b.eq 5f                         // then the first byte must be of an allowed type
@@ -3493,23 +3459,23 @@ tg_byte:
     tst rdx, t0
     b.eq .Lg_bad
     b 5f
-2:  cmp rax, #JM_ZERO               // a number of the top level that may end here:
+2:  cmp rax, #12                    // a number of the top level that may end here:
     b.eq 3f                         // does this byte go on with it?
-    cmp rax, #JM_INT
+    cmp rax, #13
     b.eq 3f
-    cmp rax, #JM_FRAC
+    cmp rax, #15
     b.eq 3f
-    cmp rax, #JM_EXP
+    cmp rax, #18
     b.ne 5f
 3:  sub ecx, r11d, #48
     cmp ecx, #9
     b.hi 31f
-    cmp rax, #JM_ZERO
+    cmp rax, #12
     b.ne 5f
     b 4f
 31: cmp r11d, #'.'
     b.ne 32f
-    cmp rax, #JM_FRAC
+    cmp rax, #15
     b.hs 4f
     b 5f
 32: bfi rcx, r11, #0, #8
@@ -3518,9 +3484,9 @@ tg_byte:
     uxtb t0w, ecx
     cmp t0w, #'e'
     b.ne 4f
-    cmp rax, #JM_EXP
+    cmp rax, #18
     b.ne 5f
-4:  mov t0, #TG_VTAIL               // the number ended before this byte
+4:  mov t0, #8                      // the number ended before this byte
     str t0, [r8]
     str xzr, [r8, #TS_WS]
     str xzr, [r8, #TS_NL]
@@ -3534,11 +3500,11 @@ tg_byte:
     ldr t0, [r8, #(TS_JS+16)]
     cbnz t0, .Lg_good
     ldr rax, [r8, #TS_JS]           // a complete value at the top level
-    cmp rax, #JM_AFTER
+    cmp rax, #6
     b.eq 6f
-    cmp rax, #JM_DONE
+    cmp rax, #20
     b.ne .Lg_good
-6:  mov t0, #TG_VTAIL
+6:  mov t0, #8
     str t0, [r8]
     str xzr, [r8, #TS_WS]
     str xzr, [r8, #TS_NL]
@@ -3550,9 +3516,9 @@ tg_byte:
     cbz t0, .Lg_bad
     LA rcx, tg_l_epar
     str rcx, [r8, #TS_LP]
-    mov t0, #TG_ARGS
+    mov t0, #3
     str t0, [r8, #TS_LN]
-    mov t0, #TG_LIT
+    mov t0, #1
     str t0, [r8]
     b .Lg_good
 1:  mov ecx, #0
@@ -3572,7 +3538,7 @@ tg_byte:
     add t0, t0, #1
     str t0, [r8, #TS_WS]
     ldr t0, [r8, #TS_WS]
-    cmp t0, #JC_WS
+    cmp t0, #32
     b.hi .Lg_bad
     b .Lg_good
 .Lg_after:

@@ -187,5 +187,43 @@
 .equ TS_NBUF, 144                   # and the address of a name of the table that begins so
 .equ TS_SIZE, 400                   # (256 bytes from TS_NBUF on: the name itself lay there)
 
+# The states of the reader of JSON (gen.s jc_step; 56 bytes: the state, a count, the depth, a bit for each
+# container, whether the string is a key, the rest of a word, white space in a row).
+.equ JM_TOP, 0                      # before the object: '{'
+.equ JM_VALUE, 1                    # a value must come
+.equ JM_ARR0, 2                     # after '[': a value or ']'
+.equ JM_OBJ0, 3                     # after '{': a key or '}'
+.equ JM_KEY, 4                      # after ',' in an object: a key
+.equ JM_COLON, 5                    # after a key: ':'
+.equ JM_AFTER, 6                    # after a value: ',' or the end of the container
+.equ JM_STR, 7
+.equ JM_ESC, 8
+.equ JM_HEX, 9
+.equ JM_UTF, 10
+.equ JM_MINUS, 11
+.equ JM_ZERO, 12
+.equ JM_INT, 13
+.equ JM_DOT, 14
+.equ JM_FRAC, 15
+.equ JM_E, 16
+.equ JM_ESIGN, 17
+.equ JM_EXP, 18
+.equ JM_LIT, 19
+.equ JM_DONE, 20
+.equ JC_DEPTH, 32
+.equ JC_WS, 32                      # at most so many white-space bytes in a row between the parts
+# Those of the reader of tool calls (gen.s tg_feed).
+.equ TG_CONTENT, 0                  # states of the reader
+.equ TG_LIT, 1                      # a fixed text, then the state TS_LN
+.equ TG_FNAME, 2                    # the name of the tool
+.equ TG_ARGS, 3                     # '<' of a parameter or of the end of the function
+.equ TG_ARGS2, 4                    # 'p' or '/' after it
+.equ TG_PNAME, 5                    # the name of a parameter
+.equ TG_VSTR, 6                     # a value that is text, to "\n</parameter>\n"
+.equ TG_VJSON, 7                    # a value that is JSON
+.equ TG_VTAIL, 8                    # white space after it, then "</parameter>\n"
+.equ TG_ETC, 9                      # the token </tool_call>
+.equ TG_AFTER, 10                   # after a call
+
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.
 .equ O_B, 1

@@ -94,23 +94,67 @@ QWEN3 = r"""{%- set ns = namespace(open=true, last=messages|length - 1) %}
 {%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}
 {%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- endif %}{%- endif %}"""
 # Qwen3.5's: every text is trimmed, each answer behind the last question has the marks, and the
-# prompt opens the reasoning.  (The real one also refuses some conversations, which the server does not.)
-QWEN35 = r"""{%- set ns = namespace(open=true, last=messages|length - 1) %}
+# prompt opens the reasoning.  keeps: every earlier answer has them; merges: an empty system text is none, a
+# second one is joined to the first and later ones are left out; says: the system turn begins with the
+# effort, and marks in an answer stay; both: all the first system texts are joined, but the empty ones; tools:
+# the branches for tools, as in the published ones; plain: values that are no texts are JSON.
+XHIGH = ("Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider plausible alternatives, "
+         "and prioritize correctness, consistency, and clarity in the final answer.")
+BRIEF = "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without unnecessary elaboration."
+XHEAD = r"# Tools\n\nYou have access to the following functions:\n\n<tools>"
+XTAIL = (r"\n</tools>\n\nIf you choose to call a function ONLY reply in the following format with NO suffix:\n\n<tool_call>\n<function=example_function_name>\n"
+         r"<parameter=example_parameter_1>\nvalue_1\n</parameter>\n<parameter=example_parameter_2>\nThis is the value for the second parameter\nthat can span\nmultiple lines\n"
+         r"</parameter>\n</function>\n</tool_call>\n\n<IMPORTANT>\nReminder:\n- Function calls MUST follow the specified format: an inner <function=...></function> block must be nested "
+         r"within <tool_call></tool_call> XML tags\n- Required parameters MUST be specified\n- You may provide optional reasoning for your function call in natural language BEFORE the "
+         r"function call, but NOT after\n- If there is no function call available, answer the question like normal with your current knowledge and do not tell the user about function calls\n</IMPORTANT>")
+XCALL = r"""{{- '<tool_call>\n<function=' + c.function.name + '>\n' }}{%- for name, value in c.function.arguments|items %}
+{{- '<parameter=' + name + '>\n' }}{{- VALUE }}{{- '\n</parameter>\n' }}{%- endfor %}{{- '</function>\n</tool_call>' }}"""
+XVALUE = "value | tojson if value is mapping or (value is sequence and value is not string) else value | string"
+
+
+def qwen35(keeps=False, merges=False, says=False, tools=False, plain=False):
+    head = "{%- set sys = namespace(text='', skip=0, own='') %}"
+    if says:
+        head += ("{%- if enable_thinking is not defined or enable_thinking %}{%- set level = reasoning_effort | default('xhigh') %}{%- if level == 'xhigh' %}{%- set sys.text = '" + XHIGH
+                 + "' %}{%- elif level == 'low' %}{%- set sys.text = '" + BRIEF + "' %}{%- elif level != 'medium' %}{{- raise_exception('what effort?') }}{%- endif %}{%- endif %}")
+    if tools:
+        head += ("{%- if tools %}{%- set sys.text = sys.text + ('\\n\\n' if sys.text else '') + '" + XHEAD + "' %}{%- for tool in tools %}{%- set sys.text = sys.text + '\\n' + (tool | tojson) %}{%- endfor %}"
+                 "{%- set sys.text = sys.text + '" + XTAIL + "' %}{%- endif %}")
+    head += "{%- if messages[0].role == 'system' %}{%- set sys.skip = 1 %}{%- set sys.own = messages[0].content|trim %}"
+    if merges and says:
+        head += ("{%- for m in messages[1:] %}{%- if sys.skip == loop.index and m.role == 'system' %}{%- set sys.skip = sys.skip + 1 %}{%- if m.content|trim %}"
+                 "{%- set sys.own = sys.own + ('\\n' if sys.own else '') + m.content|trim %}{%- endif %}{%- endif %}{%- endfor %}")
+    elif merges:
+        head += "{%- if messages|length > 1 and messages[1].role == 'system' %}{%- set sys.skip = 2 %}{%- set sys.own = sys.own + '\\n' + messages[1].content|trim %}{%- endif %}"
+    head += ("{%- endif %}{%- if sys.own %}{%- set sys.text = sys.text + ('\\n\\n' if sys.text else '') + sys.own %}{%- endif %}\n"
+             "{%- if sys.text" + ("" if merges or says else " or sys.skip") + " %}{{- '<|im_start|>system\\n' + sys.text + '<|im_end|>\\n' }}{%- endif %}\n")
+    split = r"""{%- elif '</think>' in content %}
+{%- set reasoning = content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') %}
+{%- set content = content.split('</think>')[-1].lstrip('\n') %}"""
+    calls = (r"""{%- for c in message.tool_calls or [] %}{%- if not loop.first %}{{- '\n' }}{%- elif content|trim %}{{- '\n\n' }}{%- endif %}"""
+             + XCALL.replace("VALUE", "value if value is string else value | tojson" if plain else XVALUE) + "{%- endfor %}")
+    gave = r"""{%- elif message.role == "tool" %}{%- if loop.previtem and loop.previtem.role != "tool" %}{{- '<|im_start|>user' }}{%- endif %}
+{{- '\n<tool_response>\n' + content + '\n</tool_response>' }}{%- if loop.last or loop.nextitem.role != "tool" %}{{- '<|im_end|>\n' }}{%- endif %}"""
+    return head + (r"""{%- set ns = namespace(open=true, last=messages|length - 1) %}
 {%- for message in messages[::-1] %}{%- set index = (messages|length - 1) - loop.index0 %}
 {%- if ns.open and message.role == "user" %}{%- set content = message.content|trim %}
 {%- if not(content.startswith('<tool_response>') and content.endswith('</tool_response>')) %}{%- set ns.open = false %}{%- set ns.last = index %}{%- endif %}{%- endif %}{%- endfor %}
 {%- for message in messages %}{%- set content = message.content|trim %}
-{%- if message.role != "assistant" %}{{- '<|im_start|>' + message.role + '\n' + content + '<|im_end|>' + '\n' }}
+{%- if loop.index0 < sys.skip LATER%}GAVE
+{%- elif message.role != "assistant" %}{{- '<|im_start|>' + message.role + '\n' + content + '<|im_end|>' + '\n' }}
 {%- else %}{%- set reasoning = '' %}
 {%- if message.reasoning_content is string %}{%- set reasoning = message.reasoning_content %}
-{%- elif '</think>' in content %}
-{%- set reasoning = content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') %}
-{%- set content = content.split('</think>')[-1].lstrip('\n') %}{%- endif %}
+SPLIT{%- endif %}
 {%- set reasoning = reasoning|trim %}
-{%- if loop.index0 > ns.last %}{{- '<|im_start|>assistant\n<think>\n' + reasoning + '\n</think>\n\n' + content }}
-{%- else %}{{- '<|im_start|>assistant\n' + content }}{%- endif %}{{- '<|im_end|>\n' }}{%- endif %}{%- endfor %}
+{%- if WHERE %}{{- '<|im_start|>assistant\n<think>\n' + reasoning + '\n</think>\n\n' + content }}
+{%- else %}{{- '<|im_start|>assistant\n' + content }}{%- endif %}CALLS{{- '<|im_end|>\n' }}{%- endif %}{%- endfor %}
 {%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}
 {%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- else %}{{- '<think>\n' }}{%- endif %}{%- endif %}"""
+                   .replace("LATER", "or message.role == 'system' " if merges else "").replace("GAVE", gave if tools else "").replace("SPLIT", "" if says else split)
+                   .replace("WHERE", "true" if keeps else "loop.index0 > ns.last").replace("CALLS", calls if tools else ""))
+
+
+QWEN35 = qwen35()
 # The other version of Qwen3's: reasoning of white space alone is none.
 QWEN3B = QWEN3.replace("(loop.last or reasoning)", "(loop.last or (not reasoning.strip() == ''))").replace("reasoning.", "reasoning_content.").replace(
     "set reasoning ", "set reasoning_content ").replace("+ reasoning.", "+ reasoning_content.").replace("message.reasoning_content_content", "message.reasoning_content")
@@ -177,9 +221,9 @@ def granite(n, behind=r"\n", empty=False, thinks=0):
     if thinks:
         default += " + (" + json.dumps(THOUGHTS[thinks]) + " if thinking else '')"
     if empty:                               # Granite 4: the parts of a text, too
-        return (JOINED + "{%- set ns = namespace(all=[]) %}{%- for m in messages %}{%- if not (loop.first and m['role'] == 'system' and not joined(m['content'])) %}"
-                "{%- set ns.all = ns.all + [{'role': m['role'], 'content': joined(m['content'])}] %}{%- endif %}{%- endfor %}{%- set messages = ns.all %}\n") + granite(n, behind).replace(
-                    "if messages[0]", "if not messages or messages[0]")
+        return (JOINED + "{%- set gone = namespace(it=false) %}{%- set ns = namespace(all=[]) %}{%- for m in messages %}{%- if not (loop.first and m['role'] == 'system' and not joined(m['content'])) %}"
+                "{%- set ns.all = ns.all + [{'role': m['role'], 'content': joined(m['content'])}] %}{%- else %}{%- set gone.it = true %}{%- endif %}{%- endfor %}{%- set messages = ns.all %}\n") + granite(n, behind).replace(
+                    "if messages[0]", "if gone.it or messages[0]")
     begin = ("{%- if messages[0]['role'] != 'system' %}{{- '<|start_of_role|>system<|end_of_role|>' + " + default + " + '<|end_of_text|>" + behind + "' }}{%- endif %}\n") if n else ""
     return begin + ("{%- for message in messages %}{{- '<|start_of_role|>' + message['role'] + '<|end_of_role|>' + message['content'] + '<|end_of_text|>" + behind + "' }}{%- endfor %}\n"
                     "{%- if add_generation_prompt %}{{- '<|start_of_role|>assistant<|end_of_role|>' }}{%- endif %}")
@@ -401,6 +445,12 @@ TALKS = {
     "letters": [user("dünya 世界 🌊 \"quoted\" \\ back\tslash\u0001")],
     "nothing": [system(""), user(""), said(""), user("")],
     "a system text in the middle": [user("a"), system("b"), user("c")],
+    "two system texts": [system(" s\n"), system("\tt "), user("a")],
+    "three system texts": [system("s"), system("t"), system("u"), user("a")],
+    "five system texts": [system(" \n"), system("s"), system(""), system("t"), system("\n"), user("a")],
+    "an empty system text and another": [system(""), system("t"), user("a")],
+    "a system text and an empty one": [system("s"), system(" "), user("a")],
+    "two empty system texts": [system(" "), system("\n"), user("a")],
     "two answers in a row": [user("a"), said("b"), said("c"), user("d")],
     "only a system text": [system("a")],
     "only an empty system text": [system("")],
@@ -471,6 +521,11 @@ FORMS = {
     "Llama 3.1": model("llama", LLAMA31, b"<|eot_id|>", pre="llama-bpe", bos=False),
     "Llama 3.2": model("llama", LLAMA32, b"<|eot_id|>", pre="llama-bpe", freqs=True),
     "Qwen3.5": model("qwen35", QWEN35, b"<|im_end|>", pre="qwen35", bos=False, blocks=3, KL=32, rot=16),
+    "Qwen3.5, kept": model("qwen3", qwen35(keeps=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False),
+    "Qwen3.5, merged": model("qwen3", qwen35(merges=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False),
+    "Qwen3.5, kept and merged": model("qwen3", qwen35(keeps=True, merges=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False),
+    "Qwen3.8": model("qwen3", qwen35(keeps=True, says=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False),
+    "Qwen3.8, merged": model("qwen3", qwen35(keeps=True, merges=True, says=True), b"<|im_end|>", pre="qwen35", KL=32, qknorm=True, bos=False),
     "Granite": model("granite", granite(0, empty=True), b"<|end_of_text|>", pre="dbrx", bos=False, scales=GS),
     "Granite 3.1": model("granite", granite(1, " "), b"<|end_of_text|>", pre="refact", bos=False, scales=GS),
     "Granite 3.2": model("granitemoe", granite(2, thinks=2), b"<|end_of_text|>", pre="refact", bos=False, tokens=LETTERS, scales=GS, experts=4, used=2),
@@ -550,7 +605,7 @@ def prompts(binary, folder, forms):
                         continue
                     # A mark of the reasoning in an answer that the template leaves there is text, and
                     # pieces() cannot tell it from one the template writes.
-                    if (not form.startswith("Qwen3") or talk in LEFT) and any("think>" in x["content"] for x in messages):
+                    if (not form.startswith("Qwen3") or form.startswith("Qwen3.8") or talk in LEFT) and any("think>" in x["content"] for x in messages):
                         check(status == 200, what, status)
                         continue
                     check(status == 200 and have == pieces(binary, path, want, marks), f"{what}: the tokens", (status, have, pieces(binary, path, want, marks)))
@@ -565,6 +620,23 @@ def prompts(binary, folder, forms):
                     status, _ = s.chat([user("a"), said(text)], max_tokens=1)
                     have = [s.ids().count(ID[t]) for t in (b"<think>", b"</think>")]
                     check(status == 200 and have == [marks] * 2, f"{form}: the marks in the text of an answer are letters: {text}", (status, have))
+            if form.startswith("Qwen3.8"):  # the one that says how much is asked for, whatever that is
+                for talk in ("one question", "several turns", "nothing", "white space", "two system texts", "only a system text"):
+                    for said_so, *ways in (("low", {"reasoning_effort": "low"}, {"reasoning_effort": "minimal"}, {"reasoning": {"effort": "low"}}, {"chat_template_kwargs": {"reasoning_effort": "low"}}),
+                                           ("medium", {"reasoning_effort": "medium"}, {"reasoning": {"effort": "medium"}}, {"chat_template_kwargs": {"reasoning_effort": "medium"}, "reasoning_effort": "low"},
+                                            {"reasoning_effort": "medium", "enable_thinking": True}, {"reasoning_effort": "medium", "reasoning": {"effort": "high"}},
+                                            {"reasoning_effort": "medium", "chat_template_kwargs": {"reasoning_effort": "odd"}}, {"reasoning": {"effort": "medium"}, "reasoning_effort": "Medium"}, {"reasoning": {"effort": "medium"}, "reasoning_effort": None}),
+                                           ("xhigh", {"reasoning_effort": "xhigh"}, {"reasoning_effort": "high"}, {"enable_thinking": True}, {"chat_template_kwargs": {"enable_thinking": True}},
+                                            {"reasoning_effort": "high", "reasoning": {"effort": "medium"}}, {"chat_template_kwargs": {"reasoning_effort": "high"}, "reasoning_effort": "medium"}),
+                                           (None, {"reasoning_effort": "none"}, {}, {"reasoning_effort": "medium", "enable_thinking": False}, {"reasoning_effort": "medium", "response_format": {"type": "json_object"}})):
+                        want = rendered(m.template, TALKS[talk], enable_thinking=said_so is not None, **({"reasoning_effort": said_so} if said_so else {}))
+                        for way in ways:
+                            status, _ = s.chat(TALKS[talk], max_tokens=1, **way)
+                            n += 1
+                            check(status == 200 and s.ids() == pieces(binary, path, want, marks), f"{form}: {talk}, {way}", (status, text_of(m, s.ids()), want))
+                s.chat([user("a"), said("<think>x</think>y")], max_tokens=1)
+                have = [s.ids().count(ID[t]) for t in (b"<think>", b"</think>")]
+                check(have == [2, 2], f"{form}: the marks in the text of an answer are letters", have)
             if form in ("Granite 3.2", "Granite 3.3"):      # the name the template has for it, which has the last word
                 for told, wanted in (({}, False), ({"chat_template_kwargs": {"thinking": True}}, True), ({"chat_template_kwargs": {"thinking": True}, "enable_thinking": False}, True),
                                      ({"chat_template_kwargs": {"thinking": False}, "enable_thinking": True}, False), ({"chat_template_kwargs": {"thinking": "x"}, "reasoning_effort": "low"}, True),

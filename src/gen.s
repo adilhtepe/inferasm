@@ -29,7 +29,7 @@ smp_min_p:  .float 0.0
 smp_top_k:  .long 20                # 1 .. 256; other values mean 256
 rng:        .quad 0x9e3779b97f4a7c15
 spec_on:    .quad 1                 # speculative decoding with the MTP block
-.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, tg_reset, tg_forced
+.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, tg_tok, tg_first, tg_fs, tok_fb, tg_reset, tg_forced
 ban_id:     .quad -1                # a token sample never gives, or -1
 jc_on:      .quad 0                 # the tokens sample gives form one JSON object (see jc_step)
 jc_end1:    .quad -1                # the tokens that end an answer: allowed when the object is complete
@@ -63,7 +63,7 @@ g_2m24:     .float 5.9604644775390625e-8
 .bss
 .section fbss,"aw",@nobits        # per fiber, see fiber.s
 .balign 64
-.globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
+.globl tg_st, tg_tmp, tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
 tg_on:  .space 8                    # tool calls are sampled under the grammar (tg_feed)
 tg_min: .space 8                    # the answer must have a call (tool_choice required or named)
 tg_par: .space 8                    # further calls may follow the first
@@ -1849,7 +1849,7 @@ sample:
     push rsi                        # inside a tool call: the first bytes the reader takes
     push rcx
     push rdx
-    call tg_first
+    call dnc_first                  # tg_first, and more for another model (zzchat.s)
     pop rdx
     pop rcx
     pop rsi
@@ -1876,29 +1876,6 @@ sample:
 # The state (r8): +0 mode, +8 count (hex digits or bytes of a character still to come),
 # +16 depth, +24 the open containers (bit 0 = the innermost, 1 = object), +32 the string
 # is a key, +40 rest of a literal, +48 white-space bytes in a row.
-.equ JM_TOP, 0                      # before the object: '{'
-.equ JM_VALUE, 1                    # a value must come
-.equ JM_ARR0, 2                     # after '[': a value or ']'
-.equ JM_OBJ0, 3                     # after '{': a key or '}'
-.equ JM_KEY, 4                      # after ',' in an object: a key
-.equ JM_COLON, 5                    # after a key: ':'
-.equ JM_AFTER, 6                    # after a value: ',' or the end of the container
-.equ JM_STR, 7
-.equ JM_ESC, 8
-.equ JM_HEX, 9
-.equ JM_UTF, 10
-.equ JM_MINUS, 11
-.equ JM_ZERO, 12
-.equ JM_INT, 13
-.equ JM_DOT, 14
-.equ JM_FRAC, 15
-.equ JM_E, 16
-.equ JM_ESIGN, 17
-.equ JM_EXP, 18
-.equ JM_LIT, 19
-.equ JM_DONE, 20
-.equ JC_DEPTH, 32
-.equ JC_WS, 32                      # at most so many white-space bytes in a row between the parts
 .section .rodata
 .balign 4
 jc_tab:
@@ -2266,7 +2243,7 @@ jc_ok:
     jne 1f
     call dnc_tok                    # jc_tok, and more for another model (zzchat.s)
     jmp 2f
-1:  call tg_tok
+1:  call dnc_tgt                    # tg_tok, and more for another model (zzchat.s)
 2:  test eax, eax
     pop r11
     pop r10
@@ -2313,17 +2290,6 @@ jc_take:
 # end without a call.  The same here: tg_feed is that grammar as a reader of the tokens,
 # and the sampler asks it, as it asks the reader of JSON (jc_ok, jc_take).  Where
 # llama.cpp checks a JSON value against the whole schema, this checks its type only.
-.equ TG_CONTENT, 0                  # states of the reader
-.equ TG_LIT, 1                      # a fixed text, then the state TS_LN
-.equ TG_FNAME, 2                    # the name of the tool
-.equ TG_ARGS, 3                     # '<' of a parameter or of the end of the function
-.equ TG_ARGS2, 4                    # 'p' or '/' after it
-.equ TG_PNAME, 5                    # the name of a parameter
-.equ TG_VSTR, 6                     # a value that is text, to "\n</parameter>\n"
-.equ TG_VJSON, 7                    # a value that is JSON
-.equ TG_VTAIL, 8                    # white space after it, then "</parameter>\n"
-.equ TG_ETC, 9                      # the token </tool_call>
-.equ TG_AFTER, 10                   # after a call
 .section .rodata
 .balign 4
 tg_jt:

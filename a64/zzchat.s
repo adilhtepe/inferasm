@@ -76,7 +76,14 @@
 .equ DTB_HOLDS, 8                   // what a tool gave is a text that holds both marks anywhere
 .equ DTB_CLOSED, 9                  // the reasoning is closed, whatever is asked
 .equ DTB_OPENED, 10                 // Qwen3.5's: the prompt opens it, every text is trimmed, and each
-# answer behind the last question has the marks
+# answer behind the last question has the marks.  With it
+.equ DTB_KEEPS, 2                   // every earlier answer has them,
+.equ DTB_MERGES, 3                  // Unsloth's: an empty system text is none, a second one is joined
+# to the first and any later one left out, and
+.equ DTB_SAYS, 4                    // Qwen3.8's: the system turn begins with how much effort is
+# asked for, and marks in the text of an answer are letters; with
+# DTB_MERGES all the first system texts are joined, but the empty ones
+.equ DTB_JSON, 7                    // what is no text in a call stands there as JSON
 .equ DTB_SMOL, 11                   // SmolLM3's form, with DTB_THINK
 .equ DTB_GRANITE, 12                // Granite's: with it bits 1 to 3 are the number of its system
 .equ DGB_TEXT, 1                    // text (dc_gtexts, 0 = none), and
@@ -86,7 +93,7 @@
 .equ DGB_HEADS, 9                   // the answer has <think> and <response>, or two headings
 .equ DTB_ALWAYS, 13                 // the template opens the reasoning, whatever is asked
 .equ DTB_BARE, 14                   // Granite 4.2's form, with DTB_THINK
-.equ DTB_TOOLS, 15                  // tools in the form of zztool.s; in ChatML's form then
+.equ DTB_TOOLS, 15                  // tools in a form of zztool.s; with that of Qwen2.5 and Qwen3
 .equ DTB_TWICE, 3                   // with doubled braces in the text behind them, and
 .equ DTB_OWN, 4                     // with another default system text than without tools
 .equ DT_SMOL, 2                     // (dnc_tpl of the three)
@@ -150,6 +157,12 @@ dnc_closed:
     .skip 8                         // 1: DTB_CLOSED
 dnc_opened:
     .skip 8                         // 1: DTB_OPENED
+dnc_keeps:
+    .skip 8                         // 1: DTB_KEEPS
+dnc_merges:
+    .skip 8                         // 1: DTB_MERGES
+dnc_says:
+    .skip 8                         // 1: DTB_SAYS
 dnc_sysn:
     .skip 8                         // the length of dnc_sys, from dc_sysmarks on
 dnc_cli:
@@ -171,7 +184,8 @@ dnc_nheld:
 dnc_held:
     .skip 32                        // and these
 dh_form:
-    .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 0 none
+    .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
+# 4 Granite 4.2's, 0 none
 dh_twice:
     .skip 8                         // 1: DTB_TWICE
 dh_own:
@@ -184,8 +198,12 @@ dh_tools:
     .skip 8                         // the first tool of the request, or 0
 dh_one:
     .skip 8                         // 1: one call at most
+dh_json:
+    .skip 8                         // 1: DTB_JSON
 dh_some:
     .skip 8                         // the answer in work has a text before its calls
+dh_first:
+    .skip 8                         // the message whose turn no template opens when a tool gave it, or 0
 dh_t:
     .skip 7*16                      // the fixed texts: address and length
 dnc_slots:
@@ -204,13 +222,14 @@ dnc_slots:
 .globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
-.globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls // zztool.s
+.globl dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
+.globl dnc_tgt, dnc_first           // gen.s
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
 .weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
 .weak dn_params, dn_fd, read_text, dl_n, dl_room, dl_place, dl_keep, dl_legal
-.weak batch_n, find_kv, tok_find, tok_n, dm_kbos, dm_keos, jc_tok
+.weak batch_n, find_kv, tok_find, tok_n, dm_kbos, dm_keos, jc_tok, tg_tok
 
 dc_ktpl:
     .asciz "tokenizer.chat_template"
@@ -252,6 +271,14 @@ dc_t_over:
     .asciz "/system_override"
 dc_t_low:
     .asciz "\n\n{reasoning effort: low}" // Granite 4.2's
+dc_t_xhigh:
+    .ascii "Reasoning effort is set to xhigh. Please think carefully through the task, validate key assumptions, consider " // Qwen3.8's
+    .asciz "plausible alternatives, and prioritize correctness, consistency, and clarity in the final answer."
+dc_t_brief:
+    .ascii "Reasoning effort is set to low. Keep your thinking brief and focused, moving directly to the conclusion without "
+    .asciz "unnecessary elaboration."
+dc_t_medium:
+    .asciz "medium"
 .balign 8
 dt_known:
 .include "zztpl.inc"
@@ -698,14 +725,56 @@ dc_template:
     cinc t0, t0, lo
     adrp t2, dnc_closed
     str t0, [t2, :lo12:dnc_closed]
-    ubfx t0w, ecx, #DTB_OPENED, #1
+    tbz ecx, #10, 75f
+    mov eax, #0
+    adrp t0, dnc_blank              // (these bits say something else here)
+    str rax, [t0, :lo12:dnc_blank]
+    adrp t0, dnc_plain
+    str rax, [t0, :lo12:dnc_plain]
+    add eax, eax, #1
+    adrp t0, dnc_opened
+    str rax, [t0, :lo12:dnc_opened]
+    ubfx t0w, ecx, #DTB_KEEPS, #1
     cmp wzr, t0w
-    adrp t1, dnc_opened
-    ldr t0, [t1, :lo12:dnc_opened]
+    adrp t1, dnc_keeps
+    ldr t0, [t1, :lo12:dnc_keeps]
     cinc t0, t0, lo
-    adrp t2, dnc_opened
-    str t0, [t2, :lo12:dnc_opened]
-    tbz ecx, #15, 74f
+    adrp t2, dnc_keeps
+    str t0, [t2, :lo12:dnc_keeps]
+    ubfx t0w, ecx, #DTB_MERGES, #1
+    cmp wzr, t0w
+    adrp t1, dnc_merges
+    ldr t0, [t1, :lo12:dnc_merges]
+    cinc t0, t0, lo
+    adrp t2, dnc_merges
+    str t0, [t2, :lo12:dnc_merges]
+    ubfx t0w, ecx, #DTB_SAYS, #1
+    cmp wzr, t0w
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cinc t0, t0, lo
+    adrp t2, dnc_says
+    str t0, [t2, :lo12:dnc_says]
+    ubfx t0w, ecx, #DTB_JSON, #1
+    cmp wzr, t0w
+    adrp t1, dh_json
+    ldr t0, [t1, :lo12:dh_json]
+    cinc t0, t0, lo
+    adrp t2, dh_json
+    str t0, [t2, :lo12:dh_json]
+    tbz ecx, #15, 72f
+    mov t0, #3
+    adrp t1, dh_form
+    str t0, [t1, :lo12:dh_form]
+    b 72f
+75: tbz ecx, #15, 74f
+    mov t0, #4
+    adrp t1, dh_form
+    str t0, [t1, :lo12:dh_form]
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_BARE
+    b.eq 72f
     mov t0, #1
     adrp t1, dh_form
     str t0, [t1, :lo12:dh_form]
@@ -1414,6 +1483,103 @@ dnc_tok:
     POP x30
     ret
 
+# The same for its call of tg_tok, the grammar of calls: in a call no mark may come.
+dnc_tgt:
+    PUSH x30
+    adrp t1, dnc_on
+    ldr t0, [t1, :lo12:dnc_on]
+    cbnz t0, 199f
+    POP x30
+    b tg_tok
+199:
+    mov eax, edi
+    adrp t0, dnc_types
+    ldr rcx, [t0, :lo12:dnc_types]
+    cbnz rcx, 199f
+    POP x30
+    b dh_tok
+199:
+    ldr ecx, [rcx, rax, lsl #2]
+    cmp ecx, #1
+    b.eq 1f
+    cmp ecx, #6
+    b.ne 3f
+1:  LA rsi, gn_end                  // (what ends an answer is a mark whatever its kind, as in dnc_tok)
+    adrp t0, gn_nend
+    ldr rcx, [t0, :lo12:gn_nend]
+2:  subs rcx, rcx, #1
+    b.pl 199f
+    POP x30
+    b dh_tok
+199:
+    ldr t0w, [rsi, rcx, lsl #2]
+    cmp t0w, eax
+    b.ne 2b
+3:  adrp t1, jc_spec
+    ldr t0, [t1, :lo12:jc_spec]
+    PUSH t0
+    adrp t0, jc_spec                // (what ends an answer or a call is looked at before it)
+    str xzr, [t0, :lo12:jc_spec]
+    bl dh_tok
+    POP t0
+    adrp t1, jc_spec
+    str t0, [t1, :lo12:jc_spec]
+    POP x30
+    ret
+
+# In sample_logits (gen.s), in the place of its call of tg_first: the bytes that may come next inside
+# a tool call.  The sampler asks for the first byte of a token before it asks jc_ok, but not of
+# those from jc_spec on.  Here a mark may have any id: each gets the first byte 255, and that is always
+# in the set, so jc_ok is asked about all of them.  Clobbers all caller-saved registers.
+dnc_first:
+    PUSH x30
+    adrp t1, dnc_on
+    ldr t0, [t1, :lo12:dnc_on]
+    cbnz t0, 199f
+    POP x30
+    b tg_first
+199:
+    LA t1, tok_fb                   // 0: the first time, tg_first makes the table
+    ldr t0, [t1]
+    PUSH t0
+    bl tg_first
+    adrp t1, tg_fs+31
+    ldrb t0w, [t1, :lo12:tg_fs+31]
+    orr t0w, t0w, #0x80
+    adrp t2, tg_fs+31
+    strb t0w, [t2, :lo12:tg_fs+31]
+    POP rax
+    cbnz rax, 9f
+    adrp t0, dnc_types
+    ldr rsi, [t0, :lo12:dnc_types]
+    cbz rsi, 9f
+    LA t0, tok_fb
+    ldr rdi, [t0]
+    adrp t0, n_vocab
+    ldr rcx, [t0, :lo12:n_vocab]
+1:  add t0, rsi, rcx, lsl #2
+    ldr eax, [t0, #-4]
+    cmp eax, #1
+    b.eq 2f
+    cmp eax, #6
+    b.eq 2f
+    mov t0w, #0xff
+    add t1, rdi, rcx
+    strb t0w, [t1, #-1]
+2:  subs rcx, rcx, #1
+    b.ne 1b
+    LA rsi, gn_end
+    adrp t0, gn_nend
+    ldr rcx, [t0, :lo12:gn_nend]
+3:  subs rcx, rcx, #1
+    b.mi 9f
+    ldr eax, [rsi, rcx, lsl #2]
+    mov t0w, #0xff
+    strb t0w, [rdi, rax]
+    b 3b
+9:  POP x30
+    ret
+
 # In chat_complete, in the place of its call of gen_next: -> rax = the next token of the
 # answer, id_im_end for each that ends one, -1 when the context is full.  The token before
 # it is read first: the last one of an answer never is.  Clobbers all caller-saved registers.
@@ -1659,7 +1825,29 @@ dnc_prompt:
     cmp t0, #DT_BARE
     b.eq .Ldc_bare
 
-    adrp t1, dh_tools               // ---- ChatML, and Qwen3's
+    mov eax, #0                     // ---- ChatML, and Qwen3's
+    adrp t0, dh_first
+    str rax, [t0, :lo12:dh_first]
+    adrp t1, dnc_opened
+    ldr t0, [t1, :lo12:dnc_opened]
+    cmp t0, rax
+    b.eq 29f
+    adrp t0, dh_first
+    str rbx, [t0, :lo12:dh_first]
+    adrp t0, dh_tools
+    ldr rax, [t0, :lo12:dh_tools]
+    adrp t1, dnc_merges
+    ldr t0, [t1, :lo12:dnc_merges]
+    orr rax, rax, t0
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    orr rax, rax, t0
+    cmp rax, #0
+    b.eq 30f
+    bl dc_sys35
+    cbz rbx, .Ldc_turn
+    b 3f
+29: adrp t1, dh_tools
     ldr t0, [t1, :lo12:dh_tools]
     cbz t0, 30f
     bl dh_system
@@ -1701,7 +1889,11 @@ dnc_prompt:
     b.ne 41f
     bl dh_results
     b 53f
-41: mov r13d, eax                   // r13 = the role
+41: cbnz eax, 43f
+    adrp t1, dnc_merges
+    ldr t0, [t1, :lo12:dnc_merges]
+    cbnz t0, 52f                    // (a later system text is left out)
+43: mov r13d, eax                   // r13 = the role
     bl dc_open
     mov r12, r15                    // r12 = the text
     bl dc_content
@@ -1723,7 +1915,7 @@ dnc_prompt:
     bl dc_hist
 42: bl dh_calls
 5:  bl dc_close
-    mov rsi, rbx
+52: mov rsi, rbx
     bl js_next
     mov rbx, rax
 53: cbnz rbx, 4b
@@ -1929,7 +2121,12 @@ dnc_prompt:
 
 .Ldc_bare:
                                     // ---- Granite 4.2's
-    mov eax, #0                     // the system turn, with nothing in it when there is no text
+    adrp t1, dh_tools
+    ldr t0, [t1, :lo12:dh_tools]
+    cbz t0, 11f
+    bl dh_system
+    b 12f
+11: mov eax, #0                     // the system turn, with nothing in it when there is no text
     bl dc_open
     bl dc_role
     b.ne 1f
@@ -1938,6 +2135,8 @@ dnc_prompt:
     bl js_next
     mov rbx, rax
 1:  bl dc_close
+12: adrp t0, dh_first
+    str rbx, [t0, :lo12:dh_first]
     mov r14d, #0                    // r14 = the last question, or 0
     mov rsi, rbx
 2:  cbz rsi, 3f
@@ -1949,11 +2148,22 @@ dnc_prompt:
     b 2b
 3:  cbz rbx, .Ldc_turnb
     bl dc_role
-    mov r13d, eax
+    cmp eax, #3
+    b.ne 31f
+    bl dh_results
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    b 3b
+31: mov r13d, eax
     bl dc_open
     cmp r13d, #2
     b.ne 4f
-    bl dc_past
+    bl dc_calls
+    b.eq 32f
+    bl dh_past
+    b 5f
+32: bl dc_past
     b 5f
 4:  bl dc_content
     cmp rbx, r14
@@ -2600,6 +2810,163 @@ dc_close:
     LA rsi, dc_nl
     POP x30
     b pb_cstr
+
+# The system turn of a template of Qwen3.5's kind with tools, or with DTB_MERGES or DTB_SAYS, rbx = the first
+# message: the effort, the tools, the system text, with an empty line between two of them, and no turn
+# when there is none of the three -> rbx = the message behind it, or 0.  Clobbers all caller-saved registers.
+dc_sys35:
+    PUSH x30
+    PUSH r12
+    PUSH r13
+    PUSH r14
+    mov r13, r15                    // r13 = where the turn begins, r14 = its text
+    mov eax, #0
+    bl dc_open
+    mov r14, r15
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cbz t0, 1f
+    adrp t0, th_eff
+    ldr eax, [t0, :lo12:th_eff]
+    cbz eax, 1f
+    LA rsi, dc_t_brief
+    cmp eax, #2
+    b.lo 11f
+    b.hi 10f
+    bl dc_medium                    // (which counts as high for the big model, and has no text here)
+    b.eq 1f
+10: LA rsi, dc_t_xhigh
+11: bl pb_cstr
+1:  adrp t1, dh_tools
+    ldr t0, [t1, :lo12:dh_tools]
+    cbz t0, 2f
+    bl .Ldc_apart
+    bl dh_list
+2:  bl dc_role
+    b.ne 6f
+    bl .Ldc_apart
+    mov r12, r15
+    bl dc_content
+    bl dc_trim35
+    mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    adrp t1, dnc_merges
+    ldr t0, [t1, :lo12:dnc_merges]
+    cbz t0, 5f
+3:
+                                    // a second one behind a line feed; or as many as there are, and an
+    cbz rbx, 5f                     // empty one has no line
+    bl dc_role
+    b.ne 5f
+    PUSH r12
+    PUSH r15
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cbz t0, 31f
+    cmp r15, r12
+    b.eq 32f
+31: LA rsi, dc_nl
+    bl pb_cstr
+32: mov r12, r15
+    bl dc_content
+    bl dc_trim35
+    POP rax
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cbz t0, 33f
+    cmp r15, r12
+    csel r15, rax, r15, eq
+33: POP r12
+    mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cbnz t0, 3b
+5:  cmp r15, r12
+    b.ne 6f
+    cmp r15, r14                    // nothing: without the empty line before it
+    b.eq 6f
+    sub r15, r15, #2
+6:  cmp r15, r14
+    b.eq 7f
+    bl dc_close
+    b 8f
+7:  mov r15, r13
+8:  POP r14
+    POP r13
+    POP r12
+    POP x30
+    ret
+.Ldc_apart:
+                                    // an empty line, if something stands before it
+    PUSH x30
+    cmp r15, r14
+    b.eq 9f
+    LA rsi, dc_nl2
+    POP x30
+    b pb_cstr
+
+# Is the effort that the request at work names "medium"?  Asked when th_eff is 2.  The places are those of
+# req_think (chat.s), of which the last has the last word; a name that it does not know is as if it were not there.  -> ZF set = yes.  Clobbers all caller-saved registers.
+dc_medium:
+    PUSH x30
+    PUSH r12
+    PUSH r13
+    mov r12d, #1                    // 0: yes
+    adrp t0, body
+    ldr rsi, [t0, :lo12:body]
+    LA rdi, k_reasoning
+    LA r13, k_nested_effort
+    bl js_get
+    mov rsi, rax
+    bl 1f
+    LA r13, k_effort
+    adrp t0, body
+    ldr rsi, [t0, :lo12:body]
+    bl 1f
+    adrp t0, body
+    ldr rsi, [t0, :lo12:body]
+    LA rdi, k_ctk
+    bl js_get
+    mov rsi, rax
+    bl 1f
+    cmp r12d, #0
+    POP r13
+    POP r12
+    POP x30
+    ret
+1:  PUSH x30
+    cbz rsi, 2f
+    ldrb t0w, [rsi]
+    cmp t0w, #'{'
+    b.ne 2f
+    mov rdi, r13
+    bl js_get
+    cbz rax, 2f
+    ldrb t0w, [rax]
+    cmp t0w, #'"'
+    b.ne 2f
+    mov rsi, rax
+    LA r8, th_tab
+3:  ldrb t0w, [r8]
+    cmp t0w, #0xff
+    b.eq 2f
+    add rdi, r8, #1
+    bl js_is_str
+    b.eq 5f
+4:  add r8, r8, #1
+    ldrb t0w, [r8]
+    cbnz t0w, 4b
+    add r8, r8, #1
+    b 3b
+5:  LA rdi, dc_t_medium
+    bl js_is_str
+    cset t0w, ne
+    bfi r12, t0, #0, #8
+2:  POP x30
+    ret
 
 # A turn of Granite's ends.  Clobbers rax, rcx, rsi.
 dc_gend:
@@ -3669,7 +4036,10 @@ dc_hist:
     bl dc_asked
     bl dc_strip
     b 5f
-1:  strb wzr, [r15]
+1:  adrp t1, dnc_says
+    ldr t0, [t1, :lo12:dnc_says]
+    cbnz t0, 6f
+    strb wzr, [r15]
     mov rsi, r12
     mov rdx, r15
     LA rdi, dc_t_ethink
@@ -3721,6 +4091,9 @@ dc_hist:
     bfi rax, t0, #0, #8
     adrp t0, dh_some                // (as the text is before it loses line feeds below)
     str rax, [t0, :lo12:dh_some]
+    adrp t1, dnc_keeps
+    ldr t0, [t1, :lo12:dnc_keeps]
+    cbnz t0, 61f
     cmp rbx, r14                    // before the last question: the content alone
     b.ls 7f
     adrp t1, dnc_opened

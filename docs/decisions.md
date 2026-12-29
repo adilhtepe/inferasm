@@ -5798,3 +5798,41 @@ do otherwise when there are tools (another `eos_token` or `bos_token`, `name` in
 T-DNCHAT with 4,648.
 
 **Not done.** The forms whose calls are XML (Qwen3.5, Granite 4.2, Qwen3-Coder) and Llama 3's; a grammar. Granite 4 was compared with its published templates, not with a real model of it. The speed was not timed.
+
+<a id="d130"></a>**D130 - Qwen3.5's templates and those that came after it, and calls in XML (2026-12-29, on request: go on with the open topics).**
+What [D129](#d129) left open first: the most fetched small models of the year have a template of the Qwen3.5 family, and their calls are the XML of the language model. So are those of Granite 4.2.
+
+*What was built.*
+
+- **The later versions of the template.** Four bits of the row say what they changed: earlier reasoning stays in the prompt (Ornith, Qwen3.8), several system texts at the beginning become one (Unsloth's Qwen3.6 and Qwen3.8, Ornith 1.5), the effort of the
+  reasoning is a sentence in the system turn (Qwen3.8), and values that are no texts stand as JSON instead of as Python writes them. `dc_sys35` in `src/zzchat.s` writes that turn. Eight published templates more are
+  known, 259 in place of 251.
+- **The prompt with tools** in the forms of Qwen3.5 and Granite 4.2 (`src/zztool.s`), 13 templates more with tools, 114 now. Arguments stand as parameters one behind the other, a number as the client sent it.
+- **The answer** is held to the tools of the request by the grammar that the language model has ([D37](#d37)): the name, the parameters that must be there, the types of the values, and nothing but white space and another call behind
+  a call. The reader takes ids from a bound on as marks. In these vocabularies a mark may have any id, so `dnc_tgt` looks at the kind of the token.
+- **`reasoning_effort`** makes a difference with Qwen3.8: `low` and `xhigh` have a sentence, `medium` has none, and `high` counts as `xhigh`, as in Unsloth's version of the template; the others refuse `high`.
+- No measured file changed its length (T-PLACE): in `gen.s` two calls have another target.
+
+*A fault that only the test of several calls showed.* Before the sampler asks the reader about a token it looks at the first byte of its text ([D63](#d63)), and it passes over that for ids from the bound on. There is no such bound for these models. So
+`<tool_call>` was looked up as a text that begins with `<`, which may not stand behind a call, and no answer could have a second one. `dnc_first` gives every mark the first byte 255 now, which is always allowed, and
+the reader decides.
+
+*Real models.* Qwen3.5 2B and Granite 4.2 3B, seven requests and what follows their calls, greedy, beside llama.cpp: the prompts have the same tokens but where the server differs on purpose (`required` opens the call, `none`
+leaves the tools out). Three answers of seven were the same with Qwen3.5, and the calls of three with Granite; in the others the two programs part at a near tie, and Granite once made two calls where llama.cpp made one and wrote the other as text. The review found a request that Qwen3.5 2B answered with a row of `!`: the model wanted
+to give a parameter to a tool that has none, the grammar let `<parameter=` begin, and no token could go on. Such an answer is a call now, `{}`.
+
+**Review:** independent, by three readers, and a fourth who read the corrections. About 6,700 random prompts were compared with jinja2 and 4,394 with a word for the effort, about 10,500 random answers with rules of their own, on both architectures. They found, all put right:
+`<parameter=` could begin where no parameter was left, and then no token could come; `</parameter>` inside a text ended the value; a call cut inside a value that ends in `</function>` passed for a whole one; a parameter whose name the request writes with escapes was given as a
+text whatever its type; an end token of the kind of a text could come inside a call; Granite 4.2 leaves out a tool that has `defer_loading`; and an unknown word for the effort hid `medium`. Of 96 single faults the tests saw 69, and 14 of the others were real gaps. There are cases for them
+now, and each of the corrections, taken back, fails one. The fourth reader ran 1,919 more random checks without a fault (51 of 233 failed before the corrections) and found one more dead end, 32 blanks behind a number with no line feed among them, which is closed too.
+
+**Verified:** the 37 checks of `make check-nomodel` on the server, side by side beside other work: T-DNGEN ran into its time limit there and passed when it was repeated alone, the others passed. On a machine with an ARM processor (Neoverse-N1)
+every check of `make check-a64` passed but the last: T-DNCHAT with 6,013 checks, T-DNTOOL with 4,938, 2,640 prompts of 13 templates among them. T-STUB, the checks of the queue and the two fibers without a model, missed one that waits for two things at once,
+with a second suite on the same two cores; repeated by itself it passed six times of six, as did the step before it, beside it in turn.
+
+**Known limits.** By reading, the language model's own grammar has three of the faults that the review found here, and was left as it is since its files are measured ones and a change needs a check with that model:
+`<parameter=` may be begun where no parameter is left, a `</parameter>` inside a value ends it, and a parameter whose name the request writes with escapes is taken for one without a type. With Granite 4.2 the content before a call may be a
+line feed where llama.cpp gives an empty text. An optional parameter may come twice. A tool list that does not fit the grammar's table is reported and holds nothing. A tool or parameter with `>` in its name comes back cut, as these forms end a name with that sign.
+The language model's grammar also has, by reading, the dead end behind a value that the second review found.
+
+**Not done.** Qwen3-Coder's tools (its XML has other fixed texts), Llama 3's, a grammar for calls in JSON, and templates that change more than these four things (two distilled ones with 4.3 million downloads together). The speed under the grammar was not timed.

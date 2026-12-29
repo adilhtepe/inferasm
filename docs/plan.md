@@ -967,9 +967,9 @@ makes each step useful by itself. Every step is made in both builds.
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
    `model.s` by name. Files with another tokenizer are refused by name.
 3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
-   [D117](decisions.md#d117): the chat templates of 251 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127)), tools for 101 of them with [D129](decisions.md#d129),
-   the sampler and the kept conversations, with the request path of the language model. Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); tools in other forms (Qwen3.5, Qwen3-Coder, Granite 4.2, Llama 3) and a grammar
-   for them; two requests at a time; conversations in a file (`-k`); a context of more than
+   [D117](decisions.md#d117): the chat templates of 259 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130)), tools for 114 of them ([D129](decisions.md#d129), [D130](decisions.md#d130)),
+   the sampler and the kept conversations, with the request path of the language model. Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); the tools of Qwen3-Coder and Llama 3,
+   and a grammar for calls in JSON; two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.
 4. Speed. Done with [D115](decisions.md#d115): the weights in the private forms that `model_localize` writes, on both memory
    nodes; Q5_0 and Q5_1 as Q8_0 rows; float rows opened once for a batch; keys and values as half floats; the work

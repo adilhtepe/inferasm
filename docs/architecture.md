@@ -465,7 +465,7 @@ table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](.
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
 (the dates, the reasoning, the token before a text). The forms are ChatML with and without Qwen3's reasoning, Llama 3's,
-since [D124](decisions.md#d124) Granite's and SmolLM3's, and since [D126](decisions.md#d126) that of Granite 4.2. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
+since [D124](decisions.md#d124) Granite's and SmolLM3's, since [D126](decisions.md#d126) that of Granite 4.2, and since [D130](decisions.md#d130) what later templates changed in Qwen3.5's (`dc_sys35`): four bits that mean something else with the other forms. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
 (`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
 the program at the start: a prompt in another form than the one a model was trained on gives worse
 answers and no message.
@@ -480,6 +480,10 @@ and the marks are text. `dh_system`, `dh_calls` and `dh_results` write the three
 in `tool_finish` where the XML of the language model is looked for: it reads the text as JSON, takes the name and the letters of the arguments, and goes on where the answer
 is written. No grammar keeps such a model from opening a call inside another, so `take_token` asks `dh_again` there, which gives what stood in the open one first. The bits of the row that mean a date in Llama's form say two things about this one: that the text behind the tools has doubled braces, and that the
 template has another system text of its own when there are tools.
+
+The calls of Qwen3.5 and Granite 4.2 are the XML of the language model ([D130](decisions.md#d130)), so the model answers under the same grammar (`tg_feed` in `gen.s`) and `tool_finish` reads the
+call; `dh_find` only looks whether it is whole. The grammar takes ids from a bound on as marks. In these vocabularies a mark may have any id, so `gen.s` asks `dnc_tgt`, which looks at the
+kind of the token first, and `dnc_first`, which gives each mark a first byte that the sampler always lets through to the reader. In the prompt `dh_params` writes the arguments and `dh_past` an earlier answer of Granite 4.2.
 
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token

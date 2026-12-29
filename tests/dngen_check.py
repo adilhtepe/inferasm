@@ -30,7 +30,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
-from embed_check import BOOL            # (and its form of dc.value, for a bool and texts)
+from embed_check import BOOL, SLOW            # (and its form of dc.value, for a bool and texts)
 from tokfile_check import mapped
 
 ROWS = 420                              # more than there are tokens
@@ -69,7 +69,7 @@ def model(arch, pre, names=NAMES, keys=None, **more):
 
 
 def run(binary, words, env=None):
-    return subprocess.run([binary, *map(str, words)], capture_output=True, env=env, timeout=600, stdin=subprocess.DEVNULL)
+    return subprocess.run([binary, *map(str, words)], capture_output=True, env=env, timeout=600 * SLOW, stdin=subprocess.DEVNULL)
 
 
 def greedy(m, ids, n):
