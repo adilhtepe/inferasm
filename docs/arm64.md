@@ -769,13 +769,41 @@ the development server) by their checksums:
 
 | Tokens a second, two cores | inferasm, prompt / answer | llama.cpp, prompt / answer | Memory of inferasm |
 |---|---|---|---|
-| Qwen3.5-2B, `Q4_K_M` | 24 / 9 to 10 | **34.6** / 9.2 | 2.4 GiB |
-| Qwen3.5-9B, `Q4_K_M` | 4 to 5 / **2.7 to 3.2** | **7.5** / 1.7 | 7.3 GiB |
+| Qwen3.5-2B, `Q4_K_M`, before [D134](decisions.md#d134) | 24 / 9 to 10 | **34.6** / 9.2 | 2.4 GiB |
+| Qwen3.5-9B, `Q4_K_M`, before D134 | 4 to 5 / **2.7 to 3.2** | **7.5** / 1.7 | 7.3 GiB |
 
 inferasm: a prompt of 531 tokens and 32 tokens of answer with `gen`, twice, the time to load taken off (1.5 s, and 46 s from the disk), and
 with the 9B model the server's own figures. llama.cpp: `llama-bench -p 512 -n 32 -r 2` of its build on the machine (79e2e74), under the same limits. The
-two measure alike, not the same. So the port writes as fast as llama.cpp or faster, and reads a prompt at 0.6 to 0.7 of its speed. Where
-the time goes was not measured; the kernels of K rows (`a64/qdotf.s`), which unpack a block at every product, are the first to look at.
+two measure alike, not the same. So the port wrote as fast as llama.cpp or faster, and read a prompt at 0.6 to 0.7 of its speed.
+The kernels of the K rows were made faster after that:
+
+<a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
+service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
+report of the service fell into:
+
+| Qwen3.5-2B, `Q4_K_M`, tokens a second | Prompt | Answer |
+|---|---|---|
+| before | 22.0 to 22.9 | 8.0 to 10.0 |
+| now | **29.1 to 30.8** | **10.1 to 10.7** |
+| llama.cpp (`llama-bench -p 512 -n 32 -r 2`) | 31.3 to 33.5 | 7.8 to 9.3 |
+
+The prompt: 531 tokens less one of 12, so loading is not in it. The 9B model was not measured again: it does not fit beside the service.
+
+Where the time went, by the processor's counters: over 90% in `a64/qdotf.s`. A block of 256 weights times one activation, in cycles,
+with the data in the first cache: Q4_K 26.5 now, Q6_K 36.0. In a run, with the memory, Q4_K took 41 before and
+about 30 now, Q6_K 63 and about 45; the kernels together take 27% less. What the processor does with single instructions (vectors of 128 bits, cycles for one of many): `sdot`, `add`, `uzp1`,
+`fmul` 0.5; `smlal`, `smull` 1; `mla` and `mul` of 32-bit lanes, `scvtf` 2; `movi` with zero 0.3.
+
+Tried and left out, each with the same bits:
+
+- Running sums with the differences of the scales, which saves clearing a register for each sub-block: fewer instructions, more cycles; the clearing costs nearly
+  nothing and the chain of `sdot` does.
+- The scales multiplied by `sdot` too, on the two bytes of a 16-bit sum: 28.7 cycles instead of 26.3 for Q4_K, 39.2 instead of 35.8 for Q6_K.
+- The end of one activation laid over the beginning of the next: 24.6 instead of 25.8, for a loop that nobody can read.
+
+What llama.cpp does beyond this, rows interleaved so that one instruction serves several of them, adds the products in other groups, and the float
+sums would no longer have the bits of the x86 engine. Both threads were busy through the whole prompt: with two cores there is nothing
+to gain from the size of the chunks or the wait before a thread sleeps.
 
 Later that day, with [D118](decisions.md#d118), [D119](decisions.md#d119), [D124](decisions.md#d124) and [D126](decisions.md#d126) in the port and the chat
 template of the 2B file in the table: `make check-a64` passed there again (T-DENSE 45 models, T-DNCHAT 2,929, T-DNDECIDE 2,371). The 2B

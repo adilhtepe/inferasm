@@ -306,7 +306,8 @@ the exceptions, which it does not meet, and what was not compared are in
 dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
 The kernels are written by hand; a program makes the rest from `src/`
 ([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a
-model pass, and Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: 9 to 10 and about 3 tokens a second.
+model pass, and Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a second. The smaller one
+reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of the speed of llama.cpp there.
 Qwen4-35B-A3B has run in an emulator only.
 Record: [docs/arm64.md](docs/arm64.md).
 
@@ -404,7 +405,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D131) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D134) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

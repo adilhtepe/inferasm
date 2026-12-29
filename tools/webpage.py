@@ -271,7 +271,7 @@ T = {
                    "A static Mach-O program is built on Linux. It has not run on the MacBook yet")],
         "a64": "<code>make inferasm-a64</code> builds the engine for 64-bit ARM processors with the dot product, from "
                "<code>a64/</code>: everything the Linux build does, with the bits of the x86 engine. On two Neoverse-N1 cores "
-               "Qwen3.5 with 2 and 9 billion weights writes 9 to 10 and about 3 tokens a second; Qwen4-35B-A3B has run in an emulator only. "
+               "Qwen3.5 with 2 and 9 billion weights writes about 10 and 3 tokens a second; Qwen4-35B-A3B has run in an emulator only. "
                "<a href=\"%sdocs/arm64.md\">Plan and record</a>." % BLOB,
         "test_h": "Checked against references",
         "test_p": "Every kernel and every layer was compared with an independent reference before other code was built on it: "
@@ -410,7 +410,7 @@ T = {
                    "Statik bir Mach-O programı Linux'ta derlenir. MacBook'ta henüz çalıştırılmadı")],
         "a64": "<code>make inferasm-a64</code>, motoru <code>a64/</code> altından nokta çarpımlı 64 bit ARM işlemciler için derler: "
                "Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. İki Neoverse-N1 çekirdeğinde "
-               "2 ve 9 milyar parametreli Qwen3.5 saniyede 9-10 ve yaklaşık 3 token yazar; Qwen4-35B-A3B yalnız öykünücüde çalıştırıldı. "
+               "2 ve 9 milyar parametreli Qwen3.5 saniyede yaklaşık 10 ve 3 token yazar; Qwen4-35B-A3B yalnız öykünücüde çalıştırıldı. "
                "<a href=\"%sdocs/arm64.md\" hreflang=\"en\">Planı ve kaydı</a>." % BLOB,
         "test_h": "Referanslarla sınandı",
         "test_p": "Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya "

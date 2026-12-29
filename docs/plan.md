@@ -943,11 +943,10 @@ since 2026-12-28 ([D117](decisions.md#d117)), and its checks without a model pas
 [arm64.md](arm64.md#milestones). Open is what needs an ARM machine
 ([above](#needs-an-arm-machine)), and there:
 
-- The speed: on two Neoverse-N1 cores an answer comes as fast as from llama.cpp or faster, a prompt is read at 0.6 to 0.7 of its
-  speed ([arm64.md](arm64.md#models-on-an-arm-processor)). Nothing was tuned to an ARM processor (the chunks of
-  a row job, the spin before a thread sleeps, prefetches). The first loads to look at are the
-  products of K rows (`a64/qdotf.s`), which unpack a block at every product where the x86 build
-  has a form of its own.
+- The speed with more than two cores: the chunks of a row job and the spin before a thread sleeps were not tuned. On two
+  Neoverse-N1 cores an answer comes faster than from llama.cpp and a prompt is read at about 0.9 of its
+  speed since the kernels of the K rows were measured and written anew ([D134](decisions.md#d134),
+  [arm64.md](arm64.md#the-kernels-of-the-k-rows)). The rest is the price of the bits of the x86 engine.
 - Processors with more than the dot product (`i8mm`, SVE) get the same kernels.
 - Pages of 16 or 64 KB: `a64/page.s` fits the ranges of `madvise` and `mincore` to them; the emulator has none.
 

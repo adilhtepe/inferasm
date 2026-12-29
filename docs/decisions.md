@@ -5870,3 +5870,25 @@ could be noticed by a client. Above all no check saw a state from which no token
 but the last, with the same counts; T-STUB missed one that sends short requests while a long one is read, with a second suite on the same two cores, and passed four times of four when it was repeated by itself.
 
 **Not done.** Qwen3-Coder's and Llama 3's tools. The speed under the grammar was not timed.
+
+<a id="d134"></a>**D134 - The kernels of the K rows for an ARM processor (2026-12-30, on request: carry out the plan of the AArch64 port).**
+The port read a prompt at 0.6 to 0.7 of the speed of llama.cpp on two Neoverse-N1 cores ([D117](#d117)), and where the time goes was not known. The processor's counters say: over 90% of it in
+`a64/qdotf.s`, and there most samples lay behind the loads of the activations. Two changes, both in that file:
+
+- **The activations of a step lie side by side.** A batch has up to 32 activations, each in its own place, and a row read 256 values of each in turn. Now as many blocks of all of them as fit into 19 KiB are copied
+  to the frame once, and a group of rows is multiplied with the copy. Misses of the first cache: 0.27 thousand million instead of 4.4 for a prompt of 149 tokens; 24% fewer cycles in the kernels.
+- **The scales are multiplied in 16 bits.** `mla` with 32-bit lanes keeps the one unit that multiplies busy for two cycles, `smlal` for one. A sum that `sdot` leaves is at most 32,256 in magnitude with every type, so it
+  fits. The sums that the smallest values and the offset need are laid so that the additions between neighbours fall away. This makes the Q6_K rows a quarter faster still; with Q4_K and Q5_K, where half as many scales are multiplied, it changes nothing that shows.
+
+**The result:** a prompt at 29.1 to 30.8 tokens a second instead of 22.0 to 22.9 with Qwen3.5-2B, llama.cpp 31.3 to 33.5; answers at 10.1 to 10.7 instead of 8.0 to 10.0. The numbers, and three
+ideas that did not pay: [arm64.md](arm64.md#the-kernels-of-the-k-rows). [D117](#d117) left open whether another form of the K rows would be faster there. The form that llama.cpp uses adds the products in other groups; with it the
+float sums would lose the bits of the x86 engine, by which this port is checked. So it is not taken.
+
+**Review:** independent, by one reader, who wrote an emulator for the instructions of the two versions: 398 comparisons with the same bits, NaN, infinities and the largest values among them; of 132 single faults it saw 123, and the
+other nine change only the size of a step. It found a prefetch that had kept its old distance, and a comment that was no longer true; both are put right.
+
+**Verified** on the ARM processor: old and new kernels linked to the same program, all three types, 1 to 128 blocks and 1 to 32 activations with the largest weights, scales and activations of either sign: 1,673,700 values with
+the same bits. T-KFILE, T-LINEAR and T-DENSE find the recorded checksums of the x86 engine. `fwd` with Qwen3.5-2B: the same bytes. `make check-a64` as a whole on the sources of
+this step with [D131](#d131): passed in 972 s. A run before it, with a second suite on the same two cores, had missed cases of T-STUB, a check of the server's times that does not call these kernels; by itself it passed.
+
+**Not done.** The 9B model was not timed again. More than two cores, `i8mm` and SVE: no such machine. The x86 engine is not touched.
