@@ -454,6 +454,17 @@ In the order they were made, each kept only after the same checks passed:
     a second where the build of step 53 writes it at 82; with the build that is published,
     a night later and again beside other work, at 133 where that build writes it at 83.
     Installed in the service on 2026-12-29. The text is the same, token for token.
+55. **One pass for two answers** ([D122](decisions.md#d122)). By the sum of the server's
+    lines, no answer left out, step 54 writes that order at 106 to 123 tokens a second: a
+    wrong guess still cost a pass behind the prompt. When the model's token closes the
+    object of a JSON answer, only the end can follow, so no pass asks for it; and of two
+    kept answers that part at the last token of the shorter one, the longer one is the
+    guess, which brings either. Measured there only, four pairs with the build of step 54
+    ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-sixth-time-2026-12-29-d122)):
+    179, 179 and 182 tokens a second where it gives 122, 114 and 123, and in the first
+    pair, three answers held up by other work, 118.5 where it gives 116.5. An
+    answer that is not the draft takes 37 ms where a wrong guess took 126. The text is
+    the same, token for token.
 
 ## What did not help
 

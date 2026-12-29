@@ -5429,7 +5429,7 @@ expert in a `granitemoe` file. `qwen2moe` was checked only with small models tha
 <a id="d120"></a>**D120 - Decisions with the small models, and more of the embeddings interface (2026-12-29, on request: develop the engines for decisions and embeddings).**
 Two things were open since [D108](#d108) and [D109](#d109): `POST /v1/systemone` answered 404 with a model of
 `llama`, `qwen2` or `qwen3`, and the embedding server refused `dimensions` and lists of token ids and began every text
-from an empty context. (D117 to D119 are the numbers of work that was under way elsewhere when this was written.)
+from an empty context. (D122 to D119 are the numbers of work that was under way elsewhere when this was written.)
 
 **Decisions** (`src/zzchat.s`, `src/zzsys.s`).
 
@@ -5557,6 +5557,71 @@ that the load was the cause is presumed.
 
 **Review** by two readers who had not seen the work, before the changes to T-SRV, which nobody else has read. The first found that T-ISA as first changed
 compared a run with itself on this machine; the second found no serious fault. No speed was measured.
+
+<a id="d122"></a>**D122 - One pass for two answers (2026-12-29, on request: 125 tokens a second on the Ryzen 9 7950X).** With
+[D116](#d116) the order of the service's 199 answers is written at 106 to 123 tokens a second by the sum of the
+server's lines (five runs, below), not at the 121 to 133 that the middle of each kind of answer gives. Half
+of that time belonged to the 60 answers whose guess was wrong: 126 ms each, of which about 90 are the pass
+behind the prompt. The two answers of that service are `{"karar": "istek değil"}` (9 tokens) and
+`{"karar": "istek"}` (8 tokens): the same seven tokens, then ` değil` and `"}`, or `"}` alone.
+
+*What was built* (`src/zzwith.s`, and `am_wide` in `src/zzwhole.s`).
+
+- *No pass behind an answer that has ended.* In 32 of the 60 the model had chosen the token that closes the
+  object in the prompt's own batch, and the pass that followed only asked it for the end. With
+  `response_format` nothing but the end may come behind a complete object ([D33](#d33)), so that is known
+  without a pass. The same holds where the model chose the end itself while drafts were left: the batch that
+  followed only wrote the answer's tokens into the sequence. Neither is made any more. The sequence then ends
+  before the tokens no batch committed; a prompt that goes on from the answer reads them, 16 at the most, with
+  what follows, and the same prompt again is answered from the kept logits as before (`pf_same`).
+- *The longer of two answers is the draft.* Where a kept answer is the same as the expected one up to its last
+  token and goes on otherwise there, by at most four tokens more, that one is put behind the prompt. If the
+  model chooses the shorter one, the token where they part closes the object and the answer is there; if the
+  longer one, every draft was right. So one pass brings either, whichever was expected. It is done for JSON
+  answers only (elsewhere nothing says that the shorter one has ended), costs an answer one to four positions
+  of about 5 ms, and where the batch has room for the shorter one only, that one is the draft.
+
+The text is the model's own as before: a token is handed out when the model chose it at its position, and the
+end that is not asked for is the only token the sampler could have given.
+
+*Measured* on the Ryzen 9 7950X ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-sixth-time-2026-12-29-d122)),
+the build of D116 and this one, a server of its own each, the order of the 199 answers, the answers the same in every run.
+By the sum of the server's lines, no answer left out:
+
+| Tokens a second, 1,735 tokens | D116 | D122 |
+|---|---|---|
+| 05:46, D122 first | 116.5 | 118.5 (three answers over 300 ms took 3.4 s of 14.6) |
+| 06:34, D116 first | 121.7 | 179.0 |
+| 06:40, D122 first | 114.0 | 179.0 |
+| 06:49, D116 first | 123.0 | 181.8 |
+
+An answer that is not the draft takes 36 to 38 ms in the middle where a wrong guess took 124 to 134, as long
+as one that is (35 to 37). Thirteen answers are still a round of their own, at 91 ms: the first five of a server
+and those whose last batch has no room for the drafts.
+
+**Verified.** With the build `e887fdcedc574999` on the Ryzen, one check at a time: T-PART (20 commits, no
+difference), T-AGAIN, T-SPEC (95 comparisons), T-SRV but for the two checks of the idle server that fail there
+with every build. On the development laptop T-PLACE, T-WHOLE, T-VERSION, T-ABS, and T-STUB but for its two
+counts of chunks in 1.5 s, as before. T-STUB has new cases (an answer that has ended, two JSON answers that part at the last
+token, in every order; the same requests again, as JSON and as free text); of 18 faults put into the
+changed parts it finds 15, two change nothing that can be reached and one costs speed only. With
+the sources of [D120](#d120), [D121](#d121) and [D123](#d123) under it (`5a8b76ac77011da3`): T-PART, T-AGAIN and T-DECIDE, and
+T-SRV but for the same two checks (118 pass). With those up to [D136](#d136) (`41d3c22bf0fb44be`, 2026-12-30): T-SRV as far as the checks of the
+idle server, 118 pass and none fails; T-SPEC was ended after 13 minutes for another program that waited for memory, and passes with the build of
+[D125](#d125), which has this step in it. What is published has [D137](#d137) under it too (`9866ed787bed1bda`): its machine code differs from
+`41d3c22bf0fb44be` in the routines of the chat templates and the tool calls only, and it did not run with the model. The files of the AArch64 port
+were made again ([D117](#d117)); those of an earlier base were assembled on an ARM processor, where T-IO passes; no check with the model ran there.
+
+**Review** by a second reader that had not seen the work, of the first form. It compared 43,800 random requests
+over the stub with a program that makes no drafts (JSON and free text, the same prompt again with other
+settings, conversations that go on, `stop`, `max_tokens`, streams, two and three clients at once, a restart
+from the file of `-k`) and found no difference, and no fault in the code. It found, and it is corrected: a
+longer draft that had no room sent the prompt the old way though the shorter one had room; a kept free text
+that begins with the whole of the expected answer was taken as the longer one; no check asked for the same
+prompt first as free text and then as JSON, where kept logits must not stand for the end; and four places in
+the documents. Left as it is: T-WHOLE does not call `am_wide` (T-STUB does, through `pf_feed`).
+
+**Not done.** The build is not installed in the service: that is the user's decision each time.
 
 <a id="d123"></a>**D123 - The models trained for decisions: the architecture `qwen35` (2026-12-29, on request: make the engine run Karar-4B and its kind).**
 [D120](#d120) left the small models poor at decisions and those trained for them out of reach. Karar-4B, Deem-4B and Wähler-4B

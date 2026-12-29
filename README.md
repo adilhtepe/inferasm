@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 640 KB.**
+static binary of 641 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -227,7 +227,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 51,800 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 51,900 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -261,7 +261,8 @@ the JSON object of a decision, is offered whole and takes one pass
 ([D112](docs/decisions.md#d112)), or none of its own: it is verified in the last batch of
 its prompt ([D114](docs/decisions.md#d114)), which also keeps the state behind the prompt, so
 that a wrong guess costs a short pass and not the prompt's last batch again
-([D116](docs/decisions.md#d116)). The model's own choice decides at every position.
+([D116](docs/decisions.md#d116)). Of two JSON answers that part only at the end, one such
+batch brings either ([D122](docs/decisions.md#d122)). The model's own choice decides at every position.
 
 ![Speculative decoding](docs/img/speculative.svg)
 

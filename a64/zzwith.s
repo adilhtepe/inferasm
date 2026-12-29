@@ -21,6 +21,14 @@
 # the tokens that are known now and not in the state (the drafts that were right and
 # the model's own token where one was wrong) and, if a kept answer begins like that,
 # the rest of it as drafts.  After two batches with drafts the third has none.
+# - when the answer has ended, no batch follows: the model chose the end, or its own token
+# closed the object of a JSON answer (response_format: nothing but the end may come then,
+# jc_tok in gen.s, so a pass would only be asked what is certain).  Then the sequence ends
+# before the tokens of the answer that no batch committed.  They are handed out all the
+# same; a prompt that goes on from this answer reads them with what follows it, and there
+# are no current logits (cur_logits 0), as after gen_rewind.
+# So for a JSON answer the drafts are, of two kept answers that part at the last token of
+# the shorter one, the longer one (am_wide): that batch brings either of them.
 # The time the request reports for its prompt ends where the last batch has done its
 # share for the prompt: what the answer's tokens took of it, by their number, and the
 # batches of the answer alone, count as time of the answer (pf_ms, taken from t_prompt in
@@ -33,7 +41,8 @@
 # The same prompt again: after a batch that was right there is no state of the prompt's
 # end to go back to, only the checkpoint before the batch.  So the logits of the prompt's end and
 # behind every token of the answer are kept (pk_mem), with the prompt and the answer.  When
-# the very same prompt comes while the sequence still ends with that answer, the model's
+# the very same prompt comes while the sequence still ends with that answer, or with as much
+# of it as the batches committed (none of it often, pk_held), the model's
 # choices are made again from the kept logits, and when they are the answer, it is handed
 # out without a pass (pf_same).
 #
@@ -84,7 +93,9 @@ pf_n:
 pf_pend:
     .skip 8                         // the end token behind them when it is chosen already, else -1,
 pf_logits:
-    .skip 8                         // and the logits behind the last of them
+    .skip 8                         // and the logits behind the last of them, 0 when the end is chosen
+pf_noend:
+    .skip 8                         // 1: the end was not chosen in logits, the object was complete
 pf_ms:
     .skip 8                         // what the answer cost while the prompt was read: its share of the
 # last batch by its tokens, and every batch of the answer alone
@@ -103,6 +114,10 @@ pk_n:
     .skip 8                         // the tokens of the prompt,
 pk_len:
     .skip 8                         // of the answer,
+pk_held:
+    .skip 8                         // of those the ones the sequence holds,
+pk_noend:
+    .skip 8                         // pf_noend: there is no vector behind the last one,
 pk_tok:
     .skip AM_TOK_MAX*4              // the answer,
 pk_ids:
@@ -293,6 +308,8 @@ pf_begin:
 .equ PF_PEND, 8                     // the end token the model chose, or -1
 .equ PF_C, 16                       // tokens of the answer that the sequence holds
 .equ PF_T, 24                       // tokens of the batch at hand
+.equ PF_OWN, 32                     // 1: the last known token is the model's own, not one of the batch
+.equ PF_FRAME, 48
 pf_feed:
     PUSH x30
     PUSH rbx
@@ -301,7 +318,7 @@ pf_feed:
     PUSH r13
     PUSH r14
     PUSH r15
-    sub sp, sp, #32
+    sub sp, sp, #48
     mov r12, rsi                    // the tokens to read
     mov r13, rdx                    // and their number
     adrp t0, pf_done
@@ -359,7 +376,7 @@ pf_feed:
     str rcx, [t0, :lo12:pf_ema]
     LA r10, pf_tok
     mov r9d, #0
-    bl am_find                      // the kept answer that is expected
+    bl pf_find                      // the kept answer that is expected
     cbz rsi, .Lplain
     adrp t1, pf_ema
     ldr t0, [t1, :lo12:pf_ema]
@@ -390,8 +407,19 @@ pf_feed:
     ldr rax, [t0, :lo12:pf_m]
     add rax, rax, rcx
     cmp rax, #TMAX
+    b.ls 35f
+    PUSH rcx                        // no room: for the expected answer itself, if pf_find gave
+    LA r10, pf_tok                  // a longer one?
+    mov r9d, #0
+    bl am_find
+    bl pf_take
+    adrp t0, pf_m
+    str rax, [t0, :lo12:pf_m]
+    POP rcx
+    add rax, rax, rcx
+    cmp rax, #TMAX
     b.hi .Lplain
-    mov r14, rcx
+35: mov r14, rcx
     mov rbx, r13
     subs rbx, rbx, r14
     b.eq 4f
@@ -452,7 +480,10 @@ pf_feed:
     str xzr, [sp, #PF_C]
     adrp t0, pf_ms
     str xzr, [t0, :lo12:pf_ms]
+    adrp t0, pf_noend
+    str xzr, [t0, :lo12:pf_noend]
 .Lagain:
+    str xzr, [sp, #PF_OWN]
     bl now_ms
     adrp t0, pf_t0
     str rax, [t0, :lo12:pf_t0]
@@ -570,12 +601,26 @@ pf_feed:
     LA rsi, pf_tok
     str eax, [rsi, rbp, lsl #2]
     add rbp, rbp, #1
+    mov t0, #1
+    str t0, [sp, #PF_OWN]
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbz t0, .Lback
+    adrp t0, id_im_end              // a JSON answer: may the end come behind it?  Then nothing
+    ldr edi, [t0, :lo12:id_im_end]
+    bl jc_tok                       // else may, and the answer is all there
+    cbz eax, .Lback
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    str rax, [sp, #PF_PEND]
+    mov t0, #1
+    adrp t1, pf_noend
+    str t0, [t1, :lo12:pf_noend]
     b .Lback
 .Lend:
-                                    // the answer ends here: no more drafts
+                                    // the answer ends here
     str rax, [sp, #PF_PEND]
     bl pf_known
-    mov ebx, #2
 .Lback:
     mov rdi, r14                    // what the batch leaves: the state behind the prompt's
     ldr t0, [sp, #PF_T]             // tokens (zzpart.s keeps it in a batch of more than 16
@@ -584,11 +629,9 @@ pf_feed:
     mov rax, rbp                    // also behind the known tokens that were in it, which are
     ldr t0, [sp, #PF_C]             // all but the model's own token where a draft was wrong
     sub rax, rax, t0
-    ldr t0, [sp, #PF_PEND]
-    cmn t0, #1
-    b.ne 2f
-    sub rax, rax, #1
-2:  add rdi, rdi, rax
+    ldr t0, [sp, #PF_OWN]
+    sub rax, rax, t0
+    add rdi, rdi, rax
     ldr t0, [sp, #PF_C]
     add t0, t0, rax
     str t0, [sp, #PF_C]
@@ -619,6 +662,11 @@ pf_feed:
     adrp t2, pf_ms
     str t0, [t2, :lo12:pf_ms]
     POP rdi
+    adrp t0, pf_logits
+    str xzr, [t0, :lo12:pf_logits]
+    ldr t0, [sp, #PF_PEND]          // the answer has ended: nothing is left to ask the model
+    cmn t0, #1
+    b.ne .Lheld
     add r15, r15, rdi
     mov r14d, #0                    // the prompt is read
     add rbx, rbx, #1
@@ -629,20 +677,12 @@ pf_feed:
     b.hs 3f
     LA r10, pf_tok                  // a kept answer that begins with what is known: the rest
     mov r9, rbp                     // of it as drafts
-    bl am_find
+    bl pf_find
     cbz rsi, 3f
     bl pf_take
     mov r13, rax
-3:  mov rax, rbp                    // the next batch: what is known and not held, the drafts
-    ldr t0, [sp, #PF_C]
-    sub rax, rax, t0
-    adds rax, rax, r13
-    b.ne .Lagain
-    adrp t0, cur_logits             // none: the answer ended where the sequence is (the end
-    ldr rax, [t0, :lo12:cur_logits]
-    adrp t0, pf_logits              // is chosen, nobody chooses in these again)
-    str rax, [t0, :lo12:pf_logits]
-    b .Lheld
+3:  b .Lagain                       // the next batch: what is known and not held (the model's own
+# token at least), and the drafts
 .Lwhole:
                                     // every draft was right (or there was none): the batch
     bl mtp_fill                     // is committed as gen_feed commits one
@@ -708,7 +748,7 @@ pf_feed:
     str rax, [t0, :lo12:cur_logits]
     mov eax, #0
 .Lout:
-    add sp, sp, #32
+    add sp, sp, #48
     POP r15
     POP r14
     POP r13
@@ -720,7 +760,7 @@ pf_feed:
 .Lplain:
     mov rsi, r12
     mov rdx, r13
-    add sp, sp, #32
+    add sp, sp, #48
     POP r15
     POP r14
     POP r13
@@ -786,6 +826,17 @@ pk_keep:
     REP_MOVSD
     adrp t0, pk_len
     str rbp, [t0, :lo12:pk_len]
+    adrp t0, seq_n
+    ldr rax, [t0, :lo12:seq_n]
+    adrp t1, pf_pn
+    ldr t0, [t1, :lo12:pf_pn]
+    sub rax, rax, t0
+    adrp t0, pk_held
+    str rax, [t0, :lo12:pk_held]
+    adrp t0, pf_noend
+    ldr rax, [t0, :lo12:pf_noend]
+    adrp t0, pk_noend
+    str rax, [t0, :lo12:pk_noend]
     LA rsi, pf_tok
     LA rdi, pk_tok
     mov rcx, rbp
@@ -801,7 +852,7 @@ pk_keep:
 # From chat_complete, in the place of its call of gen_rewind for a prompt that parts from
 # the sequence or is all of it: rdi = the position to go back to -> rax = the new length
 # of the sequence as far as the prompt goes.  When the prompt is all of the sequence but
-# for the answer that came with it the last time (head of the file), and the model's
+# for what it holds of the answer that came with it the last time (head of the file), and the model's
 # choices in the kept logits are that answer again, nothing goes back: the answer waits
 # for gen_begin, as after pf_feed, and rax = the length of the prompt.  Else gen_rewind.
 # Clobbers all caller-saved registers.
@@ -831,8 +882,8 @@ pf_same:
     POP x30
     b gen_rewind
 199:
-    adrp t0, pk_len
-    ldr rax, [t0, :lo12:pk_len]
+    adrp t0, pk_held
+    ldr rax, [t0, :lo12:pk_held]
     add rax, rax, rdi
     adrp t1, seq_n
     ldr t0, [t1, :lo12:seq_n]
@@ -899,7 +950,11 @@ pf_same:
     add rsi, rsi, rdi, lsl #2
     LA rdx, pk_tok
     mov ecx, #0
-2:  ldr eax, [rsi, rcx, lsl #2]
+2:  adrp t1, pk_held
+    ldr t0, [t1, :lo12:pk_held]
+    cmp rcx, t0
+    b.hs 21f
+    ldr eax, [rsi, rcx, lsl #2]
     ldr t0w, [rdx, rcx, lsl #2]
     cmp eax, t0w
     b.eq 199f
@@ -907,11 +962,8 @@ pf_same:
     b gen_rewind
 199:
     add rcx, rcx, #1
-    adrp t1, pk_len
-    ldr t0, [t1, :lo12:pk_len]
-    cmp rcx, t0
-    b.lo 2b
-    PUSH rbx
+    b 2b
+21: PUSH rbx
     PUSH r12
     PUSH rdi
     mov ebx, #0                     // the model's choices once more, each in a copy of its logits
@@ -929,10 +981,45 @@ pf_same:
     ldr t0, [t1, :lo12:pk_len]
     cmp rbx, t0
     b.lo 3b
-    mov rdi, rbx                    // the logits behind the answer, for gen_next
+    adrp t0, id_im_end              // the end, when the object is complete and it was not chosen
+    ldr r12d, [t0, :lo12:id_im_end]
+    adrp t1, pk_noend
+    ldr t0, [t1, :lo12:pk_noend]
+    cbz t0, 31f
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbz t0, 8f
+    mov edi, r12d
+    bl jc_tok
+    cbz eax, 8f
+    mov eax, #0
+    b 33f
+31: mov rdi, rbx                    // the logits behind the answer, for gen_next
     bl pk_work
-    adrp t0, pf_logits
+    mov r12, #-1
+    adrp t0, pk_held
+    ldr rcx, [t0, :lo12:pk_held]
+    adrp t1, pk_len
+    ldr t0, [t1, :lo12:pk_len]
+    cmp rcx, t0
+    b.eq 33f
+    adrp t0, cur_logits             // but gen_next has no place to go on from when the sequence
+    str rax, [t0, :lo12:cur_logits]
+    bl sample                       // does not hold the answer: the end must be chosen here
+    mov r12d, eax
+    adrp t1, id_im_end
+    ldr t0w, [t1, :lo12:id_im_end]
+    cmp eax, t0w
+    b.eq 32f
+    adrp t1, id_eot
+    ldr t0w, [t1, :lo12:id_eot]
+    cmp eax, t0w
+    b.ne 8f
+32: mov eax, #0
+33: adrp t0, pf_logits
     str rax, [t0, :lo12:pf_logits]
+    adrp t0, pf_pend
+    str r12, [t0, :lo12:pf_pend]
     adrp t0, cur_logits
     str xzr, [t0, :lo12:cur_logits]
     LA rsi, pk_tok
@@ -953,9 +1040,6 @@ pf_same:
     add t0, t0, rbx
     adrp t2, sp_accepts
     str t0, [t2, :lo12:sp_accepts]
-    mov t0, #-1
-    adrp t1, pf_pend
-    str t0, [t1, :lo12:pf_pend]
     adrp t0, fb_cur
     ldr rax, [t0, :lo12:fb_cur]
     add rax, rax, #1
@@ -1006,6 +1090,21 @@ pf_known:
     add rdi, rdi, rbp, lsl #2
     add rbp, rbp, rcx
     REP_MOVSD
+    ret
+
+# The kept answer the drafts are taken from, for the r9 tokens at r10 that are known: the one
+# that is expected, or for a JSON answer a longer one that brings it as well.
+# -> rsi, or 0.  Clobbers rax, rcx, rdx, rdi, r8, r10, r11.
+pf_find:
+    PUSH x30
+    bl am_find
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbz t0, 199f
+    POP x30
+    b am_wide
+199:
+    POP x30
     ret
 
 # The drafts of a batch: what the kept answer at rsi has behind the rbp tokens that are

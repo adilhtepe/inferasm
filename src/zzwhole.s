@@ -40,6 +40,7 @@
 .equ AM_LEN, 8                      # u32: its tokens; 0 = the place is empty
 .equ AM_IDS, 16                     # u32 each
 .equ AM_SIZE, AM_IDS + AM_TOK*4
+.equ AM_WIDE, 4                     # am_wide: so many tokens more than the expected answer at most
 .if AM_TOK*4 != 64 || AM_N != 32
 .error "the shifts by 6 (a fiber's tokens) and by 5 (a row of am_succ) below"
 .endif
@@ -66,7 +67,7 @@ am_new:     .skip 8                 # 1: the answer kept last was not in the tab
 
 .section zcode,"ax",@progbits
 .globl am_begin, am_look, am_add
-.globl am_early, am_find, am_rest, am_other, am_place, am_prev, am_new, AM_TOK     # zzwith.s
+.globl am_early, am_find, am_wide, am_rest, am_other, am_place, am_prev, am_new, AM_TOK     # zzwith.s
 
 # From gen_begin (gen.s), in the place of its store of -1 to pend_x: that store; then the
 # answer the fiber wrote before this one is kept, if it had 2 to AM_TOK tokens.
@@ -325,6 +326,48 @@ am_find:
     jb 1b
     pop rcx
     ret
+
+# One guess for two answers, where the answer is a JSON object (jc_on; zzwith.s asks).  rsi =
+# the answer that is expected (am_find; 0: none).  -> rsi = a kept answer that is the same up
+# to the last token of that one and goes on otherwise there, by at most AM_WIDE tokens more,
+# the one given most often of several; or rsi as it was.  With the longer one as the drafts
+# both are read in one pass: when the model chooses the shorter one, the token where they
+# part closes the object (if the shorter one is an object: the caller asks the reader of
+# JSON), and nothing but the end can follow it.  With the shorter one as the drafts the
+# longer one takes a pass more.  Clobbers rax, rcx, rdx, rdi, r8, r10, r11.
+am_wide:
+    test rsi, rsi
+    jz 9f
+    mov r8, rsi                     # -> the answer to take
+    xor edx, edx                    # its count and stamp
+    mov r11d, [rsi+AM_LEN]
+    lea rdi, [rip+am_tab]
+    mov r10d, AM_N
+1:  mov eax, [rdi+AM_LEN]
+    sub eax, r11d
+    jbe 4f                          # not longer (or the place is empty)
+    cmp eax, AM_WIDE
+    ja 4f
+    lea ecx, [r11-1]                # the tokens before the last one of the expected answer
+2:  dec ecx
+    js 3f
+    mov eax, [rsi+AM_IDS+rcx*4]
+    cmp eax, [rdi+AM_IDS+rcx*4]
+    je 2b
+    jmp 4f
+3:  mov eax, [rsi+AM_IDS+r11*4-4]   # and there it goes on otherwise: one that has all of the
+    cmp eax, [rdi+AM_IDS+r11*4-4]   # expected answer as its beginning is no JSON object
+    je 4f
+    mov rax, [rdi]
+    cmp rax, rdx
+    jbe 4f
+    mov rdx, rax
+    mov r8, rdi
+4:  add rdi, AM_SIZE
+    dec r10d
+    jnz 1b
+    mov rsi, r8
+9:  ret
 
 # What the kept answer at rsi has behind its first rcx tokens, written to rdi.
 # -> rax = the number of those tokens.  Clobbers rcx, rsi, rdi.

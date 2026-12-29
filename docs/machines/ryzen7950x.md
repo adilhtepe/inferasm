@@ -384,6 +384,59 @@ request in those minutes; what else ran on the machine was slowed. The run was e
 00:22 and is not made again here; the check runner now waits for 20 GB that can be had without the swap and
 ends a check when fewer than 8 are left.
 
+## The sixth time, 2026-12-29 (D122)
+
+First the build of D116 against that of D114 once more, begun when the machine had just become calm (04:54, a
+load average of 1.7; 19 when it ended, other work came back): by the sum of the server's lines 106.0 tokens a
+second against 81.2, no answer left out. So the numbers at the middle of each kind of answer, 121 to 133 above,
+are not what the whole order gives. Of the 16.4 s of that run the 60 wrong guesses took 8.4, the 126 answers
+with their prompt 6.7 (one of them 1.2) and the 13 rounds 1.3.
+
+[D122](../decisions.md#d122) takes the pass behind a wrong guess away where the answer has ended, and makes one
+guess stand for both of the service's answers. Measured as the fifth time, the build of D116
+(`da14184d4b57701c`) and this one (`e887fdcedc574999`) in turn and in changing order, each pair begun at a load
+average below 8 with the service idle; other work came back during each pair (18 to 34 at the end). The
+answers were the same in all eight runs (143 of 9 tokens, 56 of 8).
+
+The pairs began at 05:46 (the build of D122 first), 06:34 (D116 first), 06:40 (D122 first) and 06:49 (D116 first):
+
+| The 199 answers, 1,735 tokens | 05:46 D116 | D122 | 06:34 D116 | D122 | 06:40 D116 | D122 | 06:49 D116 | D122 |
+|---|---|---|---|---|---|---|---|---|
+| Sum of the server's lines, tokens a second | 116.5 | 118.5 | 121.7 | 179.0 | 114.0 | 179.0 | 123.0 | 181.8 |
+| An answer in the middle, ms | 55 | 39 | 52 | 37 | 59 | 37 | 52 | 36 |
+| Nine in ten within, ms | 132 | 118 | 131 | 87 | 145 | 87 | 132 | 87 |
+| The longest, ms | 395 | 1,327 | 201 | 201 | 236 | 200 | 202 | 197 |
+| The last 60, tokens a second | 165.6 | 77.7 | 166.8 | 199.8 | 148.2 | 199.9 | 168.3 | 203.4 |
+| The guess wrong (60 and 53), ms in the middle | 126.5 | 38 | 126.5 | 38 | 133.5 | 36 | 124 | 37 |
+| With the prompt, the guess right (126 and 133), ms | 34 | 37 | 34 | 35 | 40 | 36 | 34 | 35 |
+
+In the first pair three answers of the new build took 3.4 s of its 14.6 while the load average went from 7 to
+22; nothing like it came in the other three. A prompt took 628 to 684 ms in the middle with either build. The
+service had no request of its own during any of these runs.
+
+What the service itself wrote on 2026-12-29 with the build of D116, installed that day at 04:51, by the sum of
+its own lines, short answers only: 25 answers at 09:31 at 96.6 tokens a second (24 of them at 125.4), 53 at 09:45
+at 75.0, 50 at 09:53 at 108.2 (single ones at up to 290, others at 26 to 32). They are lower than the runs above for a
+reason that is not in the engine: **by day the memory of this machine is what is short, not its processors.** The
+service holds 21.7 GB and a server under test 25.4, of 60 GB that other work shares. While the checks of this
+project ran beside the service that morning (09:14 to 11:54), tasks stood still for memory 57 to 67% of the time
+(`full` in `/proc/pressure/memory`) at a load average of 48, and 1 to 4% three to five minutes after they were
+ended; other work alone reached 20% too. Prompts of the service took 12 to 98 s in that time. A check that was
+only stopped (`SIGSTOP`) while the service worked kept its memory, so that was no protection. One run of the
+order with the build of D122 in that state gave 43.8 tokens a second by the sum, with nothing left out, where
+the same order has 179 to 182 at night. Part of the "other work" of the runs above may have been such checks too.
+
+Moving the checks to the night (from 22:00) did not make them harmless. Eight runs were ended by a guard that read the
+machine-wide figure, which on the idle machine reaches 16 to 52% while a server under test loads or, idle itself,
+waits for its own pages. With a guard that reads the control groups of the others T-SRV ran to its end, and two
+requests of the service came in that time: a prompt of 1,421 tokens (1,024 kept) took 17.5 s at 23:22, between two
+runs, and one of 1,599 (1,109 kept) 91.9 s at 23:29, beside T-SRV. The runs had pushed the service's private memory out while it was
+idle (2.5 GB resident before, 0.7 after), and it read 6 GB and more back from the swap. Neither its memory pressure
+nor its processor time showed that in time: a service that waits for its pages uses no processor, and the script that
+stops a check when the service works saw it 70 s late. Everything was ended then; the next prompt, 2,380 tokens (1,119 kept),
+took 5.8 s. **A second engine beside the service harms it here at any hour.** What needs one waits for a time in
+which the service may be stopped.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

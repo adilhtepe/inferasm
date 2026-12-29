@@ -23,7 +23,7 @@
 # With a script, the state is instead the number of tokens since the last </think>, which ends
 # every prompt here, and the maximum is the script's token of that number (its fourth token with
 # the lowest bit turned when the sequence has the byte 1, and only its first five to ten tokens when it has
-# a byte 2 to 7: answers that depend on the text).  The tokens 128 to
+# a byte 2 to 7; with the byte 8 its first seven, a '}' and the end: answers that depend on the text).  The tokens 128 to
 # 143, which no text of a check has, are then 4096 times 'y' each, and 144 to 159 64 times:
 # an answer of a megabyte in some hundred tokens (each looks through the whole text of the
 # call so far, tool_expect).
@@ -429,7 +429,10 @@ pass:
     cmp eax, 1                      # the byte 1 in a text: bit 62, which stays
     jne 50f
     bts r14, 62
-50: cmp eax, 2                      # a byte 2 to 7: the bits 56 to 61 hold 3 more than it, and stay
+50: cmp eax, 8                      # the byte 8: bit 63
+    jne 57f
+    bts r14, 63
+57: cmp eax, 2                      # a byte 2 to 7: the bits 56 to 61 hold 3 more than it, and stay
     jb 55f
     cmp eax, 7
     ja 55f
@@ -482,7 +485,13 @@ pass:
     jz 56f
     cmp rax, rdx
     jae 6f
-56: mov r8d, [rcx+rax*4]
+56: bt r14, 63                      # after a text with the byte 8 the eighth token closes the
+    jnc 58f                         # object, and the answer ends
+    cmp rax, 7
+    ja 6f
+    mov r8d, '}'
+    je 6f
+58: mov r8d, [rcx+rax*4]
     cmp rax, 3                      # after a text with the byte 1 the fourth token is another
     jne 6f
     bt r14, 62

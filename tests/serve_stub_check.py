@@ -1408,8 +1408,39 @@ def with_prompt(program):
         # an answer that ends where the expected one goes on: the drafts before the end are known, and nothing else is read
         short = say_text[:5]
         usual_again(1020)
-        made = wrong("an answer that ends early", "\u0002" + words(973, 30), short, [(0, 5)])
-        check(len(made) == 2, "with the prompt: an answer that ends early: the batch of its five tokens is the last", made)
+        made = wrong("an answer that ends early", "\u0002" + words(973, 30), short, [])
+        check(len(made) == 1, "with the prompt: an answer that ends early: the prompt's batch is the last, nothing is left to ask the model", made)
+        n = len(s.text)                # the same request again, though the sequence ends with the prompt: from the kept logits
+        for i in range(2):
+            _, choice, _ = ask(s, "\u0002" + words(973, 30), max_tokens=40, temperature=0)
+            time.sleep(0.1)
+            check(choice["message"].get("content") == short and choice["finish_reason"] == "stop" and not s.passes(n),
+                  f"with the prompt: an answer that ends early, the same request again, {i}: the answer, and no pass", (choice, s.passes(n)))
+        # as a JSON answer the same choices do not end there, the object is open: the kept logits must not stand for it.
+        # What the model gives instead is what a server gives that was never asked before.
+        def as_json(server):
+            _, choice, _ = ask(server, "\u0002" + words(973, 30), max_tokens=20, temperature=0, response_format={"type": "json_object"})
+            return choice["message"].get("content"), choice["finish_reason"]
+
+        fresh = Server(program, 0, script=scripted(tmp, "say", say))
+        want = as_json(fresh)
+        fresh.stop("with the prompt, a fresh server")
+        got = as_json(s)
+        check(got == want and got[0] != short, "with the prompt: an answer that ends early, the same request as a JSON answer: the text of a fresh server", (got, want))
+        one("an answer that ends early, once more as it was", "\u0002" + words(973, 30), short)
+        made, _ = one("an answer that ends early, the same request with tokens drawn", "\u0002" + words(973, 30), None, temperature=1, seed=3)
+        check(made, "with the prompt: an answer that ends early, the same request with tokens drawn: read again", made)
+        usual_again(1025)
+        text = "\u0002" + words(976, 30)
+        made = wrong("an answer that ends early, before a conversation goes on", text, short, [])
+        check(len(made) == 1, "with the prompt: an answer that ends early, before a conversation goes on: one batch", made)
+        n, ids = len(s.text), len(tokens(user(text)))
+        body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(977, 20))],
+                                                "max_tokens": 40, "temperature": 0})).end(60).partition(b"\r\n\r\n")[2]
+        time.sleep(0.1)
+        made = [(p[1], p[2]) for p in s.passes(n)]
+        check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == ids,
+              "with the prompt: the conversation goes on from behind the prompt, the answer is read with what follows it", (body[:200], ids, made))
         usual_again(1030)
         usual_again(1040)
         text = sized(974, 131, "\u0002")
@@ -1478,6 +1509,104 @@ def with_prompt(program):
                   f"with the prompt: two at a time, {i}: the long prompt's last batch brought its answer", (ids, made[-4:]))
         one("two at a time, after", words(1400, 30), say_text)
         s.stop("with the prompt, two at a time")
+        json_answers(program, tmp)
+
+
+def json_answers(program, tmp):
+    """Two JSON answers that part at the last token of the shorter one (src/zzwith.s, am_wide of
+    src/zzwhole.s): the longer one is the guess for both, and the token that closes the object is the
+    last the model is asked for.  A text with the byte 8 gets the shorter one, one with the byte 1 an
+    answer that is another from its fourth token on."""
+    long, short, other = '{"ab":12}', '{"ab":1}', '{"ac":12}'
+    guided = {"response_format": {"type": "json_object"}}
+    free = {"response_format": {"type": "text"}}
+    mark = {long: "", short: "\u0008", other: "\u0001"}
+    seed = iter(range(1500, 1900))
+    s = Server(program, 0, script=scripted(tmp, "json", list(long.encode())))
+
+    def one(what, want, text=None, **more):
+        """-> the text, the tokens of its prompt, and the passes of the request."""
+        text = text or mark[want] + words(next(seed), 30)
+        n, ids = len(s.text), len(tokens(user(text)))
+        _, choice, _ = ask(s, text, max_tokens=40, **{"temperature": 0, **guided, **more})
+        time.sleep(0.1)
+        check(choice["message"].get("content") == want and choice["finish_reason"] == "stop", f"JSON answers: {what}: the answer", choice)
+        return text, ids, [(p[1], p[2]) for p in s.passes(n)]
+
+    def brings(what, want, **more):
+        """The batch of the prompt's end has the longer answer behind it and is the last of the request."""
+        text, ids, made = one(what, want, **more)
+        check(made and made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(long),
+              f"JSON answers: {what}: the batch of the prompt's end brings it, and no pass follows", (ids, made))
+        return text
+
+    # the longer one once, another long one often: that one does not begin like the shorter one, so it is not the guess
+    one("the longer one, the first time", long)
+    for i in range(7):
+        one(f"another, {i}", other)
+    for i in range(3):
+        one(f"the shorter one, {i}", short)
+    brings("the longer one where the shorter one is expected", long)
+    def settle():
+        """The two answers in turn, until what follows each of them is the other or itself and not a third one."""
+        for want in (long, short, long, long, short, short, long):
+            one("the two in turn, before", want)
+
+    settle()
+    # every order of the two
+    for i, want in enumerate([long, long, short, short, short, short, long, short, long, long, short, long]):
+        brings(f"in turn, {i}", want)
+    # a token that is not the guess and does not close the object: the model is asked for the rest
+    _, ids, made = one("an answer that parts early", other)
+    check([p for p in made if p[0] >= ids] == [(ids, len(other))], "JSON answers: an answer that parts early: a batch of its own behind the prompt", (ids, made))
+    settle()
+    # the shorter one once more: from the logits that were kept, the object being complete
+    text = brings("the shorter one", short)
+    for i in range(3):
+        _, _, made = one(f"the same request again, {i}", short, text)
+        check(not made, f"JSON answers: the same request again, {i}: no pass", made)
+    # a prompt whose last batch has room for the shorter one only: that one is the guess
+    for i in range(5):
+        one(f"the shorter one in a row, {i}", short)
+    text = mark[short] + words(next(seed), 30)
+    text += "x" * (128 + 120 - len(tokens(user(text))))
+    _, ids, made = one("room for the shorter one only", short, text)
+    check(ids == 248 and made[-1] == (128, 128), "JSON answers: room for the shorter one only: it comes with its prompt", (ids, made))
+    # not as a JSON answer: a token that closes an object says nothing of what follows, so the model is asked.
+    # (first another text, so that logits with the end behind eight tokens were kept; then the text above again)
+    one("any text allowed, the longer one", long, **free)
+    _, ids, made = one("any text allowed", short, **free)
+    check([p for p in made if p[0] >= ids] == [(ids, len(short))], "JSON answers: any text allowed: the last token is read, its end is the model's choice", (ids, made))
+    _, _, made = one("the same request, any text allowed", short, brings("the shorter one again", short), **free)
+    check(made, "JSON answers: the same request, any text allowed: the model is asked", made)
+    text, _, _ = one("any text allowed, once", long, **free)
+    _, _, made = one("any text allowed, the same request again", long, text, **free)
+    check(not made, "JSON answers: any text allowed, the same request again: no pass", made)
+    brings("the longer one again", long)
+    one("any text allowed, an answer that parts early", other, **free)
+    # behind 3 tokens of prompt the batch has a state behind each: the sequence holds what was right
+    for i in range(4):
+        one(f"again, {i}", long)
+    text = mark[short] + words(next(seed), 30)
+    text += "x" * (131 - len(tokens(user(text))))
+    _, ids, made = one("behind 3 tokens of prompt", short, text)
+    check(made[-1] == (128, 3 + len(long)), "JSON answers: behind 3 tokens of prompt: one batch", (ids, made))
+    n = len(s.text)
+    body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(next(seed), 20))],
+                                            "max_tokens": 40, "temperature": 0, **guided})).end(60).partition(b"\r\n\r\n")[2]
+    time.sleep(0.1)
+    made = [(p[1], p[2]) for p in s.passes(n)]
+    check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == 131 + 7,
+          "JSON answers: and the conversation goes on behind the seven tokens the sequence holds", (body[:200], made))
+    s.stop("JSON answers")
+    # a kept text that begins with the whole of the expected answer is no guess for a JSON answer
+    s = Server(program, 0, script=scripted(tmp, "json2", list((short + "xyz").encode())))
+    for i in range(3):
+        one(f"a text that begins with the object, {i}", short + "xyz", words(1700 + i, 30), **free)
+    for i in range(8):
+        text, ids, made = one(f"the object alone, {i}", short, words(1710 + i, 30))
+    check(made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(short), "JSON answers: the object alone: the drafts are the object", (ids, made))
+    s.stop("JSON answers, a text that begins with the object")
 
 
 def queue_signs(program):

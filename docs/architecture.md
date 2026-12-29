@@ -661,7 +661,12 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   first draft reads it, and the job of the delta rule ends a group of tokens there, so its
   rows pass through that set. When a draft was wrong, the prompt's tokens are committed
   from it and the tokens that are known by then are a batch of their own behind them, with
-  the rest of a kept answer that begins like that as its drafts. It is done at temperature
+  the rest of a kept answer that begins like that as its drafts. No batch follows when the
+  answer has ended ([D122](decisions.md#d122)): when the model chose the end, or when its
+  token closed the object of a `response_format` answer, behind which only the end may
+  come. The sequence then ends before those tokens, and a prompt that goes on from the answer reads
+  them. So where a kept answer goes on at the last token of the expected JSON answer, the
+  longer one is the draft, and one pass brings either. It is done at temperature
   0, without tools or reasoning, with the other fiber idle, while the server's short
   answers were kept ones, given before, two times in three lately, and where the last
   batch has room for the drafts. The same

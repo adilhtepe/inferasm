@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-640 KB'lık tek bir statik program.**
+641 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-51.800 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+51.900 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -262,7 +262,8 @@ kararın JSON nesnesi, bütün olarak önerilir ve tek geçiş sürer
 ([D112](docs/decisions.md#d112)), ya da kendine ait hiçbir geçiş gerektirmez: isteminin son
 partisinde doğrulanır ([D114](docs/decisions.md#d114)); o parti istemin ardındaki durumu da
 saklar, böylece tutmayan bir tahmin istemin son partisini yeniden değil, kısa bir geçişi
-gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kendi seçimi söyler.
+gerektirir ([D116](docs/decisions.md#d116)). Yalnız sonunda ayrılan iki JSON yanıtından hangisi
+gelirse gelsin böyle tek bir parti yeter ([D122](docs/decisions.md#d122)). Her konumda son sözü modelin kendi seçimi söyler.
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
