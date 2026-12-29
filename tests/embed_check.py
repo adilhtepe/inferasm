@@ -10,7 +10,9 @@ pass written in NumPy in T-DENSE computes it for the tokens `tokenize` gives (T-
 compares those with the tokenizer written in Python).  It must be the same bytes with
 every number of tokens per batch, of threads and every level of kernels.  A server of the
 model answers GET /health, GET /v1/models and POST /v1/embeddings: one text and a list,
-the vectors of the command, the tokens counted; what is not built and what is wrong is
+the vectors of the command, the tokens counted; the texts as lists of token ids; shorter
+vectors (dimensions), which are a beginning of the whole one, scaled again; the beginning
+a text shares with the one before is not read again and changes no bit.  What is wrong is
 refused with status 400 and a message.  Then files and command lines that the command
 must refuse.  No model needed.
 
@@ -89,6 +91,22 @@ def run(binary, words, env=None):
     return subprocess.run([binary, *words], capture_output=True, env=env, timeout=600, stdin=subprocess.DEVNULL)
 
 
+def near(m, ids, got):
+    """How far the vector `got` is from the one of the definition for `ids`, and how far it may be."""
+    m.run(ids)
+    want = m.last[-1] / np.linalg.norm(m.last[-1])
+    off, bound = np.linalg.norm(got - want), dc.BOUND + 1e-8
+    if off > bound:
+        # a value of the caches or an activation at a half goes to either side, as in T-DENSE: twice
+        # what such choices move the vector, the largest of eight trials
+        sides = []
+        for trial in range(8):
+            m.run(ids, np.random.default_rng(trial))
+            sides.append(np.linalg.norm(m.last[-1] / np.linalg.norm(m.last[-1]) - want))
+        bound = max(bound, 2 * max(sides))
+    return off, bound
+
+
 def vector(out):
     return np.array(json.loads(out), dtype=np.float64)
 
@@ -129,9 +147,7 @@ def main():
                 if n == 0:
                     check(ids == [256, 101, 32, 99, 97, 116, 32, 115, 97, 116, 32, 111, 110, 32, 256, 101, 32, 109, 97, 116],
                           f"{what}: the bytes of the text, th merged", ids)
-                m.run(ids + [END])
                 counts[name, n] = len(ids) + 1
-                want = m.last[-1] / np.linalg.norm(m.last[-1])
                 first = None
                 for level, env in dc.levels(binary):
                     for batch, threads in ((None, 1), (1, 4), (3, 2), (128, 4)):
@@ -143,16 +159,8 @@ def main():
                         if first is None:
                             first = r.stdout
                             got = vector(r.stdout)
-                            off, bound = np.linalg.norm(got - want), dc.BOUND + 1e-8
-                            if off > bound:
-                                # a value of the caches or an activation at a half goes to either side, as in T-DENSE: twice
-                                # what such choices move the vector, the largest of eight trials
-                                sides = []
-                                for trial in range(8):
-                                    m.run(ids + [END], np.random.default_rng(trial))
-                                    sides.append(np.linalg.norm(m.last[-1] / np.linalg.norm(m.last[-1]) - want))
-                                bound = max(bound, 2 * max(sides))
-                            check(got.shape == want.shape and off <= bound,
+                            off, bound = near(m, ids + [END], got)
+                            check(got.shape == (m.D,) and off <= bound,
                                   f"{what}: the vector of the definition", f"{off:.3g} off, bound {bound:.3g}")
                             check(abs(np.linalg.norm(got) - 1) <= 1e-6, f"{what}: of the length 1", np.linalg.norm(got))
                         else:
@@ -165,8 +173,8 @@ def main():
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
-        server = subprocess.Popen([binary, "-t", "2", "serve", str(port), str(path)], stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE)
+        log = open(folder / "server.log", "w+b")
+        server = subprocess.Popen([binary, "-t", "2", "serve", str(port), str(path)], stdout=subprocess.PIPE, stderr=log)
         try:
             line = server.stdout.readline()
             check(line == f"inferasm: listening on 127.0.0.1 port {port}\n".encode(), "the server says where it listens", line)
@@ -224,17 +232,90 @@ def main():
                   many["usage"])
             status, again = post(port, "/v1/embeddings", {"input": [TEXTS[1]]})
             check(status == 200 and again["data"][0]["embedding"] == mine(1), "behind a long text a short one is as alone")
+            # what a text shares with the one before it is not read again, and its vector has the same bits
+            def ran(count):
+                """The last line about texts, once the server has written `count` of them (it does so behind the answer)."""
+                for _ in range(500):
+                    lines = re.findall(rb"embeddings: (\d+) texts, (\d+) tokens \((\d+) not read again\)", (folder / "server.log").read_bytes())
+                    if len(lines) >= count:
+                        break
+                    time.sleep(0.01)
+                return len(lines), tuple(map(int, lines[-1])) if lines else (0, 0, 0)
+
+            time.sleep(0.2)
+            seen, _ = ran(1)
+            whole = lambda text: json.loads(run(binary, ["-t", "1", "embed", text, str(path)]).stdout)
+            head = "Instruct: find the text\nQuery:"
+            for text, kept in ((head + "a", None), (head + "b", len(head)), (head + "bc", len(head) + 1), (head + "bc", len(head) + 2),
+                               (head, len(head)), ("z", 0), (head + "a", 0), (head + "a long one " * 20, len(head) + 1)):
+                status, got = post(port, "/v1/embeddings", {"input": text})
+                seen, last = ran(seen + 1)
+                check(status == 200 and got["data"][0]["embedding"] == whole(text) and last[1] == len(text) + 1 - text.count("th"),
+                      f"{text[-12:]!r} behind another text: the vector it has alone", (status, last))
+                check(kept is None or last[2] == kept - head.count("th") * (kept >= len(head)), f"{text[-12:]!r}: tokens not read again", (last, kept))
+            # a text as its tokens: taken as they are, without the end token
+            ids = lambda text: [int(x) for x in run(binary, ["tokenize", text, str(path)]).stdout.split()]
+            status, got = post(port, "/v1/embeddings", {"input": ids(TEXTS[0]) + [END]})
+            check(status == 200 and got["data"][0]["embedding"] == mine(0) and got["usage"]["prompt_tokens"] == 21 and len(got["data"]) == 1,
+                  "a list of token ids is one text", (status, str(got)[:200]))
+            status, got = post(port, "/v1/embeddings", {"input": [ids(t) + [END] for t in TEXTS]})
+            check(status == 200 and [d["embedding"] for d in got["data"]] == [mine(n) for n in range(len(TEXTS))],
+                  "a list of such lists", (status, str(got)[:200]))
+            status, got = post(port, "/v1/embeddings", {"input": [TEXTS[0], ids(TEXTS[1]) + [END]]})
+            check(status == 200 and [d["embedding"] for d in got["data"]] == [mine(0), mine(1)], "a text and a list of ids", (status, str(got)[:200]))
+            m = MODELS["f16"]
+            status, got = post(port, "/v1/embeddings", {"input": ids(TEXTS[0])})
+            off, bound = near(m, ids(TEXTS[0]), np.array(got["data"][0]["embedding"])) if status == 200 else (1, 0)
+            check(off <= bound, "ids without the end token: the vector of the last of them", (status, off, bound))
+            status, got = post(port, "/v1/embeddings", {"input": [5] * 400})
+            check(status == 200 and got["usage"]["prompt_tokens"] == 400, "as many ids as the context has", (status, str(got)[:100]))
+            # shorter vectors
+            for n in (1, 2, 7, 32, m.D - 1, m.D):
+                for form in ("float", "base64"):
+                    status, got = post(port, "/v1/embeddings", {"input": TEXTS[:2], "dimensions": n, "encoding_format": form})
+                    have = [np.frombuffer(base64.b64decode(d["embedding"]), "<f4").astype(float) if form == "base64" else np.array(d["embedding"])
+                            for d in got.get("data", [])]
+                    want = [np.array(mine(k))[:n] / np.linalg.norm(np.array(mine(k))[:n]) for k in (0, 1)]
+                    check(status == 200 and len(have) == 2 and all(a.shape == b.shape and np.abs(a - b).max() < 1e-7 / np.linalg.norm(np.array(mine(k))[:n])
+                                                                  for k, (a, b) in enumerate(zip(have, want))),
+                          f"dimensions {n}, {form}: a beginning of the vector, scaled again", (status, str(got)[:200]))
+            status, got = post(port, "/v1/embeddings", {"input": TEXTS[0]})
+            check(status == 200 and got["data"][0]["embedding"] == mine(0), "behind it a whole vector again", (status, str(got)[:100]))
             for body, said in (({}, "input must be"), ({"input": 5}, "input must be"), ({"input": []}, "input must be"),
-                               ({"input": ["a", 5]}, "input must be"), ({"input": [[1, 2]]}, "input must be"),
+                               ({"input": ["a", 5]}, "input must be"), ({"input": [5, "a"]}, "input must be"),
+                               ({"input": [[]]}, "input must be"), ({"input": [[1], 2]}, "input must be"), ({"input": [[[1]]]}, "input must be"),
+                               ({"input": [-1]}, "input must be"), ({"input": [1.5]}, "token id must be"), ({"input": [1, len(VOCAB)]}, "token id must be"),
+                               ({"input": [1e300]}, "token id must be"), ({"input": [5] * 401}, "more tokens than"),
+                               ({"input": "a", "dimensions": 0}, "dimensions must be"), ({"input": "a", "dimensions": -1}, "dimensions must be"),
+                               ({"input": "a", "dimensions": 8.5}, "dimensions must be"), ({"input": "a", "dimensions": MODELS["f16"].D + 1}, "dimensions must be"),
+                               ({"input": "a", "dimensions": 1e30}, "dimensions must be"),
                                ({"input": "a", "encoding_format": "int8"}, "encoding_format must be float or base64"),
                                ({"input": "a", "encoding_format": 1}, "encoding_format must be float or base64"),
-                               ({"input": "a", "dimensions": 8}, "dimensions must be"),
                                ({"input": "a", "dimensions": "64"}, "dimensions must be"),
                                ({"input": "y" * 500}, "more tokens than"),
                                ({"input": ["a", "y" * 500]}, "more tokens than")):
                 status, got = post(port, "/v1/embeddings", body)
                 check(status == 400 and said in got.get("error", {}).get("message", ""), f"refused: {str(body)[:40]}",
                       (status, got))
+            # what a refused list has left in the caches belongs to the tokens that are remembered
+            for list_, text in ((["the cat sat", "y" * 500], "the cat sat on it"), (["my dog ran", 5], "my dog ran off"),
+                                (["a horse", [1, len(VOCAB)]], "a horse ran")):
+                status, _ = post(port, "/v1/embeddings", {"input": list_})
+                seen, _ = ran(0)
+                then, got = post(port, "/v1/embeddings", {"input": text})
+                seen, last = ran(seen + 1)
+                check(status == 400 and then == 200 and got["data"][0]["embedding"] == whole(text) and last[2] >= 6,
+                      f"behind a list that was refused at its second text: {text}", (status, then, last))
+            # and so when the client has left in the middle of a list
+            sides = ["one side " * 40, "two sides " * 38]
+            body = json.dumps({"input": sides * 1000}).encode()
+            with socket.create_connection(("127.0.0.1", port)) as c:
+                c.sendall(b"POST /v1/embeddings HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+                time.sleep(0.1)
+            for text in (sides[0] + "end", sides[1] + "end"):
+                status, got = post(port, "/v1/embeddings", {"input": text})
+                check(status == 200 and got["data"][0]["embedding"] == whole(text), "behind a list whose client has left", status)
+            check(b"2000 texts" not in (folder / "server.log").read_bytes(), "the rest of a list whose client has left is not computed")
             status, got = post(port, "/v1/embeddings", b"[1", raw=True)
             check(status == 400 and "error" in got, "a body that is no JSON object", (status, got))
             status, got = post(port, "/v1/embeddings", {"input": TEXTS[2]})
@@ -245,6 +326,27 @@ def main():
                 server.wait(20)
             except subprocess.TimeoutExpired:
                 server.kill()
+
+        # A long name of the file is written whole up to 65,536 bytes; a longer one counts as none.
+        for n in (65536, 65537):
+            m = model()
+            m.keys["general.name"] = (dc.STR, "\x01" * n)
+            path = folder / "name.gguf"
+            m.write(path)
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+            server = subprocess.Popen([binary, "-t", "1", "serve", str(port), str(path)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            try:
+                server.stdout.readline()
+                name = "\x01" * n if n == 65536 else "embedding"
+                status, got = get(port, "/v1/models")
+                check(status == 200 and got["data"][0]["id"] == name, f"a name of {n} bytes: /v1/models", (status, str(got)[:80]))
+                status, got = post(port, "/v1/embeddings", {"input": "a"})
+                check(status == 200 and got["model"] == name, f"a name of {n} bytes: /v1/embeddings", (status, str(got)[:80]))
+            finally:
+                server.kill()
+                server.wait()
 
         # What the command refuses.
         cases = [("no pooling_type", model(pool=None), b"pooling_type 3"), ("the mean of the tokens", model(pool=1), b"pooling_type 3"),

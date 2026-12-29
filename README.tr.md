@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-493 KB'lık tek bir statik program.**
+494 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -24,8 +24,10 @@ O günden beri daha da hızlandı.
 - **Saklanan konuşmalar.** Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının
   bedelini öder; `-k` ile konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
-  üretilmeden her seçenek için bir olasılık çıkar.
-- **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B.
+  üretilmeden her seçenek için bir olasılık çıkar; dil modeliyle ya da küçük bir modelle.
+- **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
+  kısaltılmış vektörler, metinden ya da token numaralarından; birçok metnin ortak yönergesi
+  bir kez okunur.
 - **Başka ailelerin küçük modelleri**, `llama`, `qwen2` ve `qwen3`, aynı sohbet sunucusunda ve
   komut satırında.
 - **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
@@ -181,7 +183,8 @@ curl -s http://127.0.0.1:8189/v1/systemone -d '{
 
 Olasılıklar modelin kendi olasılıklarıdır, kalibre edilmemiştir. Önemli kararlar için eşiği
 kendi etiketli metinlerinizle seçin
-([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)).
+([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). Başka bir aileden
+küçük bir model de bu soruları yanıtlar ([D120](docs/decisions.md#d120)).
 
 ### Embedding'ler
 
@@ -221,7 +224,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-43.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+43.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -262,10 +265,10 @@ gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kend
 **İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve `llama`, `qwen2`, `qwen3`
 mimarilerindeki modelleri hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarını (dosyanın sohbet şablonu bilinen 210 şablondan biriyse onun biçiminde, örnekleme ve
+yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 210 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
 ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)).
+[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120)).
 
 ```bash
 ./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
@@ -312,7 +315,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen otuz üç testi koşar: komut satırları, bozuk ve kötü niyetli model
+model gerektirmeyen otuz dört testi koşar: komut satırları, bozuk ve kötü niyetli model
 dosyaları, hesap rutinleri, tokenizer, ikinci ileri geçiş ve metni, modelin yerinde bir
 taklitle sunucu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
 
@@ -393,7 +396,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D116 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D120 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

@@ -230,6 +230,12 @@ is kept like a conversation, in a place that is free or holds a short sequence. 
 request with the same question continues it and reads the text alone. So the first
 request with a question costs its whole prompt, and every later one the text.
 
+With one of the [other models](#other-models) the same routine asks the questions
+([D120](decisions.md#d120)): `sy_ask` and `sy_about` write the two texts, `dnc_prompt` (`src/zzchat.s`) puts
+the marks of the file's template around them and runs the prompt, and `dnc_keep` cuts the place it
+ran in back to where the text began. That place is one of those of the kept conversations; a mark in it
+(`DS_Q`) makes the next question take it before one that holds a conversation (`dc_match`).
+
 ## The forward pass
 
 `fwd_batch` takes 1 to 128 consecutive tokens and computes the logits of the positions
@@ -422,11 +428,14 @@ answers and no message.
 
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
-of the file is put behind it, the tokens go through `dn_batch` from an empty context, and the
+of the file is put behind it, the tokens go through `dn_batch`, and the
 vector is the output norm at the last token, scaled to the length 1 in double precision
 (`em_run`). The product with the output matrix, which gives the logits, is left out: for
 Qwen3-Embedding-0.6B that matrix (the lookup table, 151,669 rows of 1,024) has a third as
-many weights as the 28 blocks together. `serve` with such a file is a loop of its own in
+many weights as the 28 blocks together. The command begins with an empty context; the server
+remembers the tokens whose keys and values the caches hold (`em_had`) and begins behind those the
+next text has in common with them. That changes no bit, since a token's vector does not depend on
+how the tokens are divided into batches (T-DENSE, T-EMBED). `serve` with such a file is a loop of its own in
 `zzdense.s` (`em_serve`, with a reader of requests of its own, `em_handle`), one request at
 a time. It shares the JSON routines, the comparison of routes, the sending of an answer and
 the buffer of answers with the main server, and none of its state: no conversations, no

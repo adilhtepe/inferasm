@@ -15,6 +15,9 @@
 #                               tokens, the kept conversation it goes on from, the pass.
 #                               It goes on at chat_answer, behind the big model's own way.
 #   dnc_begin, dnc_next         in the place of gen_begin and gen_next: the next token
+#   dnc_keep, dnc_named         sy_keep, sy_complete: a decision (zzsys.s) is a prompt too, and
+#                               ends at its logits
+# The command `decide` (dnc_decide) goes the same way without a server.
 #
 # The template of a file is a program (Jinja), which is not run.  Three forms are written here:
 #   ChatML      <|im_start|>role LF text <|im_end|> LF, with the system text the template
@@ -46,8 +49,9 @@
 .equ DS_IDS, 8                      # its tokens,
 .equ DS_N, 16                       # how many,
 .equ DS_P, 24                       # where the answer's turn begins in its last prompt,
-.equ DS_AGE, 32                     # when it was used
-.equ DS_SIZE, 40
+.equ DS_AGE, 32                     # when it was used (0: never),
+.equ DS_Q, 40                       # 1: by a decision
+.equ DS_SIZE, 48
 .equ DT_CHATML, 0
 .equ DT_LLAMA3, 1                   # the lowest 16 bits of an entry of zztpl.inc: this bit, and
 .equ DTB_THINK, 1                   # Qwen3's reasoning,
@@ -90,25 +94,27 @@ dnc_plain:  .skip 8                 # 1: no closed reasoning in the prompt (DTB_
 dnc_holds:  .skip 8                 # 1: DTB_HOLDS
 dnc_closed: .skip 8                 # 1: DTB_CLOSED
 dnc_sysn:   .skip 8                 # the length of dnc_sys, from dc_sysmarks on
+dnc_cli:    .skip 8                 # 1: the command decide: one place, and nothing is said of it
 dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends a message
 dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
 # The read-only data ends where these bytes put it.  GNU ld 2.46 (dl360p) lays out the pages of
-# .data and .bss in one of two ways by that place, 2.47 does not: with 128 both have the big
+# .data and .bss in one of two ways by that place, 2.47 in another: with 16 both have the big
 # model's variables where tests/place.txt records them.  After a change of the texts in zmsg
 # run check-place with both.
 .pushsection zmsg, "a", @progbits
-    .skip 128
+    .skip 16
 .popsection
 
 .section zcode,"ax",@progbits
 .balign 32
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
-.globl dnc_valid, dnc_tok
+.globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
 .weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
+.weak dn_params, dn_fd, read_text
 .weak batch_n, find_kv, tok_find, tok_n, dm_kbos, dm_keos, jc_tok
 
 dc_ktpl:    .asciz "tokenizer.chat_template"
@@ -148,6 +154,7 @@ dc_jm:      .asciz ",\"model\":\""
     NAMED dc_e_tok, "inferasm: serve: the vocabulary has no token for a mark of the chat template\n"
     NAMED dc_e_voc, "inferasm: serve: the tokenizer of the model file has more tokens than the model has rows for\n"
     NAMED dc_e_keep, "inferasm: serve: conversations with a model of this architecture are not written to a file (-k)\n"
+    NAMED dc_e_pool, "inferasm: decide: the model of the file is one for embeddings (pooling_type), which gives no answers\n"
     NAMED dc_e_ctx, "inferasm: serve: the context_length of the model is below 2\n"
 dc_m_tools: .asciz "tools are not built for a model of this architecture"
 dc_m_none:  .asciz "messages must have at least one message"
@@ -164,6 +171,49 @@ dnc_serve:
     mov rsi, [rbp+16]               # (checked in main.s)
     call parse_u64
     mov [rip+dnc_port], rax
+    call dc_start
+    mov dword ptr [rip+def_temp], 0x3f4ccccd    # 0.8, 0.95, 0.05 and 40: what llama.cpp takes
+    mov dword ptr [rip+def_top_p], 0x3f733333   # when a request says nothing
+    mov dword ptr [rip+def_min_p], 0x3d4ccccd
+    mov dword ptr [rip+def_top_k], 40
+    mov rdi, [rip+dnc_port]
+    jmp serve
+
+# `inferasm decide <request file> <files...>`, from dn_check (zzdense.s): rbp = the arguments.
+# The answer of POST /v1/systemone to the document of the file, on stdout, as sy_cmd (zzsys.s)
+# has it for the big model.  Does not return.
+dnc_decide:
+    push qword ptr [rbp+16]
+    sub rsp, 8
+    call dn_params
+    cmp qword ptr [rip+dn_v+V_POOL*8], 0
+    lea rsi, [rip+dc_e_pool]
+    jne die
+    mov qword ptr [rip+dn_fd], -1   # no layers are written (dn_dump)
+    mov qword ptr [rip+dnc_cli], 1
+    call dc_start
+    xor eax, eax
+    mov [rip+feed_hook], rax        # no client that could leave, and no request to save
+    mov [rip+req_dir], rax
+    add rsp, 8
+    pop rdi
+    call read_text
+    mov r12, rax
+    mov rsi, rax
+    call js_valid
+    cmp eax, 1
+    lea rsi, [rip+sy_m_file]
+    jne die
+    mov rsi, r12
+    call js_ws
+    mov rdi, rsi
+    mov esi, 1
+    call sy_complete
+    jmp exit_ok
+
+# What both begin with, behind dn_params: the template, the model, its marks and the places.
+# Clobbers every register but rsp.
+dc_start:
     call dc_template
     mov rax, [rip+dn_v+V_CTX*8]
     mov ecx, DC_CTX
@@ -199,13 +249,7 @@ dnc_serve:
     call dc_tokens
     call dc_kinds
     call dc_sysmarks
-    call dc_places
-    mov dword ptr [rip+def_temp], 0x3f4ccccd    # 0.8, 0.95, 0.05 and 40: what llama.cpp takes
-    mov dword ptr [rip+def_top_p], 0x3f733333   # when a request says nothing
-    mov dword ptr [rip+def_min_p], 0x3d4ccccd
-    mov dword ptr [rip+def_top_k], 40
-    mov rdi, [rip+dnc_port]
-    jmp serve
+    jmp dc_places
 
 # ---- the form of the template ----
 
@@ -581,6 +625,9 @@ dc_places:
     test rax, rax
     cmovz rax, rcx
     inc rax
+    cmp qword ptr [rip+dnc_cli], 0  # (the command has no next request)
+    mov ecx, 1
+    cmovne rax, rcx
     mov [rip+dnc_nsl], rax
     lea rbx, [rip+dnc_slots]
     mov [rip+dnc_cur], rbx
@@ -623,6 +670,8 @@ dc_places:
     inc r12
     cmp r12, [rip+dnc_nsl]
     jb 1b
+    cmp qword ptr [rip+dnc_cli], 0
+    jne 6f
     lea rsi, [rip+dc_s1]            # what they may take of the memory: an address space that is
     call dc_say                     # filled as conversations grow, and not given back
     mov rax, r12
@@ -640,7 +689,7 @@ dc_places:
     call dc_sayn
     lea rsi, [rip+dc_s4]
     call dc_say
-    pop r13
+6:  pop r13
     pop r12
     pop rbx
     ret
@@ -702,6 +751,33 @@ dnc_model:
     pop rsi
     add rsi, DC_JSKIP
     jmp rb_cstr
+
+# In sy_complete (zzsys.s), in the place of rb_cstr: rsi = the beginning of the answer to a
+# decision, which has the name of the big model as its first value.  Clobbers all caller-saved
+# registers.
+.equ DC_SNAME, 10                   # {"model":" of sy_r1,
+.equ DC_SSKIP, DC_SNAME+13          # and with qwen4-35b-a3b
+dnc_named:
+    cmp qword ptr [rip+dnc_on], 0
+    je rb_cstr
+    push rsi
+    mov edx, DC_SNAME
+    call rb_mem
+    call em_name
+    pop rsi
+    add rsi, DC_SSKIP
+    jmp rb_cstr
+
+# From sy_keep (zzsys.s), behind the answer to a question, rcx = where its text begins: its
+# place goes back to where the text began.  The next prompt with this question goes on
+# there and reads its text alone; one that shares less leaves the place as it is and takes
+# another (dc_match): a free one, that of the question asked longest ago, and only when all
+# hold conversations that of one.  Clobbers rax.
+dnc_keep:
+    mov rax, [rip+dnc_cur]
+    mov [rax+DS_N], rcx
+    mov [rax+DS_P], rcx
+    ret
 
 # In chat_complete, in the place of its call of gen_begin.
 dnc_begin:
@@ -831,6 +907,9 @@ dnc_prompt:
     xor eax, eax
     mov [rip+pb_over], rax
     mov [rip+n_resumed], rax
+    call sy_is
+    jnz .Ldc_decide
+    xor eax, eax
     cmp [rip+dnc_closed], rax
     jne 10f
     cmp [rip+dnc_think], rax
@@ -917,6 +996,7 @@ dnc_prompt:
     mov rbx, rax
     test rax, rax
     jnz 4b
+.Ldc_turn:
     mov eax, 2                      # the answer begins
     call dc_open
     cmp qword ptr [rip+dnc_think], 0
@@ -975,10 +1055,61 @@ dnc_prompt:
     call js_next
     mov rbx, rax
     jmp 7b
-8:  lea rsi, [rip+dc_role2]
+8:
+.Ldc_turn3:
+    lea rsi, [rip+dc_role2]
     call dc_head
     lea rsi, [rip+dc_nl2]
     call pb_cstr
+    jmp .Ldc_ready
+
+# A decision: the prompt the template gives for a system turn (what is asked, and the
+# options) and a user turn (the text), without reasoning, up to where the answer begins.
+.Ldc_decide:
+    mov dword ptr [rip+th_eff], 0
+    mov dword ptr [rip+in_think], 0
+    mov r15, [rip+pbuf]
+    mov rax, [rip+dnc_bos]
+    cmp rax, -1
+    je 1f
+    call pb_special
+1:  cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
+    je 2f
+    xor eax, eax
+    call dc_open
+    call sy_ask
+    call dc_close
+    mov eax, 1
+    call dc_open
+    call sy_about
+    call dc_close
+    jmp .Ldc_turn
+2:  lea rsi, [rip+dc_role0]
+    call dc_head
+    cmp qword ptr [rip+dnc_date], 0
+    je 3f
+    lea rsi, [rip+dc_date1]
+    call pb_cstr
+    call dc_today
+3:  lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    mov r12, r15                    # (this template trims both texts)
+    call sy_ask
+    mov rdi, r12
+    call dc_trim
+    mov eax, [rip+id_im_end]
+    call pb_special
+    lea rsi, [rip+dc_role1]
+    call dc_head
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    mov r12, r15
+    call sy_about
+    mov rdi, r12
+    call dc_trim
+    mov eax, [rip+id_im_end]
+    call pb_special
+    jmp .Ldc_turn3
 
 .Ldc_ready:                         # ---- its tokens
     cmp qword ptr [rip+pb_over], 0
@@ -990,11 +1121,14 @@ dnc_prompt:
     mov rbx, rax                    # rbx = the tokens that need not be read again
     call rq_save                    # -L (n_shared is set)
     call rq_cached
+    call sy_begun                   # (a decision: where its text begins)
     mov r12, [rip+batch_n]          # r12 = tokens at a time: fewer when that takes long, for
-1:  call ka_check                   # between two batches the server looks whether the client
+2:  cmp qword ptr [rip+dnc_cli], 0  # (the command has no client)
+    jne 20f
+    call ka_check                   # between two batches the server looks whether the client
     test rax, rax                   # has left, tells a stream of the request and answers /health
     jnz .Ldc_gone
-    call now_ms
+20: call now_ms
     mov r13, rax
     mov rsi, [rip+n_ids]
     sub rsi, rbx
@@ -1007,21 +1141,22 @@ dnc_prompt:
     call now_ms
     sub rax, r13
     cmp rax, DC_SLOW
-    jb 2f
+    jb 21f
     cmp r12, DC_LEAST
     jbe 3f
     shr r12, 1
     jmp 3f
-2:  cmp rax, DC_FAST
+21: cmp rax, DC_FAST
     jae 3f
     add r12, r12
     cmp r12, [rip+batch_n]
     cmova r12, [rip+batch_n]
 3:  cmp rbx, [rip+n_ids]
-    jb 1b
+    jb 2b
     call dn_last
     mov rax, [rip+dn_lg]
     mov [rip+cur_logits], rax
+    mov [rip+pe_logits], rax        # (sy_answer reads them there)
     jmp chat_answer
 
 .Ldc_gone:                          # as chat_complete has it
@@ -1032,6 +1167,8 @@ dnc_prompt:
 .Ldc_long:
     lea rcx, [rip+dc_m_long]
 .Ldc_no:                            # rcx = what is wrong: status 400
+    cmp qword ptr [rip+dnc_cli], 0  # (sy_complete says so itself)
+    jne .Ldc_out
     push rcx
     call rb_reset
     lea rsi, [rip+em_je1]
@@ -1587,7 +1724,8 @@ dc_strip:
 # n_ids, and n_shared = those it has in common with a conversation.  The conversation with
 # the longest common beginning goes on when the prompt continues it, at least to where the
 # answer's turn began in its last prompt.  Otherwise it is kept, and what is shared is copied to the place
-# that was not used for the longest time: an empty one, as long as there is one.
+# that was not used for the longest time: an empty one, as long as there is one; for a decision
+# then one that a decision used (DS_Q), and after those one with a conversation.
 # Clobbers all caller-saved registers.
 dc_match:
     push rbx
@@ -1595,12 +1733,16 @@ dc_match:
     push r13
     push r14
     push r15
+    call sy_is
+    setnz al
+    movzx r15d, al                  # r15 = 1: a decision
     mov r8, [rip+ids]
     lea rbx, [rip+dnc_slots]
     mov r9, [rip+dnc_nsl]
     mov r12, rbx                    # r12 = the best place, r13 = what it shares
     mov r13, -1
-    mov r14, rbx                    # r14 = the oldest
+    mov r14, rbx                    # r14 = the oldest, r11 = its age.  For a decision a place with a
+    mov r11, -1                     # conversation is younger than any other
 1:  mov rcx, [rbx+DS_N]
     cmp rcx, [rip+n_ids]
     cmova rcx, [rip+n_ids]
@@ -1623,8 +1765,15 @@ dc_match:
 31: mov r13, rax
     mov r12, rbx
 4:  mov rax, [rbx+DS_AGE]
-    cmp rax, [r14+DS_AGE]
+    test rax, rax
+    jz 41f
+    mov rcx, r15
+    sub rcx, [rbx+DS_Q]
+    jle 41f
+    bts rax, 62
+41: cmp rax, r11
     cmovb r14, rbx
+    cmovb r11, rax
     add rbx, DS_SIZE
     dec r9
     jnz 1b
@@ -1681,6 +1830,7 @@ dc_match:
     inc qword ptr [rip+dnc_clock]
     mov rax, [rip+dnc_clock]
     mov [r12+DS_AGE], rax
+    mov [r12+DS_Q], r15
     mov [rip+dnc_cur], r12
     mov rsi, [r12+DS_KV]
     lea rdi, [rip+dn_lt]

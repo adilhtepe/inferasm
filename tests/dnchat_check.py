@@ -773,7 +773,7 @@ def behaviour(binary, folder):
                 error = json.loads(raw).get("error", {}) if status == 400 else {}
                 check(status == 400 and part in error.get("message", "") and error.get("type") == "invalid_request_error", f"refused: {what}", (status, raw))
         check(error.get("code") == "context_length_exceeded", "the code of a prompt that is too long", error)
-        for route, status in (("/v1/embeddings", 501), ("/v1/systemone", 404), ("/v1/other", 404)):
+        for route, status in (("/v1/embeddings", 501), ("/v1/other", 404)):
             have = s.ask("POST", route, {"input": "x"})
             check(have[0] == status and "error" in have[1], f"route {route}", have)
         check(s.ask("GET", "/health") == (200, '{"status":"ok"}'), "health")

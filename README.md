@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 493 KB.**
+static binary of 494 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -24,8 +24,10 @@ quality of text, and it has become faster since.
 - **Kept conversations.** A request that continues an earlier conversation pays only for its
   new tokens; with `-k` in a file, also after a restart of the server.
 - **Decisions.** A text, a question and its options in; a probability for every option out,
-  from one reading of the prompt and without generating text.
-- **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B.
+  from one reading of the prompt and without generating text; with the language model or a
+  small one.
+- **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
+  vectors, of texts or token ids; an instruction that many texts share is read once.
 - **Small models of other families**, `llama`, `qwen2` and `qwen3`, in the same chat server
   and on the command line.
 - **LoRA adapters** in GGUF form, up to eight at once.
@@ -179,7 +181,8 @@ curl -s http://127.0.0.1:8189/v1/systemone -d '{
 
 The probabilities are the model's own and not calibrated: for decisions that matter, choose a
 threshold on labelled texts of your own
-([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)).
+([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). A small model of another
+family answers them too ([D120](docs/decisions.md#d120)).
 
 ### Embeddings
 
@@ -219,7 +222,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 43,100 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 43,400 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -260,9 +263,9 @@ that a wrong guess costs a short pass and not the prompt's last batch again
 **A second forward pass** reads its sizes from the file and computes models of the
 architectures `llama`, `qwen2` and `qwen3`. It gives the embeddings, logits through the command
 `fwd`, text through the command `gen` (the most likely token every time, without a chat
-template), and the answers of the chat server, in the form of the file's chat template when that is one
+template), and the answers of the chat server and its decisions, in the form of the file's chat template when that is one
 of 210 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)).
+[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120)).
 
 ```bash
 ./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
@@ -311,7 +314,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the thirty-three checks that need no model: command lines, damaged and hostile model
+runs the thirty-four checks that need no model: command lines, damaged and hostile model
 files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
 model, the installer, the macOS build through a stand-in for its kernel.
 
@@ -392,7 +395,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D116) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D120) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

@@ -5226,3 +5226,72 @@ is expected is as in D112: on the four orders of the service's answers that are 
 what followed what guesses better than it by more than one answer in a hundred (the answer before, the
 most frequent one, counts smoothed toward the frequencies: 77 to 78 in a hundred where it has 77, 83 to 84
 where it has 83), so the wrong guesses that are left are the answers themselves.
+
+<a id="d120"></a>**D120 - Decisions with the small models, and more of the embeddings interface (2026-12-29, on request: develop the engines for decisions and embeddings).**
+Two things were open since [D108](#d108) and [D109](#d109): `POST /v1/systemone` answered 404 with a model of
+`llama`, `qwen2` or `qwen3`, and the embedding server refused `dimensions` and lists of token ids and began every text
+from an empty context. (D117 to D119 are the numbers of work that was under way elsewhere when this was written.)
+
+**Decisions** (`src/zzchat.s`, `src/zzsys.s`).
+
+- *The questions, the arithmetic and the answer are those of D108*, the same code. What differs is the prompt and
+  the place that is kept. The two texts of the prompt (`sy_ask`, `sy_about`, cut out of `sy_render`) are the same
+  for every model; `dnc_prompt` puts them where the template of the file puts a system and a user message, with
+  the reasoning closed. A prompt of one fixed form, that of D108, would have been wrong for Llama 3 and
+  for the templates that trim or close differently.
+- *The question stays in the place it ran in.* The big model keeps a checkpoint, since its state cannot go
+  back; here the caches are cells by position, and to go back is to lower a number (`dnc_keep`).
+- *Which place gives way.* The first form took the place used the longest time ago, as a conversation does: one request with
+  four questions then cost four conversations their place (found in review). A place now remembers that
+  a decision used it, and the next question takes a free one or such a one first. So a request with many questions costs
+  one conversation at the most, and that only when all places hold one; a new conversation still takes the oldest
+  place, whatever it holds. No place is set aside: with more
+  questions in turn than places are left for them, each is read again.
+- *The command* `decide` is the same path without a server (`dnc_decide`).
+
+**Embeddings** (`src/zzdense.s`).
+
+- *`dimensions`*: the first values of the vector, scaled to the length 1 again, in both encodings. The engine cannot
+  see whether a model was trained for it; any whole number up to the width is taken.
+- *Token ids*: taken as they are, without the end token. A caller who tokenizes knows what they want at
+  the end, and an engine that added a token could not be asked for the vector of a list as it stands.
+- *The shared beginning* of two texts one after the other is not read again. The bits stay, because a token's
+  vector does not depend on how the tokens are divided into batches, which T-DENSE already asks for. For the four
+  queries of `tests/embed_ref.py`'s kind, with the instruction of the model's card, 55 of 103 tokens were not read.
+- *A long name.* The room for the end of an answer was a fixed 4,096 bytes, and a `general.name` of more could be
+  written past the buffer. A name beyond 65,536 bytes counts as none now, in every route that writes it, and the
+  room holds one of that length.
+
+**Checked** on the DL360p on 2026-12-29, beside its service and other work, at the lowest priority. T-DNDECIDE is new: 16 template forms
+against jinja2 and the definition in NumPy, 1,366 checks. T-EMBED has 198. Nine faults put in one at a time (a question
+that takes a conversation's place, a fixed part that is not kept, a mark of a turn as the token before the text, no
+limit for the name, a whole text taken from the caches, a wrong count of remembered tokens, no check of an id, a list computed to its end
+for a client that has left, a place chosen without looking at its age) are all found. All of `make check-nomodel` passes but for T-WAKE, which cannot run on that file system. After that run
+the sources changed in a comment and in 112 bytes of padding of the read-only data (`src/zzchat.s`: with GNU ld 2.47 T-PLACE had
+found `.data` 8 bytes off, with the 2.46 of that machine not; 16 bytes suit both), and T-PLACE, T-VERSION, T-ABS, T-ARGS, T-STUB,
+T-DENSE, T-DNGEN, T-DNCHAT, T-EMBED and T-DNDECIDE ran again. With real files:
+Qwen3-Embedding-0.6B (Q8_0) gives the vectors of the command, all values the same, for texts behind each other and for ids;
+Qwen3 0.6B (Q8_0) gives the same answers through the server, the second time from the kept part, and through the command.
+T-DECIDE passes with the language model (Qwen4-35B-A3B, 8 cores and the matrices in the mapped file, 29 minutes): its prompts are,
+token for token, those of before `sy_render` was cut in two, and the server gives the command's answers. It ran before the change
+of the comment and the padding.
+
+**How good the answers are** is a matter of the model, and small ones are poor at it. On the 48 messages and 32 pairs of
+`data/decide-invented.json` (Turkish) Qwen3 0.6B is at chance (24 of 48, always yes; the margin puts 205 of 576 pairs in the
+right order), and Qwen3 1.7B says no to every message but ranks them (506 of 576), so that a threshold has 39 of 48 right where the language
+model has 47 ([usage.md](usage.md#decisions) has the table). That the first is the model and not the engine: the chat route, asked with the same two texts
+at temperature 0, writes the symbol the decision chose for 40 of 40 messages, and the files' logits were compared with llama.cpp in [D110](#d110) (the 0.6B).
+
+**Review** by a reader who had not seen the work, then a second one for the corrections. The first found no wrong answer and no
+write past a buffer that a request could cause. Corrected: the places (above); the name in `/v1/models` and in the chat
+server, where the first form of the limit did not reach; the count of shared tokens on stderr, which was that of a
+request's first question for all of them; and the search for where the text begins, which took a token before every text for
+a turn if it was the same mark. Left as it is: a number such as 1e-400 is 0 as a token id, since the reader of numbers
+gives a double. The second found no fault in the code, and two checks that did not show what they said (a client that leaves
+in the middle of a list, which had been answered by then; which of several questions gives way): both do now.
+
+**Not done.** The other checks of `make check` with the language model (T-FWD, T-SPEC, T-SRV and the rest) were not run: the machine
+had neither the memory nor the time free beside its service. Of that model's path only `src/zzsys.s` changed. Times: the machine was too busy for any. The models trained for decisions (Karar-4B and its kind) are
+of the architecture `qwen35`, which has linear attention in three of four blocks: a pass of its own ([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)).
+T-DECIDE's three requests were not run against llama.cpp with a small model; T-DNDECIDE's definition is this project's own.
+The AArch64 port is not changed.

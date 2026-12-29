@@ -377,6 +377,11 @@ check-embed: $(Q)
 .PHONY: check-dnchat
 check-dnchat: $(Q)
 	python3 tests/dnchat_check.py $(Q)
+
+# T-DNDECIDE: decisions (`decide`, POST /v1/systemone) with those models.
+.PHONY: check-dndecide
+check-dndecide: $(Q)
+	python3 tests/dndecide_check.py $(Q)
 # T-Q8CONVERT: tools/q8_convert.py on files the test writes: the rule against exact
 # fractions, the overlay and the whole file against each other in the engine, damaged
 # files.  No model needed.
@@ -436,7 +441,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-q8convert check-isa-file check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -463,7 +468,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

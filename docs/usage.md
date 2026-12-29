@@ -344,7 +344,8 @@ the first processor socket of the development server and both get slower.
 `POST /v1/systemone` and the command `decide` answer questions about a text with a
 probability for every option. No text is generated: the model reads the prompt once, and
 the logits of the options at the place where it would write its answer are the result
-([D108](decisions.md#d108)). The model is the one the server has loaded.
+([D108](decisions.md#d108)). The model is the one the server has loaded: the language model, or
+one of the small ones of [With another model](#with-another-model) ([D120](decisions.md#d120)).
 
 ```bash
 curl -s localhost:8189/v1/systemone -d '{
@@ -381,7 +382,7 @@ past. What this server does not do is refused, not passed over: `reasoning` othe
 **The answer.**
 
 ```json
-{"model": "qwen4-35b-a3b",
+{"model": "qwen4-35b-a3b",      (with another model general.name of its file, or the architecture)
  "answers": {
    "request": {"type": "noul", "noul": 0.993307, "logits": {"no": 12.25, "yes": 17.25},
                "logprobs": {"no": -5.006715, "yes": -0.006715}, "chosen": "yes", "margin": 5.0},
@@ -434,6 +435,21 @@ them), and give it with the request; no threshold is built in. For two texts tha
 compared, ask in both orders and take the mean of the two margins. The texts are invented
 and few: what holds on them need not hold on real ones.
 
+**A small model needs a threshold, and may not do at all.** The same texts (Turkish) with two of the
+[other models](#with-another-model), measured on 2026-12-29 ([D120](decisions.md#d120)):
+
+| | Qwen3 0.6B, Q8_0 | Qwen3 1.7B, Q8_0 |
+|---|---|---|
+| Messages: the most likely option right | 24 of 48 (always yes) | 24 of 48 (always no) |
+| A threshold chosen on every second text, counted on the others | 19 of 48 | 39 of 48 |
+| Pairs of a yes and a no with the larger margin at the yes | 205 of 576 | 506 of 576 |
+| Pairs of requests: the most likely option right, in both orders of the texts | 16 and 16 of 32 | 25 and 23 of 32 |
+| The mean of the margins of both orders: most likely, threshold, right order | 16, 18, 119 of 256 | 23, 26, 235 of 256 |
+
+The 0.6B model does no better than a coin. The 1.7B one ranks the texts and is wrong about where
+yes begins, so its `probabilities` and `chosen` without a `threshold` say little. And as a choice, 26 of its
+32 answers about pairs change with the order of the options: ask a yes or no question as `noul`.
+
 **The prompt** of a question, one for each:
 
 ```
@@ -458,6 +474,12 @@ tokens in a text (`<|im_end|>`) are text: no text of a request makes a control t
 `decide` writes the tokens of every prompt and of its symbols to stderr; `fwd` with those
 tokens computes the same logits (T-DECIDE).
 
+With [another model](#with-another-model) the two texts are the same, and what stands around
+them is what the chat template of its file writes for a system and a user message: for Qwen3
+with the reasoning closed (a template without that switch, Qwen3-2507's, leaves it open, and the symbols
+are read where such a model may want to begin its reasoning), for Llama 3 with its marks and dates and both texts trimmed at
+their ends, as that template does (T-DNDECIDE compares every form with jinja2).
+
 **What is read again.** What stands before the text is the same for every request with
 that question. The server keeps it among the kept conversations (`-c`), so the next
 request with the question reads the text alone, whichever of the two requests at a time
@@ -475,6 +497,14 @@ reads the text once for each; one that gave way to a shorter request
 ([Server](#server)) begins again with its first question. The fixed parts are written to
 the file of `-k` like conversations.
 
+With [another model](#with-another-model) the fixed part stays in the place its question used, one of
+the places of the kept conversations (`-c`, 4 places without it), and the next text for the question is
+read alone. A new question takes a free place, else that of the question asked the longest time ago,
+and only when every place holds a conversation that of the oldest one: a request with many questions
+costs one kept conversation at the most. A new conversation takes the place used the longest time ago, whatever it
+holds. With more questions in turn than places for them each is read again. The dates in
+the prompt of Llama 3 (from 3.1 on) change at midnight (UTC), and the fixed part is read again then.
+
 **Refused.** With status 422 and `{"detail": "..."}`, before anything is computed: no
 `state` or no questions, a question that is no object, an unknown `type`, criteria of the
 wrong form, more than 62 options, a `threshold` that is no number from -1,000,000 to
@@ -485,8 +515,9 @@ stderr and ends with status 1. The names of questions and options are not compar
 each other and go into the answer as they came: two of the same name give an object with
 that name twice.
 
-The AArch64 build has no decisions: it has neither the forward pass of this model nor a
-server ([arm64.md](arm64.md)).
+The command refuses an embedding model and an adapter (`--lora`) with another model. The AArch64
+build has no decisions: it has neither the forward pass of the language model nor a server
+([arm64.md](arm64.md)).
 
 ## Embeddings
 
@@ -529,15 +560,21 @@ one request at a time:
 | Route | Answer |
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
-| `GET /v1/models` | the one model, by `general.name` of its file |
+| `GET /v1/models` | the one model, by `general.name` of its file (`embedding` when there is none, or one of more than 65,536 bytes) |
 | `POST /v1/embeddings` | the OpenAI answer: `{"object":"list","data":[{"object":"embedding","index":0,"embedding":[...]}, ...],"model":"...","usage":{"prompt_tokens":n,"total_tokens":n}}` |
 
-`input` is a text or a list of texts; `model` is read past. With `"encoding_format":
+`input` is a text or a list of texts, and a text is a string or a list of its token ids, so a flat
+list of ids is one text ([D120](decisions.md#d120)). Ids are taken as they are: the end token is **not**
+put behind them, and a list that should give the vector of the text ends with it (151643 for
+Qwen3-Embedding). `dimensions`, a whole number from 1 to the width of the model, gives the first so many
+values of the vector, scaled to the length 1 again. That is a useful vector only of a model trained for
+it, which the engine cannot see in the file; the card of Qwen3-Embedding names 32 to 1,024. `model` is read
+past. With `"encoding_format":
 "base64"`, which the OpenAI client of Python asks for by itself, a vector is the base64
 of its floats (4 bytes each, little-endian) in the place of the array. Refused with
-status 400 and a message: an `input` of another form (lists of token ids are not built),
-an `encoding_format` other than `float` and `base64`, `dimensions` other than the width
-of the model (the shorter vectors the card speaks of are not built), a text of more than
+status 400 and a message: an `input` of another form, a token id that is no whole number
+or not in the vocabulary, an `encoding_format` other than `float` and `base64`, `dimensions`
+that are no whole number from 1 to the width of the model, a text of more than
 8,192 tokens or of more than the model's `context_length`, a text without a token, and
 more vectors than fit an answer of 64 MiB. A request is at most 16 MiB.
 
@@ -545,9 +582,10 @@ The server answers one request at a time and has no queue: a second client waits
 the first is answered, and a connection that sends nothing holds it for up to 30 s. When
 the client of a list has left, the texts that are left are not computed; a client that
 closes its side of the connection before the answer counts as one that left, as with the
-main server. Nothing is kept
-between requests. A line on stderr says how many texts and tokens a request had and how
-long it took.
+main server. The tokens a text has in common with the beginning of the one before it, in the same
+request or the last one, are not read again: the instruction in front of many queries is read once.
+The vector has the same bits as without that. A line on stderr says how many texts and tokens a
+request had, how many of the tokens were not read again and how long it took.
 
 **The tokenizer** of these files is the one llama.cpp calls `qwen2`: the expression of the
 engine's own (`qwen4`) without the marks among the letters, and a piece that is a token is
@@ -589,7 +627,7 @@ llama.cpp with the embedding files was not measured.
 
 **Not built:** the AArch64 build tokenizes these files (`tokenize`) and computes their
 logits (`fwd`), and has neither the command nor a server ([arm64.md](arm64.md)); other
-poolings than the last token; shorter vectors; lists of token ids as input; more than one
+poolings than the last token; more than one
 request at a time; a truncation of long texts (they are refused). Embedding models of
 other families (BERT and its kind) are not read at all, and the two larger models of this
 family have rows longer than the pass takes
@@ -758,7 +796,7 @@ port of `serve` has limits and a message of its own.
 
 ### With another model
 
-`serve`, `gen` and `fwd` also take model files of the architectures `llama`, `qwen2` and `qwen3`
+`serve`, `gen`, `decide` and `fwd` also take model files of the architectures `llama`, `qwen2` and `qwen3`
 ([Other models](architecture.md#other-models), [D106](decisions.md#d106), [D110](decisions.md#d110)), with matrices of the
 types named below:
 
@@ -783,7 +821,8 @@ is different:
 | Requests | one at a time; the others wait in the queue, and `/health` and `/v1/models` are answered meanwhile, between two batches of a prompt: a batch that took more than a second is followed by a smaller one |
 | Kept conversations | besides the current one as many as `-c` says, 3 without it. A request that goes on with one of them reads only its new tokens, and one that shares its beginning (the same system text) reads the rest. The memory of a conversation is filled as it grows and is not given back; the start says how much each may take, and `-c 1` keeps the fewest. When all places are in use, the conversation used the longest time ago gives way, also to a question that was edited and asked again. `-k` is refused: they are not written to a file |
 | `/v1/models` | `general.name` of the file, or the architecture |
-| Other routes | `/v1/embeddings` status 501, `/v1/systemone` status 404 |
+| Decisions | `/v1/systemone` and the command `decide`, as with the language model ([Decisions](#decisions), [D120](decisions.md#d120)) |
+| Other routes | `/v1/embeddings` status 501 |
 
 A file with a `pooling_type` makes the same command a server for [embeddings](#embeddings).
 
@@ -854,13 +893,14 @@ the tensor stands before each:
 
 | When | Message |
 |---|---|
-| A command that runs a model and is not built for these architectures: `gen2`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, gen, embed and serve` |
+| A command that runs a model and is not built for these architectures: `gen2`, `fwd-route`, `bench-mv` and the others | `inferasm: qwen3: of the commands that run a model the architecture has fwd, gen, embed, decide and serve` |
 | `gen` without a token to begin with (an empty text, and no token that the file puts before it); a file that puts a token before every text and does not name one of its vocabulary | `inferasm: the text has no token`; `inferasm: the model file puts a token before every text and names none of its vocabulary` |
 | `embed` with a file of these architectures that is no embedding model, or `serve` with one whose `pooling_type` is another than 3 (the message begins with `embed:` for both) | `inferasm: embed: the model file does not say that the vector of a text is that of its last token (pooling_type 3): no embedding model the engine knows` |
 | `serve`, with a file that is not one for embeddings: no chat template, or [one that is not known](#another-chat-template); no token for one of its marks; more tokens than rows; `-k`; a context of less than 2 tokens | `inferasm: serve: the chat template of the model file is none of those the server knows (docs/usage.md, With another model)`; `inferasm: serve: the vocabulary has no token for a mark of the chat template`; `... the tokenizer of the model file has more tokens than the model has rows for`; `... conversations with a model of this architecture are not written to a file (-k)`; `... the context_length of the model is below 2` |
 | A key that the pass does not know, such as that of a sliding window: one of the architecture, or one that does not begin with `general.`, `tokenizer.`, `quantize.`, `split.` or `mradermacher.` | `inferasm: qwen3.attention.sliding_window: this metadata key is not one the engine knows for the architecture` |
 | A key that must be there and is not, one that is there twice, or a number, a type or a combination the pass cannot compute | `inferasm: block_count: missing from the metadata, or a value the engine does not compute with` |
 | A tensor is missing, has other extents than the metadata say, or has no place in the architecture | `inferasm: blk.0.attn_q.weight: the model has no such tensor`; `...: the tensor has another shape than the metadata say`; `...: the engine does not use this tensor in the architecture` |
+| `decide` with an embedding model | `inferasm: decide: the model of the file is one for embeddings (pooling_type), which gives no answers` |
 | `split.count` says that the model has several files, and the files given do not hold `split.tensors.count` tensors together | `inferasm: split.count: not all files of a model that is split were given` |
 | `rope_freqs.weight` holds a 0, a negative number, or one that is not finite or below 2^-10 | `inferasm: rope_freqs.weight: a value the engine does not compute with` |
 | Token ids: one that is not in the vocabulary, more of them than `context_length` (for `gen`: the text and the n tokens together, and at most 1,048,576). Anything but numbers and commas, or an id from 2^32 on, gives the usage text | `inferasm: a token id is not in the vocabulary`; `inferasm: more tokens than the context_length of the model` |

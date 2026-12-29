@@ -17,7 +17,7 @@ this page keep the name they were written with.
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
-| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), and the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)); the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -1011,13 +1011,12 @@ makes each step useful by itself. Every step is made in both builds.
 - The larger models of the family (4B, 8B) have a feed-forward part wider than 8,192 (step 5
   above). Embedding models of other families (BERT and its kind: another architecture, another
   tokenizer, the mean of the tokens) are a pass of their own.
-- Not built: shorter vectors (`dimensions`; the model was trained so that a beginning of the
-  vector, scaled again, is a vector), lists of token ids as input, a cut for texts that are too
-  long, the rerankers of the family (they are read off logits, as a decision is).
+- Not built: a cut for texts that are too long, the rerankers of the family (they are read off
+  logits, as a decision is). Shorter vectors, lists of token ids and the reuse of a shared beginning
+  are there since [D120](decisions.md#d120).
+- The beginning that is reused is that of the text before. Two instructions in turn are read again
+  every time; more than one set of caches was not asked for.
 - The AArch64 build has the tokenizer and the pass, and neither the command nor a server.
-- The room that is kept for the end of an answer holds a `general.name` of up to about 3,900 bytes
-  in its escaped form: a longer one, in an answer that fills the 64 MiB to the last vector, would
-  be written past the buffer (found by reading, in review; no file at hand has such a name).
 - T-EMBED knows models it has written. The comparison with llama.cpp on the real files
   (`tests/embed_ref.py`) is run by hand: it needs a `llama-server` and the files.
 
@@ -1050,7 +1049,7 @@ their mean counted. The invented texts and their labels were written by Claude C
 - For comparison, on the real pairs: Karar-4B, a model of 4 billion parameters trained for such decisions, with a threshold chosen
   the same way, found 10 and merged 3 or 4 wrongly, by the form of the question.
 
-Open, since D108:
+Since [D120](decisions.md#d120) the small models of `llama`, `qwen2` and `qwen3` answer decisions too. Open, since D108:
 
 - The table above through the server: its texts and the real pairs lie on another machine, which the work
   of D108 could not reach. What D108 measured is on 48 messages and 32 pairs it invented
@@ -1058,7 +1057,8 @@ Open, since D108:
   good.
 - A calibration: the probabilities are the model's own, and no threshold is built in.
 - The small models trained for decisions (Karar-4B and its kind, of the Qwen3.5 structure, Apache-2.0),
-  behind steps 2 and 3 of [Other models](#other-models): their tokenizer and template, and Jev's one
+  need a pass of their own (`qwen35`, a hybrid of attention and linear attention), behind steps 2 and 3 of
+  [Other models](#other-models), and then their tokenizer and template, and Jev's one
   prompt for all questions of a request, with the answers read at places inside it. Two models in one
   process, the language model beside such a one, were not asked for and are not planned.
 - Not built of Jev's requests: `reasoning` on and auto (a generated trace before the answer), `abstain`,

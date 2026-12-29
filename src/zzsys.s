@@ -103,7 +103,8 @@ sy_no3:     .asciz "0"
 sy_jno:     .asciz "\"no\""
 sy_jyes:    .asciz "\"yes\""
 # The prompt.
-sy_t1:      .ascii "system\nYou decide a question about a text. The user gives the text. "
+sy_t0:      .asciz "system\n"
+sy_t1:      .ascii "You decide a question about a text. The user gives the text. "
             .ascii "Answer with the symbol of the option that fits, one character, and with "
             .asciz "nothing else.\n\nQuestion: "
 sy_t2:      .asciz "\nOptions:\n"
@@ -180,6 +181,7 @@ sy_one:     .double 1.0
 sy_most:    .double 9.0e18
 
 .balign 16
+.globl sy_ask, sy_about, sy_begun, sy_complete, sy_m_file    # zzchat.s
 .globl sy_route, sy_valid, sy_enter, sy_msgs, sy_render, sy_pin, sy_stop, sy_cmd, sy_usage, sy_lost, sy_lost2
 # What the command alone uses: a program without main.s and the model (tests/serve_stub.s)
 # links this file too, and has no command.
@@ -191,12 +193,10 @@ sy_most:    .double 9.0e18
 # request.  -> rdi = the path of this file when the request has it, so that the compare
 # that follows finds a chat request; else the path that stood there.  Clobbers rax, rcx.
 sy_route:
-    cmp qword ptr [rip+dnc_on], 0   # (zzchat.s makes no decisions)
-    jne 2f
     lea rdi, [rip+sy_path]
     call route_is
     je 1f
-2:    lea rdi, [rip+h_post_chat2]
+    lea rdi, [rip+h_post_chat2]
 1:  ret
 
 # In sv_known2 (zserve.s), in the place of its call of js_valid: rbp = the entry of a
@@ -245,7 +245,7 @@ sy_lost2:
 1:  ret
 
 # ZF clear when the request that runs is a decision.  Clobbers rax, rcx.
-.globl sy_is                        # zzwith.s
+.globl sy_is                        # zzwith.s, zzchat.s
 sy_is:
     call rq_ent
     test qword ptr [rax+RQ_FLAG], 1 << RQB_SYS
@@ -311,6 +311,29 @@ sy_pin:
     mov r12, rdx
 9:  ret
 
+# In dnc_prompt (zzchat.s), what sy_pin does for the big model: rbx = the tokens the prompt goes
+# on from.  For a decision they are noted, and where its text begins: at the second of the
+# three marks that begin a turn.  Clobbers rax, rcx, rdx, rsi.
+sy_begun:
+    call sy_is
+    jz 2f
+    mov [rbp+SY_CACHED], rbx
+    mov [rip+n_shared], rbx         # (as in sy_pin)
+    mov rsi, [rip+ids]
+    mov eax, [rip+id_im_start]
+    xor ecx, ecx                    # the token before every text is no turn, whichever it is
+    cmp qword ptr [rip+dnc_bos], -1
+    jne 0f
+    mov rcx, -1
+0:  mov edx, 2
+1:  inc rcx
+    cmp [rsi+rcx*4], eax
+    jne 1b
+    dec edx
+    jnz 1b
+    mov [rbp+SY_F], rcx
+2:  ret
+
 # After the answer to a question: the sequence goes back to where the text began, and
 # that beginning is kept among the kept sequences, so that the next request with this
 # question finds it whichever fiber takes it and whatever was asked in between
@@ -325,8 +348,12 @@ sy_pin:
 # as long as that lasts; a longer one would be kept when the next prompt comes, in the
 # place of a conversation, and is dropped.  Not kept a second time when the other fiber
 # has asked the same question meanwhile.  The command has no next request.
+# A model of zzchat.s has places of its own kind: dnc_keep.
 # Clobbers all caller-saved registers.
 sy_keep:
+    mov rcx, [rbp+SY_F]
+    cmp qword ptr [rip+dnc_on], 0
+    jne dnc_keep
     cmp qword ptr [rbp+SY_CLI], 0
     jne 9f
     mov rdi, [rbp+SY_F]
@@ -501,6 +528,41 @@ sy_render:
     mov r15, [rip+pbuf]
     mov eax, [rip+id_im_start]
     call pb_special
+    lea rsi, [rip+sy_t0]
+    call pb_cstr
+    call sy_ask
+    mov eax, [rip+id_im_end]
+    call pb_special
+    lea rsi, [rip+sy_t5]
+    call pb_cstr
+    mov eax, [rip+id_im_start]
+    call pb_special
+    lea rsi, [rip+sy_t6]
+    call pb_cstr
+    call sy_about
+    mov eax, [rip+id_im_end]
+    call pb_special
+    lea rsi, [rip+sy_t5]
+    call pb_cstr
+    mov eax, [rip+id_im_start]
+    call pb_special
+    lea rsi, [rip+sy_t7]
+    call pb_cstr
+    mov eax, [rip+id_think]         # no reasoning, as the template ends a prompt
+    call pb_special
+    mov eax, [rip+id_ethink]
+    call pb_special
+    lea rsi, [rip+sy_t8]
+    call pb_cstr
+    pop r12
+    pop rbx
+    ret
+
+# The text of the system turn: what is asked, and the options.  Behind the prompt at r15,
+# which grows.  Clobbers all caller-saved registers.
+sy_ask:
+    push rbx
+    push r12
     lea rsi, [rip+sy_t1]
     call pb_cstr
     mov rsi, [rbp+SY_INS]
@@ -550,37 +612,16 @@ sy_render:
     call pb_cstr
     inc rbx
     jmp 1b
-6:  mov eax, [rip+id_im_end]
-    call pb_special
-    lea rsi, [rip+sy_t5]
-    call pb_cstr
-    mov eax, [rip+id_im_start]
-    call pb_special
-    lea rsi, [rip+sy_t6]
-    call pb_cstr
-    mov rsi, [rbp+SY_STATE]         # the text: a string as it is, anything else as JSON
-    cmp byte ptr [rsi], '"'
-    jne 7f
-    call pb_str
-    jmp 8f
-7:  call pb_json
-8:  mov eax, [rip+id_im_end]
-    call pb_special
-    lea rsi, [rip+sy_t5]
-    call pb_cstr
-    mov eax, [rip+id_im_start]
-    call pb_special
-    lea rsi, [rip+sy_t7]
-    call pb_cstr
-    mov eax, [rip+id_think]         # no reasoning, as the template ends a prompt
-    call pb_special
-    mov eax, [rip+id_ethink]
-    call pb_special
-    lea rsi, [rip+sy_t8]
-    call pb_cstr
-    pop r12
+6:  pop r12
     pop rbx
     ret
+
+# The text of the user turn: a string as it is, anything else as JSON.  As sy_ask.
+sy_about:
+    mov rsi, [rbp+SY_STATE]
+    cmp byte ptr [rsi], '"'
+    je pb_str
+    jmp pb_json
 
 # ---- a question ----
 
@@ -1475,7 +1516,7 @@ sy_complete:
     jnz 7b
     call rb_reset                   # the response
     lea rsi, [rip+sy_r1]
-    call rb_cstr
+    call dnc_named                  # rb_cstr, with the name of the model
     mov rsi, [rip+content]
     mov rdx, [rbp+SY_OUT]
     sub rdx, rsi

@@ -185,8 +185,8 @@ T = {
             ("Kept conversations", "A request that continues an earlier conversation pays only for its new tokens; with <code>-k</code> "
                                    "in a file, also after a restart of the server."),
             ("Decisions", "A text, a question and its options in; a probability for every option out, from one reading of the prompt "
-                          "and without generating text."),
-            ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B."),
+                          "and without generating text; with the language model or a small one."),
+            ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B: whole or shortened vectors, of texts or token ids."),
             ("Other models", "Small models of the families <code>llama</code>, <code>qwen2</code> and <code>qwen3</code>: in the chat server, "
                              "without tools, when it knows their chat template, and as text on the command line."),
             ("LoRA adapters", "In GGUF form, up to eight at once."),
@@ -322,8 +322,9 @@ T = {
             ("Saklanan konuşmalar", "Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder; <code>-k</code> ile "
                                     "konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir."),
             ("Kararlar", "Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir "
-                         "olasılık çıkar."),
-            ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B."),
+                         "olasılık çıkar; dil modeliyle ya da küçük bir modelle."),
+            ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da kısaltılmış vektörler, metinden ya da "
+                              "token numaralarından."),
             ("Başka modeller", "<code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleri: sohbet şablonları "
                                "tanınıyorsa araçsız olarak sohbet sunucusunda, ayrıca komut satırında metin üretirler."),
             ("LoRA uyarlayıcıları", "GGUF biçiminde, aynı anda en çok sekiz tane."),

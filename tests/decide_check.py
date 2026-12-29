@@ -21,7 +21,6 @@ are.  It loads the model once for the command, once for each question's `fwd` an
 for the server.
 """
 import json
-import math
 import os
 import re
 import struct
@@ -31,6 +30,9 @@ import time
 import urllib.request
 
 import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from decide_rules import SYMBOLS, about, asked, follows
 
 port, exe, scratch, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:6]
 os.makedirs(scratch, exist_ok=True)
@@ -60,9 +62,6 @@ REQUESTS = [
 ]
 
 
-SYMBOLS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
-HEAD = ("system\nYou decide a question about a text. The user gives the text. Answer with the symbol of the "
-        "option that fits, one character, and with nothing else.\n\nQuestion: ")
 known = {}
 
 
@@ -80,22 +79,10 @@ def tokens(text):
     return known[text]
 
 
-def options_of(question):
-    kind, criteria = question["type"], question.get("criteria")
-    if kind == "noul":
-        described = criteria if isinstance(criteria, dict) else {}
-        return [("no", described.get("no", "The answer is no.")), ("yes", described.get("yes", "The answer is yes."))]
-    if isinstance(criteria, list):
-        return [(str(i), d) for i, d in enumerate(criteria)]
-    return list(criteria.items())
-
-
 def prompt_of(state, question, ids):
     """What is wrong with the tokens of a prompt, [] if nothing."""
-    lines = "".join(f"{symbol} = {name}" + (f": {described}" if described else "") + "\n"
-                    for symbol, (name, described) in zip(SYMBOLS, options_of(question)))
-    fixed = tokens(HEAD + question.get("instructions", "") + "\nOptions:\n" + lines)
-    text = tokens("user\n" + (state if isinstance(state, str) else json.dumps(state, ensure_ascii=False)))
+    fixed = tokens("system\n" + asked(question))
+    text = tokens("user\n" + about(state))
     start = ids[0]
     if len(ids) < len(fixed) + len(text) + 10:
         return [f"{len(ids)} tokens"]
@@ -145,58 +132,6 @@ def logits_of(ids, name):
     if head[:6] != b"logits" or position != len(ids) - 1 or count != len(row) or record * len(ids) != 40 * len(ids) + 4 * count * len(ids):
         raise SystemExit(f"T-DECIDE: the dump of fwd is not {len(ids)} records of logits: {head!r}")
     return row
-
-
-def near(a, b, tolerance=1.5e-6):
-    return abs(a - b) <= tolerance
-
-
-def follows(question, got, logits):
-    """What is wrong with an answer, given the logits of its options (float32 as float)."""
-    kind = question["type"]
-    criteria = question.get("criteria")
-    names = (["no", "yes"] if kind == "noul" else [str(i) for i in range(len(criteria))]
-             if isinstance(criteria, list) else list(criteria))
-    wrong = []
-    if list(got["logits"]) != names:
-        return [f"the options are {list(got['logits'])}"]
-    for n, x in zip(names, logits):
-        if not near(got["logits"][n], x, 5.5e-7):
-            wrong.append(f"logit of {n}: {got['logits'][n]} for {x!r}")
-    most = max(logits)
-    parts = [math.exp(x - most) for x in logits]
-    p = [x / sum(parts) for x in parts]
-    logp = [x - most - math.log(sum(parts)) for x in logits]
-    for n, x in zip(names, logp):
-        if not near(got["logprobs"][n], x):
-            wrong.append(f"logprob of {n}: {got['logprobs'][n]} for {x}")
-    best = logits.index(most)
-    threshold = question.get("threshold")
-    if kind == "noul":
-        margin = logits[1] - logits[0]
-        chosen = best if threshold is None else int(margin >= threshold)
-        if not near(got["noul"], p[1]) or not near(got["margin"], margin) or got["chosen"] != names[chosen]:
-            wrong.append(f"noul {got['noul']} for {p[1]}, margin {got['margin']} for {margin}, {got['chosen']}")
-        return wrong
-    for n, x in zip(names, p):
-        if not near(got["probabilities"][n], x):
-            wrong.append(f"probability of {n}: {got['probabilities'][n]} for {x}")
-    if not near(got["confidence"], (len(p) * max(p) - 1) / (len(p) - 1)):
-        wrong.append(f"confidence {got['confidence']}")
-    if kind == "score":
-        if not near(got["score"], sum(i * x for i, x in enumerate(p))):
-            wrong.append(f"score {got['score']}")
-        return wrong
-    chosen = best
-    if threshold is not None:
-        target = names.index(question["target"])
-        second = max((i for i in range(len(names)) if i != target), key=lambda i: (logits[i], -i))
-        chosen = target if logits[target] - logits[second] >= threshold else second
-        if not near(got["margin"], logits[target] - logits[second]):
-            wrong.append(f"margin {got['margin']}")
-    if got["choice"] != names[best] or got["chosen"] != names[chosen]:
-        wrong.append(f"choice {got['choice']}, chosen {got['chosen']}")
-    return wrong
 
 
 # ---- the command, against fwd ----
