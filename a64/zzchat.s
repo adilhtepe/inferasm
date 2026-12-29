@@ -82,6 +82,8 @@
 .equ DGB_TEXT, 1                    // text (dc_gtexts, 0 = none), and
 .equ DGB_BLANK, 4                   // a blank, no line feed, stands behind a turn
 .equ DGB_EMPTY, 7                   // an empty system text is none
+.equ DGB_TAGS, 8                    // asked to reason, it ends the system text with dc_gthink, and
+.equ DGB_HEADS, 9                   // the answer has <think> and <response>, or two headings
 .equ DTB_ALWAYS, 13                 // the template opens the reasoning, whatever is asked
 .equ DTB_BARE, 14                   // Granite 4.2's form, with DTB_THINK
 .equ DT_SMOL, 2                     // (dnc_tpl of the three)
@@ -95,6 +97,14 @@
 .equ DC_SLOW, 1000                  // ms: a batch of a prompt that took longer is followed by a
 .equ DC_FAST, 250                   // smaller one, and by a larger one when it took less
 .equ DC_LEAST, 16
+.equ DN_NONE, -2                    // no token of any file
+.equ SP_BEGIN, 0                    // (dnc_part) nothing but white space yet
+.equ SP_THINK, 1                    // in the reasoning (in_think 1 up to here)
+.equ SP_BEHIND, 2                   // behind it
+.equ SP_TEXT, 3                     // in the answer proper, which has a mark at its end
+.equ SP_PLAIN, 4                    // in one that has none: take_token does all
+.equ BUF_BIG, 16 << 20              // (as in chat.s)
+.equ STOP_N, 4                      // (as in chat.s)
 
 .section zvars,"aw",@nobits
 .balign 8
@@ -149,6 +159,14 @@ dnc_sep:
     .skip 8                         // what stands behind a turn of Granite's
 dnc_empty:
     .skip 8                         // 1: an empty system text is none there
+dnc_marks:
+    .skip 8                         // Granite 3.2 and 3.3: 1 DGB_TAGS, 2 DGB_HEADS
+dnc_part:
+    .skip 8                         // where the answer is: SP_*
+dnc_nheld:
+    .skip 8                         // bytes of it that may be the beginning of a mark,
+dnc_held:
+    .skip 32                        // and these
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -269,6 +287,37 @@ dc_gtexts:
     .asciz ""
     .asciz "Knowledge Cutoff Date: April 2024.\nYou are Granite, developed by IBM. You are a helpful AI assistant."
     .asciz ""
+# What Granite 3.2 and 3.3 put behind that text when the model shall reason, and the marks of
+# such an answer: those that begin the reasoning, end it, and begin and end the answer proper.
+dc_gthink:
+    .ascii "\nRespond to every user query in a comprehensive and detailed way. You can write down your thoughts and reasoning process before responding."
+    .ascii " In the thought process, engage in a comprehensive cycle of analysis, summarization, exploration, reassessment, reflection, backtracing, and iteration to develop well-considered thinking process."
+    .ascii " In the response section, based on various attempts, explorations, and reflections from the thoughts section, systematically present the final solution that you deem correct."
+    .asciz " The response should summarize the thought process. Write your thoughts "
+dc_gtags:
+    .asciz "between <think></think> and write your response between <response></response> for each user query."
+dc_gheads:
+    .asciz "after 'Here is my thought process:' and write your response after 'Here is my response:' for each user query."
+sp_tags:
+    .asciz "<think>"                // (SP_* each: a list that an empty text ends)
+    .byte 0
+    .asciz "</think>"
+    .byte 0
+    .asciz "<response>"
+    .byte 0
+    .asciz "</response>"
+    .byte 0
+sp_heads:
+    .asciz "Here is my thought process:"
+    .asciz "Here's my thought process:"
+    .byte 0
+    .asciz "Here is my response:"
+    .asciz "Here's my response:"
+    .byte 0
+    .byte 0
+    .byte 0
+dc_kthink:
+    .asciz "thinking"
 # SmolLM3's system turn, and its two texts for a conversation without one.
 dc_sm1:
     .asciz "## Metadata\n\nKnowledge Cutoff Date: June 2025\nToday Date: "
@@ -682,6 +731,11 @@ dc_template:
     cinc t0, t0, lo
     adrp t2, dnc_empty
     str t0, [t2, :lo12:dnc_empty]
+    mov eax, ecx
+    lsr eax, eax, #DGB_TAGS
+    and eax, eax, #3
+    adrp t0, dnc_marks
+    str rax, [t0, :lo12:dnc_marks]
     ubfx t0w, ecx, #DTB_EOS, #1
     cmp wzr, t0w
     adrp t1, dnc_eos
@@ -967,7 +1021,13 @@ dc_tokens:
 2:  mov t0w, #-1
     adrp t1, id_think
     str t0w, [t1, :lo12:id_think]
-    mov t0w, #-1
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cbz t0, 21f
+    mov t0w, #-2                    // (what dnc_next gives take_token to leave out)
+    adrp t1, id_think
+    str t0w, [t1, :lo12:id_think]
+21: mov t0w, #-1
     adrp t1, id_ethink
     str t0w, [t1, :lo12:id_ethink]
     POP x30
@@ -1312,7 +1372,7 @@ dnc_next:
     ldr t0, [t1, :lo12:dn_ctx]
     cmp rax, t0
     mov rax, #-1
-    b.hs 9f
+    b.hs 8f
     LA rdi, dnc_pend
     mov esi, #1
     bl dc_read
@@ -1327,10 +1387,28 @@ dnc_next:
     b.ne 2b
     adrp t0, id_im_end
     ldr eax, [t0, :lo12:id_im_end]
+8:  PUSH rax                        // the end: what is held was no mark
+    bl dnc_rest
+    POP rax
+    adrp t1, stop_hit
+    ldr t0, [t1, :lo12:stop_hit]
+    cbz t0, 9f
+    adrp t0, id_im_end              // (but a stop string, which ends an answer in a full context, too)
+    ldr eax, [t0, :lo12:id_im_end]
     b 9f
 3:  adrp t0, dnc_pend
     str rax, [t0, :lo12:dnc_pend]
-    cmn rbx, #1
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cbz t0, 4f
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    cmp t0, #SP_PLAIN
+    b.eq 9f
+    bl dnc_split
+    mov eax, #-2
+    b 9f
+4:  cmn rbx, #1
     b.ne 9f
     adrp t1, in_think               // asked to reason, the model opens the reasoning itself;
     ldr t0w, [t1, :lo12:in_think]
@@ -1409,9 +1487,27 @@ dnc_prompt:
     str rax, [t0, :lo12:pb_over]
     adrp t0, n_resumed
     str rax, [t0, :lo12:n_resumed]
+    adrp t0, dnc_part
+    str rax, [t0, :lo12:dnc_part]
+    adrp t0, dnc_nheld
+    str rax, [t0, :lo12:dnc_nheld]
     bl sy_is
     b.ne .Ldc_decide
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cbz t0, 12f
+    bl dc_gasked
+    mov eax, #SP_PLAIN
+    mov ecx, #0                     // SP_BEGIN
+    adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cmp t0w, #0
+    csel eax, ecx, eax, ne
+    adrp t0, dnc_part
+    str rax, [t0, :lo12:dnc_part]
     mov eax, #0
+    b 1f
+12: mov eax, #0
     adrp t1, dnc_closed
     ldr t0, [t1, :lo12:dnc_closed]
     cmp t0, rax
@@ -2392,9 +2488,393 @@ dc_gsys:
     bl dc_today
     POP rsi
     bl pb_cstr
-3:  b .Ldc_gend_in
+3:  adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cbz t0, 4f
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cbz t0w, 4f
+    LA rsi, dc_gthink
+    bl pb_cstr
+    LA rsi, dc_gtags
+    LA rax, dc_gheads
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cmp t0, #2
+    csel rsi, rax, rsi, eq
+    bl pb_cstr
+4:  b .Ldc_gend_in
 9:  POP x30
     ret
+
+# Granite 3.2 and 3.3: "thinking" in chat_template_kwargs, the name their templates have for
+# it, has the last word on whether the model shall reason, but for an answer that must be JSON.
+# Clobbers all caller-saved registers.
+dc_gasked:
+    PUSH x30
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbnz t0, 9f
+    adrp t1, tc_force
+    ldr t0, [t1, :lo12:tc_force]
+    cbnz t0, 9f
+    adrp t0, body
+    ldr rsi, [t0, :lo12:body]
+    LA rdi, k_ctk
+    bl js_get
+    cbz rax, 9f
+    ldrb t0w, [rax]
+    cmp t0w, #'{'
+    b.ne 9f
+    mov rsi, rax
+    LA rdi, dc_kthink
+    bl js_get
+    cbz rax, 9f
+    mov ecx, #0
+    LA rdx, lit28
+    ldrb t0w, [rax]
+    cmp t0w, #'f'
+    b.eq 1f
+    ldrb t0w, [rax]
+    cmp t0w, #'t'
+    b.ne 9f
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cbnz t0w, 9f
+    add ecx, ecx, #1
+    LA rdx, th_key
+1:  adrp t0, th_eff
+    str ecx, [t0, :lo12:th_eff]
+    adrp t0, in_think
+    str ecx, [t0, :lo12:in_think]
+    adrp t0, fl_lit
+    str rdx, [t0, :lo12:fl_lit]
+9:  POP x30
+    ret
+
+# An answer of Granite 3.2 or 3.3 that was asked to reason.  Its marks are no tokens but text,
+# cut into tokens in any way, so they are looked for byte by byte: a byte is held back as long
+# as it and those behind it may be the beginning of a mark.  White space before a part is left
+# out.  An answer that begins with no mark is one without reasoning, and keeps it.
+# From dnc_next, in the place of take_token (chat.s): eax = the token.  Clobbers all
+# caller-saved registers.
+dnc_split:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    PUSH r13
+    mov edi, eax
+    bl tok_piece
+    mov rbx, rax                    // rbx .. r12 = its text
+    add r12, rax, rdx
+1:  cmp rbx, r12
+    b.hs 7f
+    ldrb eax, [rbx]
+    add rbx, rbx, #1
+    adrp t0, dnc_nheld
+    ldr rcx, [t0, :lo12:dnc_nheld]
+    cbnz rcx, 2f
+    cmp eax, #' '
+    b.hi 2f
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    cbz t0, 11f
+    adrp t0, ct_p
+    ldr rdx, [t0, :lo12:ct_p]
+    adrp t1, ct_split
+    ldr t0, [t1, :lo12:ct_split]
+    cmp rdx, t0
+    b.eq 1b                         // (white space before a part)
+    b 2f
+11: sub rsi, rbx, #1                // that before the first is text when no mark follows
+    mov ecx, #1
+    bl tk_put
+    b 1b
+2:  LA rdx, dnc_held
+    strb eax, [rdx, rcx]
+    add rcx, rcx, #1
+    adrp t0, dnc_nheld
+    str rcx, [t0, :lo12:dnc_nheld]
+3:  bl sp_match
+    cmp eax, #0
+    b.eq 1b                         // may become one
+    b.mi 4f
+    adrp t0, dnc_nheld              // a mark
+    str xzr, [t0, :lo12:dnc_nheld]
+    adrp t0, dnc_part
+    ldr rax, [t0, :lo12:dnc_part]
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    add t0, t0, #1
+    adrp t2, dnc_part
+    str t0, [t2, :lo12:dnc_part]
+    cmp eax, #SP_THINK
+    b.hi 31f
+    b.eq 30f
+    adrp t0, ct_split               // (the white space before it)
+    ldr rax, [t0, :lo12:ct_split]
+    adrp t0, ct_p
+    str rax, [t0, :lo12:ct_p]
+    b 1b
+30: bl th_end
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    b 1b
+31: cmp eax, #SP_BEHIND
+    b.eq 1b
+    mov t0, #1                      // the end of the answer proper: of the whole, too
+    adrp t1, stop_hit
+    str t0, [t1, :lo12:stop_hit]
+    b 8f
+4:  adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    tbz t0, #0, 5f
+    LA rsi, dnc_held                // none: the first byte is text, and the rest is looked at again
+    mov ecx, #1
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    cmp t0, #SP_THINK
+    b.eq 41f
+    bl tk_text
+    adrp t1, stop_hit
+    ldr t0, [t1, :lo12:stop_hit]
+    cbnz t0, 8f
+    b 42f
+41: bl tk_put
+42: adrp t1, dnc_nheld
+    ldr t0, [t1, :lo12:dnc_nheld]
+    subs t0, t0, #1
+    adrp t2, dnc_nheld
+    str t0, [t2, :lo12:dnc_nheld]
+    adrp t0, dnc_nheld
+    ldr rcx, [t0, :lo12:dnc_nheld]
+    b.eq 1b
+    LA rdi, dnc_held
+    add rsi, rdi, #1
+    REP_MOVSB
+    b 3b
+5:  bl sp_plain                     // the answer proper, which nothing ends
+    mov rsi, rbx
+    mov rcx, r12
+    sub rcx, rcx, rbx
+    bl tk_add
+    b 9f
+7:  adrp t0, dnc_part
+    ldr eax, [t0, :lo12:dnc_part]
+    cmp eax, #SP_THINK
+    b.ne 71f
+    bl fl_reason
+    b 9f
+71: cmp eax, #SP_TEXT
+    b.ne 9f
+8:  bl flush_content
+9:  POP r13
+    POP r12
+    POP rbx
+    adrp t0, n_new                  // the last token of the answer?
+    ldr rax, [t0, :lo12:n_new]
+    add rax, rax, #1
+    adrp t1, max_new
+    ldr t0, [t1, :lo12:max_new]
+    cmp rax, t0
+    b.lo 91f
+    adrp t1, stop_hit
+    ldr t0, [t1, :lo12:stop_hit]
+    cbz t0, .Ldnc_rest_in
+91: POP x30
+    ret
+
+# The rcx bytes at rsi go to the content buffer, when there is room.  Clobbers rax, rcx, rsi, rdi.
+tk_put:
+    adrp t0, ct_p
+    ldr rdi, [t0, :lo12:ct_p]
+    mov rax, rdi
+    adrp t1, content
+    ldr t0, [t1, :lo12:content]
+    sub rax, rax, t0
+    add rax, rax, rcx
+    mov t0, #(BUF_BIG-16)
+    cmp rax, t0
+    b.hs 1f
+    REP_MOVSB
+    adrp t0, ct_p
+    str rdi, [t0, :lo12:ct_p]
+1:  ret
+
+# The same for the answer proper, which ends before a stop string.  They are looked for behind
+# every byte: of several the one that is complete first counts, however the text is cut.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+tk_text:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    mov rbx, rsi
+    mov r12, rcx
+1:  cbz r12, 9f
+    adrp t1, stop_hit
+    ldr t0, [t1, :lo12:stop_hit]
+    cbnz t0, 9f
+    mov rsi, rbx
+    mov ecx, #1
+    bl tk_put
+    add rbx, rbx, #1
+    sub r12, r12, #1
+    mov r8d, #0
+2:  LA rax, stop_len                // does the text end with the string r8?
+    ldr rcx, [rax, r8, lsl #3]
+    cbz rcx, 4f
+    adrp t0, ct_p
+    ldr r9, [t0, :lo12:ct_p]
+    sub r9, r9, rcx
+    adrp t1, ct_sent
+    ldr t0, [t1, :lo12:ct_sent]
+    cmp r9, t0
+    b.lo 4f
+    mov rsi, r9
+    mov rax, r8
+    lsl rax, rax, #8
+    LA rdi, stop_s
+    add rdi, rdi, rax
+3:  ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
+    uxtb t0w, eax
+    ldrb t1w, [rdi]
+    cmp t0w, t1w
+    b.ne 4f
+    add rsi, rsi, #1
+    add rdi, rdi, #1
+    subs rcx, rcx, #1
+    b.ne 3b
+    adrp t0, ct_p
+    str r9, [t0, :lo12:ct_p]
+    mov t0, #1
+    adrp t1, stop_hit
+    str t0, [t1, :lo12:stop_hit]
+    adrp t0, stop_hold
+    str xzr, [t0, :lo12:stop_hold]
+    b 9f
+4:  add r8, r8, #1
+    cmp r8, #STOP_N
+    b.lo 2b
+    b 1b
+9:  POP r12
+    POP rbx
+    POP x30
+    ret
+
+# And to the client.  Clobbers all caller-saved registers.
+tk_add:
+    PUSH x30
+.Ltk_add_in:
+    bl tk_text
+    POP x30
+    b flush_content
+
+# What is held is text, and so is all that follows.  Clobbers all caller-saved registers.
+sp_plain:
+    PUSH x30
+.Lsp_plain_in:
+    adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cmp t0w, #1
+    b.ne 1f
+    adrp t0, ct_split               // there was no mark at all: the white space at the beginning
+    ldr rsi, [t0, :lo12:ct_split]
+    adrp t0, ct_p                   // is no reasoning, but the first of the text
+    ldr rcx, [t0, :lo12:ct_p]
+    sub rcx, rcx, rsi
+    adrp t0, ct_p
+    str rsi, [t0, :lo12:ct_p]
+    PUSH rsi
+    PUSH rcx
+    bl th_end
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    POP rcx
+    POP rsi
+    bl tk_add
+1:  mov t0, #SP_PLAIN
+    adrp t1, dnc_part
+    str t0, [t1, :lo12:dnc_part]
+    LA rsi, dnc_held
+    mov ecx, #0
+    LA t0, dnc_nheld
+    swpal rcx, rcx, [t0]
+    b .Ltk_add_in
+
+# The answer has ended, and what is held was no mark.  Clobbers all caller-saved registers.
+dnc_rest:
+    PUSH x30
+.Ldnc_rest_in:
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cbz t0, 9f
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    cbz t0, .Lsp_plain_in
+    adrp t1, dnc_nheld
+    ldr t0, [t1, :lo12:dnc_nheld]
+    cbz t0, 9f
+    adrp t1, dnc_part
+    ldr t0, [t1, :lo12:dnc_part]
+    cmp t0, #SP_THINK
+    b.ne .Lsp_plain_in
+    LA rsi, dnc_held
+    mov ecx, #0
+    LA t0, dnc_nheld
+    swpal rcx, rcx, [t0]
+    bl tk_put
+    POP x30
+    b fl_reason
+9:  POP x30
+    ret
+
+# The bytes held against the marks that may stand here -> eax = 1 one of them, 0 the beginning
+# of one, -1 neither.  Clobbers rcx, rdx, rsi, rdi, r8.
+sp_match:
+    LA rsi, sp_tags
+    LA rax, sp_heads
+    adrp t1, dnc_marks
+    ldr t0, [t1, :lo12:dnc_marks]
+    cmp t0, #2
+    csel rsi, rax, rsi, eq
+    adrp t0, dnc_part
+    ldr rcx, [t0, :lo12:dnc_part]
+1:
+                                    // past the lists before
+    cbz rcx, 3f
+2:  ldrb eax, [rsi], #1
+    cbnz eax, 21f
+    sub rcx, rcx, #1
+    b 1b
+21: ldrb eax, [rsi], #1
+    cbnz eax, 21b
+    b 2b
+3:  adrp t0, dnc_nheld
+    ldr r8, [t0, :lo12:dnc_nheld]
+    LA rdi, dnc_held
+4:  ldrb t0w, [rsi]
+    cbz t0w, 7f
+    mov ecx, #0
+5:  cmp rcx, r8
+    b.hs 6f
+    ldrb eax, [rsi, rcx]
+    ldrb t0w, [rdi, rcx]
+    cmp eax, t0w
+    b.ne 8f
+    add rcx, rcx, #1
+    b 5b
+6:  mov eax, #0
+    ldrb t0w, [rsi, rcx]
+    cmp t0w, #0
+    cset t0w, eq
+    bfi rax, t0, #0, #8
+    ret
+7:  mov eax, #-1
+    ret
+8:  ldrb eax, [rsi], #1
+    cbnz eax, 8b
+    b 4b
 
 # SmolLM3: the reasoning, opened and closed, where the request has none.  Clobbers rax, rcx, rsi.
 dc_smnone:

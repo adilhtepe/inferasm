@@ -31,6 +31,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "src" / "zztpl.inc"
 LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL, GRANITE, ALWAYS, BARE = (1 << n for n in range(15))
+TAGS, HEADS = 1 << 8, 1 << 9     # with GRANITE: asked to reason, the marks of 3.3 or the headings of 3.2
 # With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
 TEXT, SPACE, EMPTY = 1 << 1, 1 << 4, 1 << 7
 SYSTEM, END = b"<|im_start|>system", b"<|im_end|>"
@@ -142,9 +143,11 @@ def llama3(messages, flags, day):
     return out + "".join(head(m["role"]) + text(m).strip() + "<|eot_id|>" for m in messages) + head("assistant")
 
 
-def granite(messages, flags, now):
-    from dnchat_check import GRANITES
+def granite(messages, flags, now, think=False):
+    from dnchat_check import GRANITES, THOUGHTS
     default = GRANITES[flags // TEXT & 7]
+    if think and flags & (TAGS | HEADS):
+        default += THOUGHTS[1 if flags & TAGS else 2]
     def joined(m):                      # a text in parts: with a line feed before each that has something before it
         out = ""
         for p in m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": text(m)}]:
@@ -248,7 +251,7 @@ def prompts(template, end, bos=BOS_TEXT, **more):
         for name, messages in talks().items():
             try:
                 out[name, think] = t.render(messages=json.loads(json.dumps(messages)), add_generation_prompt=True, bos_token=bos,
-                                            eos_token=end, tools=None, **more, **({} if think is None else {"enable_thinking": think}))
+                                            eos_token=end, tools=None, **more, **({} if think is None else {"enable_thinking": think, **({"thinking": think} if "<|start_of_role|>" in template else {})}))
             except Exception:
                 out[name, think] = None
     return out
@@ -269,10 +272,10 @@ def flags_of(template):
     system = None if form else said(template.encode())
     best = None
     tried = {LLAMA3: [LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY],
-             GRANITE: [GRANITE | n * TEXT | s | e for n in range(6) for s in (0, SPACE) for e in (0, EMPTY)],
+             GRANITE: [GRANITE | n * TEXT | s | e | t for t in (TAGS, HEADS, 0) for n in range(6) if n or not t for s in (0, SPACE) for e in (0, EMPTY)],
              0: [0, THINK | OPENED, *(THINK | a | b | c for a in (0, PLAIN, CLOSED, ALWAYS) for b in (0, BLANK) for c in (0, HOLDS)), THINK | SMOL, THINK | BARE]}
     def written(messages, flags, think):
-        return (granite(messages, flags, now) if flags & GRANITE else llama3(messages, flags, day) if flags & LLAMA3 else
+        return (granite(messages, flags, now, think) if flags & GRANITE else llama3(messages, flags, day) if flags & LLAMA3 else
                 smol(messages, flags, now, think) if flags & SMOL else bare(messages, think) if flags & BARE else chatml(messages, flags, system, think))
     for flags in tried[form]:
         for bos in (0, BOS):
@@ -284,6 +287,9 @@ def flags_of(template):
             # Without enable_thinking said the server closes the reasoning, as with the big model: another prompt than the template's.
             if not flags & GRANITE and flags & THINK and not flags & (PLAIN | CLOSED | ALWAYS):
                 wrong = [k for k in wrong if k[1] is not None]
+            if not wrong and flags & GRANITE and flags & (TAGS | HEADS):    # the text was there, and "thinking" is what brings it
+                asked, other = (prompts(template, end, **{name: True}) for name in ("thinking", "enable_thinking"))
+                wrong = [k for k in want if want["one question", True] is None or k[1] is None and (asked[k] != want[k[0], True] or other[k] != want[k])]
             if not wrong and flags & BARE:  # it says when the effort is low, and only then, and the server writes no default text
                 low, high = (prompts(template, end, reasoning_effort=e) for e in ("low", "high"))
                 if system is not None or high != want or any(low[name, True] != bare(messages, True, True) for name, messages in talks().items() if name not in parts()):
@@ -346,6 +352,8 @@ def table(files):
             assert k not in known, (name, "the table has a row for it, and it does not fit")
             continue
         was = known.get(k)
+        if was and flags & GRANITE and was[0] == flags & ~(TAGS | HEADS):  # (a row from before D127: the reasoning is new)
+            was = known[k] = flags, was[1], was[2]
         assert was is None or was[0] == flags, (name, was, flags)
         if was is None or was[1]:       # (of a row that was there the name stays)
             known[k] = flags, sum(r[1] for r in repos) + (was[1] if was else 0), was[2] if was else name

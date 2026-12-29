@@ -967,7 +967,7 @@ makes each step useful by itself. Every step is made in both builds.
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
    `model.s` by name. Files with another tokenizer are refused by name.
 3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
-   [D117](decisions.md#d117): the chat templates of 248 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126)),
+   [D117](decisions.md#d117): the chat templates of 248 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127)),
    the sampler and the kept conversations, with the request path of the language model. Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); tools, whose form differs
    from template to template; two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.

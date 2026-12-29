@@ -79,6 +79,8 @@
 .equ DGB_TEXT, 1                    # text (dc_gtexts, 0 = none), and
 .equ DGB_BLANK, 4                   # a blank, no line feed, stands behind a turn
 .equ DGB_EMPTY, 7                   # an empty system text is none
+.equ DGB_TAGS, 8                    # asked to reason, it ends the system text with dc_gthink, and
+.equ DGB_HEADS, 9                   # the answer has <think> and <response>, or two headings
 .equ DTB_ALWAYS, 13                 # the template opens the reasoning, whatever is asked
 .equ DTB_BARE, 14                   # Granite 4.2's form, with DTB_THINK
 .equ DT_SMOL, 2                     # (dnc_tpl of the three)
@@ -92,6 +94,14 @@
 .equ DC_SLOW, 1000                  # ms: a batch of a prompt that took longer is followed by a
 .equ DC_FAST, 250                   # smaller one, and by a larger one when it took less
 .equ DC_LEAST, 16
+.equ DN_NONE, -2                    # no token of any file
+.equ SP_BEGIN, 0                    # (dnc_part) nothing but white space yet
+.equ SP_THINK, 1                    # in the reasoning (in_think 1 up to here)
+.equ SP_BEHIND, 2                   # behind it
+.equ SP_TEXT, 3                     # in the answer proper, which has a mark at its end
+.equ SP_PLAIN, 4                    # in one that has none: take_token does all
+.equ BUF_BIG, 16 << 20              # (as in chat.s)
+.equ STOP_N, 4                      # (as in chat.s)
 
 .section zvars,"aw",@nobits
 .balign 8
@@ -121,6 +131,10 @@ dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends 
 dnc_gtext:  .skip 8                 # Granite: the number of its system text, 0 = none
 dnc_sep:    .skip 8                 # what stands behind a turn of Granite's
 dnc_empty:  .skip 8                 # 1: an empty system text is none there
+dnc_marks:  .skip 8                 # Granite 3.2 and 3.3: 1 DGB_TAGS, 2 DGB_HEADS
+dnc_part:   .skip 8                 # where the answer is: SP_*
+dnc_nheld:  .skip 8                 # bytes of it that may be the beginning of a mark,
+dnc_held:   .skip 32                # and these
 dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
@@ -204,6 +218,31 @@ dc_gtexts:  .asciz "Knowledge Cutoff Date: April 2024. You are Granite, develope
             .asciz ""
             .asciz "Knowledge Cutoff Date: April 2024.\nYou are Granite, developed by IBM. You are a helpful AI assistant."
             .asciz ""
+# What Granite 3.2 and 3.3 put behind that text when the model shall reason, and the marks of
+# such an answer: those that begin the reasoning, end it, and begin and end the answer proper.
+dc_gthink:  .ascii "\nRespond to every user query in a comprehensive and detailed way. You can write down your thoughts and reasoning process before responding."
+            .ascii " In the thought process, engage in a comprehensive cycle of analysis, summarization, exploration, reassessment, reflection, backtracing, and iteration to develop well-considered thinking process."
+            .ascii " In the response section, based on various attempts, explorations, and reflections from the thoughts section, systematically present the final solution that you deem correct."
+            .asciz " The response should summarize the thought process. Write your thoughts "
+dc_gtags:   .asciz "between <think></think> and write your response between <response></response> for each user query."
+dc_gheads:  .asciz "after 'Here is my thought process:' and write your response after 'Here is my response:' for each user query."
+sp_tags:    .asciz "<think>"        # (SP_* each: a list that an empty text ends)
+            .byte 0
+            .asciz "</think>"
+            .byte 0
+            .asciz "<response>"
+            .byte 0
+            .asciz "</response>"
+            .byte 0
+sp_heads:   .asciz "Here is my thought process:"
+            .asciz "Here's my thought process:"
+            .byte 0
+            .asciz "Here is my response:"
+            .asciz "Here's my response:"
+            .byte 0
+            .byte 0
+            .byte 0
+dc_kthink:  .asciz "thinking"
 # SmolLM3's system turn, and its two texts for a conversation without one.
 dc_sm1:     .asciz "## Metadata\n\nKnowledge Cutoff Date: June 2025\nToday Date: "
 dc_sm2:     .asciz "\nReasoning Mode: "
@@ -463,6 +502,10 @@ dc_template:
     mov [rip+dnc_sep], rax
     bt ecx, DGB_EMPTY
     adc qword ptr [rip+dnc_empty], 0
+    mov eax, ecx
+    shr eax, DGB_TAGS
+    and eax, 3
+    mov [rip+dnc_marks], rax
     bt ecx, DTB_EOS
     adc qword ptr [rip+dnc_eos], 0
     jmp 72b
@@ -702,6 +745,10 @@ dc_tokens:
     je 9f
     ret
 2:  mov dword ptr [rip+id_think], -1
+    cmp qword ptr [rip+dnc_marks], 0
+    je 21f
+    mov dword ptr [rip+id_think], DN_NONE   # (what dnc_next gives take_token to leave out)
+21:
     mov dword ptr [rip+id_ethink], -1
     ret
 .Ldc_find:
@@ -958,7 +1005,7 @@ dnc_next:
     mov rax, [rip+dn_past]
     cmp rax, [rip+dn_ctx]
     mov rax, -1
-    jae 9f
+    jae 8f
     lea rdi, [rip+dnc_pend]
     mov esi, 1
     call dc_read
@@ -970,9 +1017,22 @@ dnc_next:
     cmp [rsi+rcx*4], eax
     jne 2b
     mov eax, [rip+id_im_end]
+8:  push rax                        # the end: what is held was no mark
+    call dnc_rest
+    pop rax
+    cmp qword ptr [rip+stop_hit], 0
+    je 9f
+    mov eax, [rip+id_im_end]        # (but a stop string, which ends an answer in a full context, too)
     jmp 9f
 3:  mov [rip+dnc_pend], rax
-    cmp rbx, -1
+    cmp qword ptr [rip+dnc_marks], 0
+    je 4f
+    cmp qword ptr [rip+dnc_part], SP_PLAIN
+    je 9f
+    call dnc_split
+    mov eax, DN_NONE
+    jmp 9f
+4:  cmp rbx, -1
     jne 9f
     cmp dword ptr [rip+in_think], 1 # asked to reason, the model opens the reasoning itself;
     jne 9f                          # an answer that begins otherwise has none
@@ -1026,9 +1086,21 @@ dnc_prompt:
     xor eax, eax
     mov [rip+pb_over], rax
     mov [rip+n_resumed], rax
+    mov [rip+dnc_part], rax
+    mov [rip+dnc_nheld], rax
     call sy_is
     jnz .Ldc_decide
+    cmp qword ptr [rip+dnc_marks], 0
+    je 12f
+    call dc_gasked
+    mov eax, SP_PLAIN
+    xor ecx, ecx                    # SP_BEGIN
+    cmp dword ptr [rip+in_think], 0
+    cmovne eax, ecx
+    mov [rip+dnc_part], rax
     xor eax, eax
+    jmp 1f
+12: xor eax, eax
     cmp [rip+dnc_closed], rax
     jne 10f
     cmp [rip+dnc_think], rax
@@ -1871,8 +1943,301 @@ dc_gsys:
     call dc_today
     pop rsi
     call pb_cstr
-3:  jmp dc_gend
+3:  cmp qword ptr [rip+dnc_marks], 0
+    je 4f
+    cmp dword ptr [rip+th_eff], 0
+    je 4f
+    lea rsi, [rip+dc_gthink]
+    call pb_cstr
+    lea rsi, [rip+dc_gtags]
+    lea rax, [rip+dc_gheads]
+    cmp qword ptr [rip+dnc_marks], 2
+    cmove rsi, rax
+    call pb_cstr
+4:  jmp dc_gend
 9:  ret
+
+# Granite 3.2 and 3.3: "thinking" in chat_template_kwargs, the name their templates have for
+# it, has the last word on whether the model shall reason, but for an answer that must be JSON.
+# Clobbers all caller-saved registers.
+dc_gasked:
+    cmp qword ptr [rip+jc_on], 0
+    jne 9f
+    cmp qword ptr [rip+tc_force], 0
+    jne 9f
+    mov rsi, [rip+body]
+    lea rdi, [rip+k_ctk]
+    call js_get
+    test rax, rax
+    jz 9f
+    cmp byte ptr [rax], '{'
+    jne 9f
+    mov rsi, rax
+    lea rdi, [rip+dc_kthink]
+    call js_get
+    test rax, rax
+    jz 9f
+    xor ecx, ecx
+    lea rdx, [rip+lit28]
+    cmp byte ptr [rax], 'f'
+    je 1f
+    cmp byte ptr [rax], 't'
+    jne 9f
+    cmp dword ptr [rip+th_eff], 0
+    jne 9f
+    inc ecx
+    lea rdx, [rip+th_key]
+1:  mov [rip+th_eff], ecx
+    mov [rip+in_think], ecx
+    mov [rip+fl_lit], rdx
+9:  ret
+
+# An answer of Granite 3.2 or 3.3 that was asked to reason.  Its marks are no tokens but text,
+# cut into tokens in any way, so they are looked for byte by byte: a byte is held back as long
+# as it and those behind it may be the beginning of a mark.  White space before a part is left
+# out.  An answer that begins with no mark is one without reasoning, and keeps it.
+# From dnc_next, in the place of take_token (chat.s): eax = the token.  Clobbers all
+# caller-saved registers.
+dnc_split:
+    push rbx
+    push r12
+    push r13
+    mov edi, eax
+    call tok_piece
+    mov rbx, rax                    # rbx .. r12 = its text
+    lea r12, [rax+rdx]
+1:  cmp rbx, r12
+    jae 7f
+    mov al, [rbx]
+    inc rbx
+    mov rcx, [rip+dnc_nheld]
+    test rcx, rcx
+    jnz 2f
+    cmp al, ' '
+    ja 2f
+    cmp qword ptr [rip+dnc_part], SP_BEGIN
+    je 11f
+    mov rdx, [rip+ct_p]
+    cmp rdx, [rip+ct_split]
+    je 1b                           # (white space before a part)
+    jmp 2f
+11: lea rsi, [rbx-1]                # that before the first is text when no mark follows
+    mov ecx, 1
+    call tk_put
+    jmp 1b
+2:  lea rdx, [rip+dnc_held]
+    mov [rdx+rcx], al
+    inc rcx
+    mov [rip+dnc_nheld], rcx
+3:  call sp_match
+    test eax, eax
+    jz 1b                           # may become one
+    js 4f
+    mov qword ptr [rip+dnc_nheld], 0        # a mark
+    mov rax, [rip+dnc_part]
+    inc qword ptr [rip+dnc_part]
+    cmp eax, SP_THINK
+    ja 31f
+    je 30f
+    mov rax, [rip+ct_split]         # (the white space before it)
+    mov [rip+ct_p], rax
+    jmp 1b
+30: call th_end
+    mov dword ptr [rip+in_think], 0
+    jmp 1b
+31: cmp eax, SP_BEHIND
+    je 1b
+    mov qword ptr [rip+stop_hit], 1         # the end of the answer proper: of the whole, too
+    jmp 8f
+4:  test qword ptr [rip+dnc_part], 1
+    jz 5f
+    lea rsi, [rip+dnc_held]         # none: the first byte is text, and the rest is looked at again
+    mov ecx, 1
+    cmp qword ptr [rip+dnc_part], SP_THINK
+    je 41f
+    call tk_text
+    cmp qword ptr [rip+stop_hit], 0
+    jne 8f
+    jmp 42f
+41: call tk_put
+42: dec qword ptr [rip+dnc_nheld]
+    mov rcx, [rip+dnc_nheld]
+    jz 1b
+    lea rdi, [rip+dnc_held]
+    lea rsi, [rdi+1]
+    rep movsb
+    jmp 3b
+5:  call sp_plain                   # the answer proper, which nothing ends
+    mov rsi, rbx
+    mov rcx, r12
+    sub rcx, rbx
+    call tk_add
+    jmp 9f
+7:  mov eax, [rip+dnc_part]
+    cmp eax, SP_THINK
+    jne 71f
+    call fl_reason
+    jmp 9f
+71: cmp eax, SP_TEXT
+    jne 9f
+8:  call flush_content
+9:  pop r13
+    pop r12
+    pop rbx
+    mov rax, [rip+n_new]            # the last token of the answer?
+    inc rax
+    cmp rax, [rip+max_new]
+    jb 91f
+    cmp qword ptr [rip+stop_hit], 0
+    je dnc_rest
+91: ret
+
+# The rcx bytes at rsi go to the content buffer, when there is room.  Clobbers rax, rcx, rsi, rdi.
+tk_put:
+    mov rdi, [rip+ct_p]
+    mov rax, rdi
+    sub rax, [rip+content]
+    add rax, rcx
+    cmp rax, BUF_BIG-16
+    jae 1f
+    rep movsb
+    mov [rip+ct_p], rdi
+1:  ret
+
+# The same for the answer proper, which ends before a stop string.  They are looked for behind
+# every byte: of several the one that is complete first counts, however the text is cut.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+tk_text:
+    push rbx
+    push r12
+    mov rbx, rsi
+    mov r12, rcx
+1:  test r12, r12
+    jz 9f
+    cmp qword ptr [rip+stop_hit], 0
+    jne 9f
+    mov rsi, rbx
+    mov ecx, 1
+    call tk_put
+    inc rbx
+    dec r12
+    xor r8d, r8d
+2:  lea rax, [rip+stop_len]         # does the text end with the string r8?
+    mov rcx, [rax+r8*8]
+    test rcx, rcx
+    jz 4f
+    mov r9, [rip+ct_p]
+    sub r9, rcx
+    cmp r9, [rip+ct_sent]
+    jb 4f
+    mov rsi, r9
+    mov rax, r8
+    shl rax, 8
+    lea rdi, [rip+stop_s]
+    add rdi, rax
+3:  mov al, [rsi]
+    cmp al, [rdi]
+    jne 4f
+    inc rsi
+    inc rdi
+    dec rcx
+    jnz 3b
+    mov [rip+ct_p], r9
+    mov qword ptr [rip+stop_hit], 1
+    mov qword ptr [rip+stop_hold], 0
+    jmp 9f
+4:  inc r8
+    cmp r8, STOP_N
+    jb 2b
+    jmp 1b
+9:  pop r12
+    pop rbx
+    ret
+
+# And to the client.  Clobbers all caller-saved registers.
+tk_add:
+    call tk_text
+    jmp flush_content
+
+# What is held is text, and so is all that follows.  Clobbers all caller-saved registers.
+sp_plain:
+    cmp dword ptr [rip+in_think], 1
+    jne 1f
+    mov rsi, [rip+ct_split]         # there was no mark at all: the white space at the beginning
+    mov rcx, [rip+ct_p]             # is no reasoning, but the first of the text
+    sub rcx, rsi
+    mov [rip+ct_p], rsi
+    push rsi
+    push rcx
+    call th_end
+    mov dword ptr [rip+in_think], 0
+    pop rcx
+    pop rsi
+    call tk_add
+1:  mov qword ptr [rip+dnc_part], SP_PLAIN
+    lea rsi, [rip+dnc_held]
+    xor ecx, ecx
+    xchg rcx, [rip+dnc_nheld]
+    jmp tk_add
+
+# The answer has ended, and what is held was no mark.  Clobbers all caller-saved registers.
+dnc_rest:
+    cmp qword ptr [rip+dnc_marks], 0
+    je 9f
+    cmp qword ptr [rip+dnc_part], SP_BEGIN
+    je sp_plain
+    cmp qword ptr [rip+dnc_nheld], 0
+    je 9f
+    cmp qword ptr [rip+dnc_part], SP_THINK
+    jne sp_plain
+    lea rsi, [rip+dnc_held]
+    xor ecx, ecx
+    xchg rcx, [rip+dnc_nheld]
+    call tk_put
+    jmp fl_reason
+9:  ret
+
+# The bytes held against the marks that may stand here -> eax = 1 one of them, 0 the beginning
+# of one, -1 neither.  Clobbers rcx, rdx, rsi, rdi, r8.
+sp_match:
+    lea rsi, [rip+sp_tags]
+    lea rax, [rip+sp_heads]
+    cmp qword ptr [rip+dnc_marks], 2
+    cmove rsi, rax
+    mov rcx, [rip+dnc_part]
+1:  test rcx, rcx                   # past the lists before
+    jz 3f
+2:  lodsb
+    test al, al
+    jnz 21f
+    dec rcx
+    jmp 1b
+21: lodsb
+    test al, al
+    jnz 21b
+    jmp 2b
+3:  mov r8, [rip+dnc_nheld]
+    lea rdi, [rip+dnc_held]
+4:  cmp byte ptr [rsi], 0
+    je 7f
+    xor ecx, ecx
+5:  cmp rcx, r8
+    jae 6f
+    mov al, [rsi+rcx]
+    cmp al, [rdi+rcx]
+    jne 8f
+    inc rcx
+    jmp 5b
+6:  xor eax, eax
+    cmp byte ptr [rsi+rcx], 0
+    sete al
+    ret
+7:  mov eax, -1
+    ret
+8:  lodsb
+    test al, al
+    jnz 8b
+    jmp 4b
 
 # SmolLM3: the reasoning, opened and closed, where the request has none.  Clobbers rax, rcx, rsi.
 dc_smnone:

@@ -465,10 +465,14 @@ table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](.
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
 (the dates, the reasoning, the token before a text). The forms are ChatML with and without Qwen3's reasoning, Llama 3's,
-since [D124](decisions.md#d124) Granite's and SmolLM3's, and since [D126](decisions.md#d126) that of Granite 4.2. The default system text is left out of the hash
+since [D124](decisions.md#d124) Granite's and SmolLM3's, and since [D126](decisions.md#d126) that of Granite 4.2. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
 (`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
 the program at the start: a prompt in another form than the one a model was trained on gives worse
 answers and no message.
+
+The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
+those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand
+there, and gives the rest to the reasoning or to the answer. What is held when the answer ends is text (`dnc_rest`).
 
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token

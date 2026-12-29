@@ -26,10 +26,9 @@
     .quad 0x0f0e220511601000
     .quad 0x0f8d49dfba3e0402  # tests/dnchat_check.py: Qwen3.5
     .quad 0x104a4b13144d0029  # bartowski/Meta-Llama-3.1-70B-Instruct-GGUF
-    .quad 0x1058b9d575191006  # tests/dnchat_check.py: Granite 3.3
     .quad 0x121f975036470000
     .quad 0x12d50e9f86730002
-    .quad 0x12f6ef9860d01004
+    .quad 0x12f6ef9860d01104
     .quad 0x13a1446947430082  # tests/dnchat_check.py: Qwen3, not closed
     .quad 0x146005f80cde0002
     .quad 0x14b5377ff1fb0000  # bartowski/QwQ-32B-Preview-GGUF
@@ -85,7 +84,7 @@
     .quad 0x4f23775ed1190000  # bartowski/TheDrummer_Big-Alice-28B-v1-GGUF
     .quad 0x515df9e5e2da0000
     .quad 0x52642d07ab060020  # tests/dnchat_check.py: ChatML, plain
-    .quad 0x534cbc76aaaa1006
+    .quad 0x534cbc76aaaa1106
     .quad 0x546ba1ef6e690002
     .quad 0x5831f4351c070802
     .quad 0x5fe46862955c1012
@@ -103,6 +102,7 @@
     .quad 0x6b4ee8af8c260000
     .quad 0x6c3bc6126b490002
     .quad 0x6cd6dd63a5250000
+    .quad 0x6dbd92d6a5ed120a  # tests/dnchat_check.py: Granite 3.2, no date
     .quad 0x6f6f3abdfd550082
     .quad 0x70f1c712ab0f0020
     .quad 0x71338c28f53a0802
@@ -151,10 +151,11 @@
     .quad 0x93c89740a7250020
     .quad 0x959a4551391a0002  # superwhisper/s1-mini-GGUF
     .quad 0x9619285d0a780000
+    .quad 0x9728dc5635ba1204  # tests/dnchat_check.py: Granite 3.2
     .quad 0x9c7e797089610202
     .quad 0x9dfd5d21fa370202
     .quad 0x9e3fae002b280000
-    .quad 0xa02807b496f4100a
+    .quad 0xa02807b496f4120a
     .quad 0xa0d53c12cb6d0000
     .quad 0xa41d6bae9b910000
     .quad 0xa4f215691f5e0000  # tests/dnchat_check.py: ChatML, twice
@@ -164,7 +165,6 @@
     .quad 0xa8351e906ad80000
     .quad 0xa8cbc2a8fa650000
     .quad 0xa9a7c5fd0a060000  # LocalAI-io/LocalAI-functioncall-qwen2.5-7b-v0.5-Q4_K_M-GGUF
-    .quad 0xabe67b0f93ae100a  # tests/dnchat_check.py: Granite 3.2, no date
     .quad 0xac1b57e2d8890021
     .quad 0xacf53a19a14d0000
     .quad 0xad7caa03ff9e0000
@@ -182,15 +182,15 @@
     .quad 0xb753a07e1e940000
     .quad 0xb7ed9e22d2e60082  # unsloth/Qwen3-4B-Instruct-2507-GGUF
     .quad 0xb8178993f07a0082
-    .quad 0xb880e96ea6c81004
+    .quad 0xb880e96ea6c81204
     .quad 0xb99d480046e20000
     .quad 0xb9ba155861cc0002
     .quad 0xba918e67f4510000  # SupraLabs/Supra2-100M-Instruct
     .quad 0xbe10679872d50000
-    .quad 0xbe3e69702e871006
-    .quad 0xbe69db53ec321004  # tests/dnchat_check.py: Granite 3.2
+    .quad 0xbe3e69702e871106
     .quad 0xbec4e367cc440000
     .quad 0xbf8a9511146a0020
+    .quad 0xbfec5212f9021106  # tests/dnchat_check.py: Granite 3.3
     .quad 0xc3c04d2842fd0020
     .quad 0xc4b5403ae8dc0040
     .quad 0xc882163869b80000  # bartowski/SmolLM2-135M-Instruct-GGUF
@@ -220,7 +220,7 @@
     .quad 0xe8bb5c43354f0202
     .quad 0xe8c340f0fc540000
     .quad 0xe9781312e28b0202  # prism-ml/Ternary-Bonsai-8B-gguf
-    .quad 0xe9b0e26c76fd100a
+    .quad 0xe9b0e26c76fd120a
     .quad 0xeac4e730696a0002  # tests/dnchat_check.py: Qwen3, experts
     .quad 0xec12fc24770d0000
     .quad 0xed97b7712cb30000

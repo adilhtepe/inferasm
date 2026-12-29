@@ -5699,3 +5699,38 @@ did not at first. T-DNCHAT on x86-64, also through `inferasm-macemu`, asked of Q
 T-KEEP on both, and T-DNCHAT and T-DENSE on the port, met a limit of time, and pass with a longer one.
 
 **Not done.** The speed was not timed: the server was busy with other work (load 110 to 160). Tools. The `thinking` setting of Granite 3.2 and 3.3.
+
+<a id="d127"></a>**D127 - Reasoning with Granite 3.2 and 3.3 (2026-12-29, on request: go on with the open topics).**
+What [D126](#d126) left open: the templates of these models have a setting `thinking`, and the server did not read it.
+
+*What was built.*
+
+- **The prompt.** With `thinking` the template adds a text to its own system text that asks for the thoughts and the response between marks: `<think>` and
+  `<response>` in 3.3, the headings `Here is my thought process:` and `Here is my response:` in 3.2. The server writes it when a request asks for reasoning in any of
+  the known ways, or by the template's own name, `chat_template_kwargs.thinking`, which has the last word. As in the template, a conversation with a system text of its own does
+  not get it. Two bits of the row in the table say which of the two texts (`DGB_TAGS`, `DGB_HEADS`); only Granite's form reads them so, and the one free bit stays free.
+- **The answer.** These marks are no tokens: they are text, cut into tokens in any way. `dnc_split` looks for them byte by byte and holds back what may still become a mark. What
+  stands between them goes to `reasoning_content` and `content`, in a stream too, without the marks and the white space around them. An answer that begins with no mark is
+  given as it is, and what is held when an answer ends is text. For 3.2 `Here's` is taken for `Here is`. Stop strings are looked for behind every byte (`tk_text`),
+  so that of several the one that is complete first ends the answer, however it was cut.
+- All of it is in `src/zzchat.s`: the measured files keep their places (T-PLACE, [D90](#d90)), and only names were made global in `src/chat.s`.
+
+*Not as the template has it.* A request that must be answered in JSON, or with `tool_choice` `"required"`, gets no reasoning, as with the other models.
+
+**Not covered:** Granite models whose template always asks for thoughts or is made for guarding, which have no row in the table.
+
+**Review:** independent, by three readers with a part each (the assembly, the prompts and the table, the tests). No prompt differed from jinja2's in 2,220 random requests with the six
+published templates, and the other forms answered as before the change. In the engine they found four faults, all put right: with several stop strings an answer could hold one of them, when bytes that had been
+held came out at once; an answer without marks lost the white space at its beginning; a stop string among the held bytes in a full context ended as `length`; and
+`tool_choice` `"required"` turned the reasoning off for one of the two names only. The tool could have given a row to a template that refuses `thinking` or knows only
+`enable_thinking`; it asks for both now. Of 69 faults put in one at a time the tests did not see 23, 16 of them real. The version with
+these repairs was read once more, by two others: about 1.3 million cases of the splitting with the real answer loop, on both architectures, and 24,000 requests to the server showed no fault that a request can
+reach, and of 82 single faults the tests did not see 16, of which six were real. The tests see them now.
+
+**Verified:** the whole suite without the language model on the development server, all of it passed; T-KEEP ran into its limit of time under load and passed when it was repeated. T-DNCHAT: 4,487 checks, 2,432 prompts of 28 templates
+as jinja2 writes them and 1,033 tokens of answers. The table: 8,766 prompts of 72 published templates, none different. The AArch64 build: T-DNCHAT on an ARM processor (Neoverse-N1), 4,485 checks; the other checks of `make check-a64` passed
+under qemu, T-GGUF and T-KEEP at the second try after a limit of time, and on that processor with the next step.
+
+**Not done.** The speed was not timed: the server was busy with other work (load 80 to 120). Tools. Two things that the review found are older than this step and as they were:
+of two stop strings inside one token `stop_find` takes the first of the list, not of the text; and reasoning that ends inside a character keeps in a stream the white space
+before it, which the answer in one document leaves out. Both hold for every model.
