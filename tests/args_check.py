@@ -221,6 +221,7 @@ if (got.returncode != 0 or got.stderr
         or not threads or not 1 <= int(threads.group(1)) <= 48):
     fail(["env"], got, "status 0 and the eight lines")
 pinned = b"not pinned" not in got.stdout
+got_env = got.stdout
 build = re.search(rb"^build: +([0-9a-f]{16}.*)$", got.stdout, re.M)
 got = run(["version"])
 total += 1
@@ -228,28 +229,31 @@ if got.returncode != 0 or got.stderr or not build or got.stdout != b"inferasm bu
     fail(["version"], got, "status 0 and the build that env names")
 
 # The variables of the environment under both names of the program (D107).  `env` shows what
-# they chose: the level avx, which every processor the program starts on has, in the line of
-# the kernels, and the form of the weights in its own line.
+# they chose: the level avx, which every processor the program starts on has (the AArch64 port:
+# neon, the only one), in the line of the kernels, and the form of the weights in its own line.
+ISA, MUST = "avx", b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"
+if b"ARM" in got_env:
+    ISA, MUST = "neon", b"inferasm: INFERASM_ISA must be neon\n"
 plain = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
-AVX, FILE, COPY, AUTO = b"kernels:   avx (", b"INFERASM_MEM=file:", b"INFERASM_MEM=copy:", b"decided when a model is loaded"
+AVX, FILE, COPY, AUTO = b"kernels:   %s (" % ISA.encode(), b"INFERASM_MEM=file:", b"INFERASM_MEM=copy:", b"decided when a model is loaded"
 for env, want, status in (
-        ({"INFERASM_ISA": "avx"}, [AVX], 0),
-        ({"Q4ASM_ISA": "avx"}, [AVX], 0),
+        ({"INFERASM_ISA": ISA}, [AVX], 0),
+        ({"Q4ASM_ISA": ISA}, [AVX], 0),
         ({"INFERASM_MEM": "file"}, [FILE], 0),
         ({"Q4ASM_MEM": "file"}, [FILE], 0),
-        ({"INFERASM_MEM": "copy", "INFERASM_ISA": "avx"}, [COPY, AVX], 0),
+        ({"INFERASM_MEM": "copy", "INFERASM_ISA": ISA}, [COPY, AVX], 0),
         ({"Q4ASM_MEM": "copy", "INFERASM_MEM": "file"}, [FILE], 0),     # both: the name of now,
         ({"INFERASM_MEM": "file", "Q4ASM_MEM": "copy"}, [FILE], 0),     # wherever the two stand
-        ({"Q4ASM_ISA": "sse", "INFERASM_ISA": "avx"}, [AVX], 0),        # the old one is not read then
-        ({"INFERASM_ISA": "avx", "Q4ASM_ISA": "sse"}, [AVX], 0),
-        ({"Q4ASM_MEM": "file", "INFERASM_ISA": "avx"}, [FILE, AVX], 0), # one variable under each name
+        ({"Q4ASM_ISA": "sse", "INFERASM_ISA": ISA}, [AVX], 0),        # the old one is not read then
+        ({"INFERASM_ISA": ISA, "Q4ASM_ISA": "sse"}, [AVX], 0),
+        ({"Q4ASM_MEM": "file", "INFERASM_ISA": ISA}, [FILE, AVX], 0), # one variable under each name
         ({"INFERASM_MEMORY": "file", "XINFERASM_MEM": "file", "INFERASM_": "file", "Q4ASM_MEMO": "file",
           "INFERASM_Q4ASM_MEM": "file", "inferasm_mem": "file"}, [AUTO], 0),
         ({"INFERASM_TEST": "localize"}, [AUTO], 0),
         ({"Q4ASM_TEST": "localize"}, [AUTO], 0),
-        ({"INFERASM_ISA": "sse"}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
-        ({"Q4ASM_ISA": "sse"}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
-        ({"INFERASM_ISA": ""}, [b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"], 1),
+        ({"INFERASM_ISA": "sse"}, [MUST], 1),
+        ({"Q4ASM_ISA": "sse"}, [MUST], 1),
+        ({"INFERASM_ISA": ""}, [MUST], 1),
         ({"INFERASM_MEM": "all"}, [b"inferasm: INFERASM_MEM must be copy or file\n"], 1),
         ({"Q4ASM_MEM": "all"}, [b"inferasm: INFERASM_MEM must be copy or file\n"], 1),
         ({"INFERASM_TEST": "x"}, [b"inferasm: INFERASM_TEST must be localize\n"], 1),
@@ -265,11 +269,11 @@ for env, want, status in (
 
 # The same with a command behind an option: the environment then lies further behind the
 # arguments, where the routine that looks for the name of now has to find it.
-for env, status in (({"Q4ASM_ISA": "sse"}, 1), ({"Q4ASM_ISA": "sse", "INFERASM_ISA": "avx"}, 0)):
+for env, status in (({"Q4ASM_ISA": "sse"}, 1), ({"Q4ASM_ISA": "sse", "INFERASM_ISA": ISA}, 0)):
     got = subprocess.run([BINARY, "-t", "2", "test-exp"], capture_output=True, timeout=120, env={**plain, **env})
     total += 1
     if (got.returncode != status or (status == 0 and len(got.stdout) != EXP_BYTES)
-            or (status == 1 and (got.stdout or got.stderr != b"inferasm: INFERASM_ISA must be avx, avx2, vnni or avx512\n"))):
+            or (status == 1 and (got.stdout or got.stderr != MUST))):
         fail([f"{k}={v}" for k, v in env.items()] + ["-t", "2", "test-exp"], got,
              "the refusal of the old name alone" if status else f"status 0 and {EXP_BYTES} bytes")
 

@@ -16,9 +16,14 @@ sha256sum prints for the sources, in the order in which they were linked, and fo
   sources again, the old program; without sha256sum, or when a source changes while make
   runs, there is no program.
 
+With --a64 the same of the AArch64 port (a64/, build/a64/build-id.inc): what the program and its bytes
+name; a copy built elsewhere, the same program; a source that changes while make runs, and the old
+one put back with its old time: no program, then the old program.
+
 What it does not show: the versions of as and ld are not in the identity.  No model needed.
 
 Usage: version_check.py <inferasm> <inferasm-macemu> <inferasm-macos>    (built from this tree)
+       version_check.py --a64 <what starts the port> <inferasm-a64>
 """
 import hashlib
 import os
@@ -72,7 +77,66 @@ def in_bytes(program):
         return re.findall(rb"inferasm build ([^\n\0]*)\n\0", f.read())
 
 
+def a64(run, program):
+    with tempfile.TemporaryDirectory(prefix="inferasm-version-") as d:
+        d = os.path.realpath(d)
+        for name in ("src", "a64"):
+            shutil.copytree(os.path.join(HERE, "..", name), f"{d}/{name}")
+        shutil.copy(os.path.join(HERE, "..", "Makefile"), d)
+        env = {k: v for k, v in os.environ.items() if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL", "MAKEOVERRIDES", "GNUMAKEFLAGS")}
+
+        def make(*words):
+            got = subprocess.run(["make", *words, "inferasm-a64"], cwd=d, capture_output=True, text=True, env=env)
+            return got.stdout if got.returncode == 0 else f"make: status {got.returncode}: {got.stdout}{got.stderr}"
+
+        def whole(name):
+            if not os.path.exists(name):
+                return None
+            with open(name, "rb") as f:
+                return f.read()
+        text = make("-j4")
+        expect("the port elsewhere: the same program", whole(d + "/inferasm-a64") == whole(program), text)
+        with open(d + "/build/a64/build-id.inc") as f:
+            want = re.findall(r'"([0-9a-f]{16})"', f.read())
+        # every source of the port and every .inc file, and the options
+        with open(d + "/Makefile") as f:
+            makefile = f.read()
+        left = re.search(r"^A64SRC := .*filter-out (\S+),", makefile, re.M)[1]
+        names = sorted(f"a64/{n}" for n in os.listdir(d + "/a64") if n.endswith(".s") and f"a64/{n}" != left)
+        names += ["a64/defs.inc", "a64/zztpl.inc"] + sorted(f"src/{n}" for n in os.listdir(d + "/src") if n.endswith(".inc"))
+        lines = "".join(f"{hashlib.sha256(whole(f'{d}/{n}')).hexdigest()}  {n}\n" for n in names)
+        lines += re.search(r"^A64LDFLAGS := (.*)$", makefile, re.M)[1] + "\n"
+        expect("the identity of the port", want == [hashlib.sha256(lines.encode()).hexdigest()[:16]], want)
+        want = (want or ["?"])[0]
+        expect("the port: version", said(run, "version") == f"inferasm build {want}\n", said(run, "version"))
+        expect("the port: env", said(run, "env").endswith(f"\nbuild:     {want}\n"), said(run, "env"))
+        expect("the bytes of the port", in_bytes(program) == [want.encode()], in_bytes(program))
+
+        # an assembler that changes a64/znum.s while make runs, before it is read
+        tool = re.search(r"^\S*as(?= )", subprocess.run(["make", "-n", "-B", "build/a64/util.o"], cwd=d, capture_output=True,
+                                                       text=True, env=env).stdout, re.M)[0]
+        os.mkdir(d + "/as")
+        with open(d + "/as/as", "w") as f:
+            f.write(f'#!/bin/sh\ncase "$*" in *a64/blas.s) echo "    nop" >> a64/znum.s;; esac\nexec {shutil.which(tool)} "$@"\n')
+        os.chmod(d + "/as/as", 0o755)
+        shutil.copy2(d + "/a64/znum.s", d + "/znum")
+        with open(d + "/a64/defs.inc", "a") as f:       # (so that all are assembled again)
+            f.write("# changed\n")
+        text = make("-j1", f"A64AS={d}/as/as")
+        expect("the port, a source that changes while make runs: no program, and it is said",
+               text.startswith("make: status") and "a source changed while make ran" in text, text)
+        shutil.copy2(d + "/znum", d + "/a64/znum.s")    # the old one, with its old time
+        shutil.copy2(os.path.join(HERE, "..", "a64", "defs.inc"), d + "/a64/defs.inc")
+        text = make("-j4")
+        expect("the port, the old source again: the old program", whole(d + "/inferasm-a64") == whole(program), text)
+    if faults:
+        sys.exit(f"T-VERSION: {faults} of {checks} checks failed")
+    print(f"T-VERSION: {checks} checks passed: build {want} in the port and in a copy of its sources, no other code under that name")
+
+
 def main():
+    if sys.argv[1:2] == ["--a64"] and len(sys.argv) == 4:
+        return a64(*map(os.path.abspath, sys.argv[2:]))
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     linux, macemu, macos = map(os.path.abspath, sys.argv[1:])

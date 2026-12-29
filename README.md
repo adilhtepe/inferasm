@@ -209,7 +209,7 @@ that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decis
 ```
 
 Any OpenAI client works with it as above, without tools. Compared with llama.cpp so far:
-Qwen2.5 0.5B, Llama 3.2 1B, Qwen3 0.6B and Karar-4B.
+Qwen2.5 0.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and Karar-4B.
 
 ### As a service
 
@@ -298,11 +298,12 @@ the exceptions, which it does not meet, and what was not compared are in
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
-**AArch64.** A port is begun under `a64/`, 8,800 lines so far. It reads model files, has the
-products, LoRA adapters and the tokenizer, and computes the forward pass of `llama`, `qwen2`
-and `qwen3` models with the bits of the x86 engine and generates text with them. It does not run Qwen4-35B-A3B and has no
-server, and it has run in an emulator only. Plan and record:
-[docs/arm64.md](docs/arm64.md).
+**AArch64.** `make inferasm-a64` builds the engine for 64-bit ARM processors (ARMv8.2 with the
+dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
+The kernels are written by hand; a program makes the rest from `src/`
+([D117](docs/decisions.md#d117)). Its checks without a model pass on an ARM processor
+(Neoverse-N1); with a model it has run in an emulator only, so its speed is not known.
+Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests
 
@@ -315,7 +316,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the thirty-four checks that need no model: command lines, damaged and hostile model
+runs the thirty-six checks that need no model: command lines, damaged and hostile model
 files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
 model, the installer, the macOS build through a stand-in for its kernel.
 
@@ -354,7 +355,7 @@ What to know before using it:
   server, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)).
 - Not implemented: `n`, `logprobs`, images. A JSON schema makes the answer a JSON object, but
   the schema is not enforced.
-- Of other models, Qwen2.5 0.5B, Llama 3.2 1B and Qwen3 0.6B were compared with llama.cpp.
+- Of other models, Qwen2.5 0.5B, Llama 3.2 1B and 3B, and Qwen3 0.6B were compared with llama.cpp.
   With these the server answers one request at a time and has no tools. It knows the chat
   templates of 211 published kinds, Qwen2.5's, Qwen3's and Llama 3's among them, and refuses a file
   with another. Models with a matrix row of more

@@ -523,9 +523,7 @@ stderr and ends with status 1. The names of questions and options are not compar
 each other and go into the answer as they came: two of the same name give an object with
 that name twice.
 
-The command refuses an embedding model and an adapter (`--lora`) with another model. The AArch64
-build has no decisions: it has neither the forward pass of the language model nor a server
-([arm64.md](arm64.md)).
+The command refuses an embedding model and an adapter (`--lora`) with another model.
 
 ## Embeddings
 
@@ -633,8 +631,7 @@ not timed again since. Qwen3 0.6B, a chat model of the same sizes and the same p
 of 5,700 tokens 2.7 times as fast since D115 ([performance.md](performance.md#other-models)). The speed of
 llama.cpp with the embedding files was not measured.
 
-**Not built:** the AArch64 build tokenizes these files (`tokenize`) and computes their
-logits (`fwd`), and has neither the command nor a server ([arm64.md](arm64.md)); other
+**Not built:** other
 poolings than the last token; more than one
 request at a time; a truncation of long texts (they are refused). Embedding models of
 other families (BERT and its kind) are not read at all, and the two larger models of this
@@ -872,7 +869,8 @@ part and of all heads together, 256 heads, both widths a multiple of 8, a head o
 and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
 Real files that were compared with llama.cpp: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M` and Qwen3 0.6B as `Q8_0`, at
 their tokens, logits and generated text ([D110](decisions.md#d110)), these three also as F16 or `Q4_K_M` through the server
-([D113](decisions.md#d113)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), and Qwen3-Embedding-0.6B at its vectors
+([D113](decisions.md#d113)), Llama 3.2 3B as `Q4_K_M` at its tokens, logits and generated text
+([D117](decisions.md#d117)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), and Qwen3-Embedding-0.6B at its vectors
 ([Embeddings](#embeddings), [D109](decisions.md#d109)). The others have not been run.
 
 ## What the program refuses
@@ -887,7 +885,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3) and `qwen35` (Qwen3.5). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` (the AArch64 build: `inferasm: tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer this engine does not have`) |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3) and `qwen35` (Qwen3.5). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |

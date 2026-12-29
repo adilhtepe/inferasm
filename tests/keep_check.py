@@ -39,6 +39,8 @@ from pathlib import Path
 
 import numpy as np
 
+import objtools
+
 N_CK, STATE, N_PARK, PARK_MIN, KEEP_SHORT = 16, 4096, 16, 256, 4096
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", Path("src/defs.inc").read_text(), re.M).group(1))
 A_TOKEN = 11 * (2 * 1024 + 512 // 4)    # bytes of the caches a token
@@ -46,6 +48,7 @@ VOCAB, GRAMS = 320000, 1 << 20          # the vocabulary of the driver; the n-gr
 NONE = 2 ** 64 - 1
 NOT_KEPT = b"inferasm: a conversation is not kept: with the one that comes back it is longer than -c allows memory for\n"
 STAND_INS = ("state_save", "state_restore", "ctx_save", "ctx_load", "model_reset")
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 failures = cases = 0
 
 
@@ -58,8 +61,7 @@ def case(name, ok, detail=""):
 
 
 def build(objects, tmp):
-    def sh(*command):
-        subprocess.run([str(c) for c in command], check=True)
+    sh = objtools.tools(objects)
     sh("as", "--64", "-I", "src", "-o", tmp / "driver.o", "tests/keep_driver.s")
     sh("objcopy", *(f"--redefine-sym={n}=kt_{n}" for n in STAND_INS),
        *(f"--globalize-symbol={n}" for n in ("ck_pos", "ck_age", "ck_mem", "corp", "corp_n", "corp_tab", "corp_add")),
@@ -176,7 +178,7 @@ def switch_order(places, prompt):
 
 def run(binary, options, orders):
     return subprocess.run([binary, "-t", "2", *map(str, options), "test-exp"], input=b"".join(orders),
-                          capture_output=True, timeout=100)
+                          capture_output=True, timeout=100 * SLOW)
 
 
 class Reader:
@@ -936,11 +938,12 @@ def files(binary, rng, tmp):
 
 
 def connected(objects):
+    sh = objtools.tools(objects)
     """The routines whose callers the driver does not run: serve and hp_check need a model."""
     for name, routine in (("http.o", "keep_stop"), ("http.o", "park_write"), ("http.o", "park_quit"), ("zserve.o", "park_room"),
                           ("zserve.o", "park_begin"), ("zserve.o", "park_ahead"), ("zserve.o", "run_seen"), ("gen.o", "park_back"),
                           ("zhparam.o", "lossy_id")):
-        out = subprocess.run(["objdump", "-r", str(objects / name)], capture_output=True, text=True, check=True).stdout
+        out = sh("objdump", "-r", objects / name, capture_output=True, text=True).stdout
         case(f"{name} calls {routine}", any(routine in line for line in out.splitlines()), "no such call")
 
 

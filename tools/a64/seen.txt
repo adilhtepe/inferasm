@@ -1,0 +1,43 @@
+# What tools/a64/port.py reports and was looked at (docs/arm64.md).
+blas: not reached: mov r8, [rdi+T_DIMS+8]
+blas: not reached: xor ecx, ecx
+gen: not reached: cmp qword ptr [rax+rcx*8], 0
+gen: not reached: cmp rcx, N_PARK
+gen: not reached: cmp rcx, r12
+gen: not reached: cmp rdx, r8
+gen: not reached: inc rcx
+gen: not reached: jae 3f
+gen: not reached: jb 1b
+gen: not reached: je 3f
+gen: not reached: jmp 4f
+gen: not reached: jne 2f
+gen: not reached: lea rax, [rip+park_age]
+gen: not reached: lea rax, [rip+park_n]
+gen: not reached: mov r12, rdi
+gen: not reached: mov r8, -1
+gen: not reached: mov r8, rdx
+gen: not reached: mov rbx, -1
+gen: not reached: mov rbx, rcx
+gen: not reached: mov rdx, [rax+rcx*8]
+gen: not reached: push r12
+gen: not reached: push r13
+gen: not reached: push rbx
+gen: not reached: xor ecx, ecx
+gen: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm2, xmm2, xmm1
+gen: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm3, xmm3, xmm1
+gen: vptest: only the flag Z: vptest xmm2, xmm3
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm0, xmm0
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm1, xmm1
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm10, xmm10
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm11, xmm11
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm2, xmm2
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm3, xmm3
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm8, xmm8
+model: a number out of range or NaN gives another integer: vcvtps2dq xmm9, xmm9
+model: not reached: ret
+model: the upper lanes of a scalar result: vmulss xmm0, xmm0, [rip+lossy_rs]
+zzdense: the upper lanes of a scalar result: vcvtsi2sd xmm7, xmm7, qword ptr [rip+dn_dim+DM_R*8]
+zzdense: the upper lanes of a scalar result: vcvtsi2sd xmm7, xmm7, rax
+zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm1, xmm1, [rip+q5_pick]
+zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm3, xmm3, [rip+q5_pick]
+zzwake: clone: its fourth and fifth argument change places: syscall

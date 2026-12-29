@@ -42,6 +42,7 @@ import sys
 import time
 import urllib.request
 
+SLOW = float(os.environ.get("CHECK_SLOW", "1"))  # the limits of time, for an emulated engine
 port, exe, engine, files, head = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:6], sys.argv[6:]
 here = os.path.dirname(os.path.abspath(__file__))
 logname = os.path.join(here, "..", "build", "check-part.log")
@@ -57,7 +58,7 @@ VALUES = {"short": '["evet", "hayır"]',
 
 def post(body):
     req = urllib.request.Request("http://127.0.0.1:%s/v1/chat/completions" % port, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=600))
+    return json.load(urllib.request.urlopen(req, timeout=600 * SLOW))
 
 
 def decide(kind, text):
@@ -78,7 +79,7 @@ def log_text():
 def last_prompt(n):
     """The tokens of the n-th request's prompt and how many of them were cached.  The server writes
     that line when it has sent the answer, so it may not be there yet when the answer has come."""
-    for _ in range(100):
+    for _ in range(int(100 * SLOW)):
         lines = re.findall(r"prompt (\d+) tokens \((\d+) cached of \d+ shared\)", log_text())
         if len(lines) >= n:
             return int(lines[n - 1][0]), int(lines[n - 1][1])
@@ -105,19 +106,20 @@ class Server:
     def __init__(self, program, option):
         self.log = open(logname, "wb")
         self.p = subprocess.Popen([program, "-s", option] + head + ["serve", port] + files, stdout=self.log, stderr=self.log)
-        for _ in range(120):
+        until = time.time() + 120 * SLOW
+        while time.time() < until:
             if self.p.poll() is not None:
                 raise SystemExit("the server did not start, see build/check-part.log")
             try:
-                urllib.request.urlopen("http://127.0.0.1:%s/health" % port, timeout=2).read()
+                urllib.request.urlopen("http://127.0.0.1:%s/health" % port, timeout=2 * SLOW).read()
                 return
             except OSError:
                 time.sleep(1)
         self.stop()
-        raise SystemExit("the server did not answer /health within two minutes")
+        raise SystemExit("the server did not answer /health within %d s" % (120 * SLOW))
 
     def stop(self):
-        time.sleep(1)                   # (the line of the last request)
+        time.sleep(SLOW)                # (the line of the last request)
         alive = self.p.poll() is None
         self.p.terminate()
         self.p.wait()

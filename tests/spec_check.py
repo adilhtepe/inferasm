@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T-SPEC: speculative decoding must not change the tokens.
 
-    spec_check.py <inferasm> <split 1> <split 2> [-M <file of a draft block>] [-F <id list>]
+    spec_check.py <inferasm> <split 1> <split 2> [-M <file of a draft block>] [-F <id list>] [-n <new tokens, 96>]
 
 Greedy generation after a few raw prompts, without drafts (-s 0), with up to 1, 2, 3 and 4
 drafts per round, with the adaptive thresholds (-s auto) and with drafts by what they are
@@ -50,11 +50,16 @@ if "-F" in args:
     i = args.index("-F")
     ids_list = args[i:i + 2]
     del args[i:i + 2]
+N = 96
+if "-n" in args:             # fewer under an emulator: some prompt may then have no draft accepted
+    i = args.index("-n")
+    N = int(args[i + 1])
+    del args[i:i + 2]
 exe, files = args[0], args[1:3]
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 # Seconds a run may take: a hang, not a slow machine, is to end here.  With the experts in
 # the file on a loaded server the long prompt took more than 600 (D121).
-LIMIT = 1800
-N = 96
+LIMIT = max(1800, 600 * SLOW)
 PROMPTS = [
     "The capital of France is",
     "def fibonacci(n):\n    \"\"\"Return the n-th Fibonacci number.\"\"\"\n",

@@ -46,6 +46,7 @@ import dense_check as dc
 from embed_check import BOOL            # (and its form of dc.value, for a bool and texts)
 from tokfile_check import mapped
 
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 bad = checks = 0
 
 
@@ -235,7 +236,7 @@ class Server:
         return self.log.read()
 
     def open(self, method, route, body=None):
-        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=180)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=180 * SLOW)
         c.request(method, route, body if body is None or isinstance(body, bytes) else json.dumps(body).encode(),
                   {"Content-Type": "application/json"})
         return c
@@ -779,7 +780,12 @@ def left(binary, folder):
             c.close()
             r = s.chat([user("go")], max_tokens=4)
             check(r[0] == 200 and r[1]["choices"][0]["message"]["content"] == "abab", "after a client that left", r)
-        lines = re.findall(r"inferasm: prompt (\d+) tokens \((\d+) cached .* generated (\d+) tokens", s.said().decode())
+        until = time.monotonic() + 30           # (the server writes the line of a request behind its answer)
+        while True:
+            lines = re.findall(r"inferasm: prompt (\d+) tokens \((\d+) cached .* generated (\d+) tokens", s.said().decode())
+            if len(lines) >= 4 or time.monotonic() > until:
+                break
+            time.sleep(0.1)
         lines = [tuple(map(int, x)) for x in lines]
         check(len(lines) == 4 and [x[2] for x in lines] == [0, 4, 0, 4] and lines[1][1] < 40, "a line for each request that was left", lines)
         check(len(lines) == 4 and lines[2][0] > 32000 and lines[2][1] < 31000, "and its prompt was not read to the end", lines)

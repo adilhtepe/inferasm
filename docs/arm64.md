@@ -1,29 +1,19 @@
 # The AArch64 port
 
 The engine is x86-64 assembly ([R1](standards.md#r1)) and no line of it assembles for
-another processor. `a64/` is the same program written again for AArch64 (ARMv8.2, GNU as),
-file by file and routine by routine. It was begun on 2026-12-24 for one ARM server; this
-page is its plan and its record. It owns the milestones of the port (A1 to A9) as
+another processor. `a64/` is the same program for AArch64 (ARMv8.2, GNU as), file by file
+and routine by routine. It was begun on 2026-12-24 for one ARM server; this page is its
+plan and its record. It owns the milestones of the port (A1 to A9) as
 [plan.md](plan.md) owns those of the engine.
 
-**State: milestones A1 to A3, A5 and A9 of nine, and part (a) of A4.** The port reads model
-files, prints their tensor table (`inferasm-a64 list`), dequantizes every element type
-(`dequant`), has the exponential and the functions and vector helpers built on it
-(`test-exp`, `test-math`), a thread pool, the product of a matrix with a vector
-(`test-linear`) through the float kernel and through integer kernels for Q8_0, Q4_K,
-Q5_K and Q6_K rows as the model file holds them, LoRA adapters (`--lora`,
-`--lora-scaled`, `test-lookup`) and the tokenizer (`tokenize`). Since 2026-12-27 it runs models from the
-ids to the logits: those of the architectures `llama`, `qwen2` and `qwen3` (`fwd`, A9), and since
-2026-12-28 from a text to a text (`gen`, [D110](decisions.md#d110)). It has no kernels for
-the private forms that `model_localize` writes, and does not run Qwen4-35B-A3B. It has no
-server, and so no decisions ([usage.md](usage.md#decisions), [D108](decisions.md#d108)):
-they are read off that model, through the server's path of a request; `inferasm-a64 decide`
-ends with the usage text. Of the embeddings ([usage.md](usage.md#embeddings),
-[D109](decisions.md#d109)) it has the two parts that both builds share: it reads the
-files of an embedding model (`pooling_type` is in the table) and runs them through `fwd`,
-and its tokenizer has the kinds `qwen2` of these files and `llama-bpe` ([D110](decisions.md#d110); `tokenize`, T-TOKFILE), and refuses another, `qwen35` among them, as it refuses the models of that architecture ([D123](decisions.md#d123)). It has
-neither the command `embed` nor a server, for it or for chat with these models ([D113](decisions.md#d113)): `inferasm-a64 embed` ends with the usage
-text.
+**State: all nine milestones are done, and the port runs on an ARM processor.** `inferasm-a64` has every command,
+option and endpoint of the x86 build: Qwen4-35B-A3B from the ids to the logits, to text with
+drafts and to the server, decisions, embeddings, the chat server for `llama`, `qwen2`,
+`qwen3` and `qwen35` models, adapters, kept conversations. Until 2026-12-28 it had no more than the
+products, the tokenizer and the pass of those other models; since [D117](decisions.md#d117)
+most of its files are made from `src/` by a program. On 2026-12-29 every check without a model passed on the
+machine described below. With a model it has run in an emulator only, and no speed has been measured
+([What has been checked](#what-has-been-checked)).
 
 ## The machine it was begun for
 
@@ -61,10 +51,13 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ## How the port is written
 
 - **Same files, same routines, same order.** `a64/io.s` is `src/io.s`, `gguf_load` is
-  `gguf_load`. A change to `src/` is carried over where it was made. What `src/` has in a
-  file of its own only so that measured code keeps its place, the port has where it
-  belongs: `out_write` and `die_flush` of `src/zzio.s` are in `a64/io.s`, the routines of
-  `src/ztok.s` in `a64/tok.s`.
+  `gguf_load`. Twenty-six files are made from those of `src/` by `tools/a64/port.py`
+  ([below](#the-files-made-by-toolsa64portpy)): a change to `src/` reaches them by running it.
+  The others are written by hand, and a change to `src/` is carried over where it was made:
+  `io`, `util`, `gguf`, `math`, `math2`, `vec`, `dequant`, `tok`, `lora`, `qdot`, `qdotf`,
+  `thread`, `page` and `pooltest`. What `src/` has in a file of its own only so that measured code
+  keeps its place, these have where it belongs: `out_write` and `die_flush` of `src/zzio.s`
+  are in `a64/io.s`, the routines of `src/ztok.s` in `a64/tok.s`.
 - **The registers keep their x86 names.** `a64/defs.inc` gives fifteen AArch64 registers
   the names of the x86-64 registers they stand for (`rdi` is `x0`, `rax` is `x6`, `rbx`
   is `x19`, ...), so that the contract above every routine ("rdi = path -> rax =
@@ -87,22 +80,12 @@ What fits a machine like this one are the models of A9: one of a billion weights
   | comments after `#` | `//` after an instruction (`#` begins an immediate) |
 
 - **Messages, exit statuses and output are those of `src/`,** byte for byte, so the
-  checks of the engine are the checks of the port. There are four exceptions while the port
-  is not whole. The usage text names what the build has, and anything it has not (a
-  command, or an option before the command such as `-s`) ends with that text and exit
-  status 1. And since [D90](decisions.md#d90) `src/` reads its options in any order and
-  strictly, while the port still reads `-t`, then `-b`, then the adapters, and the numbers
-  of `-t`, `-b`, `dequant`, `test-lookup` and `test-linear-at` up to the first character that is no digit: `-b 2 -t 2` ends with the
-  usage text here and runs there, `-t 2x` runs here and ends with the usage text there. The
-  port also takes up to 64 threads where `src/` takes 48.
-  The third is the ids of `fwd`: where `src/` ends with the usage text (a character that is
-  no digit, an empty number, an id from 2^32 on), the port says `inferasm: fwd takes token
-  ids with commas between them` or `inferasm: a token id is not in the vocabulary`.
-  The fourth is a file whose tokenizer the engine does not have: `src/` names the key and what the file
-  has there, the port says `inferasm: tokenizer.ggml.model or tokenizer.ggml.pre of the model file names
-  a tokenizer this engine does not have`; both refuse the same files.
+  checks of the engine are the checks of the port. Two things are its own: `env` names an ARM
+  processor and one level of kernels, `neon`, which is also the only value `INFERASM_ISA` takes
+  here; and `test-pool`, a command for the thread pool. Its build identity is over its own
+  sources.
 - **Floats.** The vectors are 128 bits wide (`v0` to `v7` stand for `xmm0` to `xmm7`;
-  where `src/` uses the 256 bits of a `ymm` register, two of them). Every operation is
+  where `src/` uses the 256 bits of a `ymm` register, two of them: `v0` and `v16` for `ymm0`). Every operation is
   the one of `src/`, in its order, and none is fused into a multiply-add, although the
   processor could: a fused one rounds once instead of twice and gives other bits. So a
   value that is a number has the bits the x86 engine gives it (T-EXP and T-MATH ask for
@@ -144,9 +127,45 @@ What fits a machine like this one are the models of A9: one of a billion weights
   results are below about 1e-33 in magnitude and neither is the product. (An
   independent review found the finite case: one row of weights -3 and +2 against
   activations of 1e-37 gives -8.06e-36 in `src/` and +1.61e-36 in the port, where the
-  product is -1.6e-36. The K kernels have the same bits with such bytes.)
+  product is -1.6e-36. The K kernels have the same bits with such bytes. `dn_kq8` of `a64/zzdnmul.s`, the
+  products of the dense decoders, differs in the same way.)
+- **Private forms.** `model_localize` copies K rows as they are in the file: the kernels for
+  the file's form unpack a block once for all activations, so there is no interleaved form.
+  The rearranged Q8_0 rows and the rows of 6, 5 and 4 bits (`-q`) are those of `src/`, with
+  kernels of their own (`kern_q8r`, `kern_n6`, `kern_n5`, `kern_n4` in `a64/qdot.s`).
+- **Pages.** A page has 4,096 bytes on x86-64; a kernel for AArch64 may have pages of 16 or 64 KB. The ranges
+  that `src/` gives back or asks for (`madvise`, `mincore`) go through `a64/page.s`, which fits
+  them to the pages that the system names when the program starts.
 - **Not carried over:** the padding (`.skip`) that keeps code where it was measured on
-  the server, and everything that places memory on two nodes.
+  the server.
+
+### The files made by tools/a64/port.py
+
+`blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart` and the table `zztpl.inc`.
+
+    python3 tools/a64/port.py            write them
+    python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
+    python3 tools/a64/port.py --with PT_CHECK zzwith <file>    zzwith.s as T-PART's program has it
+
+It reads the sources as the assembler does, with their constants, macros and conditions, and
+follows the whole program (`flow.py`): which registers, which parts of them and which flags are
+still read after an instruction, and what lies on the stack at each. From that `emit.py` writes
+the AArch64 instructions that do the same, and no more of it than is read: an `add` becomes
+`adds` only where a later instruction asks for its flags, a 32-bit result is not widened where
+nobody looks at the upper half. The comments come along. Three things are for a person:
+
+- **What has no counterpart** (a signal frame, the switch between fibers, `cpuid`, a kernel that
+  is one long use of 256-bit registers) stands in `tools/a64/hand/<file>.s`, each passage under
+  the lines of `src/` it stands for. When those lines change, the program stops there and says so.
+- **What needs a look** is reported: a flag that the two processors set differently and that is
+  read, a number outside of what an instruction can hold, two forms of the stack at one label.
+  `tools/a64/seen.txt` has the reports that were looked at; a new one ends the run with status 1.
+- **The result is read and checked like any other source.** It is in the repository, the
+  assembler needs nothing but it, and the checks compare what it computes.
+
+So a change to `src/` is: change it, run `port.py`, look at what it says and at the difference in
+`a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done.
 
 ## Building and running
 
@@ -160,13 +179,25 @@ it is. `build/a64/run` is the command the checks start. The sources are assemble
 ARMv8.2 with the dot product (`-march=armv8.2-a+dotprod`): the thread pool of A3 (b)
 uses the atomic instructions of ARMv8.1, the integer kernels of A4 `sdot`.
 
+`make check-a64` runs the checks of `make check-nomodel` that say something about the port.
 Where the port must write what the x86 engine writes (T-EXP, T-MATH, T-LINEAR, T-KFILE,
-T-LORA, T-TOKFILE, T-DENSE, T-DNGEN), `make check-a64`
-on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
+T-LORA, T-LOSSY, T-TOKFILE, T-DENSE, T-DNGEN), it on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
 machine it cannot be built, and the checksums of its output that the Makefile records
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
-has, and the port must write the bits of each.
+has, and the port must write the bits of each. The checks with a part in assembly (T-HC,
+T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-STUB) take the objects of the port, and `port.py --driver`
+translates that part (`tests/objtools.py`).
+
+With a model, any check runs on the port with `Q`: `make check-srv Q=build/a64/run`. `make check-a64` runs nothing of the
+experts, the linear attention, the tables of the embedding and the draft head in `a64/model.s`: after a
+change there, `make check-fwd check-batch check-decide Q=build/a64/run`. T-PART has a program of its own,
+`build/a64/part/inferasm`, which `make check-part Q=build/a64/run` builds. Under
+emulation a token of Qwen4-35B-A3B takes seconds, and limits of time in a check can fail there
+that say nothing about the port: `CHECK_SLOW=30` multiplies them.
+
+T-WAKE needs a file system whose pages the system lists (ext4, xfs, btrfs; not tmpfs, not ZFS) and says so
+where it did not run.
 
 ## Milestones
 
@@ -175,29 +206,18 @@ has, and the port must write the bits of each.
 | A1 | Output, helpers, the GGUF reader, `list` | `io.s` (107), `util.s` (135), `gguf.s` (387), the entry of `main.s`, the type tables of `blas.s` | T-GGUF for the 24 files read with `list`; T-LIST on files written by the test | **Done 2026-12-24**, under emulation |
 | A2 | Dequantization of the eight element types, `expf`; `dequant`, `test-exp` | `dequant.s` (320), `math.s` (53) | T-DEQUANT on a file written by the test, bit for bit against gguf-py; T-EXP against NumPy, and the bits of the x86 engine | **Done 2026-12-24**, under emulation |
 | A3 | (a) The functions built on `expf` and the vector helpers, with a command that writes their values, `test-math`, in both builds. (b) Threads, products, the float kernel; `-t`, `-b`, `test-linear`, `test-linear-at`. (c) Adapters; `--lora`, `--lora-scaled`, `test-lookup` | (a) `math2.s` (206), `vec.s` (247). (b) `thread.s` (830; not line by line, see below), `blas.s` (602), the row job and the float kernel of `qdot.s`. (c) `lora.s` (889), and what it needs of two files that come later: the number routines of `json.s` (A8) and the names of the tensors with `model_lora_kind` of `model.s` (A6) | (a) T-MATH against NumPy, and the bits of the x86 engine. (b) T-LINEAR on a file written by the test; T-POOL. (c) T-LORA, and the bits of the x86 engine | **Done 2026-12-24**, under emulation |
-| A4 | (a) Quantizing an activation, the kernel for Q8_0 rows, the kernels for Q4_K, Q5_K and Q6_K rows in the form of the model file, the kernels for several activations, with `sdot`. (b) The private forms that `model_localize` writes (the K blocks with interleaved weights, the rearranged Q8_0 rows, the 6, 5 and 4-bit rows) and their kernels | (a) `act_q8`, `act_q8k`, `kern_q8`, `kern_float_m` and the path of `mv_rows` for several activations of `qdot.s`; the kernels for K rows in the file's form, which the port has in `a64/qdotf.s` (on the branch the port was begun on they were `src/qdotf.s`, 724 lines; on `main` they are `src/kfile.inc`; not line by line, see above). (b) the rest of `qdot.s` (3,275 in all) | (a) T-KFILE, with Q8_0 rows since this milestone: NumPy, a batch against single products, and the bits of the x86 engine. (b) the same on rows the port has localized | (a) **Done 2026-12-24**, under emulation. (b) Open: it needs `model_localize` (A6), which writes those forms |
-| A5 | The tokenizer; `tokenize` | `tok.s` (875); `unitab.inc` is used as it is in `src/` (data only) | T-TOKFILE, a check on a vocabulary the test writes, against a tokenizer in Python and the ids of the x86 engine; the three tokenizer files of T-GGUF. T-TOK (llama.cpp, the model's vocabulary) needs the model | **Done 2026-12-24**, under emulation; T-TOK not run |
-| A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | Open |
-| A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | Open |
-| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | Open |
-| A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only) | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, under emulation. A chat template, sampling and a server for these models are open in both builds ([plan.md](plan.md#other-models)); `embed` is not in the port |
+| A4 | (a) Quantizing an activation, the kernel for Q8_0 rows, the kernels for Q4_K, Q5_K and Q6_K rows in the form of the model file, the kernels for several activations, with `sdot`. (b) The private forms that `model_localize` writes (the K blocks with interleaved weights, the rearranged Q8_0 rows, the 6, 5 and 4-bit rows) and their kernels | (a) `act_q8`, `act_q8k`, `kern_q8`, `kern_float_m` and the path of `mv_rows` for several activations of `qdot.s`; the kernels for K rows in the file's form, which the port has in `a64/qdotf.s` (on the branch the port was begun on they were `src/qdotf.s`, 724 lines; on `main` they are `src/kfile.inc`; not line by line, see above). (b) the rest of `qdot.s` (3,275 in all) | (a) T-KFILE, with Q8_0 rows since this milestone: NumPy, a batch against single products, and the bits of the x86 engine. (b) the same on rows the port has localized | **Done**, under emulation: (a) 2026-12-24, (b) 2026-12-28 (K rows keep the form of the file, see above; T-LOSSY for the rows of `-q`) |
+| A5 | The tokenizer; `tokenize` | `tok.s` (875); `unitab.inc` is used as it is in `src/` (data only) | T-TOKFILE, a check on a vocabulary the test writes, against a tokenizer in Python and the ids of the x86 engine; the three tokenizer files of T-GGUF. T-TOK (llama.cpp, the model's vocabulary) needs the model | **Done 2026-12-24**, under emulation; T-TOK 2026-12-28 |
+| A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | **Done 2026-12-28** ([D117](decisions.md#d117)), under emulation |
+| A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | **Done 2026-12-28**, under emulation, with `gen` against the x86 engine and T-AGAIN; T-SPEC [was ended before its end](#what-has-been-checked) |
+| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
+| A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110); and `qwen35` ([D123](decisions.md#d123)) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only), `zzdnmul.s`, `zzdnlin.s` | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, `qwen35` 2026-12-29, under emulation; `embed` and the chat server with A8 |
 
-A9 does not depend on A4 (b) and A6 to A8, and it is the shorter way to an ARM build
-that is of use: it needs no private form of the weights, and its models fit the memory of
-small machines.
-
-From A6 on the checks need the model and a machine that holds it (T-TOK, the tokenizer
-against llama.cpp, needs it already). The
-development server holds it and can run an AArch64 binary under `qemu-aarch64-static`,
-slowly: enough for the few tokens of T-FWD* against llama.cpp's dumps, which is how the
-forward pass can be tied to the reference before an ARM machine with the memory exists.
-
-Choices that are open and belong to their milestones: how many threads and how they are
-pinned (A3; the machine above has two cores and one node, so one group of threads); what
-`model_localize` copies (A6; with 11.6 GiB the expert stacks stay in the file, as on
-the laptop, and then need kernels for the file's form as `src/kfile.inc` has for x86); the
-timers (`rdtsc` has no counterpart in user mode that counts cycles; `cntvct_el0` counts
-time).
+Not decided by a measurement, for want of an ARM machine that holds the model: the chunks of the
+row jobs, the length of the spin before a thread sleeps, the number of threads. The timers count
+ticks of the system's counter (`cntvct_el0`), so what `gen` and `fwd` print as `Mcycles` are
+millions of ticks of it; the one place where a time decides something, the cost of a draft
+(`ct_now` in `a64/gen.s`), is scaled to the unit of the first values it is compared with.
 
 ## What has been checked
 
@@ -659,4 +679,85 @@ Since the merge into `main` (2026-12-24, [D89](decisions.md#d89)), on the laptop
   does not, and rows whose blocks are no multiple of eight read scales that an earlier product had left.
 - All thirteen commands of `make check-a64` pass, run side by side.
 
-Not checked: the binary on a processor. Everything above ran in an emulator.
+2026-12-28 ([D117](decisions.md#d117)), milestones A4 (b) and A6 to A8, on the development server under
+`qemu-aarch64-static`. Without a model:
+
+- `make check-a64` as a whole, on the sources of this step with [D115](decisions.md#d115) under them, and again on 2026-12-29 with
+  [D116](decisions.md#d116) under them (build `0443336e27565553`): passed. T-GGUF
+  with all 257 files, T-DENSE with 290 runs of both builds, T-ARGS 393, T-EMBED 142, T-DNCHAT 1,178, T-KEEP 7,374,
+  every group of T-STUB. A third time on the final sources, with
+  [D120](decisions.md#d120), [D123](decisions.md#d123) and [D121](decisions.md#d121) under them (build `1f7c4cc40c57ebe0`): passed, now with 26 models and
+  420 runs in T-DENSE, T-EMBED 235, T-DNCHAT 1,404, T-DNDECIDE 1,457. `make check-nomodel` of the x86 engine on the same tree
+  (build `f2c2af3b9f968b59`): passed as well. T-WAKE says there that it was not run: the server's file system does not show its pages.
+- T-WAKE with the same objects on btrfs, on another x86-64 machine: six states of the memory, no failure. The emulator does not pass
+  `madvise(MADV_WILLNEED)` on to the kernel, so the pages asked for are read from its trace of system calls.
+- T-KEEP a second time with `page_size` set to 64 KB by hand: 7,374 comparisons.
+- `a64/page.s` with pages of 4, 16 and 64 KB, 150 ranges at random: the 141 system calls that are due, with the
+  addresses and lengths calculated in Python, and none for the ranges without a whole page.
+- What `emit.py` writes for the instructions added last, on random passages of one to five instructions that run
+  as x86-64 code on the processor and translated under the emulator, 250 passages a seed: the same
+  registers and memory for all seeds. Fourteen faults put into the translator one by one were all seen. The two forms that
+  [D123](decisions.md#d123) needed, the same way: twelve seeds, no difference, and a wrong lane is seen.
+- Faults put in on purpose, each seen by the check that is there for it: a scale of a block of `-q` used
+  twice and a scale rounded to the other side (T-LOSSY), a wrong bound in the logarithm of a decision (T-STUB), a
+  source of `src/` that nobody carried over (T-PORT), a program with the identity of other
+  sources (T-VERSION), a check left out of `check-a64` (T-MAKE).
+
+With Qwen4-35B-A3B (UD-Q4_K_XL, the experts left in the file with `INFERASM_MEM=file`):
+
+- `fwd` with 1, 5 and 48 tokens and batches of 64, 5 and 16: the logits have the bits of the x86 engine.
+- T-FWD1, T-FWD5, T-FWD5F and T-FWD5B: within their bounds of llama.cpp. T-TOK: 34 of 34 texts.
+- T-BATCH: 1, 5, 16, 48, 100 tokens and 64 + 36 give the same logits in one batch and one by one, also
+  with `-P`.
+- T-CHAT: 113 of 113.
+- `gen` as the x86 engine writes it, with the same ids, the same drafts and the same checksum of the state: without
+  drafts (12 tokens), `-s 3` (24), `-s gain` (32), `-s auto -b 16` (32), with the draft head and its file of
+  ids (32), and `-q 4` (8); `gen2` with 12 tokens for each text.
+- Twelve requests to a server of each build (`-s 3 -F`), one after the other: health, the list of models, chat
+  with and without a stream, sampling with a seed, `logprobs`, a tool call, an answer as JSON, a stop string, a
+  decision, two errors. The answers are the same but for ids and times.
+- T-TWO (3 cases) and T-DECIDE (35) passed in the night to 2026-12-29 with the build `019caf53dc88d887`, before [D115](decisions.md#d115); both run again,
+  see the last point.
+- T-AGAIN with the build `1f7c4cc40c57ebe0`: 8 of 8, seven and fourteen short answers each with `-s 0`, `-s 3`, `-s auto` and `-s gain`
+  (5 hours 33 minutes). No draft head was given to it, so its part with one was not run.
+- **Not finished:** T-SPEC (`-n 24`, build `0443336e27565553`) was ended after 18.5 hours in the seventh of its eleven runs. It
+  writes its result at the end, so it gave none. T-SRV (build `1f7c4cc40c57ebe0`) was ended after 37 of its cases, all passed. T-PART
+  and T-ISA with the model, and T-DECIDE and T-TWO with the final build, were not begun. The owner ended the emulated runs on
+  2026-12-29; the ARM machine at hand has not the memory for this model.
+
+With Llama 3.2 3B Instruct (`Q4_K_M`, 2.0 GB, the widest rows this engine reads: 8,192 values), a file that a small
+ARM machine can hold, 2026-12-29:
+
+- `list`, `tokenize`, the logits of 16 positions, `gen` with 48 tokens for a Turkish and for a code prompt: the bytes of the
+  x86 engine, but for the lines with times.
+- Fourteen requests to a server of each build, with [D120](decisions.md#d120) in them (port `0c197ae92c4e9b50`): health, the list
+  of models, chat with and without a stream, sampling with a seed, `logprobs`, an answer as JSON, a stop string, a conversation
+  of three messages, two decisions with four questions of all three types, tools (refused for this architecture), two errors. The
+  answers are the same but for ids and times, the logits and probabilities of the decisions to every digit.
+- So that the x86 engine may be the measure: this file against llama.cpp ([D117](decisions.md#d117)).
+
+With Karar-4B (`Q4_K_M`, 2.7 GB, the architecture `qwen35`: linear attention in three of four blocks), 2026-12-29, port
+`1f7c4cc40c57ebe0`:
+
+- `list`, `tokenize`, `fwd` with the vectors of every block (53.7 MB), `gen` with 32 tokens: the bytes of the x86 engine.
+- The same fourteen requests to a server of each build, decisions and a conversation of three messages among them:
+  the answers are the same but for ids and times, the probabilities and logits of the decisions to every digit.
+
+With Qwen3.5-2B (`Q4_K_M`, 1.3 GB, `qwen35`), 2026-12-29, the same port: `list`, `tokenize`, `fwd` with the vectors of every
+block (30.3 MB) and `gen` with 48 tokens give the bytes of the x86 engine.
+
+**On an ARM processor**, 2026-12-29: the machine described [above](#the-machine-it-was-begun-for), two Neoverse-N1 cores, Linux
+7.0 with pages of 4 KB, its other programs running beside. The port was built there with the assembler and linker of the machine;
+the file is byte for byte the one the development server builds with the cross binutils (build `1f7c4cc40c57ebe0`).
+
+- `make check-a64` as a whole: passed, in 8 minutes 23 seconds. T-GGUF 257 of 257, T-ARGS 393 of 393, T-DENSE 26 models and 210 runs,
+  T-DNGEN 139, T-EMBED 235, T-DNCHAT 1,404, T-DNDECIDE 1,457, T-KEEP 7,374, every group of T-STUB. There is no x86 engine
+  beside it there: T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE and T-LOSSY find the recorded checksums of its bits.
+- T-WAKE: six states of the memory, no failure, on ext4. Under the emulator this could not be asked of the kernel.
+- T-POOL, the check of the order of accesses in `a64/thread.s`: 1,200 runs in six minutes, 200 each with 1, 2, 3, 4, 8 and 48 threads, no failure.
+- Left out there, as the checks say themselves: the interrupted write of T-IO and the server without `/dev/urandom` of T-STUB (no
+  `strace`), and threads on two third-level caches in T-ARGS.
+
+**Not checked:** a model on an ARM processor, and with it the speed. A missing `ldar` or `stlr` shows rarely, and two cores
+give it few occasions: that T-POOL passes there makes such a fault unlikely, it does not exclude it. Pages of 16 or 64 KB
+were not met.

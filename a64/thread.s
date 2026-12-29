@@ -23,14 +23,17 @@
 #     them; a thread takes chunks of its own part first and of the other afterwards;
 #   - pool_pair runs its calls on the calling thread: what src/ does when its helpers are
 #     busy;
-#   - thread i runs on logical processor i if there is one, else on any.
+#   - which processor a thread runs on is found when the program starts (env_pin of
+#     zenv.s), as in src/;
+#   - prof counts the ticks of the system's counter (cntvct_el0) where src/ counts the
+#     cycles of the time stamp counter.
 #
 # What the results are does not depend on which thread computes which row.
 .include "defs.inc"
 
 .equ STACK_SIZE, 1 << 20
 .equ SPIN, 20000                    // looks at job_seq before a worker sleeps
-.equ MAX_THREADS, 64
+.equ MAX_THREADS, 48                // as in src/ (MAXTHR of zenv.s)
 
 .bss
 .balign 64
@@ -54,33 +57,26 @@ rows_done:  .skip 8                 // rows of the row job that are computed
 pool_chunks: .skip MAX_THREADS*8    // per thread: the chunks it has computed (test-pool reads
                                     // them; each thread writes its own word)
 
+.balign 64
+.globl prof_sec, prof_sj, side_fn, mw_ptr, mw_len, mw2_ptr, mw2_len
+prof_sec:   .skip 8                 // 0 .. 5 = P_HC .. P_PLE, 6 = the rest
+prof_sj:    .skip 7*8               // ticks inside jobs, per section
+mw_ptr:     .skip 8                 // memory the main thread fetches after its part of the
+mw_len:     .skip 8                 // next row job (bytes, 0 = none); set by the caller
+mw2_ptr:    .skip 8                 // and a second such region
+mw2_len:    .skip 8
+side_fn:    .skip 8                 // work the main thread does once it has handed out the next
+                                    // row job, before its own part (0 = none; fn(), keeps
+                                    // rbx, rbp, r12 .. r15); set by the caller
+
 .section .rodata
 e_clone:    .asciz "inferasm: cannot start a worker thread\n"
-e_nthr:     .asciz "inferasm: thread count must be 1 to 64\n"
+e_nthr:     .asciz "inferasm: thread count must be 1 to 48\n"
 
 .text
 .globl pool_init, pool_run, pool_rows, part_range, pool_pair
 
-# Pin the calling thread to the logical processor of thread index rdi (below 64).  If the
-# machine has no such processor, the thread may run on any: a worker starts with the
-# processor of the thread that made it, the main thread's, and would stay there.
-# Clobbers rax, rdx, rsi, rdi, t0.
-pin_self:
-    mov t0, #1
-    lsl t0, t0, rdi
-    str t0, [sp, #-16]!
-    mov rdi, #0
-    mov rsi, #8
-    mov rdx, sp
-    SYSCALL SYS_setaffinity
-    tbz rax, #63, 1f
-    mov t0, #-1                     // every processor there is
-    str t0, [sp]
-    SYSCALL SYS_setaffinity
-1:  add sp, sp, #16
-    ret
-
-# Start the pool.  rdi = number of threads (1 .. 64).  Call once.
+# Start the pool.  rdi = number of threads (1 .. 48).  Call once.
 # Clobbers all caller-saved registers.
 pool_init:
     stp x30, rbx, [sp, #-16]!
@@ -93,7 +89,7 @@ pool_init:
     lsr t1, t1, #1
     str t1, [t0, #pool_half-pool_n]
     mov rdi, #0
-    bl pin_self
+    bl env_pin
     mov rbx, #1
 1:  LA t0, pool_n
     ldr t0, [t0]
@@ -128,7 +124,7 @@ worker:
     ldr rbx, [sp]
     sub sp, sp, #48
     mov rdi, rbx
-    bl pin_self
+    bl env_pin
     mov r12d, #0
 1:  mov r13d, #SPIN
 2:  LA t0, job_seq
@@ -331,8 +327,10 @@ pool_run:
 # src/: guided chunks) has no meaning here.
 # Returns when every row is done.  Clobbers all caller-saved registers.
 pool_rows:
-    sub sp, sp, #64                 // [sp]: the job as rows_work reads it, [sp+40]: all rows
-    str x30, [sp, #48]
+    sub sp, sp, #80                 // [sp]: the job as rows_work reads it, [sp+40]: all rows,
+    str x30, [sp, #48]              // [sp+56]: when it began, [sp+64]: when the wait did
+    mrs t0, cntvct_el0
+    str t0, [sp, #56]
     and rcx, rcx, #0xffffffff
     cbnz rcx, 1f
     add rcx, rsi, rdx
@@ -371,9 +369,20 @@ pool_rows:
     str t4, [sp, #40]
     ldaddal t1w, t2w, [t0]          // even: the job is there
     bl wake
-    mov rdi, #0
+    LA t0, side_fn                  // work of the caller that the job does not wait for (the
+    ldr t1, [t0]                    // other threads take over the main thread's rows if it is
+    cbz t1, 4f                      // late)
+    str xzr, [t0]
+    blr t1
+4:  mov rdi, #0
     mov rsi, sp
     bl rows_work
+    LA t0, mw_ptr                   // what the caller will read once the job is done: its own
+    bl fetch                        // rows have pushed it out of the caches
+    LA t0, mw2_ptr
+    bl fetch
+    mrs t0, cntvct_el0
+    str t0, [sp, #64]
     ldr t1, [sp, #40]
     LA t0, rows_done
 2:  ldar t2, [t0]
@@ -381,9 +390,39 @@ pool_rows:
     b.eq 3f
     yield
     b 2b
-3:  ldr x30, [sp, #48]
-    add sp, sp, #64
+3:  mrs t0, cntvct_el0              // the ticks of the wait and of the job, the latter to the
+    ldr t1, [sp, #64]               // current section too
+    sub t1, t0, t1
+    LA t2, prof
+    ldr t3, [t2, #8*P_WAIT]
+    add t3, t3, t1
+    str t3, [t2, #8*P_WAIT]
+    ldr t1, [sp, #56]
+    sub t1, t0, t1
+    ldr t3, [t2, #8*P_JOBS]
+    add t3, t3, t1
+    str t3, [t2, #8*P_JOBS]
+    LA t2, prof_sec
+    ldr t3, [t2]
+    LA t2, prof_sj
+    ldr t4, [t2, t3, lsl #3]
+    add t4, t4, t1
+    str t4, [t2, t3, lsl #3]
+    ldr x30, [sp, #48]
+    add sp, sp, #80
     ret
+
+# The bytes that the two words at t0 name (address, bytes) into the caches, once.
+# Clobbers t1, t2.
+fetch:
+    ldp t1, t2, [t0]
+    cbz t2, 2f
+    str xzr, [t0, #8]
+1:  prfm pldl1keep, [t1]
+    add t1, t1, #64
+    subs t2, t2, #64
+    b.hi 1b
+2:  ret
 
 # Share of thread rsi in n items among rcx threads: rax = first, rdx = one past the last.
 # rdi = n, rsi = index, rcx = threads (> 0).  Clobbers r8.

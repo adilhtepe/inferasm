@@ -58,9 +58,12 @@ BEFORE = ("Geçen haftaki dağıtımdan sonra izleme panolarına baktım, yanıt
           "Raporun ikinci bölümündeki grafiklerde eksen adları Türkçeleştirildi. Depodaki eski dallar temizlendi. ")
 
 
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
+
+
 def post(body):
     req = urllib.request.Request("http://127.0.0.1:%s/v1/chat/completions" % port, json.dumps(body).encode(), {"Content-Type": "application/json"})
-    return json.load(urllib.request.urlopen(req, timeout=600))
+    return json.load(urllib.request.urlopen(req, timeout=600 * SLOW))
 
 
 def ask(text):
@@ -97,7 +100,7 @@ def run(option):
     log = open(logname, "wb")
     server = subprocess.Popen([exe, "-s", option] + head + ["serve", port] + files, stdout=log, stderr=log)
     try:
-        for _ in range(120):
+        for _ in range(int(120 * SLOW)):
             if server.poll() is not None:
                 raise SystemExit("the server did not start, see build/check-again.log")
             try:

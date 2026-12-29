@@ -1,5 +1,5 @@
 # The dense decoders: which architectures there are, which metadata they have and which
-# tensors.  Data only, read by src/zzdense.s and by a64/dense.s, so that the two builds
+# tensors.  Data only, read by src/zzdense.s and by a64/zzdense.s, so that the two builds
 # cannot differ in what they accept (docs/architecture.md, Other models).  Comments behind
 # a directive are written /* */, the form both assemblers read.
 #
@@ -35,7 +35,7 @@ dn_archs:
     DN_ARCH "llama", DN_FREQS
     DN_ARCH "qwen2", DN_HALVES
     DN_ARCH "qwen3", DN_HALVES|DN_QKNORM
-.ifdef DN_HYBRID                    /* (the build has zzdnlin.s; the AArch64 port has not) */
+.ifdef DN_HYBRID                    /* (zzdense.s sets it: there is zzdnlin.s) */
     DN_ARCH "qwen35", DN_HALVES|DN_QKNORM|DN_LIN
 .endif
     .skip DN_ASIZE                  /* (the end: an empty name) */

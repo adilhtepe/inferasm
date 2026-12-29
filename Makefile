@@ -98,23 +98,48 @@ A64NATIVE := $(filter aarch64,$(shell uname -m))
 A64AS ?= $(if $(A64NATIVE),as,aarch64-linux-gnu-as)
 A64LD ?= $(if $(A64NATIVE),ld,aarch64-linux-gnu-ld)
 A64RUN ?= $(if $(A64NATIVE),,qemu-aarch64-static)
-A64SRC := $(wildcard a64/*.s)
+# a64/dense.s is the pass of these models as it was written by hand before a64/zzdense.s was made
+# from src/zzdense.s; it is not part of the program.
+A64SRC := $(sort $(filter-out a64/dense.s,$(wildcard a64/*.s)))
+A64INC := a64/defs.inc a64/zztpl.inc $(sort $(INC))
 A64OBJ := $(A64SRC:a64/%.s=build/a64/%.o)
+A64LDFLAGS := -static -e env_start
+# Its build identity (a64/zver.s): as BUILD_ID, over the sources of the port.
+A64_ID = { sha256sum $(A64SRC) $(A64INC); echo "$(A64LDFLAGS)"; } | sha256sum | cut -c1-16
+# (Objects of sources that are gone leave with the link: some checks take all there are.)
 inferasm-a64: $(A64OBJ)
-	$(A64LD) -static -o $@ $(A64OBJ)
-build/a64/%.o: a64/%.s a64/defs.inc src/unitab.inc src/dense.inc
-	@mkdir -p build/a64
+	@rm -f $(filter-out $(A64OBJ),$(wildcard build/a64/*.o))
+	@id=$$($(A64_ID)); grep -qs "\"$$id\"" build/a64/build-id.inc || { rm -f build/a64/build-id.inc; echo "$@: a source changed while make ran: run make again" >&2; exit 1; }
+	$(A64LD) $(A64LDFLAGS) -o $@ $(A64OBJ)
+build/a64/%.o: a64/%.s $(A64INC) build/a64/build-id.inc
 	$(A64AS) -march=armv8.2-a+dotprod -I a64 -I src -o $@ $<
+build/a64/build-id.inc: FORCE
+	@mkdir -p build/a64
+	@id=$$($(A64_ID)); $(ID_OK); line="    .ascii \"$$id\""; \
+	 test "$$line" = "$$(cat $@ 2>/dev/null)" || { echo "$$line" > $@.$$$$ && mv $@.$$$$ $@; }
 build/a64/run: inferasm-a64
 	printf '#!/bin/sh\nexec $(A64RUN) "$(CURDIR)/inferasm-a64" "$$@"\n' > $@
 	chmod +x $@
-# The checks of the port, as far as it goes: T-GGUF for the files read with `list` and
-# `tokenize`; T-LIST and T-DEQUANT on files written by the tests; T-EXP, T-MATH, T-LINEAR,
-# T-KFILE, T-TOKFILE and T-DENSE, where the port must also write what the x86 engine writes; T-POOL,
-# the thread pool against itself; T-LORA; T-IO; and T-DNGEN.  On an x86-64 machine the x86 engine is built
-# and run beside the port; on an AArch64 machine it cannot be, and the checksums below
-# stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE and T-DENSE (of 2026-12-24;
-# T-DENSE's of 2026-12-28; T-MATH's of 2026-12-26, with the angles of the positions up to MAX_CTX: it changes with it).
+# The port's program for T-PART (below), which make check-part Q=build/a64/run takes.  Its zzwith.s
+# is made each time, and written when it is another: the times of the files say nothing here.
+build/a64/part/zzwith.s: FORCE
+	@mkdir -p build/a64/part
+	python3 tools/a64/port.py --with PT_CHECK zzwith $@
+build/a64/part/zzwith.o: build/a64/part/zzwith.s build/a64/build-id.inc
+	$(A64AS) -march=armv8.2-a+dotprod -I a64 -I src -o $@ $<
+build/a64/part/inferasm: inferasm-a64 build/a64/part/zzwith.o
+	$(A64LD) $(A64LDFLAGS) -o $@ $(filter-out build/a64/zzwith.o,$(A64OBJ)) build/a64/part/zzwith.o
+build/a64/part/run: build/a64/part/inferasm
+	printf '#!/bin/sh\nexec $(A64RUN) "$(CURDIR)/build/a64/part/inferasm" "$$@"\n' > $@
+	chmod +x $@
+# The checks of the port: those of check-nomodel that say something about it.  T-PORT; then,
+# where both engines write the same, the port beside the x86 engine; the others as check-macemu
+# runs them, with the port in the place of the program; and those with a part of their own in
+# assembly, which tests/objtools.py translates and links with the objects of the port.  On an
+# x86-64 machine the x86 engine is built and run beside the port; on an AArch64 machine it cannot
+# be, and the checksums below stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE,
+# T-DENSE and T-LOSSY (of 2026-12-24; T-DENSE's of 2026-12-29; T-MATH's of 2026-12-26, with the angles of
+# the positions up to MAX_CTX: it changes with it).
 # T-LORA has no checksum: on an AArch64 machine it compares with NumPy only, and with the
 # x86 engine's bits only where that engine runs.  No model needed.
 # The checksums are of what the x86 engine writes: when src/math.s, src/math2.s, src/vec.s,
@@ -128,18 +153,27 @@ build/a64/run: inferasm-a64
 #   A64_KFILE_BITS    KFILE_BITS=1 python3 tests/kfile_check.py ./inferasm       KFILEBITS
 #   A64_TOKFILE_BITS  TOKFILE_BITS=1 python3 tests/tokfile_check.py ./inferasm   TOKFILEBITS
 #   A64_DENSE_BITS    DENSE_BITS=1 python3 tests/dense_check.py ./inferasm       DENSEBITS
-# check-kfile, check-tokfile and check-dense hold the x86 engine to the last three; check-make (T-MAKE)
+#   A64_LOSSY_BITS    LOSSY_BITS=1 python3 tests/lossy_check.py ./inferasm       LOSSYBITS
+# check-kfile, check-tokfile, check-dense and check-lossy hold the x86 engine to the last four; check-make (T-MAKE)
 # runs the first three commands and asks for the checksums that stand here.
+# What T-HC, T-QSA, T-ISA and T-LOSSY do not run of a64/model.s, the experts and their sum, the
+# attention without a window, the tables of the embedding, the draft head, has no check here: that takes the model:
+#   make check-fwd check-tok check-batch check-two check-decide check-part Q=build/a64/run CHECK_SLOW=30
+A64SLOW := $(if $(A64NATIVE),,CHECK_SLOW=4)
 A64_X86 := $(if $(A64NATIVE),,./inferasm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
 A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
-A64_DENSE_BITS := ac03115615f7f7d1d4de23646f098273165cc9644e700fa7468d8f6f5c869dca
+A64_DENSE_BITS := e23587ac1d4d6df354ece47b2ae527b7078f4508d213456d6caabd415803c29a
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
+A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f
+A64_CHECKS := check-args check-embed check-dnchat check-dndecide check-q8convert check-isa-file
 check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
-	python3 tests/gguf_check.py build/a64/run build/gguf-tmp-a64 list,tokenize
+	python3 tests/port_check.py
+	python3 tests/version_check.py --a64 build/a64/run inferasm-a64
+	python3 tests/gguf_check.py build/a64/run build/gguf-tmp-a64
 	python3 tests/list_check.py build/a64/run
 	python3 tests/dequant_file_check.py build/a64/run
 	python3 tests/exp_check.py --bits $(A64_EXP_BITS) $(A64_X86) build/a64/run
@@ -152,6 +186,15 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(A64_X86) build/a64/run
 	python3 tests/dense_check.py --bits $(A64_DENSE_BITS) $(A64_X86) build/a64/run
 	python3 tests/dngen_check.py $(A64_X86) build/a64/run
+	python3 tests/lossy_check.py --bits $(A64_LOSSY_BITS) $(A64_X86) build/a64/run
+	$(A64SLOW) $(MAKE) $(A64_CHECKS) Q=build/a64/run
+	python3 tests/hc_check.py build/a64 build/a64/run
+	python3 tests/whole_check.py build/a64
+	$(A64SLOW) python3 tests/qsa_check.py build/a64
+	$(A64SLOW) python3 tests/keep_check.py build/a64
+	python3 tests/wake_check.py build/a64
+	$(A64SLOW) python3 tests/serve_stub_check.py build/a64
+	@echo "check-a64: passed, but for what a line above says was not run; the pass of the large model is not among it: see the Makefile"
 W ?=
 MODEL ?=
 MTP ?=
@@ -250,9 +293,10 @@ build/part/zzwith.o: src/zzwith.s $(INC) build/build-id.inc
 build/part/inferasm: $(OBJ) build/part/zzwith.o
 	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $(filter-out build/zzwith.o,$(OBJ)) build/part/zzwith.o
+PART ?= $(if $(filter build/a64/run,$(Q)),build/a64/part/run,build/part/inferasm)
 .PHONY: check-part
-check-part: build/part/inferasm $(Q) need-model
-	python3 tests/part_check.py $(PORT) build/part/inferasm $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
+check-part: $(PART) $(Q) need-model
+	python3 tests/part_check.py $(PORT) $(PART) $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
 # T-DECIDE: the answers of `decide` and of POST /v1/systemone against the logits of `fwd` for the
 # same tokens, and the fixed part of a question that is not read again.  Starts its own server.
 .PHONY: check-decide
@@ -289,6 +333,16 @@ check-list: $(Q)
 # float kernel against NumPy (the others: T-KFILE).  No model needed.
 check-linear: $(Q)
 	python3 tests/linear_check.py $(Q)
+# T-LOSSY on a file written by the test: the Q8_0 rows stored with 6, 5 and 4 bits a value
+# (option -q), with every level of kernels.  No model needed.
+.PHONY: check-lossy
+check-lossy: $(Q)
+	python3 tests/lossy_check.py --bits $(A64_LOSSY_BITS) $(Q)
+# T-PORT: the files of a64/ that are made from src/ (tools/a64/port.py) are those of the
+# sources as they are: after a change to src/, run python3 tools/a64/port.py.  No model needed.
+.PHONY: check-port
+check-port:
+	python3 tests/port_check.py
 # T-MATH: the functions of math2.s and vec.s (test-math) against NumPy.  No model needed.
 check-math: $(Q)
 	python3 tests/math_check.py $(Q)
@@ -442,7 +496,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-lossy check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -469,7 +523,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dndecide check-q8convert check-isa-file check-lossy check-hc check-wake check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

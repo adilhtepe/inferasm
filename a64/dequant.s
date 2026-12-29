@@ -10,10 +10,13 @@
 .balign 16
 iq4nl_tab:  .byte -127, -104, -83, -65, -49, -35, -22, -10, 1, 13, 25, 38, 53, 69, 89, 113
 q5_bit:     .byte 1, 2, 4, 8, 16, 32, 64, 128, 1, 2, 4, 8, 16, 32, 64, 128
+q5_pick:    .byte 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1    // (these three: zzdnmul.s)
+q5_low:     .fill 16, 1, 15
+q5_high:    .fill 16, 1, 0xf0
 e_dqtype:   .asciz "inferasm: no dequantizer for this tensor type\n"
 
 .text
-.globl dequant, q5_bit              // (the latter: dense.s)
+.globl dequant, q5_pick, q5_bit, q5_low, q5_high
 
 # edi = ggml type, rsi = source, rdx = destination (f32), rcx = element count.
 # The count must be a multiple of the block size of the type (256 covers all of them).

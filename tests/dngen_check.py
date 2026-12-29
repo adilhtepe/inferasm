@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-DNGEN: `inferasm gen` with the dense decoders (src/zzdense.s, a64/dense.s) on small
+"""T-DNGEN: `inferasm gen` with the dense decoders (src/zzdense.s) on small
 models the test writes.
 
 A model is one of T-DENSE's (tests/dense_check.py) with a tokenizer: the 256 bytes, a few

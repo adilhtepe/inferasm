@@ -63,7 +63,10 @@ import threading
 import time
 from pathlib import Path
 
+import objtools
+
 HERE = Path(__file__).parent
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
            "zver", "zzchat", "zzsys", "zzwhole", "zzwith")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
@@ -83,13 +86,14 @@ def check(ok, what, note=""):
 
 def build(objects, tmp):
     """The program: the engine's objects with the driver in the place of model and tokenizer."""
-    def sh(*command):
-        subprocess.run([str(c) for c in command], check=True)
+    sh = objtools.tools(objects)
     sh("as", "--64", "-I", HERE.parent / "src", "-o", tmp / "stub.o", HERE / "serve_stub.s")
     parts = []
     emulated = ("macos", "darwin_emu") if (objects / "darwin_emu.o").exists() else ()    # build/macemu
     for name in OBJECTS + emulated:
         source = objects / f"{name}.o"
+        if name == "zzio" and not source.exists():          # the port has it in its io.s
+            continue
         change = {"chat": ["--weaken-symbol=now_ms"],           # the driver has the clock, for all of them
                   "fiber": ["--globalize-symbol=fb_cur"],
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
@@ -255,7 +259,7 @@ class Server:
         return found
 
     def wait(self, ready, what, limit=15):
-        end = time.time() + limit
+        end = time.time() + limit * SLOW
         while time.time() < end:
             if ready():
                 return True
@@ -340,7 +344,7 @@ class Client:
         return b"".join(p for _, p in self.pieces)
 
     def end(self, limit=30):
-        self.t.join(limit)
+        self.t.join(limit * SLOW)
         if self.t.is_alive():
             self.leave()
         self.s.close()
@@ -1163,9 +1167,17 @@ def saving(program):
             if met:
                 break
         check(met, "saving: a request came while the names were taken")
-        first = int(time.time() * 1000)              # and those of five seconds: none is found
-        for i in range(5000):
-            (where / f"{first + i}.json").write_bytes(b"mine")
+        for ahead in (1, 4, 16, 64):                 # and those of five seconds: none is found
+            first = int((time.time() + ahead) * 1000)    # they begin when the files are there, however long that takes
+            for i in range(5000):
+                (where / f"{first + i}.json").write_bytes(b"mine")
+            left = first / 1000 - time.time()
+            if left > 0:
+                break
+            for p in where.iterdir():
+                p.unlink()
+        check(left > 0, "saving: the files of the taken names are written in time")
+        time.sleep(max(left, 0) + 0.01)
         request(s, "no free name", "no free name")
         s.wait(lambda: s.log(r"cannot save the request to \S+/\d+\.json \(error 17\)\n"), "saving: no free name is told", 3)
         check(len(list(where.iterdir())) == 5000, "saving: no free name, no file")
@@ -1221,12 +1233,13 @@ def chance(program):
             break
         with tempfile.TemporaryDirectory() as tmp:
             trace = Path(tmp) / "trace"
-            s = Server(program, 0, before=("strace", "-o", trace, "-e", "trace=open", "-e", "inject=open:error=ENOENT"))
+            s = Server(program, 0, before=("strace", "-o", trace, "-P", "/dev/urandom",
+                                                 "-e", "trace=open,openat", "-e", "inject=open,openat:error=ENOENT"))
             drawn += [ask(s, **free)[2] for _ in range(4)]
             for c in Path(f"/proc/{s.p.pid}/task/{s.p.pid}/children").read_text().split():
                 os.kill(int(c), signal.SIGTERM)      # (strace does not hand on a signal it gets)
             s.p.wait(10)
-            tried = trace.read_text().count('open("/dev/urandom"')
+            tried = trace.read_text().count('"/dev/urandom"')
             check(tried == 1, "chance: /dev/urandom is asked once", trace.read_text()[:300])
     check(len(set(drawn)) == len(drawn), "chance: no two requests without a seed draw the same", drawn)
 
@@ -1786,14 +1799,16 @@ def d_number(x):
     return ("-" if x < 0 and float(text) else "") + text
 
 
-def d_answer(state, name, question, top=None):
+def d_answer(state, name, question, top=None, slope=False):
     """"name":{...} as the server answers the question, and the tokens of its prompt.
-    top: the token a scripted model says, else the letter the stub forms of the prompt."""
+    top: the token a scripted model says, else the letter the stub forms of the prompt; slope: the
+    script has bit 16 with it, and the other logits are not 0 but less by 15/32 a place."""
     ids, _ = d_ids(state, question)
     options = d_options(question)
     names = [json.dumps(n) for n, _ in options]
     top = top or answer(ids, 1)                 # the one token whose logit is 1; all others have 0
-    logits = [1.0 if symbol == top else 0.0 for symbol in SYMBOLS[:len(options)]]
+    logits = [1.0 if symbol == top else 1 - 0.46875 * abs(ord(symbol) - ord(top)) if slope else 0.0
+              for symbol in SYMBOLS[:len(options)]]
     most = max(logits)
     parts = [math.exp(x - most) for x in logits]
     p = [x / sum(parts) for x in parts]
@@ -1829,7 +1844,7 @@ def d_answer(state, name, question, top=None):
     return f"{json.dumps(name)}:{{{body}}}", ids
 
 
-def decide(s, document, what, cached=None, limit=30, sent=None, top=None):
+def decide(s, document, what, cached=None, limit=30, sent=None, top=None, slope=False):
     """The whole answer to a decision request is, byte for byte, the one this file forms.
     cached: the tokens that must not have been read again, or a test of them, or None.
     sent: (bytes, bytes), the first replaced by the second in the body that is sent, for a
@@ -1839,7 +1854,7 @@ def decide(s, document, what, cached=None, limit=30, sent=None, top=None):
         data = raw(s, b"POST /v1/systemone HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(body) + body, limit)
     else:
         data = Client(s, None, body=json.dumps(document), route="/v1/systemone").end(limit)
-    answers = [d_answer(document["state"], name, q, top) for name, q in document["questions"].items()]
+    answers = [d_answer(document["state"], name, q, top, slope) for name, q in document["questions"].items()]
     found = re.search(rb'"cached_tokens":(\d+)\},"timing_ms":(\d+)\}$', data)
     if not found:
         check(False, what, data[:600])
@@ -2039,6 +2054,14 @@ def decisions_said(program):
                     **{f"c {target}": dict(kinds, threshold=t, target=target) for target in kinds["criteria"]}}},
                        f"decisions, said {symbol}: threshold {t}", top=symbol)
             s.stop(f"decisions, said {symbol}")
+        # logits down to -26: e to the power of each less the largest, and the logarithm of the sum
+        wide = {"type": "choice", "criteria": {f"option {i}": "" for i in range(62)}}
+        for symbol in "AMz":
+            s = Server(program, 0, script=scripted(tmp, symbol + "-slope", [0, 0, ord(symbol) | 1 << 16]))
+            decide(s, {"state": "a text", "questions": {
+                "a": yes_no, "b": marks, "c": kinds, "d": wide, "e": dict(wide, threshold=-20, target="option 40"),
+                "f": dict(yes_no, threshold=0.4)}}, f"decisions, said {symbol} with a slope", top=symbol, slope=True)
+            s.stop(f"decisions, said {symbol} with a slope")
 
 
 def decisions_busy(program):
@@ -2281,8 +2304,11 @@ def main():
         try:
             for t in threads:
                 t.start()
-            for t in threads:
-                t.join()
+            end = time.time() + 1200 * SLOW
+            for t, g in zip(threads, groups):
+                t.join(max(0, end - time.time()))
+                if t.is_alive():
+                    check(False, f"{g.__name__} did not come to its end", f"{time.time() - began:.0f} s")
         finally:
             for p in Server.started:            # those of a group that did not come to its end
                 if p.poll() is None:

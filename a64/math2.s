@@ -26,9 +26,13 @@ vexp_c:     .long 0x42b0c0a5        // 88.3762626647949
             .long 0xb95e8083        // -2.12194440e-4
             .long 0x39506967, 0x3ab743ce, 0x3c088908, 0x3d2aa9c1, 0x3e2aaaaa, 0x3f000000
             .long 0x3f800000        // 1
+.balign 32
+.globl v_one, v_sign                // eight each, as model.s reads them
+v_one:      .fill 8, 4, 0x3f800000
+v_sign:     .fill 8, 4, 0x80000000
 
 .text
-.globl sigmoidf, siluf, softplusf, sincos, vexp8
+.globl sigmoidf, siluf, softplusf, sincos, vexp8, vexp8q
 
 # s0 = 1 / (1 + exp(-s0)).  Clobbers eax, s1-s3, s16, t0.
 sigmoidf:
@@ -175,10 +179,20 @@ sincos:
     fcvt s1, d1
     ret
 
+# vexp8q with its eight values where the files made from src/ have a ymm0: in v0 and v16.
+# Clobbers v1-v3, v17-v19, t0.
+vexp8:
+    PUSH x30
+    mov v1.16b, v16.16b
+    bl vexp8q
+    mov v16.16b, v1.16b
+    POP x30
+    ret
+
 # v0, v1 = exp(v0, v1), eight values (the ymm0 of src/: v0 its lower four, v1 its upper
 # four); the same range reduction and polynomial as expf.
 # Clobbers v2, v3, v16-v19, t0.
-vexp8:
+vexp8q:
     LA t0, vexp_c
     ld1r {v16.4s}, [t0], #4
     fcmgt v17.4s, v16.4s, v0.4s             // vminps: x where x < bound, else the bound (a NaN

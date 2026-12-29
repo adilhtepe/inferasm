@@ -17,7 +17,7 @@ this page keep the name they were written with.
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
-| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); since 2026-12-29 also `qwen35`, with linear attention in three of four blocks, and with it the models trained for decisions ([D123](decisions.md#d123)), x86-64 only; the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them ([D113](decisions.md#d113)), in the AArch64 build too ([D117](decisions.md#d117)), so the completion criterion is met; the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); since 2026-12-29 also `qwen35`, with linear attention in three of four blocks, and with it the models trained for decisions ([D123](decisions.md#d123)); all of it in both builds; steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -329,8 +329,8 @@ time on the server and threads that are not pinned on macOS are stated in
 [machines/dl360p.md](machines/dl360p.md#rules-for-working-on-this-machine) and
 [machines/mbp2019.md](machines/mbp2019.md#what-follows-from-the-processor).
 
-The AArch64 port has its own plan, [arm64.md](arm64.md); it is here with one line for each
-open milestone, [below](#the-aarch64-port).
+The AArch64 port has its own plan, [arm64.md](arm64.md); its milestones are done, and what is
+open is [below](#the-aarch64-port).
 
 ### Needs the server
 
@@ -436,7 +436,6 @@ Checks:
 - No record compares the draft block (block 40), or how the engine drives it, with
   llama.cpp: T-FWD* compare the 40 blocks before it. It decides how many drafts are
   right, not the text ([SPEC.md](../SPEC.md), section 14, point 7).
-- T-TOK for the AArch64 port, under emulation ([arm64.md](arm64.md#milestones), A5).
 - The installer on a real systemd with an installation of before D107, beyond the one move of
   2026-12-28 that went through: T-INSTALL plays systemd with a stand-in, which knows what the
   installer was written against and no more (a `disable` of a unit without a file, a stop that
@@ -535,10 +534,10 @@ Documents:
 
 Checks:
 
-- The port has run in an emulator only. On an AArch64 machine `make check-a64` runs it
-  against the recorded checksums ([arm64.md](arm64.md#what-has-been-checked)).
-- A missing `ldar` or `stlr` in the port's thread pool cannot show under emulation;
-  T-POOL on an ARM processor is its check
+- A model on an ARM processor: the outputs against those of the x86 engine, and the speed. `make check-a64`, T-POOL in
+  it, passed on one on 2026-12-29 ([arm64.md](arm64.md#what-has-been-checked)).
+- T-SPEC, T-SRV, T-PART, T-ISA, T-DECIDE and T-TWO with Qwen4-35B-A3B on the final build of the port: they need an ARM
+  machine that holds the model (36 GB); under emulation they were ended or not begun
   ([arm64.md](arm64.md#what-has-been-checked)).
 
 ### Needs the model
@@ -900,9 +899,6 @@ Checks:
   of the exponential, 2,000 products of several segments, about 15,000 adapters and
   command lines, about 65,700 runs of the tokenizer
   ([arm64.md](arm64.md#what-has-been-checked)).
-- For the port, T-ARGS is not run, and the nine incomplete or invalid `--lora` command
-  lines were compared by hand: neither is part of `make check-a64`
-  ([arm64.md](arm64.md#what-has-been-checked)).
 - The sampler has no test against llama.cpp's and none against an independent oracle:
   only greedy choices are compared. A command that samples from a file of logits could
   be checked against NumPy without the model
@@ -944,29 +940,17 @@ Documents:
 
 ### The AArch64 port
 
-An AArch64 port was begun on 2026-12-24 (`a64/`). Its milestones, A1 to A9, and their state
-are in [arm64.md](arm64.md#milestones), with A9 of 2026-12-27, not in the table at the top. Done, under
-emulation: A1 (the GGUF reader, `list`), A2 (dequantization, `expf`), A3 (the vector
-functions, the thread pool, products through the float kernel, adapters), of A4 the
-integer kernels for rows in the form of the model file, A5 (the tokenizer) and A9 (the
-forward pass of the other models). Open:
+An AArch64 port was begun on 2026-12-24 (`a64/`). Its milestones, A1 to A9, are all done
+since 2026-12-28 ([D117](decisions.md#d117)), and its checks without a model pass on an ARM processor; the record is in
+[arm64.md](arm64.md#milestones). Open is what needs an ARM machine
+([above](#needs-an-arm-machine)), and there:
 
-- A4 (b): the private forms that `model_localize` writes and their kernels, and with
-  them the comparison of placed Q8_0 rows with the x86 engine and the split of a whole
-  matrix between the two halves of the threads, which the port's test commands do not
-  make. It needs `model_localize` (A6).
-- A6: the forward pass, `model.s`, with `hp_check` and the 127 files of T-GGUF that need
-  `fwd`: two of tensor shapes and 125 of metadata ([D90](decisions.md#d90)).
-  Its checks need the model and llama.cpp's dumps: the server, under emulation.
-- A7: generation, drafts, two requests at a time.
-- A8: JSON, chat, the server, and the options and commands of `src/main.s` the port
-  does not read yet.
-- The port reads `-t` and `-b` in that order only and takes a number up to its first
-  character that is no digit; the x86 engine does neither since [D90](decisions.md#d90)
-  ([`a64/main.s`](../a64/main.s)).
-- Choices that are open: how many threads and how they are pinned, what
-  `model_localize` copies, the timers. `src/zenv.s` has no counterpart in the port, and
-  no milestone names it.
+- The speed: no time was measured on an ARM processor, and nothing was tuned to one (the chunks of
+  a row job, the spin before a thread sleeps, prefetches). The first loads to look at are the
+  products of K rows (`a64/qdotf.s`), which unpack a block at every product where the x86 build
+  has a form of its own.
+- Processors with more than the dot product (`i8mm`, SVE) get the same kernels.
+- Pages of 16 or 64 KB: `a64/page.s` fits the ranges of `madvise` and `mincore` to them; the emulator has none.
 
 <a id="other-models"></a>
 
@@ -983,9 +967,9 @@ makes each step useful by itself. Every step is made in both builds.
    `tokenizer.ggml.pre`, and `gen` for these models, in both builds. It is a loop of its own in the
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
    `model.s` by name. Files with another tokenizer are refused by name.
-3. The server. Done with [D113](decisions.md#d113) in the x86-64 build: the chat templates of 210 published models,
-   the sampler and the kept conversations, with the request path of the language model. The AArch64
-   build has no server for any model (A8 in [arm64.md](arm64.md)). Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); tools, whose form differs
+3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
+   [D117](decisions.md#d117): the chat templates of 210 published models,
+   the sampler and the kept conversations, with the request path of the language model. Open: other templates (a third of the downloads of these architectures has the forms of Mistral or DeepSeek; an interpreter for Jinja would take all, and the tools with them); tools, whose form differs
    from template to template; two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.
 4. Speed. Done with [D115](decisions.md#d115): the weights in the private forms that `model_localize` writes, on both memory
@@ -995,7 +979,7 @@ makes each step useful by itself. Every step is made in both builds.
    in `blas.s` have that length. The products take them since [D123](decisions.md#d123) (`dn_begin`, for the feed-forward part of `qwen35`); open
    for the other three architectures, whose limit stands.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
-   whose stacks the products already know. `qwen35` is there since [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)); the AArch64 build refuses it.
+   whose stacks the products already know. `qwen35` is there since [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)), in both builds.
 
 ### Embeddings
 
@@ -1018,7 +1002,6 @@ makes each step useful by itself. Every step is made in both builds.
   are there since [D120](decisions.md#d120).
 - The beginning that is reused is that of the text before. Two instructions in turn are read again
   every time; more than one set of caches was not asked for.
-- The AArch64 build has the tokenizer and the pass, and neither the command nor a server.
 - T-EMBED knows models it has written. The comparison with llama.cpp on the real files
   (`tests/embed_ref.py`) is run by hand: it needs a `llama-server` and the files.
 

@@ -179,7 +179,7 @@ def levels(binary):
     line = next((l for l in lines if l.startswith("processor:")), None)
     if report.returncode or line is None:
         raise SystemExit(f"T-ISA: `{binary} env` does not name the processor")
-    found = ["avx"]
+    found = ["neon" if "ARM" in line else "avx"]
     if "AVX2" in line:
         found.append("avx2")
     if "AVX-VNNI" in line:
@@ -322,12 +322,12 @@ def main():
                                   env={**clean(), "INFERASM_TEST": "localize"}).stdout
             if auto not in seen.values():           # what the machine chooses itself
                 raise SystemExit(f"T-ISA {label}: the machine's own choice differs")
-        for level in {"avx", "avx2", "vnni", "avx512"} - set(isa):  # what the processor lacks
+        for level in {"avx", "avx2", "vnni", "avx512"} - set(isa) if "neon" not in isa else ():  # what the processor lacks
             bad = subprocess.run([binary, "env"], capture_output=True, env={**clean(), "INFERASM_ISA": level})
             if bad.returncode != 1 or b"does not have" not in bad.stderr:
                 raise SystemExit(f"T-ISA: INFERASM_ISA={level} was accepted")
         # Wrong settings stop the program.
-        for env in ({"INFERASM_ISA": "sse"}, {"INFERASM_MEM": "all"}):
+        for env in ({"INFERASM_ISA": "sse"}, {"INFERASM_ISA": "avx" if "neon" in isa else "neon"}, {"INFERASM_MEM": "all"}):
             bad = subprocess.run([binary, "env"], capture_output=True, env={**clean(), **env})
             if bad.returncode != 1 or b"inferasm: INFERASM_" not in bad.stderr:
                 raise SystemExit(f"T-ISA: {env} was accepted")

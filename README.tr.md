@@ -210,7 +210,7 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 ```
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır, yalnız araçlar yoktur. Şimdiye kadar llama.cpp
-ile karşılaştırılanlar: Qwen2.5 0.5B, Llama 3.2 1B, Qwen3 0.6B ve Karar-4B.
+ile karşılaştırılanlar: Qwen2.5 0.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve Karar-4B.
 
 ### Servis olarak
 
@@ -300,11 +300,12 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 
-**AArch64.** `a64/` altında bir taşıma başladı, şimdilik 8.800 satır. Model dosyalarını okur;
-çarpımlar, LoRA uyarlayıcıları ve tokenizer hazırdır; `llama`, `qwen2` ve `qwen3` modellerinin
-ileri geçişini x86 motoruyla aynı bitlerle hesaplar ve onlarla metin üretir. Qwen4-35B-A3B'yi
-çalıştırmaz, sunucusu yoktur ve yalnız öykünücüde denenmiştir. Planı ve kaydı:
-[docs/arm64.md](docs/arm64.md).
+**AArch64.** `make inferasm-a64`, motoru `a64/` altından 64 bit ARM işlemciler için derler (nokta
+çarpımlı ARMv8.2): Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. Hesap
+rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
+([D117](docs/decisions.md#d117)). Modelsiz kontrolleri bir ARM
+işlemcide (Neoverse-N1) geçiyor; modelle yalnız öykünücüde çalıştırıldı, hızı bu yüzden bilinmiyor.
+Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler
 
@@ -316,7 +317,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen otuz dört testi koşar: komut satırları, bozuk ve kötü niyetli model
+model gerektirmeyen otuz altı testi koşar: komut satırları, bozuk ve kötü niyetli model
 dosyaları, hesap rutinleri, tokenizer, ikinci ileri geçiş ve metni, modelin yerinde bir
 taklitle sunucu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
 
@@ -355,7 +356,7 @@ Kullanmadan önce bilinmesi gerekenler:
   sürdü ve yanıt, içine gizlenen bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
-- Öteki modellerden Qwen2.5 0.5B, Llama 3.2 1B ve Qwen3 0.6B llama.cpp ile karşılaştırıldı.
+- Öteki modellerden Qwen2.5 0.5B, Llama 3.2 1B ve 3B ile Qwen3 0.6B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3 ve
   Llama 3'ünkiler olan, yayımlanmış 211 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
   dosyayı reddeder. Matris satırı 8.192 değerden uzun olan

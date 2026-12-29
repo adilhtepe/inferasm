@@ -1,11 +1,7 @@
 #!/usr/bin/env python3
 """T-GGUF: damaged and hostile model files. Writes small GGUF files (one large but sparse)
 into a scratch directory and expects inferasm to stop on each with its message and exit
-status 1, never with a signal. Usage: gguf_check.py <inferasm> <scratch dir> [commands]
-With a third argument (commands, comma-separated, e.g. "list") only the files read with
-those commands are tried: for a build that does not have the others yet (the AArch64
-port); the others are counted as not run. A file of a tokenizer the engine does not have is
-refused by the port with a message of its own (KIND)."""
+status 1, never with a signal. Usage: gguf_check.py <inferasm> <scratch dir>"""
 import atexit
 import os
 import shutil
@@ -15,7 +11,6 @@ import sys
 import tempfile
 
 INFERASM = sys.argv[1]
-ONLY = set(sys.argv[3].split(",")) if len(sys.argv) > 3 else None
 os.makedirs(sys.argv[2], exist_ok=True)
 TMP = tempfile.mkdtemp(dir=sys.argv[2])     # of this run alone: two may run at a time
 atexit.register(shutil.rmtree, TMP, ignore_errors=True)
@@ -58,11 +53,11 @@ SHAPE = "does not have the shape this engine is built for"
 NDIM = "more than 4 dimensions"
 
 F32_1 = tinfo("a", [8], 0, 0)
-cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None, for the port)
+cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None)
 
 
-def case(name, cmd, f, want, port=True):
-    cases.append((name, cmd, f, want, port))
+def case(name, cmd, f, want):
+    cases.append((name, cmd, f, want))
 
 
 LIST = ["list"]
@@ -304,14 +299,13 @@ for key in ["general.note_ff9v7y", B[:-1], B + "s", B + ".x", B + "\0", B + "\0x
 # A file without them goes on (all the cases of TOK above).
 M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
 EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
-KIND = "tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer"     # what the port says
 for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
                            (Q, "qwen4", ["qwen3", "qwen36", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", "llama-bp", "llama-bpe2", ""])]:
     for other in others:
-        case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=KIND)
-    case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=KIND)
+        case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built))
+    case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}")
     case(f"{key} a second time", TOK, gguf([kv(key, STR, s(built)), EMPTY, kv(key, STR, s("other"))]),
-         has(key, "other", built), port=KIND)
+         has(key, "other", built))
     case(f"the {key} of the model alone", TOK, gguf([kv(key, STR, s(built)), EMPTY]), "tokens of the model file is empty")
     case(f"a key that ends before {key} does", TOK, gguf([kv(key[:-1], STR, s("other")), EMPTY]),
          "tokens of the model file is empty")
@@ -322,7 +316,7 @@ case("the tokenizer qwen2", TOK, gguf([kv(Q, STR, s("qwen2")), EMPTY]), "tokens 
 case("the tokenizer qwen2 with the model's kind", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen2")), EMPTY]),
      "tokens of the model file is empty")
 case("the tokenizer qwen2 of another kind of model", TOK, gguf([kv(M, STR, s("llama")), kv(Q, STR, s("qwen2")), EMPTY]),
-     has(M, "llama", "gpt2"), port=KIND)
+     has(M, "llama", "gpt2"))
 case("the tokenizer llama-bpe", TOK, gguf([kv(Q, STR, s("llama-bpe")), EMPTY]), "tokens of the model file is empty")
 case("the tokenizer llama-bpe and then another", TOK, gguf([kv(Q, STR, s("llama-bpe")), kv(Q, STR, s("other")), EMPTY]),
      "tokens of the model file is empty")
@@ -334,13 +328,8 @@ case("the last key of the numbers with a 0 behind it", FWD, meta(more=[("qwen4ex
 case("the last key of the tokenizer with a 0 behind it", TOK, gguf([kv(Q + "\0", STR, s("other")), EMPTY]),
      "tokens of the model file is empty")
 
-fails = skipped = 0
-for i, (name, cmd, (body, size), want, port) in enumerate(cases):
-    if ONLY is not None and (cmd[0] not in ONLY or not port):
-        skipped += 1
-        continue
-    if ONLY is not None and isinstance(port, str):
-        want = port
+fails = 0
+for i, (name, cmd, (body, size), want) in enumerate(cases):
     path = os.path.join(TMP, f"g{i}.gguf")
     with open(path, "wb") as f:
         f.write(body)
@@ -359,9 +348,5 @@ for i, (name, cmd, (body, size), want, port) in enumerate(cases):
         fails += 1
         print(f"FAIL {name}: status {status}, stderr {err.strip()[:200]!r}")
     os.remove(path)
-tried = len(cases) - skipped
-if not tried:
-    sys.exit(f"T-GGUF: no file is read with {sorted(ONLY)}: nothing was tried")
-print(f"T-GGUF: {tried - fails}/{tried} files handled as expected"
-      + (f"; {skipped} not run (commands other than {', '.join(sorted(ONLY))})" if skipped else ""))
+print(f"T-GGUF: {len(cases) - fails}/{len(cases)} files handled as expected")
 sys.exit(1 if fails else 0)

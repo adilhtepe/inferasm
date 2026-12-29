@@ -17,6 +17,9 @@ targets keep the promises made about them, which nothing else looks at:
   on or in what it runs) is also run through the macOS build's engine by check-macemu
   (T-MACEMU), with the same commands, but for those named in NOT_MACEMU; and
   check-macemu runs nothing else;
+- every script a check of check-nomodel runs is also run on the AArch64 port by check-a64, but for those
+  named in NOT_A64, which it does not run; each is given the port (build/a64...), but tests/port_check.py, which
+  runs nothing, and every checksum the Makefile records (A64_*_BITS) is asked for there;
 - a check can fail and tests the present program: no recipe of a check target ignores a
   failure (a leading `-`, `|| true`, .IGNORE), every one runs a script of tests/, `cmp`
   or make, and one that names $(Q) depends on it;
@@ -28,8 +31,8 @@ targets keep the promises made about them, which nothing else looks at:
   model is read);
 - the checksums the Makefile records for T-EXP, T-MATH and T-LINEAR are those the given
   program writes, by the commands the Makefile names for renewing them (EXP_BITS=1,
-  MATH_BITS=1, LINEAR_BITS=1). The three others, of T-KFILE, T-TOKFILE and T-DENSE, are
-  compared by check-kfile, check-tokfile and check-dense themselves.
+  MATH_BITS=1, LINEAR_BITS=1). The others, of T-KFILE, T-TOKFILE, T-DENSE and T-LOSSY, are
+  compared by check-kfile, check-tokfile, check-dense and check-lossy themselves.
 
 Only `make -n`, `make -p` and the three checks named run; no model needed. make is run
 in the C locale: what `make -p` says of a target is read here, and it says it in the
@@ -57,6 +60,16 @@ NOT_MACEMU = {
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts inferasm-macemu itself, beside the Linux build",
     "check-install": "the installer is for Linux with systemd",
+}
+NOT_A64 = {
+    "place_check.py": "the places of the x86-64 code in the caches of the server",
+    "hparam_check.py": "compares src/zhparam.s with src/model.s; both files of a64/ are made from them",
+    "bench_live.py": "about a tool, not the engine",
+    "abs_check.py": "about position-dependent x86-64 instructions in the macOS build",
+    "macho_check.py": "the macOS build",
+    "macenv_check.py": "the macOS build",
+    "install_check.py": "the installer reads the x86-64 program",
+    "make_check.py": "about the Makefile, not the engine",
 }
 NOT_RUN = {
     "nll_check.py": "T-PPL, by hand: it writes a dump of 2.6 GB",
@@ -231,6 +244,27 @@ def main():
         fault(f"check-macemu does not run: {line}")
     for line in sorted(macemu - wanted):
         fault(f"check-macemu runs what no check of MACEMU_CHECKS shows with Q=./inferasm-macemu: {line}")
+    # What check-a64 runs of them.
+    def scripts(lines):
+        return {name for line in lines for name in re.findall(r"\btests/(\w+\.py)", line)}
+    run = make(makefile, "-n", "check-a64", "MODEL=", "W=", "Q=./inferasm")
+    ported = scripts(run.stdout.splitlines())
+    for line in run.stdout.splitlines():
+        if scripts([line]) - {"port_check.py"} and not re.search(r"\sbuild/a64(/run)?(\s|$)", line):
+            fault(f"check-a64 does not give the port to: {line}")
+    with open(makefile) as f:
+        recorded = re.findall(r"^(A64_\w+_BITS) := ([0-9a-f]{64})$", f.read(), re.M)
+    if not recorded:
+        fault("no checksum A64_*_BITS is found in the Makefile")
+    for name, value in recorded:
+        if f"--bits {value} " not in run.stdout:
+            fault(f"check-a64 does not ask for {name}")
+    for c in sorted(free & set(checks) - {"check-macemu"}):
+        for script in sorted(scripts(written.get(c, ([], []))[1])):
+            if script not in ported and script not in NOT_A64:
+                fault(f"check-a64 does not run tests/{script} of {c}, and it is not named as left out of it")
+            if script in ported and script in NOT_A64:
+                fault(f"check-a64 runs tests/{script}, which is named here as left out of it ({NOT_A64[script]})")
     # Both run in one `make check-nomodel`, with -j at the same time: no scratch path of
     # build/ may be given to both.
     def scratch(lines):
@@ -287,7 +321,7 @@ def main():
     print(f"T-MAKE: {len(checks)} check targets: all phony, all in `make check` but {', '.join(sorted(LEFT_OUT))}; "
           f"the {len(free & set(checks))} that need no model in check-nomodel, the {len(through)} of them that are "
           f"given the program through inferasm-macemu too but {', '.join(sorted(NOT_MACEMU))} ({len(macemu)} commands); "
-          f"check-fwd stops without both dumps; the checksums of T-EXP, T-MATH and T-LINEAR as recorded")
+          f"check-a64 runs the port through all but {len(NOT_A64)} scripts; check-fwd stops without both dumps; the checksums of T-EXP, T-MATH and T-LINEAR as recorded")
 
 
 if __name__ == "__main__":

@@ -91,6 +91,9 @@ mx1:        .fill MX_N, 8, 0
 .lcomm st_p, 41*8
 
 .section .rodata
+.balign 4
+s_slope:    .float -0.46875
+s_top:      .float 1.0
 specials:   .asciz "<|im_start|>"
             .asciz "<|im_end|>"
             .asciz "<|endoftext|>"
@@ -500,7 +503,22 @@ pass:
     xor eax, eax
     mov ecx, VOC
     rep stosd
-    mov dword ptr [rdx+r8*4], 0x3f800000
+    btr r8d, 16                     # a script's token with this bit: every logit less than its own 1
+    jnc 62f                         # by 15/32 for each place between them
+    xor eax, eax
+61: mov ecx, eax
+    sub ecx, r8d
+    mov edi, ecx
+    neg edi
+    cmovs edi, ecx
+    vcvtsi2ss xmm0, xmm0, edi
+    vmulss xmm0, xmm0, [rip+s_slope]
+    vaddss xmm0, xmm0, [rip+s_top]
+    vmovss [rdx+rax*4], xmm0
+    inc eax
+    cmp eax, VOC
+    jb 61b
+62: mov dword ptr [rdx+r8*4], 0x3f800000
     inc rbx
     cmp rbx, r13
     jb 5b

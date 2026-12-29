@@ -36,6 +36,7 @@ from decide_rules import SYMBOLS, about, asked, follows
 
 port, exe, scratch, files = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:6]
 os.makedirs(scratch, exist_ok=True)
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 bad = 0
 
 
@@ -172,7 +173,7 @@ def post(route, document):
     request = urllib.request.Request(f"http://127.0.0.1:{port}{route}", json.dumps(document).encode(),
                                      {"Content-Type": "application/json"})
     t0 = time.time()
-    with urllib.request.urlopen(request, timeout=600) as answer:
+    with urllib.request.urlopen(request, timeout=600 * SLOW) as answer:
         return json.loads(answer.read()), time.time() - t0
 
 

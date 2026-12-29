@@ -99,16 +99,19 @@ next:
     je set
     cmp rax, 2
     je switch
-    lea rcx, [rip+next]
-    push rcx
     cmp rax, 3
-    je gen_park
-    cmp rax, 4
-    je park_write
-    cmp rax, 5
-    je keep_read
-    pop rcx
-    cmp rax, 6
+    jne 3f
+    call gen_park
+    jmp next
+3:  cmp rax, 4
+    jne 4f
+    call park_write
+    jmp next
+4:  cmp rax, 5
+    jne 5f
+    call keep_read
+    jmp next
+5:  cmp rax, 6
     je dump
     cmp rax, 7
     je stop

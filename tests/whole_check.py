@@ -35,6 +35,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import objtools
+
 N, TOK = 32, 16
 FAULTS = {
     "length": "an answer of 16 tokens is not kept",
@@ -260,8 +262,9 @@ def main():
     failed = 0
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
-        subprocess.run(["as", "--64", "-o", tmp / "driver.o", "tests/whole_driver.s"], check=True)
-        subprocess.run(["ld", "-static", "-e", "_start", "-o", tmp / "whole", tmp / "driver.o", objects / "zzwhole.o"], check=True)
+        sh = objtools.tools(objects)
+        sh("as", "--64", "-o", tmp / "driver.o", "tests/whole_driver.s")
+        sh("ld", "-static", "-e", "_start", "-o", tmp / "whole", tmp / "driver.o", objects / "zzwhole.o")
         offered = whole = 0
         for seed in range(4):
             calls = scripts(seed)

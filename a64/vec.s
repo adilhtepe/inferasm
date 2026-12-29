@@ -141,7 +141,7 @@ vec_silu:
     ldp q4, q5, [rsi]
     fneg v0.4s, v4.4s
     fneg v1.4s, v5.4s
-    bl vexp8
+    bl vexp8q
     fmov v16.4s, #1.0
     fadd v0.4s, v0.4s, v16.4s
     fadd v1.4s, v1.4s, v16.4s
@@ -168,7 +168,7 @@ vec_sigmoid:
     ldp q0, q1, [rsi]
     fneg v0.4s, v0.4s
     fneg v1.4s, v1.4s
-    bl vexp8
+    bl vexp8q
     fmov v4.4s, #1.0
     fadd v0.4s, v0.4s, v4.4s
     fadd v1.4s, v1.4s, v4.4s
@@ -196,7 +196,7 @@ swiglu:
     ldp q4, q5, [rsi]
     fneg v0.4s, v4.4s
     fneg v1.4s, v5.4s
-    bl vexp8
+    bl vexp8q
     fmov v16.4s, #1.0
     fadd v0.4s, v0.4s, v16.4s
     fadd v1.4s, v1.4s, v16.4s

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T-DENSE: the forward pass of the dense decoders (src/zzdense.s, a64/dense.s, the table of
+"""T-DENSE: the forward pass of the dense decoders (src/zzdense.s, the table of
 both in src/dense.inc) on small models the test writes.
 
 Each model is a GGUF file of one to 110 blocks with weights made from a formula. `inferasm fwd`
@@ -17,8 +17,7 @@ is computed from the stream as the program under test has written it.
 
 The same model must give the same bits with every number of tokens per batch, every number
 of threads, its matrices in private memory and in the file (INFERASM_MEM), every level of kernels the processor has (INFERASM_ISA) and in every binary given
-(the AArch64 port beside the x86 engine, but for the models with linear attention, which it does
-not have). `--bits <sha256>` asks for the logits with that
+(the AArch64 port beside the x86 engine). `--bits <sha256>` asks for the logits with that
 checksum, where the x86 engine cannot be built; DENSE_BITS=1 prints it.
 
 Then files and command lines that must be refused, each with a message that names what is
@@ -365,7 +364,7 @@ MODELS = {
     "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
     "long": Model("qwen3", KL=16, qknorm=True, blocks=1, tokens=1500, D=32, H=2, KV=2, FF=32),
 }
-# With linear attention: not in the port, and not in the checksum of --bits, which is the port's too.
+# With linear attention.
 HYBRIDS = {
     "hybrid": Hybrid(blocks=5, full=(1, 4), KL=32, rot=16, base=1e7, eps=1e-6),
     "hybrid-k": Hybrid(S=32, G=2, T=8, blocks=4, full=(3,), said=None, D=256, FF=9216, KL=64, KV=1, rot=32, vocab=300, eps=1e-6, tokens=20,
@@ -414,6 +413,8 @@ def levels(binary):
     line = next((l for l in report.stdout.decode(errors="replace").splitlines() if l.startswith("processor:")), None)
     if report.returncode or line is None:
         return [("", clean)]
+    if "ARM" in line:                       # the port has one level
+        return [("neon", {**clean, "INFERASM_ISA": "neon"})]
     words = (("avx", ""), ("avx2", "AVX2"), ("vnni", "AVX-VNNI"), ("avx512", "AVX-512"))
     return [(l, {**clean, "INFERASM_ISA": l}) for l, word in words if word in line]
 
@@ -443,7 +444,7 @@ def overflow(folder, args):
                 first = None
             for level, env in levels(binary):
                 for batch, threads, memory in RUNS:
-                    if not level and (memory or isinstance(model, Hybrid)):
+                    if memory and not level:
                         continue
                     what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads} {memory}"
                     dump = folder / "dump"
@@ -642,8 +643,6 @@ def main():
             worst, first, moved = 0.0, None, None
             for binary in args:
                 for level, env in levels(binary):
-                    if name in HYBRIDS and not level:
-                        continue
                     for batch, threads, memory in RUNS:
                         if model.tokens > 100 and batch < 100 or memory and not level:
                             continue
@@ -701,8 +700,7 @@ def main():
                         if r.stdout.decode() != lines:
                             print(f"  FAIL {what}: the output is not the largest logit of every token")
                             bad += 1
-                        if name not in HYBRIDS:
-                            total.update(logits.tobytes())
+                        total.update(logits.tobytes())
                         halves = [folder / f"{name}-{i}.gguf" for i in (1, 2)]
                         model.write_split(*halves)
                         for order in (halves, halves[::-1]):

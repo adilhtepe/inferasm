@@ -4,7 +4,7 @@
 `inferasm -t N test-pool` (a64/pooltest.s) runs 300 row jobs, 200 jobs of every thread,
 pool_pair and part_range, and stops with a message when a row was not computed exactly
 once, a thread did not run a job exactly once, a call was lost or two shares do not follow
-one another. This script runs it with 1, 2, 3, 4, 8 and 64 threads and also asks that the
+one another. This script runs it with 1, 2, 3, 4, 8 and 48 threads and also asks that the
 work was shared: with two threads or more, more than one thread computed chunks, and
 where the machine has a processor for every thread, every thread did. A pool whose
 workers never take part computes every row too, and would pass without that.
@@ -23,7 +23,7 @@ if len(sys.argv) < 2:
 binary, repeats = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 1
 failures = runs = 0
 for _ in range(repeats):
-    for threads in (1, 2, 3, 4, 8, 64):
+    for threads in (1, 2, 3, 4, 8, 48):
         runs += 1
         try:
             run = subprocess.run([binary, "-t", str(threads), "test-pool"], capture_output=True, timeout=600)

@@ -10,8 +10,8 @@
 # The norms, the exponential, the angles and the threads are those of the other files, the
 # products and the place of the weights are in zzdnmul.s; what is here is the order of the
 # pass, the rotation, the attention and the reading of the numbers.  The caches hold half
-# floats.  a64/dense.s is the same
-# routine by routine and writes the same bits (T-DENSE), but where a block of an activation
+# floats.  The AArch64 port is made from this file (tools/a64/port.py)
+# and writes the same bits (T-DENSE), but where a block of an activation
 # for a Q8_0 matrix has nothing above about 4e-37, or an infinity: see a64/qdot.s.
 #
 # Code and constants lie in zcode, the section behind .text that zhparam.s began, so

@@ -22,6 +22,7 @@ import sys
 import time
 
 PORT = int(sys.argv[1])
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 HOSTILE = "--hostile" in sys.argv
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "..", "src", "defs.inc")) as f:
@@ -40,8 +41,8 @@ def case(name, ok, note=""):
 batch = 0.0
 
 
-# A long prompt takes most of an hour where the experts are read from the disk of a busy machine.
-def call(method, path, body=None, timeout=7200):
+# A long prompt takes most of an hour where the experts are read from the disk of a busy machine, and hours in an emulator there.
+def call(method, path, body=None, timeout=max(7200, 1200 * SLOW)):
     c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=timeout)
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     c.request(method, path, data, {"Content-Type": "application/json"} if data else {})
@@ -86,7 +87,7 @@ def stream(req):
 
 def alive():
     try:
-        return call("GET", "/health", timeout=max(20, 3 * batch)) == (200, b'{"status":"ok"}')
+        return call("GET", "/health", timeout=max(20 * SLOW, 3 * batch)) == (200, b'{"status":"ok"}')
     except Exception:
         return False
 
@@ -94,7 +95,7 @@ def alive():
 def raw(payload, shut=False, timeout=None):
     """Sends bytes as they are; returns what came back (b'' on a closed connection).
     shut: close the sending side afterwards, for requests the server would wait on."""
-    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout or max(60, 10 * batch))
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=timeout * SLOW if timeout else max(60 * SLOW, 10 * batch))
     try:
         try:
             s.sendall(payload)
@@ -570,7 +571,7 @@ ok = alive()
 h1 = time.time() - h0
 # The server looks at new connections between the batches of a prompt, so an answer may wait
 # for one batch.
-case("health answers while a prompt is processed", ok and h1 < max(5, 2 * batch) and th.is_alive(), "%.2f s" % h1)
+case("health answers while a prompt is processed", ok and h1 < max(5 * SLOW, 2 * batch) and th.is_alive(), "%.2f s" % h1)
 ts = threading.Thread(target=run, args=("short", kS))
 ts.start()
 ts.join()
@@ -625,7 +626,7 @@ case("three at a time (one waits) give the texts they give alone", got == one,
 # one client leaves in the middle: the other request is not disturbed
 got = {}
 tb = threading.Thread(target=runs, args=("B", kB, False))
-c = socket.create_connection(("127.0.0.1", PORT), timeout=30)
+c = socket.create_connection(("127.0.0.1", PORT), timeout=30 * SLOW)
 bodyA = json.dumps(dict(kA, stream=True, max_tokens=400)).encode()
 c.sendall(b"POST /v1/chat/completions HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n"
           % len(bodyA) + bodyA)
@@ -719,7 +720,7 @@ if HOSTILE:
     gone.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves a request without a stream", up and time.time() - t0 < max(8, 2 * batch),
+    case("hostile: client leaves a request without a stream", up and time.time() - t0 < max(8 * SLOW, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     gone = socket.create_connection(("127.0.0.1", PORT))
     gone.sendall(body(json.dumps({"messages": [{"role": "user", "content": "Summarize: " + "The quick brown fox. " * 3000}],
@@ -728,7 +729,7 @@ if HOSTILE:
     gone.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves while its prompt is processed", up and time.time() - t0 < max(8, 2 * batch),
+    case("hostile: client leaves while its prompt is processed", up and time.time() - t0 < max(8 * SLOW, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     a = chat(q)
     case("hostile: normal answer after an abandoned prompt", "ten" in a["choices"][0]["message"]["content"].lower())
@@ -741,7 +742,7 @@ if HOSTILE:
     idle.close()
     t0 = time.time()
     up = alive()
-    case("hostile: client leaves during a stream", up and time.time() - t0 < max(8, 2 * batch),
+    case("hostile: client leaves during a stream", up and time.time() - t0 < max(8 * SLOW, 2 * batch),
          "%.1f s until the server answered again" % (time.time() - t0))
     a = chat(q)
     case("hostile: normal answer afterwards", "ten" in a["choices"][0]["message"]["content"].lower())

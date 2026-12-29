@@ -18,6 +18,7 @@ import urllib.request
 port, exe, files = sys.argv[1], sys.argv[2], sys.argv[3:5]
 here = os.path.dirname(os.path.abspath(__file__))
 build = os.path.join(here, "..", "build")
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 log = open(os.path.join(build, "check-srv.log"), "wb")
 kept = os.path.join(build, "check-kept.bin")
 note = os.path.join(build, "check-kept.json")
@@ -28,7 +29,7 @@ check = [sys.executable, os.path.join(here, "serve_check.py"), port]
 def start(more=()):
     server = subprocess.Popen([exe, "-k", kept, "-K", "5", "-L", reqs] + list(more) + ["serve", port] + files,
                               stdout=log, stderr=log)
-    for _ in range(120):
+    for _ in range(int(120 * SLOW)):
         if server.poll() is not None:
             raise SystemExit("the server did not start, see build/check-srv.log")
         try:
@@ -71,7 +72,7 @@ try:
             status = 1
         t0 = time.time()                    # idle for five seconds: the file is written
         ok = False
-        for _ in range(120):
+        for _ in range(int(120 * SLOW)):
             if os.path.exists(kept) and os.path.getmtime(kept) > t0 and not os.path.exists(kept + ".tmp"):
                 ok = True
                 break
@@ -87,7 +88,7 @@ try:
             status |= subprocess.call(check + ["--keep-after", note])
         server.terminate()                  # SIGTERM: the server writes its conversations and ends
         try:
-            code = server.wait(timeout=120)
+            code = server.wait(timeout=120 * SLOW)
         except subprocess.TimeoutExpired:
             code = None
         ok = code == 0 and os.path.exists(kept)
@@ -99,14 +100,14 @@ try:
             server = start()
             status |= subprocess.call(check + ["--keep-after", note])
             server.terminate()
-            server.wait(timeout=120)
+            server.wait(timeout=120 * SLOW)
             server = start(["-G"])              # the sampler without its short cuts: the same answers
             status |= subprocess.call(check + ["--sampler", smp])
 finally:
     if server.poll() is None:
         server.terminate()
         try:
-            server.wait(timeout=120)
+            server.wait(timeout=120 * SLOW)
         except subprocess.TimeoutExpired:
             server.kill()
     for f in (kept, kept + ".tmp"):

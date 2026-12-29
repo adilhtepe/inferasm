@@ -5227,6 +5227,104 @@ what followed what guesses better than it by more than one answer in a hundred (
 most frequent one, counts smoothed toward the frequencies: 77 to 78 in a hundred where it has 77, 83 to 84
 where it has 83), so the wrong guesses that are left are the answers themselves.
 
+<a id="d117"></a>**D117 - The rest of the AArch64 port, made from `src/` by a program (2026-12-28, on request).**
+
+The port had the products, the tokenizer and the pass of the small models, written by hand. Open were the
+forward pass of Qwen4-35B-A3B, generation, the server and the private forms of the weights
+([arm64.md](arm64.md#milestones), A4 (b), A6, A7, A8): 27 files of `src/` with those of the small models, 25,400 instructions, and every
+later change of them a second time.
+
+**Decision.** These files are not written again: `tools/a64/port.py` makes them from `src/`. It
+reads the sources as the assembler does, follows registers, flags and the stack through the whole
+program, and writes the AArch64 instructions that do the same. The passages with no counterpart are
+written by hand under the lines they stand for, and the program stops when those lines change
+([arm64.md](arm64.md#the-files-made-by-toolsa64portpy)). What it writes is in the repository and is
+assembled as it is; T-PORT fails when `src/` has gone on without it. The files written by hand before stay,
+because they are the ones where the two processors need another program: the thread pool, the integer
+kernels, the vector functions.
+
+**Why not by hand.** The rule of the port is that a routine does what its original does, in its order, with its
+bits. That is a rule a program can keep, and 25,400 instructions are what people get wrong: the difference
+between the two processors that costs a day is a flag, an upper half of a register or a byte of the stack
+that somebody reads far below. The program asks that question for every instruction. **Why not an
+emulator in the binary or a compiler from a third language:** the first is slower and hides the
+memory order, the second gives up the one source of this project.
+
+**What it costs.** A made file is longer than one written by hand would be and uses the registers of x86-64,
+sixteen of thirty-one. Its kernels are few: what is hot is in the files by hand.
+
+**Private forms (A4 (b)).** Rearranged Q8_0 rows and the rows of `-q` are those of `src/`, with kernels for
+`sdot`. K rows are copied in the form of the file: `a64/qdotf.s` unpacks a block once for all
+activations. The interleaved form of `src/` exists because AVX has no wide integers; whether another
+form would be faster on an ARM processor needs one to be measured.
+
+**Two later steps of `src/`.** While this one was checked, [D120](#d120) (decisions with the small models) and
+[D123](#d123) (the architecture `qwen35`) were finished. The first came over by running the program, with no line by hand.
+For the second it learned two forms of instructions and a label in front of a repeated passage, and the tokenizer
+`qwen35` was added to `a64/tok.s` by hand. So what D123 says of the port, that it refuses such a model, no longer
+holds: `DN_HYBRID` is set in it as in `src/`, and T-DENSE and T-TOKFILE ask both builds for the same.
+
+**What was found on the way.**
+
+- The time stamp counter of the server runs at 2.7 GHz, and the first costs of a draft (`ct_prior` of
+  `src/gen.s`) are written in it. The counter of ARM machines runs at 25 MHz to 1 GHz. Read as it is, the first
+  times measured would have pulled some of the costs down by a hundred and left the others, and
+  `-s code` would have drafted by that. No comparison of outputs shows it, because a draft never changes the
+  text. The port scales its counter to that unit.
+- The driver of T-KEEP pushed a return address and jumped; it calls now, which is
+  the same on x86-64 and can be translated.
+- A page of an ARM kernel may have 16 or 64 KB. The ranges that the kept conversations give back and that
+  T-WAKE's part asks for were cut to 4,096 bytes; a kernel with larger pages refuses such a
+  range or takes more than was meant. `a64/page.s` fits them to the size that the system names: inward
+  for what is given back, outward for what is asked for.
+- The flag of `src/zzwake.s` that says a helper is at work is an ordinary load and store, which
+  x86-64 keeps in order. The port reads it with `ldar` and writes it with `stlr`.
+- T-LOSSY compared the rows of `-q` with the Q8_0 weights they were made from, within a width that a wrong scale
+  of a block passes. It computes the stored form itself now, to a millionth.
+
+**Verified** (2026-12-28 and 29, on the development server under `qemu-aarch64-static`; the lists are in
+[arm64.md](arm64.md#what-has-been-checked)). Passed: `make check-a64` as a whole on the sources of this step, and
+`make check-nomodel` of the x86 engine on the same tree; T-WAKE, which the server's file system does not allow, on another machine.
+With Qwen4-35B-A3B: `fwd`, `gen` and twelve requests to a server as the x86 engine answers them, T-FWD, T-TOK, T-BATCH, T-CHAT
+and T-AGAIN. With Llama 3.2 3B and with Karar-4B: the same commands and fourteen requests each. With Qwen3.5-2B: the commands.
+On an ARM processor (two Neoverse-N1 cores, 2026-12-29): `make check-a64` as a whole, the port built there and byte for byte the
+file of the cross build, and T-POOL 1,200 times.
+**Not finished:** T-SPEC, T-SRV, T-PART and T-ISA with Qwen4-35B-A3B on the port, and T-DECIDE and T-TWO with the final build (an earlier
+one had passed them). They need days under emulation. T-SPEC was ended in the seventh of eleven runs, without a result; T-SRV after
+37 cases, all passed. By the owner's decision of 2026-12-29 the port is checked on the ARM machine only, which cannot hold this
+model, and its checks without a model took the place of T-SPEC as the condition of this step. So drafts with the large model are compared with the x86 engine
+in the runs of `gen` and by T-AGAIN, not by T-SPEC.
+
+*A model for a small ARM machine.* Llama 3.2 3B Instruct as `Q4_K_M` (2.0 GB) was run on both builds, and, since it had not
+been run before, on the x86-64 build against llama.cpp by the rule of [D110](#d110) (`tests/dense_ref.py`): 39 of 39 texts
+have the same tokens; the logits of 197 tokens have a cosine of 0.99637 at least and 0.99878 in the mean; the most likely
+token is the same at 196 of them; the mean of 1 - cosine to the logits of the same weights as floats is 0.001006 for
+inferasm and 0.001007 for llama.cpp; and the 48 tokens after each of five beginnings are the same. Four longer texts beside that rule
+(1,541 tokens, a relative distance of 0.043 in the middle, the same most likely token at 1,496) have one token that
+stands out, the 427th of the first: the cosine of the two programs is 0.76 there. Against the weights as floats 1 - cosine is 0.42 for inferasm and
+0.13 for llama.cpp, so both leave them at that token. Over the 480 tokens of that text the means are 0.001414 and
+0.000798, more than the 1.25 times that the rule allows its own texts, and without that one token 0.000538 and 0.000536.
+
+**Not known.** The speed, and a model on an ARM processor. The emulator keeps the order of stores of the processor it runs on, so
+a missing barrier is seen by none of the emulated checks; T-POOL on the ARM machine is the one that can show it, on two cores.
+
+**Review.** Three independent ones. The first compared the translator with the processor on 9,587 pairs of
+instructions and read 17,205 instructions of the made files; the second put faults into copies and looked for the check
+that sees them; the third read what the first two had changed. None showed a wrong result of the port. Their
+findings are put right: the page size, the order of the flag above, four forms that the translator would have written
+wrongly for code that `src/` does not have, and checks that asked for less than they said: T-LOSSY, the
+logarithms in T-STUB, the identity of the port in T-VERSION, and `check-a64` itself, which T-MAKE now
+holds to the list of `check-nomodel`, to the port in every line and to every recorded checksum. A fourth, narrow one
+read what putting this step on [D116](#d116) had changed. It found no fault in the code; five findings about the rules of
+the build and the test of T-PART are put right, and the two cases it had made fail were made again and are seen now.
+Two of 1,178 comparisons of T-DNCHAT failed once on the loaded server: the test read the server's log before the line it looks for
+was written. It waits for the line now. Three limits of time that a busy machine can pass, also under the emulator, are put right:
+those of T-KEEP and of the client of T-DNCHAT follow `CHECK_SLOW`, which `check-a64` gives them, and the names T-STUB takes for five
+seconds begin when their files are there.
+
+**Left.** `a64/dense.s`, the pass of the small models by hand, is still in the repository and not part of the program:
+`a64/zzdense.s` and `a64/zzdnmul.s` have taken its place.
+
 <a id="d120"></a>**D120 - Decisions with the small models, and more of the embeddings interface (2026-12-29, on request: develop the engines for decisions and embeddings).**
 Two things were open since [D108](#d108) and [D109](#d109): `POST /v1/systemone` answered 404 with a model of
 `llama`, `qwen2` or `qwen3`, and the embedding server refused `dimensions` and lists of token ids and began every text
@@ -5368,7 +5466,8 @@ linear attention, 2,560 values wide, a feed-forward part of 9,216, 262,144 token
 - *A feed-forward part of up to 32,768 values*, for this architecture alone. The activations of the quantized products have slots
   of 8,192 values; a longer vector takes the slots behind its own (`dn_begin`). The limit of the other three stays until
   somebody checks a file that needs it.
-- *The AArch64 port* reads the same table and does not define `DN_HYBRID`: to it the architecture is unknown, and it says so.
+- *The AArch64 port* reads the same table and does not define `DN_HYBRID`: to it the architecture is unknown, and it says so. (Until
+  [D117](#d117), which has it.)
 
 **What a conversation keeps.** A linear block's state cannot go back. Two are kept for each block and conversation, the live one and
 one put aside: where the turn of the answer begins, or where the text of a decision begins. That is where the next prompt parts
@@ -5413,4 +5512,4 @@ left nothing in the middle from the second time on, and it now counts that it do
 changed (`sy_begun` also returns the place), `src/ztok.s` and `src/zhparam.s` (a tokenizer more). T-WAKE cannot run on that file system. T-STUB has
 faults of timing there and on the laptop, also with the commit before this one, and passed when repeated. No times were measured. Deem-4B and
 Wähler-4B were compared by their metadata, tensors and template alone. Jev's prompt, with all questions of a request in one, is not built
-([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)). The port has no linear attention.
+([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)). The port has no linear attention (it has since [D117](#d117)).

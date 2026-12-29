@@ -21,15 +21,6 @@
 .section .rodata
 k_tokens:   .asciz "tokenizer.ggml.tokens"
 k_merges:   .asciz "tokenizer.ggml.merges"
-k_pre:      .asciz "tokenizer.ggml.pre"
-k_model:    .asciz "tokenizer.ggml.model"
-k_models:   .asciz "gpt2"
-            .byte 0
-k_pres:     .asciz "qwen4"              // in the order of TK_*
-            .asciz "qwen2"
-            .asciz "llama-bpe"
-            .byte 0
-e_tokkind:  .asciz "inferasm: tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer this engine does not have\n"
 e_tokmeta:  .asciz "inferasm: the model file has no usable tokenizer.ggml.tokens / merges\n"
 e_toklim:   .asciz "inferasm: the tokenizer of the model file is larger than the tables of this engine\n"
 e_tokn0:    .asciz "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
@@ -145,75 +136,6 @@ unmap:
     b 1b
 9:  ret
 
-# rax = an entry of the metadata, rdi = texts that end with a 0, one after the other, and a
-# 0 behind the last -> rax = which of them the value is, from 0, or -1: none, or no text.
-# Clobbers rcx, rdx, rsi, rdi, t0, t1.
-tok_kind:
-    ldr t0w, [rax, #K_TYPE]
-    cmp t0w, #8
-    b.ne 5f
-    ldr rsi, [rax, #K_VAL]
-    ldr rdx, [rsi], #8              // rsi, rdx = the value
-    mov rax, #0
-1:  ldrb t0w, [rdi]
-    cbz t0w, 5f
-    mov rcx, #0
-2:  ldrb t0w, [rdi], #1             // a character of the text, or its end
-    cbz t0w, 3f
-    cmp rcx, rdx
-    b.hs 4f
-    ldrb t1w, [rsi, rcx]
-    cmp t0w, t1w
-    b.ne 4f
-    add rcx, rcx, #1
-    b 2b
-3:  cmp rcx, rdx
-    b.eq 6f
-    b 41f
-4:  ldrb t0w, [rdi], #1             // to the next
-    cbnz t0w, 4b
-41: add rax, rax, #1
-    b 1b
-5:  mov rax, #-1
-6:  ret
-
-# rsi = a key, rdi = texts as for tok_kind: stops the program unless the value is the first
-# of them in every entry of the metadata with that key.  Clobbers rax, rcx, rdx, rsi, rdi, t0, t1.
-tok_only:
-    stp x30, rbx, [sp, #-48]!
-    stp r12, r13, [sp, #16]
-    str rbp, [sp, #32]
-    mov r12, rsi
-    mov r13, rdi
-    LA rbx, kvs
-    LA t0, n_kvs
-    ldr rbp, [t0]
-1:  cbz rbp, 4f
-    ldr rsi, [rbx, #K_KEY]
-    ldr rdx, [rbx, #K_KLEN]
-    mov rcx, #0
-2:  ldrb t0w, [r12, rcx]            // the key against r12, which a 0 ends
-    cmp rcx, rdx
-    b.eq 5f
-    cbz t0w, 3f
-    ldrb t1w, [rsi, rcx]
-    cmp t0w, t1w
-    b.ne 3f
-    add rcx, rcx, #1
-    b 2b
-5:  cbnz t0w, 3f
-    mov rax, rbx
-    mov rdi, r13
-    bl tok_kind
-    cbnz rax, .Lkind
-3:  add rbx, rbx, #(1 << K_SHIFT)
-    sub rbp, rbp, #1
-    b 1b
-4:  ldr rbp, [sp, #32]
-    ldp r12, r13, [sp, #16]
-    ldp x30, rbx, [sp], #48
-    ret
-
 # Build the tables from the metadata of the loaded model.  Call once.  Stops the program
 # when the file has no usable tokens or merges, an empty array of them, more than the
 # tables hold, or no token for one of the 256 bytes (tok_ready).
@@ -225,24 +147,8 @@ tok_init:
     stp rbp, r12, [sp, #48]
     stp r13, r14, [sp, #64]
     str r15, [sp, #80]
-    LA rsi, k_model                 // a tokenizer of another kind: refused (src/ does so in
-    LA rdi, k_models                // hp_tok, with every other number of the metadata)
-    bl tok_only
-    LA rsi, k_pre                   // whose tokenizer it is, see tk_cls
-    bl find_kv
-    cbz rax, 0f
-    LA rdi, k_pres
-    bl tok_kind
-    cmn rax, #1
-    b.eq .Lkind
-    LA t1, tk_kind
-    str rax, [t1]
-    cbnz rax, 0f                    // (the first entry decides, unless it is the model's own)
-    LA rsi, k_pre
-    LA rdi, k_pres
-    bl tok_only
-0:  LA rsi, k_tokens
-    bl find_kv
+    LA rsi, k_tokens
+    bl hp_tok                       // the kind of tokenizer (zhparam.s), then find_kv
     cbz rax, .Lmeta
     ldr t0, [rax, #K_TYPE]
     cmp t0, #9
@@ -406,9 +312,6 @@ tok_init:
     ldp x30, rbx, [sp, #32]
     add sp, sp, #96
     ret
-.Lkind:
-    LA rsi, e_tokkind
-    b die
 .Lmeta:
     LA rsi, e_tokmeta
     b die
@@ -718,7 +621,8 @@ cls_at:
 // The kinds of tokenizers (llama.cpp names them).  "qwen2" differs from "qwen4" in two
 // things: its expression has no marks beside the letters, and a piece that is a token is
 // not taken whole.  "llama-bpe" has no marks beside the letters either, takes a whole piece
-// as "qwen4" does, and up to three digits are one piece, not each its own.  tok_init sets
+// as "qwen4" does, and up to three digits are one piece, not each its own.  "qwen35" has the
+// expression of "qwen4" and merges every piece, as "qwen2" does.  tok_init sets
 // tk_kind from tokenizer.ggml.pre of the file.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
@@ -727,17 +631,21 @@ tk_cls:
     LA t0, tk_kind
     ldr t0, [t0]
     cbz t0, 1f                      // TK_QWEN4
+    cmp t0, #TK_QWEN35
+    b.eq 1f
     bic edx, edx, #CL_M
 1:  ldr x30, [sp], #16
     ret
 // tk_whole: the first tok_find of bpe_piece (is the whole piece a token?), with its input
-// and output: -> rax = -1 with "qwen2".
+// and output: -> rax = -1 with "qwen2" and "qwen35".
 tk_whole:
     LA t0, tk_kind
     ldr t0, [t0]
     cmp t0, #TK_QWEN2
+    b.eq 1f
+    cmp t0, #TK_QWEN35
     b.ne tok_find
-    mov rax, #-1
+1:  mov rax, #-1
     ret
 // tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe" a piece
 // that begins with a digit gets up to two more.  (No other piece has a digit in it, so only

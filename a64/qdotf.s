@@ -8,6 +8,17 @@
 # bits of src/, and a batch gives every activation the bits a single product gives it:
 # the kernel for one activation is the kernel for several, called with one (T-KFILE).
 #
+# The private form of the K blocks (GT_Q4KP, GT_Q5KP, GT_Q6KP: what model_localize writes
+# when it copies the weights) is another matter in src/ than here.  There the weights of
+# every two sub-blocks are interleaved, because vpmaddubsw adds two products, and one
+# multiplication by the scales then serves both.  sdot adds four products, those of four
+# weights that lie next to each other in the file: a multiplication by the scale per
+# sub-block (mla) is all that is left, and interleaved weights would have to be parted
+# again.  So a block is copied as it is (k_perm, qdot.s), its activation is that of act_q8k
+# (act_q8kp), and the kernels for either type are the same: kern_q4k is kern_q4k_f.  The
+# head's kernel of src/ (kern_head_quad) is kern_q6k_m for four activations at a time; here
+# every activation has the block in registers.
+#
 # Conventions as in qdot.s: rbp = view, r12 = first row, r13 = end row; the kernels for
 # several activations also take r10 = pairs (32 bytes each: y, q, d, bs) and r11 = their
 # number (at most KM_PAIRS, 32).  The result of a row goes to y of every pair.  They may clobber
@@ -16,7 +27,19 @@
 
 .equ PF_K, 768                      // prefetch distance, bytes
 
+# What env_kf (zenv.s) says where the experts stay in the file: the words of the tables of
+# src/kfile.inc.  0 and 8: Q8_0 rows as the file has them (none: those of qdot.s, on rows
+# that model_localize wrote); then per type the kernel for one activation, and for several.
+.section .rodata
+.balign 8
+.globl kf_tab_neon
+kf_tab_neon:
+    .quad 0, 0
+    .quad kern_q4k_f, kern_q5k_f, kern_q6k_f
+    .quad kern_q4k_fm, kern_q5k_fm, kern_q6k_fm
+
 .text
+.globl kern_q4k, kern_q5k, kern_q6k, kern_q4k_m, kern_q5k_m, kern_q6k_m, kern_head_quad
 .globl kern_q4k_f, kern_q5k_f, kern_q6k_f, kern_q4k_fm, kern_q5k_fm, kern_q6k_fm
 
 # The loops of a kernel.  \unpack: the block at r14 to v16 .. v31 and its scales to
@@ -292,20 +315,27 @@
 .endm
 
 # One activation: the pair is the view from its result on.
+kern_q4k:
 kern_q4k_f:
     add r10, rbp, #SEG_Y
     mov r11, #1
+kern_q4k_m:
 kern_q4k_fm:
     KFM_BODY Q4K_UNPACK, K45_CORE, 144
 
+kern_q5k:
 kern_q5k_f:
     add r10, rbp, #SEG_Y
     mov r11, #1
+kern_q5k_m:
 kern_q5k_fm:
     KFM_BODY Q5K_UNPACK, K45_CORE, 176
 
+kern_q6k:
 kern_q6k_f:
     add r10, rbp, #SEG_Y
     mov r11, #1
+kern_head_quad:
+kern_q6k_m:
 kern_q6k_fm:
     KFM_BODY Q6K_UNPACK, K6_CORE, 210

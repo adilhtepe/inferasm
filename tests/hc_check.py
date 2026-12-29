@@ -22,18 +22,16 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).parent))
+import objtools
 from isa_check import Q8_0, activation, clean, decode, gguf, levels, quantized, random_blocks
 
 D, HCD, N_LI = 2048, 8192, 256
 FIELDS = ("O_R", "O_li", "O_inj", "O_xm", "WS_SIZE")
 
 
-def sh(*command):
-    subprocess.run([str(c) for c in command], check=True)
-
-
 def build(objects, tmp, tokens):
-    names = subprocess.run(["nm", objects / "model.o"], check=True, capture_output=True, text=True).stdout
+    sh = objtools.tools(objects)
+    names = sh("nm", objects / "model.o", capture_output=True, text=True).stdout
     sizes = {n: re.search(rf"^([0-9a-f]+) a {n}$", names, re.M).group(1) for n in FIELDS}
     sh("as", "--64", "-I", "src", *(w for n, v in sizes.items() for w in ("--defsym", f"{n}=0x{v}")),
        "--defsym", f"HC_BT={tokens}", "-o", tmp / "driver.o", "tests/hc_driver.s")

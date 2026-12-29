@@ -7,19 +7,33 @@ tests/wake_driver.s calls wake_ffn for two blocks of a small model whose expert 
 file this check writes, with the file in memory or not.  Checked by the pages of the file that
 are in memory afterwards (mincore), by what the helpers noted, and by the registers that
 wake_ffn has to keep.  A file system without a page cache of its own (tmpfs, ZFS) cannot show
-it: there the check says so and passes.  With the model, by hand: tests/wake_live.py.
+it: there the check says so and passes.  qemu does not pass the advice (madvise, MADV_WILLNEED) on
+to the kernel: under it the pages counted are those the port asks for.  With the model, by hand: tests/wake_live.py.
 """
 import ctypes
 import mmap
 import os
+import re
 import struct
 import subprocess
 import sys
 import tempfile
 
+import objtools
+
 PAGES = 40 * 3 * 256
 BLOCK = 3 * 256
 MOST = PAGES * 95 // 100
+
+
+def asked_for(calls):
+    """Pages of the file that the calls qemu writes down (QEMU_STRACE) ask for."""
+    at = int(re.search(r"mmap\([^,]*,%d,.* = (0x[0-9a-f]+)" % (PAGES * 4096), calls).group(1), 16) >> 12
+    pages = set()
+    for start, size in re.findall(r"madvise\((0x[0-9a-f]+),(\d+),MADV_WILLNEED\) = 0", calls):
+        first = int(start, 16) >> 12
+        pages.update(range(first, first + (int(size) + 4095 >> 12)))
+    return len(pages & set(range(at, at + PAGES)))
 
 
 def main():
@@ -28,8 +42,11 @@ def main():
     scratch = tempfile.TemporaryDirectory()     # checks link every object of that directory)
     driver = os.path.join(scratch.name, "wake_driver")
     here = os.path.dirname(os.path.abspath(__file__))
-    subprocess.run(["as", "--64", "-I", os.path.join(here, "..", "src"), "-o", driver + ".o", os.path.join(here, "wake_driver.s")], check=True)
-    subprocess.run(["ld", "-static", "-o", driver, driver + ".o", os.path.join(objects, "zzwake.o")], check=True)
+    sh = objtools.tools(objects)
+    sh("as", "--64", "-I", os.path.join(here, "..", "src"), "-o", driver + ".o", os.path.join(here, "wake_driver.s"))
+    sh("ld", "-static", "-o", driver, driver + ".o", os.path.join(objects, "zzwake.o"))
+    emulated = objtools.emulated(objects)
+    env = {**os.environ, "QEMU_STRACE": "1"} if emulated else None
     fails = cases = 0
     fd = os.open(file, os.O_RDWR | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
@@ -42,8 +59,11 @@ def main():
 
         def run(copy, first, room):
             drop()
-            r = subprocess.run([driver, file, copy, first, room], capture_output=True, timeout=60)
-            return struct.unpack("<5Q", r.stdout) if r.returncode == 0 else (r.returncode,)
+            r = subprocess.run([driver, file, copy, first, room], capture_output=True, timeout=60, env=env)
+            if r.returncode:
+                return (r.returncode,)
+            got = struct.unpack("<5Q", r.stdout)
+            return (*got[:4], asked_for(r.stderr.decode(errors="replace"))) if emulated else got
 
         # can this file system show it?
         drop()

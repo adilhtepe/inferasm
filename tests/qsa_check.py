@@ -42,10 +42,12 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")
 import numpy as np  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).parent))
+import objtools  # noqa: E402
 from isa_check import Q8_0, gguf  # noqa: E402
 
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", Path("src/defs.inc").read_text(), re.M).group(1))
 POOLS, TOP, SEL_MAX, D = MAX_CTX // 4, 512, 2056, 2048
+SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 LOCAL = ("full_attn", "qsa_pool", "tk_pos", "tk_cx", "cur_co", "cur_il", "q_scores", "mcx", "st_r", "bt")
 KINDS = ("random", "one group", "two groups", "few", "zero")
 ANGLE, SCORE = 6e-8, 1e-6                       # bounds; the errors found are printed
@@ -64,10 +66,9 @@ def fault(text):
 
 
 def build(objects, tmp):
-    def sh(*command):
-        subprocess.run([str(c) for c in command], check=True)
+    sh = objtools.tools(objects)
     source = Path("tests/qsa_driver.s").read_text()
-    names = subprocess.run(["nm", objects / "model.o"], check=True, capture_output=True, text=True).stdout
+    names = sh("nm", objects / "model.o", capture_output=True, text=True).stdout
     known = {n: v for v, n in re.findall(r"^([0-9a-f]+) [aA] (\w+)$", names, re.M)}
     sizes = sorted(set(re.findall(r"\b(?:O_\w+|X_\w+|WS_SIZE)\b", source)))
     sh("as", "--64", "-I", "src", *(w for n in sizes for w in ("--defsym", f"{n}=0x{known[n]}")),
@@ -163,7 +164,7 @@ class Program:
         self.env = {k: v for k, v in os.environ.items() if not k.startswith(("INFERASM_", "Q4ASM_"))}
 
     def start(self, orders):
-        return subprocess.run(self.command, input=b"".join(orders), capture_output=True, env=self.env, timeout=120)
+        return subprocess.run(self.command, input=b"".join(orders), capture_output=True, env=self.env, timeout=120 * SLOW)
 
 
 def words(*numbers):

@@ -109,7 +109,7 @@ NEED = {
            "floats are 8 wide, integers 16 bytes wide", "an L2 cache of 512 sets", "Kernels of 256 bits", "Kernels of 512 bits",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
-           "8,800 lines so far", "does not run Qwen4-35B-A3B and has no server", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
+           "with the bits of the x86 engine", "with a model it has run in an emulator only", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
            "2026-12-07'de koştu; inferasm sütunları sunucunun kendi sayaçlarından, 2026-12-14 tarihlidir",
            "2026-12-07'de art arda ölçüldüğünde inferasm ilk üç istekte saniyede 44,6, 26,3 ve 22,1 token üretti",
@@ -123,7 +123,7 @@ NEED = {
            "ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir", "L2 önbelleği 512 kümeli", "256 bitlik rutinler", "512 bitlik rutinler",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
-           "şimdilik 8.800 satır", "Qwen4-35B-A3B'yi çalıştırmaz, sunucusu yoktur", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
+           "x86 motoruyla aynı bitlerle", "modelle yalnız öykünücüde çalıştırıldı", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
 }
 for lang, words in NEED.items():
     flat = " ".join(README[lang].split())
@@ -269,9 +269,9 @@ T = {
                   ("A laptop: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "Runs with AVX-VNNI"),
                   ("MacBook Pro 13-inch 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
                    "A static Mach-O program is built on Linux. It has not run on the MacBook yet")],
-        "a64": "A port to AArch64 is begun under <code>a64/</code>, 8,800 lines so far. It computes the forward pass of "
-               "<code>llama</code>, <code>qwen2</code> and <code>qwen3</code> models and generates text with them. It does not run "
-               "Qwen4-35B-A3B and has no server, and it has run in an emulator only. "
+        "a64": "<code>make inferasm-a64</code> builds the engine for 64-bit ARM processors with the dot product, from "
+               "<code>a64/</code>: everything the Linux build does, with the bits of the x86 engine. Its checks without a model "
+               "pass on an ARM processor; with a model it has run in an emulator only, so its speed is not known. "
                "<a href=\"%sdocs/arm64.md\">Plan and record</a>." % BLOB,
         "test_h": "Checked against references",
         "test_p": "Every kernel and every layer was compared with an independent reference before other code was built on it: "
@@ -408,9 +408,9 @@ T = {
                   ("Bir dizüstü: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "AVX-VNNI ile çalışıyor"),
                   ("MacBook Pro 13 inç 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
                    "Statik bir Mach-O programı Linux'ta derlenir. MacBook'ta henüz çalıştırılmadı")],
-        "a64": "<code>a64/</code> altında AArch64'e bir taşıma başladı, şimdilik 8.800 satır. <code>llama</code>, "
-               "<code>qwen2</code> ve <code>qwen3</code> modellerinin ileri geçişini hesaplar ve onlarla metin üretir. "
-               "Qwen4-35B-A3B'yi çalıştırmaz, sunucusu yoktur ve yalnız öykünücüde denenmiştir. "
+        "a64": "<code>make inferasm-a64</code>, motoru <code>a64/</code> altından nokta çarpımlı 64 bit ARM işlemciler için derler: "
+               "Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. Modelsiz kontrolleri bir ARM "
+               "işlemcide geçiyor; modelle yalnız öykünücüde çalıştırıldı, hızı bu yüzden bilinmiyor. "
                "<a href=\"%sdocs/arm64.md\" hreflang=\"en\">Planı ve kaydı</a>." % BLOB,
         "test_h": "Referanslarla sınandı",
         "test_p": "Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya "

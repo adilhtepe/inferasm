@@ -7,6 +7,9 @@
 .lcomm outbuf, OUTBUF_SIZE
 .lcomm outpos, 8
 .lcomm out_dying, 8                 // 1: die is running (die_flush)
+.globl out_serves
+.balign 8
+out_serves: .skip 8                 // 1: the command is serve (main.s sets it)
 
 .section .rodata
 e_out:      .ascii "inferasm: cannot write to standard output\n"
@@ -38,8 +41,9 @@ out_flush:
 # made again.  Any other failure, and a write that takes nothing, ends the program
 # through die with the message e_out; inside die (die_flush) the message is written here
 # and the routine returns, so that die goes on to its own message and exit status 1.
-# (src/zzio.s has this routine and die_flush: src/io.s cannot grow.  Its exception for the
-# command serve is not here: the port has no server.)
+# One exception, the command serve (out_serves): it does not end because its standard output
+# is gone, and what it writes there is dropped; nor does it make an interrupted write again
+# (src/zzio.s says why, and has this routine and die_flush: src/io.s cannot grow).
 # Clobbers rax, rsi, rdi, x8, t0, t5, t6; rdx is kept.
 out_write:
     mov t5, rdx
@@ -51,7 +55,10 @@ out_write:
     add rsi, rsi, rax
     sub rdx, rdx, rax
     b 1b
-2:  cmn rax, #4                     // EINTR: nothing was written
+2:  LA t0, out_serves
+    ldr t0, [t0]
+    cbnz t0, 3f                     // serve: the rest is dropped, also after a stop signal
+    cmn rax, #4                     // EINTR: nothing was written
     b.eq 1b
     LA rsi, e_out
     LA t0, out_dying
