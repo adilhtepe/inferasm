@@ -5325,6 +5325,46 @@ seconds begin when their files are there.
 **Left.** `a64/dense.s`, the pass of the small models by hand, is still in the repository and not part of the program:
 `a64/zzdense.s` and `a64/zzdnmul.s` have taken its place.
 
+<a id="d118"></a>**D118 - Rows of more than 8,192 values (2026-12-28, on request).**
+Step 5 of [Other models](plan.md#other-models). `blas.s` has room for the quantized activations of a batch in
+slots of 8,192 values, eight for each of 128 tokens, and refuses a longer row. The widest vector of the language model
+has 4,096. The feed-forward part of Qwen2.5 1.5B has 8,960, that of Qwen3 4B 9,728, that of the 8B models of Llama 14,336.
+
+*What was built.* A vector of the second pass takes as many slots as it needs, up to four, so 32,768 values, in every architecture.
+[D123](#d123), written at the same time, needed the same for the feed-forward part of `qwen35` and came to `main` first: `dn_begin` is
+its code. It left the limit of the other architectures until somebody checks a file that needs more, which is this step.
+Nothing in `blas.s` changed, whose place is measured ([D90](#d90)): `mv_begin` is shown a row of 1 to 256 values with
+the same remainder of 256, by which it picks the kernel, and the true length and the true bytes of a row are then written
+over what it derived. A slot is only a number for `mv_act` and `mv_pair`, and the kernels take the length
+from memory: none of them has a limit of its own.
+
+*Measured in one point only:* the products of the shorter rows are the same instructions with the same sizes.
+
+**Verified:** T-DENSE has five models with rows of 14,336 to 32,768 values, in K, Q8_0, Q5 and float matrices, beside the nine of D123: 255 runs, no logit further from NumPy's than rounding explains, and 97 files and command lines refused, and the same bits
+with the kernels of AVX2 under emulation. All checks of `make check-nomodel` pass on the server, also through the macOS layer.
+
+Against llama.cpp with files of `Q4_K_M`: the tokens of 70 texts (49,688) are the same for both models, and the logits of the 1,541 tokens of four texts are near:
+
+| | Relative distance, median | 99% | Largest | Same largest logit |
+|---|---|---|---|---|
+| Qwen2.5 1.5B | 5.5e-2 | 7.9e-2 | 1.1e-1 | 1,468 |
+| Qwen3 4B | 4.2e-2 | 1.7e-1 | 4.6e-1 | 1,504 |
+
+The farthest token of Qwen3 4B and the next two lie in one text, a piece of Markdown with tables, the only one looked at token by token. At two of the
+three llama.cpp lies as far from itself, 0.35 and 0.50, when its cache holds floats of 32 bits in the place of 16; at the third 0.10, where the engine is at
+0.37. The largest logit is the same at all three.
+
+On the port, translated from this source, the 28 checks of `make check-a64` pass under emulation on the server. T-KEEP needed a longer limit of time there than
+the test allows, on a server busy with other work; nothing else in it was changed.
+
+**Review:** independent, with a second reader for each finding. No fault in the x86-64 engine; three findings, all taken:
+T-DENSE had no wide row in a full batch, so that a table of sums left at its old size passed every model and stopped the
+program with 128 tokens (`wider-q51` has 100 tokens now); a comment still named the old limit; and the port that was written by
+hand accepted the new widths without computing them. The last one no longer applies: since [D117](#d117) the port's
+pass is translated from this source.
+
+**Not done.** No file wider than 32,768 values is known to me. The 8B models have not been run: only their widths, in T-DENSE.
+
 <a id="d120"></a>**D120 - Decisions with the small models, and more of the embeddings interface (2026-12-29, on request: develop the engines for decisions and embeddings).**
 Two things were open since [D108](#d108) and [D109](#d109): `POST /v1/systemone` answered 404 with a model of
 `llama`, `qwen2` or `qwen3`, and the embedding server refused `dimensions` and lists of token ids and began every text

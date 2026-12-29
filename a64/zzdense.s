@@ -438,7 +438,7 @@ dn_params:
     mov ecx, #V_NB
     b.hi dn_blame
     ldr rax, [rbx, #(V_D*8)]
-    cmp rax, #8192
+    cmp rax, #32768
     // WANT V_D, a
     mov ecx, #V_D
     b.hi dn_blame
@@ -449,12 +449,9 @@ dn_params:
     adrp t0, dn_arch
     ldr rax, [t0, :lo12:dn_arch]
     ldr r11d, [rax, #DN_NAME]
-    ands r11d, r11d, #DN_LIN        // r11d = DN_LIN or 0
-    mov ecx, #DN_MAXW
-    mov edx, #DN_MAXFF
-    csel ecx, edx, ecx, ne
+    and r11d, r11d, #DN_LIN         // r11d = DN_LIN or 0
     ldr rax, [rbx, #(V_FF*8)]
-    cmp rax, rcx
+    cmp rax, #32768
     // WANT V_FF, a
     mov ecx, #V_FF
     b.hi dn_blame
@@ -525,7 +522,7 @@ dn_params:
     b.ne dn_blame
 25: mov rax, r8
     mul rax, rax, r10
-    cmp rax, #8192
+    cmp rax, #32768
     // WANT V_H, a
     mov ecx, #V_H
     b.hi dn_blame

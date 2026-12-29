@@ -643,7 +643,7 @@ dn_offs:
 # Blocks that are missing to a multiple of eight count as 0.  Q5 rows (dn_fb) are written
 # to the frame first; the entry has their length up to such a multiple, with blocks of 0.
 .equ KQ_ROW, 104
-.equ KQ_SIZE, KQ_ROW+DN_MAXFF/32*34
+.equ KQ_SIZE, KQ_ROW+DN_MAXW/32*34
 dn_kq8:
     sub rsp, KQ_SIZE                # 0: sums, 32: activation scales, 64: weight scales
     mov r14, [rip+mv_rb]

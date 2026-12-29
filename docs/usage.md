@@ -634,9 +634,8 @@ llama.cpp with the embedding files was not measured.
 **Not built:** other
 poolings than the last token; more than one
 request at a time; a truncation of long texts (they are refused). Embedding models of
-other families (BERT and its kind) are not read at all, and the two larger models of this
-family have rows longer than the pass takes
-([plan.md](plan.md#other-models)).
+other families (BERT and its kind) are not read at all. The two larger models of this
+family, 4B and 8B, are within the limits of the pass since [D118](decisions.md#d118) and have not been run.
 
 ## Options (before the command, in any order)
 
@@ -863,14 +862,14 @@ timers are not printed. At the start the matrices are copied into private memory
 are, if the machine has 1.5 times that much memory; else, and with `INFERASM_MEM=file`, they are read from the
 mapped file, slower and with the same result ([D115](decisions.md#d115)). The types are those `list` reads, with Q5_0 and Q5_1 among them, which `llama-quantize` writes
 in the place of Q4_K and Q5_K where a row is no multiple of 256 (Qwen2.5 0.5B as `Q4_K_M`). These two are
-Q8_0 rows in memory, about 1.5 times their bytes in the file, without loss. The limits: 256 blocks; 8,192 for the width of the stream, of the feed-forward
-part and of all heads together, 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
-16, a vocabulary of 1,048,576; for `qwen35` a feed-forward part of up to 32,768. So Llama 3.2 with 1B and 3B, Qwen2.5 0.5B and Qwen3 0.6B
-and 1.7B are within them by their published sizes, and the 8B models are not: their feed-forward part is wider.
+Q8_0 rows in memory, about 1.5 times their bytes in the file, without loss. The limits: 256 blocks; 32,768 for the width of the stream, of the feed-forward
+part and of all heads together ([D118](decisions.md#d118)), 256 heads, both widths a multiple of 8, a head of 16 to 512 values and a multiple of
+16, a vocabulary of 1,048,576. By their published sizes Llama 3 to 3.3 from 1B to 70B, Qwen2.5 and Qwen3 up to 32B
+and Qwen2.5 72B are within them.
 Real files that were compared with llama.cpp: Qwen2.5 0.5B and Llama 3.2 1B as `Q4_K_M` and Qwen3 0.6B as `Q8_0`, at
 their tokens, logits and generated text ([D110](decisions.md#d110)), these three also as F16 or `Q4_K_M` through the server
 ([D113](decisions.md#d113)), Llama 3.2 3B as `Q4_K_M` at its tokens, logits and generated text
-([D117](decisions.md#d117)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), and Qwen3-Embedding-0.6B at its vectors
+([D117](decisions.md#d117)), Qwen2.5 1.5B and Qwen3 4B as `Q4_K_M` at tokens and logits ([D118](decisions.md#d118)), Karar-4B as `Q4_K_M` ([D123](decisions.md#d123)), and Qwen3-Embedding-0.6B at its vectors
 ([Embeddings](#embeddings), [D109](decisions.md#d109)). The others have not been run.
 
 ## What the program refuses

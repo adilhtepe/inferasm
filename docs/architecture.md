@@ -481,6 +481,10 @@ tokens and goes from matrix to matrix with all of them, as in `model.s`.
 - *Float matrices* (`dn_fjob`): a group of up to 48 rows is opened to f32 in parts of 8 KB, which stay in the
   second-level cache while all tokens of the batch are multiplied with them, three rows with three tokens at
   a time.
+- *Rows of more than 8,192 values* ([D118](decisions.md#d118)). `blas.s` has room for the activations of 128 tokens and eight such vectors
+  for each, 8,192 values a slot, and `mv_begin` refuses a longer row. A vector of the pass takes as many slots
+  as it needs, up to four (`dn_sl`); `mv_begin` is shown a short row of the same remainder, which decides the kernel, and
+  the length is put right behind it.
 - *Activations* are quantized once for the matrices that read the same ones (q, k and v; the gate and
   its partner), as long as their kernels want them in the same form.
 - *The work on single tokens*, the norms, the heads, the rotation, the additions and the SwiGLU, is shared

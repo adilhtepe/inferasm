@@ -975,9 +975,8 @@ makes each step useful by itself. Every step is made in both builds.
 4. Speed. Done with [D115](decisions.md#d115): the weights in the private forms that `model_localize` writes, on both memory
    nodes; Q5_0 and Q5_1 as Q8_0 rows; float rows opened once for a batch; keys and values as half floats; the work
    on single tokens on all threads. The AArch64 build has the same operations, untimed. Open: drafts for these models, which nothing makes yet.
-5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models: the slots of the quantized activations
-   in `blas.s` have that length. The products take them since [D123](decisions.md#d123) (`dn_begin`, for the feed-forward part of `qwen35`); open
-   for the other three architectures, whose limit stands.
+5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models. Done with [D118](decisions.md#d118): a
+   vector takes up to four of the slots that `blas.s` has for the quantized activation of a token.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
    whose stacks the products already know. `qwen35` is there since [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)), in both builds.
 
@@ -994,8 +993,7 @@ makes each step useful by itself. Every step is made in both builds.
   built. Now they are two processes on two ports, each with its own memory.
 - `deploy/install` writes the service of the language model only; a unit for an embedding server is
   written by hand.
-- The larger models of the family (4B, 8B) have a feed-forward part wider than 8,192 (step 5
-  above). Embedding models of other families (BERT and its kind: another architecture, another
+- The larger models of the family (4B, 8B) can be read since step 5 above and have not been run. Embedding models of other families (BERT and its kind: another architecture, another
   tokenizer, the mean of the tokens) are a pass of their own.
 - Not built: a cut for texts that are too long, the rerankers of the family (they are read off
   logits, as a decision is). Shorter vectors, lists of token ids and the reuse of a shared beginning

@@ -196,10 +196,10 @@ dn_ltens:                           /* after "blk.<block>." */
     .skip DN_TSIZE
 .endif
 
-# Limits.
+# Limits.  A row of a product has at most 32,768 values: four of the slots that blas.s has
+# for the activation of a token, 8,192 values each (dn_begin in zzdnmul.s).
 .equ DN_MAXB, 256                   /* blocks */
-.equ DN_MAXW, 8192                  /* width of the stream, of the feed-forward part, of all heads */
-.equ DN_MAXFF, 32768                /* of the feed-forward part with DN_LIN */
+.equ DN_MAXW, 32768                 /* width of the stream, of the feed-forward part, of all heads */
 .equ DN_MAXH, 256                   /* heads */
 .equ DN_MAXHW, 512                  /* width of a head, a multiple of 16 */
 .equ DN_MAXV, 1 << 20               /* tokens of the vocabulary */

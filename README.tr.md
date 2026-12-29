@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-506 KB'lık tek bir statik program.**
+507 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -210,7 +210,7 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 ```
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır, yalnız araçlar yoktur. Şimdiye kadar llama.cpp
-ile karşılaştırılanlar: Qwen2.5 0.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve Karar-4B.
+ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B ile Karar-4B.
 
 ### Servis olarak
 
@@ -356,13 +356,12 @@ Kullanmadan önce bilinmesi gerekenler:
   sürdü ve yanıt, içine gizlenen bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
-- Öteki modellerden Qwen2.5 0.5B, Llama 3.2 1B ve 3B ile Qwen3 0.6B llama.cpp ile karşılaştırıldı.
+- Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B llama.cpp
+  ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3 ve
   Llama 3'ünkiler olan, yayımlanmış 211 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
-  dosyayı reddeder. Matris satırı 8.192 değerden uzun olan
-  modeller, 8 milyar parametreliler de bunlara girer, reddedilir
-  ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). llama.cpp'nin yanında hızları:
-  [docs/performance.md](docs/performance.md#other-models).
+  dosyayı reddeder ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). llama.cpp'nin
+  yanında hızları: [docs/performance.md](docs/performance.md#other-models).
 - Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
   llama.cpp'ninkilerle, float ağırlıklarda en az 0,9999997, Q8_0'da en az 0,99898 kosinüsle
@@ -375,7 +374,7 @@ Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları v
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 44 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 45 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |

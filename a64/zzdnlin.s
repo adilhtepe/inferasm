@@ -207,7 +207,7 @@ dl_params:
     // DLW V_I, ne
     mov ecx, #V_I
     b.ne .Ldl_blame
-    cmp rax, #8192
+    cmp rax, #32768
     // DLW V_I, a
     mov ecx, #V_I
     b.hi .Ldl_blame

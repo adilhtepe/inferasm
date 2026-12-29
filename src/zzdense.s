@@ -362,11 +362,8 @@ dn_params:
     mov rax, [rip+dn_arch]
     mov r11d, [rax+DN_NAME]
     and r11d, DN_LIN                # r11d = DN_LIN or 0
-    mov ecx, DN_MAXW
-    mov edx, DN_MAXFF
-    cmovnz ecx, edx
     mov rax, [rbx+V_FF*8]
-    cmp rax, rcx
+    cmp rax, DN_MAXW
     WANT V_FF, a
     test eax, 7
     WANT V_FF, nz

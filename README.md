@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 506 KB.**
+static binary of 507 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -209,7 +209,7 @@ that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decis
 ```
 
 Any OpenAI client works with it as above, without tools. Compared with llama.cpp so far:
-Qwen2.5 0.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and Karar-4B.
+Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, and Karar-4B.
 
 ### As a service
 
@@ -355,13 +355,12 @@ What to know before using it:
   server, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)).
 - Not implemented: `n`, `logprobs`, images. A JSON schema makes the answer a JSON object, but
   the schema is not enforced.
-- Of other models, Qwen2.5 0.5B, Llama 3.2 1B and 3B, and Qwen3 0.6B were compared with llama.cpp.
+- Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, and Qwen3 0.6B and 4B were compared
+  with llama.cpp.
   With these the server answers one request at a time and has no tools. It knows the chat
   templates of 211 published kinds, Qwen2.5's, Qwen3's and Llama 3's among them, and refuses a file
-  with another. Models with a matrix row of more
-  than 8,192 values, those with 8 billion parameters among them, are refused
-  ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). Their speed, beside that of
-  llama.cpp: [docs/performance.md](docs/performance.md#other-models).
+  with another ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). Their speed, beside
+  that of llama.cpp: [docs/performance.md](docs/performance.md#other-models).
 - A `qwen4exp` file with other sizes than the engine
   is built for is refused when it is loaded.
 - Embeddings: one request at a time. For 25 texts
@@ -375,7 +374,7 @@ All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 44 assembly files and what they include |
+| `src/` | The engine: 45 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |
