@@ -448,8 +448,9 @@ In the order they were made, each kept only after the same checks passed:
     the order of the service's 199 answers of that evening a wrong guess takes 131 ms in
     the middle where it took 179, 126 of the 139 answers that are guessed right come with
     their prompt where 47 did, and at the middle of each kind of answer the order is written at 121 tokens
-    a second where the build of step 53 writes it at 82. Not installed in the service. The
-    text is the same, token for token.
+    a second where the build of step 53 writes it at 82; with the build that is published,
+    a night later and again beside other work, at 133 where that build writes it at 83.
+    Installed in the service on 2026-12-29. The text is the same, token for token.
 
 ## What did not help
 

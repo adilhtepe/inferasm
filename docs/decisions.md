@@ -5178,8 +5178,25 @@ review) had passed T-PART, T-AGAIN and T-TWO there.
 of this step is among them and the two merged without a conflict in the sources. The build that is published is
 `da14184d4b57701c`; of it T-PLACE, T-WHOLE, T-VERSION, T-ABS and the group of T-STUB for this step pass on the
 development laptop, and T-PART on the Ryzen 9 7950X (2026-12-29, 01:23 to 01:27: the same 20 commits, no
-difference, the engine's answers and drafts as before). Its other checks with the model wait there for a
-machine that is calm.
+difference, the engine's answers and drafts as before). Its other checks with the model ran there later in
+that night, each begun when the load average was below 8 and the service idle, one at a time; other work
+came back on the machine during each of them. T-AGAIN passes (03:04 to 03:11: with every draft option the
+answers of `-s 0`, the twelve answers with longer prompts with their prompt). T-SPEC passes for all seven
+prompts this time (03:25 to 04:04: 95 comparisons, none wrong). T-SRV passes but for the two checks of the
+idle server, which fail on that machine with every build (04:30 to 04:50: 118 checks pass; `/health` answers
+in 0.14 s while a prompt is processed). A run of T-SRV before it (04:07 to 04:28) had that check wrong as
+well, 20.68 s where 5 are allowed: in those minutes the same server took 14.3 s for a prompt of 28 tokens,
+126 s for a prompt of 3,932 tokens of which it had 3,906, and 112 s for the request that takes 24 s, so what
+was slow was the machine, and the second run shows it. The order of the 199 answers was run a third time
+between them (03:13 to 03:24, the load average 7 when it began and 20 when it ended): at the middle of each
+kind of answer 133.4 tokens a second where the build of D114 has 82.7, a wrong guess in 125.5 ms where it
+takes 181, 126 answers with their prompt where 47 are, the answers the same
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)).
+
+*Installed in the service on 2026-12-29*, when the user had said so for the time the checks had passed
+(04:51, the way its start script says, the container healthy within 40 s; the binary that was checked, byte
+for byte; the build of D114 is kept beside it and the service's log until then is saved, since the container
+takes it along).
 
 **Review** by a second reader that had not seen the work, of the first form of this step. It read every
 reader of the layout in `src/model.s` against the change, ran the layout of all 1,792 pairs of prompt tokens
@@ -5204,7 +5221,7 @@ batches it then looks at had been written. Left as they are: `am_find` still wri
 counts as an answer that was not a kept one; and the program of T-PART ends when a client leaves while it
 reads a prompt the second time.
 
-**Not done.** The build is not installed in the service: that is the user's decision each time. Which answer
+**Not done.** The order is not measured on a machine that does nothing else. Which answer
 is expected is as in D112: on the four orders of the service's answers that are saved, no rule that counts
 what followed what guesses better than it by more than one answer in a hundred (the answer before, the
 most frequent one, counts smoothed toward the frequencies: 77 to 78 in a hundred where it has 77, 83 to 84

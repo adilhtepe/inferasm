@@ -349,6 +349,28 @@ is no longer held back. The 13 that are still a round of their own are the first
 batch has no room for the drafts. What the same order gives on this machine when it does nothing else is not
 measured.
 
+A third pair with the build that is published (`da14184d4b57701c`, the sources of
+[D115](../decisions.md#d115) under it), on 2026-12-29 from 03:13 to 03:24, begun at a load average of 7; the
+other work came back during it (20 at the end), and one answer of the first run waited 110 s:
+
+| The 199 answers, third pair, the build `da14184d4b57701c` | Build of D114 | This build |
+|---|---|---|
+| With the prompt, the guess right | 47: 35 ms (quartiles 32 to 48) | 126: 34 ms (32 to 52) |
+| One round, the guess right | 92: 92 ms (91 to 96) | 13: 92 ms (89 to 92) |
+| The guess wrong | 60: 181 ms (151 to 209) | 60: 125.5 ms (121 to 135) |
+| Every answer at the middle of its kind | 105.4 ms an answer, 82.7 tokens a second | 65.4 ms, 133.4 |
+| Without the answers that took more than 600 ms or stood behind a prompt of more than 2 s (18 and 4) | 72.9 tokens a second | 119.0 |
+| The sum of the server's lines | 11.7 tokens a second | 98.3 |
+| A prompt, in the middle | 702 ms | 644 ms |
+
+The answers were the same again (143 of 9 tokens, 56 of 8).
+
+**Installed in the service** on 2026-12-29 at 04:51, when the user had said so for the time the checks had
+passed (below), the way its start script says; the container was healthy within 40 s. The binary is the one
+that was checked here, byte for byte; the build of D114 is kept at `~/inferasm-hedef/inferasm-d114`, and the
+service's log until then was saved first, since the container takes it along. The service had no request of
+its own in the minutes after, and none was made up this time.
+
 *What these runs cost the service.* The first check of this step (T-PART, from 23:05:21 to 23:11:24, three
 runs with the model) ran beside the service's requests, as recorded above: three prompts of 39 to 82 s, whose
 clients had left, and three requests of its bridge that timed out. Since then every run with the model here
@@ -359,8 +381,8 @@ waits for the service to be idle and ends when it gets a request (`build/run_qui
 memory of its own) while that other work held the rest: from 00:13 to 00:22 the machine went 45 GB into its swap,
 the load average rose to 136 and four fifths of the processors' time waited for the disk. The service had no
 request in those minutes; what else ran on the machine was slowed. The run was ended by its process ids at
-00:22 and is not made again here; the check runner now waits for 22 GB that can be had without the swap and
-ends a check when fewer than 6 are left.
+00:22 and is not made again here; the check runner now waits for 20 GB that can be had without the swap and
+ends a check when fewer than 8 are left.
 
 ## Checks
 
@@ -400,5 +422,15 @@ into its swap, load averages of 37 to 60). T-SRV was begun then and ended at onc
 build. A check stands still here while the service has requests and goes on 20 s after the last
 (`build/checks_pause.sh`); T-SPEC stood still once, for 20 s. Not run: T-TOK, T-FWD, T-CHAT, T-CTX. The build
 that is published has the sources of [D115](../decisions.md#d115) under it (`da14184d4b57701c`): T-PART passes
-with it here (2026-12-29, 01:23 to 01:27, a load average of 4 when it began); its other checks with the model
-wait for a load average below 8 and 24 GB that can be had without the swap (`build/night2.sh`).
+with it here (2026-12-29, 01:23 to 01:27, a load average of 4 when it began). Its other checks with the model
+waited for a load average below 8, 20 GB that can be had without the swap and an idle service, each of them
+(`build/night3.sh`; the first runner asked for 24 GB, which the machine did not have for an hour and a half),
+and the other work came back during each: T-AGAIN passes (03:04 to 03:11); T-SPEC passes for all seven
+prompts, 95 comparisons (03:25 to 04:04, a load average of 56 in between); T-SRV passes but for the two
+checks of the idle server, as with every build here (04:30 to 04:50, 118 checks). A run of T-SRV before that
+one (04:07 to 04:28) had a third check wrong, `/health` while a prompt is processed: 20.68 s where 5 are
+allowed and 0.39 s were measured with the build of D114. The server's own lines of that run show the machine,
+not the build: 14.3 s for a prompt of 28 tokens and 6.6 s for its two tokens, 126 s for a prompt of 3,932
+tokens of which 3,906 were kept, the long request of that check done after 112 s where it takes 24. In the
+second run the same check has 0.14 s, the short request is done after 4 s and the long one after 24. No check
+stood still for the service in these runs; it had no request while they ran.

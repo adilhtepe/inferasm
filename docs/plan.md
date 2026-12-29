@@ -41,8 +41,9 @@ its prompt takes 34 ms. The service runs that build since 20:34 of the same day;
 in ten ([the record of the machine](machines/ryzen7950x.md#the-fourth-time-2026-12-28-d114)). Since [D116](decisions.md#d116) the batch keeps the state behind the prompt's last token, and a wrong guess is
 the prompt committed and one short pass: in the order of those 199 answers, beside other work that kept the
 machine busy, 121 tokens a second at the middle of each kind of answer where the build of D114 gives 82
-([the record of the machine](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)). Open there: the build is
-not installed in the service, and the order is not measured on the machine when it does nothing else.
+([the record of the machine](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)); with the build that is
+published, a night later, 133 where that build gives 83. The service runs it since 2026-12-29, 04:51. Open
+there: the service's own requests with this build, and the order on the machine when it does nothing else.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
