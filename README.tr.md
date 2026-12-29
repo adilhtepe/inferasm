@@ -268,7 +268,7 @@ gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kend
 **İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve uzmanlı ya da uzmansız
 dokuz başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 248 şablondan biriyse onun biçiminde, örnekleme ve
+yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 249 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
 ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
 [D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124)).
@@ -362,7 +362,7 @@ Kullanmadan önce bilinmesi gerekenler:
 - Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
   Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3,
-  Llama 3, SmolLM3 ve Granite'inkiler olan, yayımlanmış 248 sohbet şablonunu bilir; şablonu bunlardan
+  Llama 3, SmolLM3 ve Granite'inkiler olan, yayımlanmış 249 sohbet şablonunu bilir; şablonu bunlardan
   biri olmayan dosyayı, örneğin Mistral'inkini, reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)). llama.cpp'nin
   yanında hızları: [docs/performance.md](docs/performance.md#other-models).
 - Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.

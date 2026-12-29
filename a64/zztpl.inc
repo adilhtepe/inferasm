@@ -1,6 +1,6 @@
 # AArch64.  Written by tools/a64/port.py from src/zztpl.inc.
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 236 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 237 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x0071d6b07d892002
@@ -73,6 +73,7 @@
     .quad 0x3ebd0efcf5ca0000
     .quad 0x3f2eab76f5bb0000
     .quad 0x3ffdcf3b3eae0000
+    .quad 0x407bbcdeb6270402  // jordanwoodson/Qwen3.5-2B-heretic-GGUF
     .quad 0x4156e2e4dd6b0000
     .quad 0x460e5e34f2a30002
     .quad 0x463d664d30880000

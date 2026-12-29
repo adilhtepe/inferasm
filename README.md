@@ -268,7 +268,7 @@ that a wrong guess costs a short pass and not the prompt's last batch again
 nine other architectures, with experts and without. It gives the embeddings, logits through the command
 `fwd`, text through the command `gen` (the most likely token every time, without a chat
 template), and the answers of the chat server and its decisions, in the form of the file's chat template when that is one
-of 248 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
+of 249 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
 [D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)).
 
 ```bash
@@ -362,7 +362,7 @@ What to know before using it:
 - Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
   Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, a mixture of four Qwen3 0.6B, and Karar-4B were compared with llama.cpp.
   With these the server answers one request at a time and has no tools. It knows the chat
-  templates of 248 published kinds, Qwen2.5's, Qwen3's, Llama 3's, SmolLM3's and Granite's among them,
+  templates of 249 published kinds, Qwen2.5's, Qwen3's, Llama 3's, SmolLM3's and Granite's among them,
   and refuses a file with another, such as Mistral's ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)). Their speed, beside
   that of llama.cpp: [docs/performance.md](docs/performance.md#other-models).
 - A `qwen4exp` file with other sizes than the engine

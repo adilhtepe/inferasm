@@ -777,5 +777,10 @@ with the 9B model the server's own figures. llama.cpp: `llama-bench -p 512 -n 32
 two measure alike, not the same. So the port writes as fast as llama.cpp or faster, and reads a prompt at 0.6 to 0.7 of its speed. Where
 the time goes was not measured; the kernels of K rows (`a64/qdotf.s`), which unpack a block at every product, are the first to look at.
 
+Later that day, with [D118](decisions.md#d118), [D119](decisions.md#d119), [D124](decisions.md#d124) and [D126](decisions.md#d126) in the port and the chat
+template of the 2B file in the table: `make check-a64` passed there again (T-DENSE 45 models, T-DNCHAT 2,929, T-DNDECIDE 2,371). The 2B
+model answered the fourteen requests as a server beside the other programs, the weights left in the file (`INFERASM_MEM=file`, `-c 1`): the bytes of
+the x86 engine, 1.3 GiB of memory in all, 10 to 12 tokens a second, a prompt at 22 to 24.
+
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. Qwen4-35B-A3B has not run on an ARM processor.

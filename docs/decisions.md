@@ -5669,7 +5669,8 @@ What [D124](#d124) left open: the files of Granite 4.2 were the most downloaded 
 - **The template of Granite 4.2.** ChatML with a system turn always, also an empty one; `<think></think>` before the answers to earlier questions, whose reasoning is left
   out; an answer behind the last question keeps the reasoning it came with; and `{reasoning effort: low}` at the end of the last question when little effort is
   asked for. The prompt opens the reasoning, or closes it with nothing behind. One bit of the row in the table (`DTB_BARE`), which leaves one free. One published
-  template has the form, that of IBM's own files: 248 templates now.
+  template has the form, that of IBM's own files: 248 templates now. (249 since later that day: the one in files of Qwen3.5 with 2 billion
+  weights, which has the form of the larger ones and other bytes.)
 - **The tokenizer `granite-docling`**: `refact` without its cuts at every digit, which leaves the expression of GPT-2. It is the same routine, `tk_gpt2`, which asks for
   the kind in three places.
 - **Limits of time**, on from [D117](#d117): those that T-DNCHAT still had fixed follow `CHECK_SLOW` too, and `make check-a64` takes the value the user gives, where it
