@@ -37,21 +37,26 @@ tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, z
 # taken whole: it is merged like any other piece.  "llama-bpe", of the Llama 3 files, has
 # no marks beside the letters either; it takes a whole piece as "qwen4" does; and up to
 # three digits (characters of the class of numbers) are one piece, not each its own.
+# "qwen35" has the expression of "qwen4" and merges every piece, as "qwen2" does.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
 tk_cls:
     call cls_at
     cmp qword ptr [rip+tk_kind], TK_QWEN4
     je 1f
+    cmp qword ptr [rip+tk_kind], TK_QWEN35
+    je 1f
     and edx, ~2                     # CL_M of tok.s
 1:  ret
 
 # In bpe_piece (tok.s), in the place of its first call of tok_find (is the whole piece a
-# token?), with its input and output: -> rax = -1 with "qwen2".
+# token?), with its input and output: -> rax = -1 with "qwen2" and "qwen35".
 tk_whole:
     cmp qword ptr [rip+tk_kind], TK_QWEN2
+    je 1f
+    cmp qword ptr [rip+tk_kind], TK_QWEN35
     jne tok_find
-    mov rax, -1
+1:  mov rax, -1
     ret
 
 # In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:

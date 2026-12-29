@@ -17,7 +17,7 @@ this page keep the name they were written with.
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
 | M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
-| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
+| M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them in the x86-64 build ([D113](decisions.md#d113)), the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); since 2026-12-29 also `qwen35`, with linear attention in three of four blocks, and with it the models trained for decisions ([D123](decisions.md#d123)), x86-64 only; the AArch64 build has no server (A8 in [arm64.md](arm64.md)); steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
 
@@ -991,9 +991,10 @@ makes each step useful by itself. Every step is made in both builds.
    nodes; Q5_0 and Q5_1 as Q8_0 rows; float rows opened once for a batch; keys and values as half floats; the work
    on single tokens on all threads. The AArch64 build has the same operations, untimed. Open: drafts for these models, which nothing makes yet.
 5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models: the slots of the quantized activations
-   in `blas.s` have that length.
+   in `blas.s` have that length. The products take them since [D123](decisions.md#d123) (`dn_begin`, for the feed-forward part of `qwen35`); open
+   for the other three architectures, whose limit stands.
 6. More architectures: those that need a flag or an optional tensor (`dense.inc`), then those with experts,
-   whose stacks the products already know.
+   whose stacks the products already know. `qwen35` is there since [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)); the AArch64 build refuses it.
 
 ### Embeddings
 
@@ -1056,9 +1057,8 @@ Since [D120](decisions.md#d120) the small models of `llama`, `qwen2` and `qwen3`
   ([usage.md](usage.md#decisions)); T-DECIDE says that the logits are the model's, not that the answers are
   good.
 - A calibration: the probabilities are the model's own, and no threshold is built in.
-- The small models trained for decisions (Karar-4B and its kind, of the Qwen3.5 structure, Apache-2.0),
-  need a pass of their own (`qwen35`, a hybrid of attention and linear attention), behind steps 2 and 3 of
-  [Other models](#other-models), and then their tokenizer and template, and Jev's one
+- The small models trained for decisions (Karar-4B and its kind, of the Qwen3.5 structure, Apache-2.0) run since
+  [D123](decisions.md#d123), asked with this engine's prompt. The prompt they were trained with is not built: Jev's one
   prompt for all questions of a request, with the answers read at places inside it. Two models in one
   process, the language model beside such a one, were not asked for and are not planned.
 - Not built of Jev's requests: `reasoning` on and auto (a generated trace before the answer), `abstain`,

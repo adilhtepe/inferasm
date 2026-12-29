@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""The chat templates that `inferasm serve` knows for the architectures llama, qwen2 and qwen3
-(docs/decisions.md, D113): the table src/zztpl.inc.
+"""The chat templates that `inferasm serve` knows for the architectures llama, qwen2, qwen3 and
+qwen35 (docs/decisions.md, D113): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc
+    python3 tools/chat_templates.py add FILE...            the same, and keep what is in it
     python3 tools/chat_templates.py check PROGRAM FILE...  every one of them through the program
 
 A template is a program in Jinja, and the engine has no interpreter for it: it writes three forms
@@ -30,7 +31,7 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "src" / "zztpl.inc"
-LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED = (1 << n for n in range(10))
+LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED = (1 << n for n in range(11))
 SYSTEM, END = b"<|im_start|>system", b"<|im_end|>"
 LONG, MUCH = 16, 4096                   # a default text of so many bytes is left out wherever it stands
 MOST = 1 << 16                          # bytes of a template
@@ -102,11 +103,12 @@ def text(m):
 def chatml(messages, flags, system, think):
     out = f"<|im_start|>system\n{system}<|im_end|>\n" if system is not None and messages[0]["role"] != "system" else ""
     def given(t):                       # by a tool
+        t = t.strip() if flags & OPENED else t
         return "<tool_response>" in t and "</tool_response>" in t if flags & HOLDS else t.startswith("<tool_response>") and t.endswith("</tool_response>")
     asked = [n for n, m in enumerate(messages) if m["role"] == "user" and not given(text(m))]
     last = asked[-1] if asked else len(messages) - 1
     for n, m in enumerate(messages):
-        body = text(m)
+        body = text(m).strip() if flags & OPENED else text(m)
         if flags & THINK and m["role"] == "assistant":
             reason = m.get("reasoning_content")
             if not isinstance(reason, str):
@@ -114,9 +116,13 @@ def chatml(messages, flags, system, think):
                 if "</think>" in body:
                     reason = body.split("</think>")[0].rstrip("\n").split("<think>")[-1].lstrip("\n")
                     body = body.split("</think>")[-1].lstrip("\n")
-            if n > last and (n == len(messages) - 1 or (reason.strip() if flags & BLANK else reason)):
+            if flags & OPENED:
+                reason = reason.strip()
+            if n > last and (flags & OPENED or n == len(messages) - 1 or (reason.strip() if flags & BLANK else reason)):
                 body = "<think>\n" + reason.strip("\n") + "\n</think>\n\n" + body.lstrip("\n")
         out += f"<|im_start|>{m['role']}\n{body}<|im_end|>\n"
+    if flags & OPENED and think:
+        return out + "<|im_start|>assistant\n<think>\n"
     return out + "<|im_start|>assistant\n" + ("<think>\n\n</think>\n\n" if flags & THINK and not flags & PLAIN and (flags & CLOSED or not think) else "")
 
 
@@ -189,7 +195,7 @@ def flags_of(template):
     day = datetime.datetime.now(datetime.timezone.utc).strftime("%d %b %Y")
     system = None if form else said(template.encode())
     best = None
-    for flags in ([LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY] if form else [0, *(THINK | a | b | c for a in (0, PLAIN, CLOSED) for b in (0, BLANK) for c in (0, HOLDS))]):
+    for flags in ([LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY] if form else [0, THINK | OPENED, *(THINK | a | b | c for a in (0, PLAIN, CLOSED) for b in (0, BLANK) for c in (0, HOLDS))]):
         for bos in (0, BOS):
             wrong = [k for k, w in want.items() if w is not None and w != (BOS_TEXT if bos else "") + (
                 llama3(talks()[k[0]], flags, day) if form else chatml(talks()[k[0]], flags, system, bool(k[1])))]
@@ -225,7 +231,7 @@ def fetch(path, pages=150):
         seen += len(rows)
         for row in rows:
             g = row.get("gguf") or {}
-            if g.get("architecture") in ("llama", "qwen2", "qwen3") and g.get("chat_template"):
+            if g.get("architecture") in ("llama", "qwen2", "qwen3", "qwen35") and g.get("chat_template"):
                 out.setdefault(g["chat_template"], {"repos": []})["repos"].append([row["id"], row.get("downloads", 0)])
         more = re.search(r'<([^>]+)>; rel="next"', link)
         if not more:
@@ -235,9 +241,12 @@ def fetch(path, pages=150):
     print(f"{len(out)} templates of {seen} repositories")
 
 
-def table(files):
+def table(files, keep=False):
     from dnchat_check import FORMS, TRIED, UNTRIED
     known, lines = {}, []
+    if keep:                            # (a name in the table says that it is one of those with 100,000)
+        for x, name in re.findall(r"\.quad 0x([0-9a-f]{16})(?:  # (.*))?", TABLE.read_text()):
+            known[int(x, 16) >> 16] = int(x, 16) & 0xffff, 100000 * bool(name), name
     for name, t in [*((name, m.template) for name, m in FORMS.items()), ("63 marks", TRIED), ("64 marks", UNTRIED)]:
         flags, _ = flags_of(t)
         assert flags is not None, name
@@ -307,8 +316,8 @@ if __name__ == "__main__":
     sys.path[:0] = [str(ROOT / "tests")]
     if what == "fetch" and len(rest) == 1:
         fetch(rest[0])
-    elif what == "table" and rest:
-        table(rest)
+    elif what in ("table", "add") and rest:
+        table(rest, what == "add")
     elif what == "check" and len(rest) > 1:
         sys.exit(check(rest[0], rest[1:]))
     else:

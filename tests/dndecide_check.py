@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T-DNDECIDE: decisions with the dense decoders (POST /v1/systemone of `inferasm serve`, and the
-command `decide`, with a llama, qwen2 or qwen3 model) on the small models of T-DNCHAT.
+command `decide`, with a llama, qwen2, qwen3 or qwen35 model) on the small models of T-DNCHAT.
 
 - The prompt of a question: its tokens (-L writes them, `decide` shows them) are those of the text
   jinja2 gives for the chat template of the file, for a system turn (what is asked, and the options)
@@ -222,6 +222,22 @@ def together(binary, folder):
                                  ("a long text", {"state": "x" * 40000, "questions": QUESTIONS}, b"too long")):
         r = command(binary, folder, path, document)
         check(r.returncode == 1 and part in r.stderr and not r.stdout, f"decide refuses: {what}", (r.returncode, r.stderr[-300:]))
+    # with linear attention: a decision and a conversation each go on from the state put aside for them
+    form = "Qwen3.5"
+    m, path = chat.FORMS[form], folder / "hybrid.gguf"
+    m.write(path)
+    with chat.Server(binary, path) as s:
+        talk, fixed, seen = [chat.system("the rules " * 4), chat.user("tell me")], None, None
+        for k, state in enumerate((STATES[0], STATES[1], STATES[0], STATES[0] + " And more?")):
+            _, r = s.chat(talk, max_tokens=5)
+            ids = s.ids()
+            at = len(ids) - 1 - ids[::-1].index(chat.ID[b"<|im_start|>"])
+            seen = seen or r["choices"]
+            check(r["choices"] == seen and r["usage"]["prompt_tokens_details"]["cached_tokens"] == (at if k else 0), f"{form}: a conversation beside decisions ({k})", r)
+            _, r = decide(s, state, {"asks": QUESTIONS["asks"]})
+            wrong = right(m, s.ids(), QUESTIONS["asks"], r["answers"]["asks"])
+            fixed = [i for i, x in enumerate(s.ids()) if x == chat.ID[b"<|im_start|>"]][1]
+            check(not wrong and r["usage"]["cached_tokens"] == (fixed if k else 0), f"{form}: a decision beside a conversation ({k})", (wrong, r["usage"], fixed))
     path = folder / "embed.gguf"
     embedding_model().write(path)
     r = command(binary, folder, path, {"state": "x", "questions": QUESTIONS})

@@ -306,7 +306,7 @@ M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
 EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
 KIND = "tokenizer.ggml.model or tokenizer.ggml.pre of the model file names a tokenizer"     # what the port says
 for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
-                           (Q, "qwen4", ["qwen3", "qwen35", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", "llama-bp", "llama-bpe2", ""])]:
+                           (Q, "qwen4", ["qwen3", "qwen36", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", "llama-bp", "llama-bpe2", ""])]:
     for other in others:
         case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built), port=KIND)
     case(f"a number for {key}", TOK, gguf([kv(key, *value(U32, 1)), EMPTY]), f"{key} of GGUF type 4{BADTYPE}", port=KIND)

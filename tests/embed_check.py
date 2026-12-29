@@ -66,9 +66,10 @@ VOCAB = [bytes([b]) for b in range(256)] + [b"th", b"<|endoftext|>"]
 END = 257
 
 
-def model(pool=3, add=True, end=END, bos=False, rows=len(VOCAB), **more):
-    m = dc.Model("qwen3", KL=32, qknorm=True, own_output=False, vocab=rows, spare=False, **more)
-    a = "qwen3."
+def model(pool=3, add=True, end=END, bos=False, rows=len(VOCAB), hybrid=False, **more):
+    more |= {"KL": 32, "own_output": False, "vocab": rows, "spare": False}
+    m = dc.Hybrid(**more) if hybrid else dc.Model("qwen3", qknorm=True, **more)
+    a = m.arch + "."
     m.keys |= {"general.name": (dc.STR, 'A "small" model'), "tokenizer.ggml.add_bos_token": (BOOL, bos),
                "tokenizer.ggml.model": (dc.STR, "gpt2"), "tokenizer.ggml.pre": (dc.STR, "qwen2"),
                "tokenizer.ggml.tokens": (dc.ARR, [mapped(t) for t in VOCAB[:257]] + [VOCAB[257]]),
@@ -84,7 +85,8 @@ def model(pool=3, add=True, end=END, bos=False, rows=len(VOCAB), **more):
 
 TEXTS = ["the cat sat on the mat", "Merhaba dünya, bugün hava çok güzel.", "a", "then there were none: 12345",
          "x" * 300 + " the end"]
-MODELS = {"f32": model(), "q8": model(kinds={"": "q8"}, FF=160), "f16": model(kinds={"": "f16"}, blocks=3, context=400)}
+MODELS = {"f32": model(), "q8": model(kinds={"": "q8"}, FF=160), "f16": model(kinds={"": "f16"}, blocks=3, context=400),
+          "hybrid": model(hybrid=True, blocks=3, full=(1,), rot=16)}
 
 
 def run(binary, words, env=None):
@@ -167,6 +169,23 @@ def main():
                             check(r.stdout == first, f"{what}, {level}, -b {batch} -t {threads}: the same bytes")
                 firsts[name, n] = first
         check(firsts["f32", 0] != firsts["f32", 1] != firsts["q8", 1], "other texts and other weights give other vectors")
+
+        # A server with linear attention: a text that shares its beginning with the one before is read anew.
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        server = subprocess.Popen([binary, "-t", "2", "serve", str(port), str(folder / "hybrid.gguf")], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            server.stdout.readline()
+            for texts in ([TEXTS[0], TEXTS[0] + " again", TEXTS[0]], [TEXTS[4], TEXTS[4][:200], TEXTS[4]]):
+                status, got = post(port, "/v1/embeddings", {"input": texts})
+                for n, text in enumerate(texts):
+                    alone = vector(run(binary, ["embed", text, str(folder / "hybrid.gguf")]).stdout)
+                    check(status == 200 and got["data"][n]["embedding"] == alone.tolist(), f"linear attention: text {n} behind others", str(got)[:200])
+        finally:
+            server.kill()
+            server.wait()
+            server.stdout.close()
 
         # The server.
         path = folder / "f16.gguf"

@@ -1,5 +1,5 @@
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 188 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 190 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x011d95a6ba540002  # bartowski/Qwen_Qwen3-8B-GGUF
@@ -17,6 +17,7 @@
     .quad 0x0ae406bd6fd80021
     .quad 0x0b219ac78f970061
     .quad 0x0e60067a55370021  # bartowski/L3-8B-Stheno-v3.2-GGUF
+    .quad 0x0f8d49dfba3e0402  # tests/dnchat_check.py: Qwen3.5
     .quad 0x104a4b13144d0029  # bartowski/Meta-Llama-3.1-70B-Instruct-GGUF
     .quad 0x121f975036470000
     .quad 0x12d50e9f86730002
@@ -180,6 +181,7 @@
     .quad 0xec12fc24770d0000
     .quad 0xee10982e8cb40060  # tests/dnchat_check.py: ChatML, eos_token
     .quad 0xf00d7d97742f0000
+    .quad 0xf07c510f47fb0402
     .quad 0xf55699c49f250000
     .quad 0xf6f6dfeabf070006  # tests/dnchat_check.py: Qwen3, white reasoning
     .quad 0xf7393cc8f7bf0000

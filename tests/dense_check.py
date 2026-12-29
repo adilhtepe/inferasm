@@ -17,7 +17,8 @@ is computed from the stream as the program under test has written it.
 
 The same model must give the same bits with every number of tokens per batch, every number
 of threads, its matrices in private memory and in the file (INFERASM_MEM), every level of kernels the processor has (INFERASM_ISA) and in every binary given
-(the AArch64 port beside the x86 engine). `--bits <sha256>` asks for the logits with that
+(the AArch64 port beside the x86 engine, but for the models with linear attention, which it does
+not have). `--bits <sha256>` asks for the logits with that
 checksum, where the x86 engine cannot be built; DENSE_BITS=1 prints it.
 
 Then files and command lines that must be refused, each with a message that names what is
@@ -80,18 +81,22 @@ def tensor(kind, dims, seed, scale=None, offset=0.0):
 def value(kind, v):
     if kind == STR:
         return string(v)
-    if kind == ARR:
-        return struct.pack("<IQ", I32, len(v)) + struct.pack(f"<{len(v)}i", *v)
+    if kind == ARR:                         # of bools, or of i32
+        flags = isinstance(v[0], bool)
+        return struct.pack("<IQ", 7 if flags else I32, len(v)) + struct.pack(f"<{len(v)}{'?' if flags else 'i'}", *v)
     return struct.pack({U16: "<H", U32: "<I", I32: "<i", F32: "<f", U64: "<Q"}[kind], v)
 
 
 class Model:
     """A model file: keys (name -> (type, value)) and tensors (name -> (kind, dims, scale, offset))."""
 
+    ffn_norm = "ffn_norm.weight"
+
     def __init__(self, arch, D=64, FF=96, H=4, KV=2, KL=None, blocks=2, vocab=131, kinds=None, bias="",
                  own_output=True, freqs=False, base=None, qknorm=False, tokens=40, eps=1e-5, context=2048, spare=True, seed=0):
         self.arch, self.D, self.FF, self.H, self.KV, self.blocks, self.vocab = arch, D, FF, H, KV, blocks, vocab
         self.KL, self.qknorm, self.halves = KL or D // H, qknorm, arch != "llama"
+        self.rot = self.KL                  # what rope turns of a head
         self.base, self.eps, self.tokens = base or 10000.0, eps, tokens
         self.seed, self.refs = seed, {}
         self.twice = []                     # (name, type, value) of keys written behind the others
@@ -196,14 +201,15 @@ class Model:
         return x / np.sqrt((x * x).mean(axis=-1, keepdims=True) + np.float64(np.float32(self.eps))) * self.w[name][0][0]
 
     def rope(self, x):                      # [tokens, heads, KL]
-        half = self.KL // 2
+        x, rest = x[..., :self.rot], x[..., self.rot:]
+        half = self.rot // 2
         inv = np.float64(np.float32(self.base)) ** (-np.arange(half) / half)
         if "rope_freqs.weight" in self.w:
             inv = inv / self.w["rope_freqs.weight"][0][0]
         z = np.exp(1j * np.arange(len(x))[:, None] * inv)[:, None, :]
         if self.halves:
             y = (x[..., :half] + 1j * x[..., half:]) * z
-            return np.concatenate([y.real, y.imag], axis=-1)
+            return np.concatenate([y.real, y.imag, rest], axis=-1)
         y = (x[..., 0::2] + 1j * x[..., 1::2]) * z
         return np.stack([y.real, y.imag], axis=-1).reshape(x.shape)
 
@@ -216,6 +222,33 @@ class Model:
                 moved[key] = np.maximum(moved[key], distance(y, ref[key]))
         return moved
 
+    def attention(self, b, x):
+        n, heads = len(x), {}
+        gate = None
+        for m, c in (("q", self.H), ("k", self.KV), ("v", self.KV)):
+            y = self.mul(b + f"attn_{m}.weight", x)
+            if b + f"attn_{m}.bias" in self.w:
+                y = y + self.w[b + f"attn_{m}.bias"][0][0]
+            if m == "q" and y.shape[1] == 2 * self.H * self.KL:     # a head of q, its gate, the next head
+                y = y.reshape(n, c, 2, self.KL)
+                y, gate = y[:, :, 0], y[:, :, 1]
+            y = y.reshape(n, c, self.KL)
+            if m != "v":
+                if self.qknorm:
+                    y = self.norm(y, b + f"attn_{m}_norm.weight")
+                y = self.rope(y)
+            if m != "q":
+                y = self.half(y)
+            heads[m] = np.repeat(y, self.H // c, axis=1)
+        s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) / np.sqrt(self.KL)
+        s = np.where(np.tri(n, dtype=bool), s, -np.inf)
+        s = np.exp(s - s.max(axis=2, keepdims=True))
+        s /= s.sum(axis=2, keepdims=True)
+        y = np.einsum("hij,jhd->ihd", s, heads["v"])
+        if gate is not None:
+            y = y / (1 + np.exp(-gate))
+        return self.mul(b + "attn_output.weight", y.reshape(n, -1))
+
     def run(self, ids, other=None, seen=None):
         """All records. seen: those of the program, which the next step then starts from."""
         self.other = other
@@ -227,27 +260,10 @@ class Model:
         for i in range(self.blocks):
             b = f"blk.{i}."
             x = self.norm(h, b + "attn_norm.weight")
-            heads = {}
-            for m, c in (("q", self.H), ("k", self.KV), ("v", self.KV)):
-                y = self.mul(b + f"attn_{m}.weight", x)
-                if b + f"attn_{m}.bias" in self.w:
-                    y = y + self.w[b + f"attn_{m}.bias"][0][0]
-                y = y.reshape(n, c, self.KL)
-                if m != "v":
-                    if self.qknorm:
-                        y = self.norm(y, b + f"attn_{m}_norm.weight")
-                    y = self.rope(y)
-                if m != "q":
-                    y = self.half(y)
-                heads[m] = np.repeat(y, self.H // c, axis=1)
-            s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) / np.sqrt(self.KL)
-            s = np.where(np.tri(n, dtype=bool), s, -np.inf)
-            s = np.exp(s - s.max(axis=2, keepdims=True))
-            s /= s.sum(axis=2, keepdims=True)
-            a = self.mul(b + "attn_output.weight", np.einsum("hij,jhd->ihd", s, heads["v"]).reshape(n, -1))
+            a = self.attention(b, x)
             out["attn_out", i] = a
             h = h + at("attn_out", i, a)
-            x = self.norm(h, b + "ffn_norm.weight")
+            x = self.norm(h, b + self.ffn_norm)
             g = self.mul(b + "ffn_gate.weight", x)
             f = self.mul(b + "ffn_down.weight", g / (1 + np.exp(-g)) * self.mul(b + "ffn_up.weight", x))
             out["ffn_out", i] = f
@@ -258,6 +274,72 @@ class Model:
         self.last = last                    # (tests/embed_check.py: the vector of an embedding is of these)
         out["logits", -1] = self.mul("output.weight" if "output.weight" in self.w else "token_embd.weight", last)
         return out
+
+
+class Hybrid(Model):
+    """The architecture qwen35 (src/zzdnlin.s): of its blocks some have the attention of the others,
+    with a gate for every value it gives and rope on a part of a head; the rest have linear
+    attention, whose memory is a matrix for each head and the last three inputs of a convolution.
+    S: the width of its heads, G: those of q and k, T: those of v, full: the blocks with attention."""
+
+    ffn_norm = "post_attention_norm.weight"
+
+    def __init__(self, S=16, G=2, T=4, full=(1,), rot=None, said="array", kinds=None, own_output=False, **more):
+        linear = {"qkv", "z", "alpha", "beta", "so", "conv"}
+        given = kinds or {}
+        super().__init__("qwen35", qknorm=True, own_output=own_output, kinds={k: v for k, v in given.items() if k not in linear}, **more)
+        kind = lambda name, other="f32": given.get(name, other if name == "conv" else given.get("", "f32"))
+        self.S, self.G, self.T, self.full, self.rot = S, G, T, full, rot or self.KL
+        a, D, Q = "qwen35.", self.D, self.H * self.KL
+        self.keys |= {a + "ssm.conv_kernel": (U32, 4), a + "ssm.state_size": (U32, S), a + "ssm.group_count": (U32, G),
+                      a + "ssm.time_step_rank": (U32, T), a + "ssm.inner_size": (U32, T * S)}
+        self.keys[a + "rope.dimension_count"] = (U32, self.rot)
+        # Pair i belongs to section i mod 3, which has to reach it: then every pair turns with the
+        # position of the token, as without sections.  (llama.cpp leaves the pairs beyond them alone.)
+        self.keys[a + "rope.dimension_sections"] = (ARR, [(self.rot // 2 + 2 - i) // 3 for i in range(3)] + [0])
+        if said == "array":                 # which blocks they are: a list, or every n-th
+            self.keys[a + "attention.recurrent_layers"] = (ARR, [i not in full for i in range(self.blocks)])
+        elif said:
+            self.keys[a + "full_attention_interval"] = (U32, said)
+        t = self.tensors
+        for i in range(self.blocks):
+            b = f"blk.{i}."
+            t[b + self.ffn_norm] = t.pop(b + "ffn_norm.weight")
+            if i in full:
+                t[b + "attn_q.weight"] = (t[b + "attn_q.weight"][0], (D, 2 * Q))
+                continue
+            for m in "q.weight", "k.weight", "v.weight", "output.weight", "q_norm.weight", "k_norm.weight":
+                t.pop(b + "attn_" + m)
+            C = (2 * G + T) * S
+            t[b + "attn_qkv.weight"] = (kind("qkv"), (D, C))
+            t[b + "attn_gate.weight"] = (kind("z"), (D, T * S))
+            t[b + "ssm_alpha.weight"], t[b + "ssm_beta.weight"] = (kind("alpha"), (D, T)), (kind("beta"), (D, T))
+            t[b + "ssm_a"] = ("f32", (T,), 1.0, -1.5)
+            t[b + "ssm_dt.bias"] = ("f32", (T,), 1.0, -2.0)
+            t[b + "ssm_conv1d.weight"] = (kind("conv"), (4, C), 1.0)
+            t[b + "ssm_norm.weight"] = ("f32", (S,), 0.3, 1.0)
+            t[b + "ssm_out.weight"] = (kind("so"), (T * S, D))
+
+    def attention(self, b, x):
+        if b + "ssm_a" not in self.w:
+            return super().attention(b, x)
+        n, S, G, T, w = len(x), self.S, self.G, self.T, lambda name: self.w[b + name][0]
+        raw = np.concatenate([np.zeros((3, (2 * G + T) * S)), self.mul(b + "attn_qkv.weight", x)])
+        y = sum(raw[i:i + n] * w("ssm_conv1d.weight")[:, i] for i in range(4))      # the oldest first
+        y = y / (1 + np.exp(-y))
+        q, k, v = y[:, :G * S].reshape(n, G, S), y[:, G * S:2 * G * S].reshape(n, G, S), y[:, 2 * G * S:].reshape(n, T, S)
+        q, k = (u / np.sqrt((u * u).sum(axis=2, keepdims=True) + np.float64(np.float32(self.eps))) for u in (q, k))
+        q, k = (np.tile(u, (1, T // G, 1)) for u in (q, k))     # head t of v has head t mod G of q and k
+        beta = 1 / (1 + np.exp(-self.mul(b + "ssm_beta.weight", x)))
+        keep = np.exp(np.log1p(np.exp(self.mul(b + "ssm_alpha.weight", x) + w("ssm_dt.bias")[0])) * w("ssm_a")[0])
+        state, out = np.zeros((T, S, S)), np.zeros((n, T, S))
+        for i in range(n):
+            state = state * keep[i][:, None, None]
+            miss = (v[i] - np.einsum("tvk,tk->tv", state, k[i])) * beta[i][:, None]
+            state = state + miss[:, :, None] * k[i][:, None, :]
+            out[i] = np.einsum("tvk,tk->tv", state, q[i]) / np.sqrt(S)
+        z = self.mul(b + "attn_gate.weight", x)
+        return self.mul(b + "ssm_out.weight", self.norm(out, b + "ssm_norm.weight").reshape(n, -1) * z / (1 + np.exp(-z)))
 
 
 def distance(have, want):                   # of every token, relative
@@ -283,6 +365,20 @@ MODELS = {
     "110-blocks": Model("llama", D=16, FF=16, H=1, KV=1, blocks=110, vocab=1, tokens=3),
     "long": Model("qwen3", KL=16, qknorm=True, blocks=1, tokens=1500, D=32, H=2, KV=2, FF=32),
 }
+# With linear attention: not in the port, and not in the checksum of --bits, which is the port's too.
+HYBRIDS = {
+    "hybrid": Hybrid(blocks=5, full=(1, 4), KL=32, rot=16, base=1e7, eps=1e-6),
+    "hybrid-k": Hybrid(S=32, G=2, T=8, blocks=4, full=(3,), said=None, D=256, FF=9216, KL=64, KV=1, rot=32, vocab=300, eps=1e-6, tokens=20,
+                       kinds={**K, "z": "q5k", "beta": "q6k", "so": "q6k"}),
+    "hybrid-q8": Hybrid(S=16, G=3, T=6, blocks=4, full=(1, 3), said=2, D=96, FF=160, H=2, KV=1, KL=64, rot=48, own_output=True,
+                        kinds={"": "q8", "down": "q51", "so": "q50", "qkv": "q50", "conv": "f16"}),
+    "hybrid-wide": Hybrid(S=64, G=1, T=1, blocks=2, full=(), D=32, FF=16416, H=1, KV=1, KL=16, tokens=9, kinds={"": "q8", "up": "f16", "down": "q51"}),
+    "all-full": Hybrid(blocks=2, full=(0, 1), FF=8224, tokens=20, kinds={"": "f16", "down": "q8"}),
+    # q and its gate are the widest vectors there are, and no block is linear
+    "wide-gates": Hybrid(blocks=2, full=(0, 1), FF=64, H=8, KV=8, KL=64, tokens=40),
+    "wide-gates-1": Hybrid(blocks=2, full=(0, 1), said=1, FF=64, H=8, KV=2, KL=64, tokens=130),
+    "hybrid-long": Hybrid(S=16, G=1, T=2, blocks=2, full=(1,), KL=16, tokens=1000, D=32, H=2, KV=2, FF=32),
+}
 # Weights so large that some tokens overflow: no comparison with NumPy, but every run gives the same bits,
 # where all NaN count as one. The keys leave the range of a half float; the feed-forward part the f32 range,
 # and the block behind it must not see those infinities where its own vectors have none. True: there are
@@ -291,6 +387,9 @@ MODELS = {
 OVERFLOW = {
     "large keys": (Model("llama", tokens=20, blocks=1), {"blk.0.attn_k.weight": 7e3}, False),
     "infinite blocks": (Model("llama", D=96, FF=288, H=2, KV=1, blocks=1, tokens=20, kinds={"": "q8", "k": "q50"}), {"blk.0.ffn_up.weight": 2e37}, True),
+    # What block 1 leaves behind the 96 values that block 0 gives its last matrix, in rows of 256 in memory
+    "infinite gates": (Hybrid(S=16, G=3, T=6, blocks=2, full=(1,), D=96, FF=160, H=2, KV=1, KL=64, tokens=20, kinds={"so": "q50"}),
+                       {"blk.1.attn_v.weight": 1e7}, True),
 }
 BOUND = 2e-5                            # relative error of a vector (Euclidean norm)
 # Tokens per batch, threads, where the matrices lie (INFERASM_MEM; the port has it not). "node": as the
@@ -344,7 +443,7 @@ def overflow(folder, args):
                 first = None
             for level, env in levels(binary):
                 for batch, threads, memory in RUNS:
-                    if memory and not level:
+                    if not level and (memory or isinstance(model, Hybrid)):
                         continue
                     what = f"{name}, {os.path.basename(binary)} {level}, -b {batch} -t {threads} {memory}"
                     dump = folder / "dump"
@@ -475,6 +574,45 @@ def refusals(folder, binary):
     if levels(binary)[0][0]:                # commands the port does not have
         out += [("fwd-route", file, good, ["fwd-route", "-", "1", str(adapter), "FILE"], "qwen3: of the commands that run a model"),
                 ("bench-mv", file, good, ["bench-mv", "blk.0.attn_q.weight", "1", "FILE"], "qwen3: of the commands that run a model")]
+        def hybrid(change, **numbers):
+            m = Hybrid(**{"KL": 32, "rot": 16, **numbers})
+            change(m)
+            m.write(folder / "bad.gguf")
+            return str(folder / "bad.gguf")
+        def says(name, v, kind=U32):
+            return lambda m: m.keys.__setitem__("qwen35." + name, (kind, v))
+        def lacks(name):
+            return lambda m: m.keys.pop("qwen35." + name)
+        def has(name, *spec):
+            return lambda m: m.tensors.__setitem__(name, spec)
+        hybrids = [(f"no {k}", lacks(k), k + ": missing") for k in ("ssm.conv_kernel", "ssm.state_size", "ssm.group_count", "ssm.time_step_rank",
+                                                                    "ssm.inner_size", "rope.dimension_sections")]
+        hybrids += [
+            ("a kernel of 3", says("ssm.conv_kernel", 3), "ssm.conv_kernel"),
+            ("a state of 24", says("ssm.state_size", 24), "ssm.state_size"),
+            ("a state of 528", says("ssm.state_size", 528), "ssm.state_size"),
+            ("3 groups for 4 heads", says("ssm.group_count", 3), "ssm.time_step_rank"),
+            ("257 groups", says("ssm.group_count", 257), "ssm.group_count"),
+            ("257 heads of v", says("ssm.time_step_rank", 257), "ssm.time_step_rank"),
+            ("another inner size", says("ssm.inner_size", 80), "ssm.inner_size"),
+            ("an inner size above 8192", lambda m: (says("ssm.time_step_rank", 256)(m), says("ssm.state_size", 48)(m), says("ssm.inner_size", 12288)(m)), "ssm.inner_size"),
+            ("rope on 24 of a head", says("rope.dimension_count", 24), "rope.dimension_count"),
+            ("rope on more than a head", says("rope.dimension_count", 48), "rope.dimension_count"),
+            ("a section too short", says("rope.dimension_sections", [2, 3, 2, 0], ARR), "rope.dimension_sections"),
+            ("a negative section", says("rope.dimension_sections", [3, -3, 2, 0], ARR), "rope.dimension_sections"),
+            ("three sections", says("rope.dimension_sections", [3, 3, 2], ARR), "rope.dimension_sections"),
+            ("sections a number", says("rope.dimension_sections", 8), "rope.dimension_sections"),
+            ("a block without a kind", says("attention.recurrent_layers", [True], ARR), "attention.recurrent_layers"),
+            ("kinds as numbers", says("attention.recurrent_layers", [1, 0], ARR), "attention.recurrent_layers"),
+            ("the kinds the other way", says("attention.recurrent_layers", [False, True], ARR), "blk.0.attn_q.weight: the model has no such"),
+            ("a feed-forward part above 32768", says("feed_forward_length", 32776), "feed_forward_length"),
+            ("a gate of attn_q missing", has("blk.1.attn_q.weight", "f32", (64, 128)), "blk.1.attn_q.weight: the tensor has another shape"),
+            ("a longer convolution", has("blk.0.ssm_conv1d.weight", "f32", (5, 128)), "blk.0.ssm_conv1d.weight: the tensor has another shape"),
+            ("no decay", lambda m: m.tensors.pop("blk.0.ssm_a"), "blk.0.ssm_a: the model has no such"),
+            ("a block for drafts", has("blk.2.nextn.eh_proj.weight", "f32", (128, 64)), "blk.2.nextn.eh_proj.weight: the engine does not use"),
+        ]
+        out += [("qwen35, " + what, hybrid, change, ["fwd", "-", "1,2", "FILE"], word) for what, change, word in hybrids]
+        out += [("linear attention in qwen3", file, key("ssm.state_size", 16), ["fwd", "-", "1,2", "FILE"], "qwen3.ssm.state_size: this metadata key is not one")]
     bad = 0
     for what, make, change, args, word in out:
         path = make(change)
@@ -497,13 +635,15 @@ def main():
     total = hashlib.sha256()
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        for name, model in MODELS.items():
+        for name, model in (MODELS | HYBRIDS).items():
             path = folder / f"{name}.gguf"
             model.write(path)
             ids = token_ids(model)
             worst, first, moved = 0.0, None, None
             for binary in args:
                 for level, env in levels(binary):
+                    if name in HYBRIDS and not level:
+                        continue
                     for batch, threads, memory in RUNS:
                         if model.tokens > 100 and batch < 100 or memory and not level:
                             continue
@@ -561,7 +701,8 @@ def main():
                         if r.stdout.decode() != lines:
                             print(f"  FAIL {what}: the output is not the largest logit of every token")
                             bad += 1
-                        total.update(logits.tobytes())
+                        if name not in HYBRIDS:
+                            total.update(logits.tobytes())
                         halves = [folder / f"{name}-{i}.gguf" for i in (1, 2)]
                         model.write_split(*halves)
                         for order in (halves, halves[::-1]):
@@ -590,7 +731,7 @@ def main():
     if asked and total.hexdigest() != asked:
         print(f"  FAIL: the logits have the checksum {total.hexdigest()}, not {asked}")
         bad += 1
-    print(f"T-DENSE: {len(MODELS) + len(OVERFLOW)} models, {compared} runs of {len(args)} binaries, {refused} files and command lines to refuse, failures: {bad}")
+    print(f"T-DENSE: {len(MODELS) + len(HYBRIDS) + len(OVERFLOW)} models, {compared} runs of {len(args)} binaries, {refused} files and command lines to refuse, failures: {bad}")
     sys.exit(bad > 0)
 
 

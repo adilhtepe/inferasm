@@ -22,7 +22,8 @@
 # The template of a file is a program (Jinja), which is not run.  Three forms are written here:
 #   ChatML      <|im_start|>role LF text <|im_end|> LF, with the system text the template
 #               has for a conversation without one (Qwen2.5, Hermes)
-#   Qwen3's     the same with the reasoning, which most of them close when it is not asked for
+#   Qwen3's     the same with the reasoning, which most of them close when it is not asked for;
+#               Qwen3.5's opens it when it is
 #   Llama 3's   <|start_header_id|>role<|end_header_id|> LF LF text <|eot_id|>, from 3.1 on
 #               with the two dates in the system turn
 # A template is not run.  The table zztpl.inc has the hashes of those that were compared with
@@ -34,7 +35,9 @@
 # A conversation is its tokens and the keys and values of them, dn_ctx cells a head.  There
 # are 1 + n_park (-c) of these places, all made at the start (memory is used as far as a
 # conversation reaches).  dn_attn finds the caches in dn_lt, so to take another place is to
-# write its addresses there; to go back in one is to set dn_past.
+# write its addresses there; to go back in one is to set dn_past.  A model with linear
+# attention (zzdnlin.s) can go back only to where its states were put aside: in the prompt of a
+# conversation where the turn of the answer begins, in that of a decision where its text does.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
 .include "defs.inc"
@@ -63,6 +66,8 @@
 .equ DTB_PLAIN, 7                   # reasoning that is never closed: the model opens it, or does not
 .equ DTB_HOLDS, 8                   # what a tool gave is a text that holds both marks anywhere
 .equ DTB_CLOSED, 9                  # the reasoning is closed, whatever is asked
+.equ DTB_OPENED, 10                 # Qwen3.5's: the prompt opens it, every text is trimmed, and each
+                                    # answer behind the last question has the marks
 .equ DT_MOST, 1 << 16               # bytes of a template
 .equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
 .equ DC_MARK, 64                    # bytes of the longest mark in it
@@ -93,6 +98,7 @@ dnc_types:  .skip 8                 # the kinds of the tokens (i32), 0 = not in 
 dnc_plain:  .skip 8                 # 1: no closed reasoning in the prompt (DTB_PLAIN)
 dnc_holds:  .skip 8                 # 1: DTB_HOLDS
 dnc_closed: .skip 8                 # 1: DTB_CLOSED
+dnc_opened: .skip 8                 # 1: DTB_OPENED
 dnc_sysn:   .skip 8                 # the length of dnc_sys, from dc_sysmarks on
 dnc_cli:    .skip 8                 # 1: the command decide: one place, and nothing is said of it
 dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends a message
@@ -100,11 +106,11 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
 # The read-only data ends where these bytes put it.  GNU ld 2.46 (dl360p) lays out the pages of
-# .data and .bss in one of two ways by that place, 2.47 in another: with 16 both have the big
+# .data and .bss in one of two ways by that place, 2.47 in another: with 28 both have the big
 # model's variables where tests/place.txt records them.  After a change of the texts in zmsg
 # run check-place with both.
 .pushsection zmsg, "a", @progbits
-    .skip 16
+    .skip 28
 .popsection
 
 .section zcode,"ax",@progbits
@@ -114,7 +120,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
 .weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
-.weak dn_params, dn_fd, read_text
+.weak dn_params, dn_fd, read_text, dl_n, dl_room, dl_place, dl_keep, dl_legal
 .weak batch_n, find_kv, tok_find, tok_n, dm_kbos, dm_keos, jc_tok
 
 dc_ktpl:    .asciz "tokenizer.chat_template"
@@ -346,6 +352,8 @@ dc_template:
     adc qword ptr [rip+dnc_holds], 0
     bt ecx, DTB_CLOSED
     adc qword ptr [rip+dnc_closed], 0
+    bt ecx, DTB_OPENED
+    adc qword ptr [rip+dnc_opened], 0
     bt ecx, DTB_DATE
     adc qword ptr [rip+dnc_date], 0
     bt ecx, DTB_TODAY
@@ -655,9 +663,9 @@ dc_places:
     jnz 2b
     jmp 5f
 3:  xor r13d, r13d
-4:  mov rdi, [rip+dn_dim+DM_K*8]
-    imul rdi, [rip+dn_ctx]
-    add rdi, rdi                    # (f16)
+4:  mov rdi, r13                    # (two for each block)
+    shr rdi, 1
+    call dl_room
     call alloc
     mov rcx, [rbx+DS_KV]
     mov [rcx+r13*8], rax
@@ -682,10 +690,8 @@ dc_places:
     call dc_sayn
     lea rsi, [rip+dc_s3]
     call dc_say
-    mov rax, [rip+dn_dim+DM_K*8]
-    imul rax, [rip+dn_ctx]
-    imul rax, [rip+dn_v+V_NB*8]
-    shr rax, 18                     # two caches of two bytes a number
+    call dl_place
+    shr rax, 20
     call dc_sayn
     lea rsi, [rip+dc_s4]
     call dc_say
@@ -863,6 +869,8 @@ dnc_next:
     jne 9f
     cmp dword ptr [rip+in_think], 1 # asked to reason, the model opens the reasoning itself;
     jne 9f                          # an answer that begins otherwise has none
+    cmp qword ptr [rip+dnc_opened], 0
+    jne 9f                          # (unless the prompt has opened it)
     cmp eax, [rip+id_think]
     je 9f
     mov dword ptr [rip+in_think], 0
@@ -983,6 +991,7 @@ dnc_prompt:
     call dc_open
     mov r12, r15                    # r12 = the text
     call dc_content
+    call dc_trim35
     cmp qword ptr [rip+pb_over], 0
     jne .Ldc_long
     cmp r13d, 2
@@ -1004,8 +1013,15 @@ dnc_prompt:
     cmp qword ptr [rip+dnc_plain], 0
     jne .Ldc_ready
     cmp dword ptr [rip+th_eff], 0
-    jne .Ldc_ready
-    mov eax, [rip+id_think]         # no reasoning: it is opened and closed
+    je 1f
+    cmp qword ptr [rip+dnc_opened], 0
+    je .Ldc_ready
+    mov eax, [rip+id_think]         # opened for the model
+    call pb_special
+    lea rsi, [rip+dc_nl]
+    call pb_cstr
+    jmp .Ldc_ready
+1:  mov eax, [rip+id_think]         # no reasoning: it is opened and closed
     call pb_special
     lea rsi, [rip+dc_nl2]
     call pb_cstr
@@ -1077,11 +1093,15 @@ dnc_prompt:
     je 2f
     xor eax, eax
     call dc_open
+    mov r12, r15
     call sy_ask
+    call dc_trim35
     call dc_close
     mov eax, 1
     call dc_open
+    mov r12, r15
     call sy_about
+    call dc_trim35
     call dc_close
     jmp .Ldc_turn
 2:  lea rsi, [rip+dc_role0]
@@ -1122,18 +1142,35 @@ dnc_prompt:
     call rq_save                    # -L (n_shared is set)
     call rq_cached
     call sy_begun                   # (a decision: where its text begins)
-    mov r12, [rip+batch_n]          # r12 = tokens at a time: fewer when that takes long, for
+    mov r14, -1                     # r14 = with linear attention the place its states are put
+    cmp qword ptr [rip+dl_n], 0     # aside at, where a batch has to end
+    je 1f
+    mov r14, rcx
+    cmp r14, -1
+    jne 1f
+    mov r14, [rip+dnc_cur]
+    mov r14, [r14+DS_P]
+1:  mov r12, [rip+batch_n]          # r12 = tokens at a time: fewer when that takes long, for
 2:  cmp qword ptr [rip+dnc_cli], 0  # (the command has no client)
     jne 20f
     call ka_check                   # between two batches the server looks whether the client
     test rax, rax                   # has left, tells a stream of the request and answers /health
     jnz .Ldc_gone
-20: call now_ms
+20: cmp rbx, r14
+    jne 22f
+    call dl_keep
+22: call now_ms
     mov r13, rax
     mov rsi, [rip+n_ids]
     sub rsi, rbx
     cmp rsi, r12
     cmova rsi, r12
+    mov rax, r14
+    sub rax, rbx
+    jbe 23f
+    cmp rsi, rax
+    cmova rsi, rax
+23:
     mov rdi, [rip+ids]
     lea rdi, [rdi+rbx*4]
     add rbx, rsi
@@ -1315,6 +1352,14 @@ dc_trim:
 1:  lea r15, [rsi+rcx]
     ret
 
+# The same for the text from r12 on, with the template that trims every text.
+dc_trim35:
+    cmp qword ptr [rip+dnc_opened], 0
+    je 1f
+    mov rdi, r12
+    jmp dc_trim
+1:  ret
+
 # The text from rsi to rcx without the white space around it, that of Python's strip: -> rsi,
 # rcx.  Clobbers rax, rdx, r8, r9.
 dc_bare:
@@ -1406,6 +1451,10 @@ dc_answer:
     mov rbx, rsi
     mov r13, r15                    # the text goes behind the prompt for a moment
     call dc_content
+    push r12
+    mov r12, r13
+    call dc_trim35
+    pop r12
     mov rcx, r15
     mov r15, r13
     cmp qword ptr [rip+dnc_holds], 0
@@ -1631,6 +1680,8 @@ dc_hist:
 51:
 6:  cmp rbx, r14                    # before the last question: the content alone
     jbe 7f
+    cmp qword ptr [rip+dnc_opened], 0
+    jne 61f                         # (one template has them in every answer behind it)
     cmp qword ptr [rip+dnc_some], 0
     jne 61f
     mov rsi, rbx                    # behind it: the last message always has the marks
@@ -1703,8 +1754,12 @@ dc_asked:
     pop rsi
     ret
 
-# The text from rsi to rcx without the line feeds around it -> rsi, rcx = its length.
+# The text from rsi to rcx without the line feeds around it, or with one template without the
+# white space -> rsi, rcx = its length.  Clobbers rax, rdx, r8, r9.
 dc_strip:
+    cmp qword ptr [rip+dnc_opened], 0
+    je 1f
+    call dc_bare
 1:  cmp rsi, rcx
     jae 3f
     cmp byte ptr [rcx-1], 10
@@ -1726,6 +1781,8 @@ dc_strip:
 # answer's turn began in its last prompt.  Otherwise it is kept, and what is shared is copied to the place
 # that was not used for the longest time: an empty one, as long as there is one; for a decision
 # then one that a decision used (DS_Q), and after those one with a conversation.
+# With linear attention a place shares what dl_legal says; it goes on from there or not at all,
+# since a state is of all the tokens it has read and there is no beginning of it to copy.
 # Clobbers all caller-saved registers.
 dc_match:
     push rbx
@@ -1755,7 +1812,15 @@ dc_match:
     jne 3f
     inc rax
     jmp 2b
-3:  cmp rax, r13
+3:  cmp qword ptr [rip+dl_n], 0
+    je 30f
+    mov rcx, [rip+n_ids]            # (one token at the least is read)
+    dec rcx
+    cmp rax, rcx
+    cmova rax, rcx
+    mov rdi, [rbx+DS_KV]
+    call dl_legal
+30: cmp rax, r13
     jl 4f
     jg 31f                          # of two that share as much, one that the prompt continues
     cmp rax, [rbx+DS_N]
@@ -1778,7 +1843,12 @@ dc_match:
     dec r9
     jnz 1b
     mov [rip+n_shared], r13
-    mov rax, r13
+    cmp qword ptr [rip+dl_n], 0
+    je 5f
+    test r13, r13
+    jnz 8f
+    jmp 7f
+5:  mov rax, r13
     cmp rax, [r12+DS_N]
     je 8f
     cmp rax, [r12+DS_P]

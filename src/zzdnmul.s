@@ -32,7 +32,7 @@
 dnl_off:    .skip MAX_TENSORS*8     # per tensor of the type Q5_1: m + 16 d of every block, f32
 dnl_area:   .skip MAX_TENSORS*8     # per tensor: its rows as this file wrote them
 dnl_fb:     .skip MAX_TENSORS*8     # per tensor whose Q5 rows stay in the file: the bytes of one
-dn_ds:      .skip TMAX << 10        # per activation and block: scale times sum
+dn_ds:      .skip TMAX*8 << 10      # per slot of an activation and block: scale times sum
 dnl_any:    .skip 8                 # 1: there are such tensors
 dnl_t:      .skip 8                 # dnl_job, dn_fjob: the tensor,
 dnl_dst:    .skip 8                 # its new rows,
@@ -45,7 +45,8 @@ dn_ax:      .skip 8                 # the vectors they were made of
 fj_y:       .skip 8                 # dn_fjob: the results of the first token
 fj_ys:      .skip 8                 # and the bytes to those of the next
 dn_ef:      .skip 8                 # dn_each: the routine
-    .skip 57*4096-(.-dnl_off)       # whole pages (zzio.s says why)
+dn_sl:      .skip 8                 # the slots a vector of the product takes, 8,192 values each
+    .skip 281*4096-(.-dnl_off)       # whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
 .balign 32
@@ -431,7 +432,7 @@ dn_mul_same:
     mov r13, rsi
     mov r14, rdx
     mov r15, rcx
-    call mv_begin
+    call dn_begin
     xor edx, edx                    # the form of the activation: 0 floats, 1 for Q8_0 rows,
     lea rax, [rip+kern_float]       # 2 for Q8R rows, 3 for K blocks but 4 for the private
     cmp [rip+mv_kern], rax
@@ -492,6 +493,7 @@ dn_mul_same:
     call mv_seg
     xor r12d, r12d
 7:  mov rdi, r12
+    imul rdi, [rip+dn_sl]
     mov rsi, r14
     call mv_pair
     add r14, r15
@@ -538,12 +540,34 @@ dn_mul_same:
     call pool_rows
     jmp 9b
 
+# Begin a product with the matrix rbx.  Clobbers rax, rcx, rdx, rsi, rdi, r12.
+dn_begin:
+    mov r12, [rbx+T_DIMS]           # mv_begin takes 8,192 values at most, the size of a
+    lea rax, [r12+8191]             # slot, and picks the kernel by what is left of 256 and
+    shr rax, 13                     # of 32: it sees a short row, and the length is put right
+    mov [rip+dn_sl], rax            # behind it.  A longer vector takes the slots behind its
+    movzx eax, r12b                 # own too (there are eight for every token)
+    test eax, eax
+    jnz 1f
+    mov eax, 256
+1:  mov [rbx+T_DIMS], rax
+    mov rdi, rbx
+    call mv_begin
+    mov [rbx+T_DIMS], r12
+    mov [rip+mv_nin], r12
+    mov edi, [rbx+T_TYPE]
+    mov rsi, r12
+    call type_row_bytes
+    mov [rip+mv_rb], rax
+    ret
+
 # dn_each: the activation of token r12, and for Q5_1 matrices what dn_offs needs of it.
 dn_act:
     mov rsi, r12
     imul rsi, [rip+dn_st]
     add rsi, [rip+dn_ax]
     mov rdi, r12
+    imul rdi, [rip+dn_sl]
     call mv_act
     cmp qword ptr [rip+dnl_any], 0
     je 9f
@@ -552,6 +576,7 @@ dn_act:
     cmp eax, 2
     ja 9f
     mov rax, r12
+    imul rax, [rip+dn_sl]
     shl rax, 10
     lea rsi, [rip+act_d]
     lea rdx, [rip+act_bs]
@@ -576,14 +601,14 @@ dn_act:
 9:  ret
 
 # After the kernel (mv_post): y[r] += the sum over the blocks of m + 16 d times what dn_act
-# has written.  rbp = view, rsi = first row, rdx = end row, rcx = the pair, whose index is
-# the token: a product here has one segment.
+# has written.  rbp = view, rsi = first row, rdx = end row, rcx = the pair: a product here has
+# one segment.
 dn_offs:
-    lea rax, [rip+mv_pairs]
-    sub rcx, rax
-    shl rcx, 5
-    lea r8, [rip+dn_ds]
-    add r8, rcx
+    lea rax, [rip+act_d]            # the slot of the activation
+    mov r8, [rcx+16]
+    sub r8, rax
+    lea rax, [rip+dn_ds]
+    add r8, rax
     mov r9, [rip+mv_nin]
     shr r9, 3                       # bytes of a row
     mov rdi, r9
@@ -618,7 +643,7 @@ dn_offs:
 # Blocks that are missing to a multiple of eight count as 0.  Q5 rows (dn_fb) are written
 # to the frame first; the entry has their length up to such a multiple, with blocks of 0.
 .equ KQ_ROW, 104
-.equ KQ_SIZE, KQ_ROW+DN_MAXW/32*34
+.equ KQ_SIZE, KQ_ROW+DN_MAXFF/32*34
 dn_kq8:
     sub rsp, KQ_SIZE                # 0: sums, 32: activation scales, 64: weight scales
     mov r14, [rip+mv_rb]

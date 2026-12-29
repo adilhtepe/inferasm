@@ -5295,3 +5295,66 @@ had neither the memory nor the time free beside its service. Of that model's pat
 of the architecture `qwen35`, which has linear attention in three of four blocks: a pass of its own ([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)).
 T-DECIDE's three requests were not run against llama.cpp with a small model; T-DNDECIDE's definition is this project's own.
 The AArch64 port is not changed.
+
+<a id="d123"></a>**D123 - The models trained for decisions: the architecture `qwen35` (2026-12-29, on request: make the engine run Karar-4B and its kind).**
+[D120](#d120) left the small models poor at decisions and those trained for them out of reach. Karar-4B, Deem-4B and Wähler-4B
+have the same metadata, tensors and template: GGUF architecture `qwen35`, 32 blocks, every fourth with attention, the others with
+linear attention, 2,560 values wide, a feed-forward part of 9,216, 262,144 tokens of context.
+
+**The pass** (`src/zzdnlin.s`, hooks in `src/zzdense.s`; [architecture.md](architecture.md#blocks-with-linear-attention)).
+
+- *A flag of the dense pass, not a third pass.* The attention blocks are those of `qwen3` with a gate for every value read; the
+  linear ones are the operator of the language model's own (`src/model.s`), whose sizes are constants there. Its code could not be
+  shared without moving what was measured, so the operator is written again with the sizes from the file. It works on the rows
+  of a head's matrix, and the threads share the rows: the bits are the same for every batch and number of threads.
+- *Rope* turns the pairs in three sections, which for text all have the same position. llama.cpp leaves a pair that no section
+  reaches as it is; a file with such a pair is refused, since no real one was found to compare with.
+- *A feed-forward part of up to 32,768 values*, for this architecture alone. The activations of the quantized products have slots
+  of 8,192 values; a longer vector takes the slots behind its own (`dn_begin`). The limit of the other three stays until
+  somebody checks a file that needs it.
+- *The AArch64 port* reads the same table and does not define `DN_HYBRID`: to it the architecture is unknown, and it says so.
+
+**What a conversation keeps.** A linear block's state cannot go back. Two are kept for each block and conversation, the live one and
+one put aside: where the turn of the answer begins, or where the text of a decision begins. That is where the next prompt parts
+from this one in the two cases that matter: a talk that goes on (the template writes the last answer without its marks of
+reasoning), and one question asked of many texts. More would cost 53 MB each for a 4B model; a state every so many tokens, as the
+language model has, was not built. A prompt that shares less is read from its start.
+
+**Text.** The tokenizer `qwen35` has the split of `qwen4` and the merging of `qwen2`. The template trims every text, writes marks of
+reasoning in every answer behind the last question, and opens the reasoning in the prompt when it is asked for: a flag in the table
+of templates, which has 211 now (`tools/chat_templates.py add`).
+
+**Checked** on the DL360p on 2026-12-29, at the lowest priority beside its service and other work (load average about 100).
+
+- *The definition in NumPy* (`tests/dense_check.py`), itself compared with llama.cpp on two small models written for that: relative error of the
+  logits 1.7e-5 at most. T-DENSE has eight models of the architecture and one whose values overflow; T-DNCHAT, T-DNDECIDE, T-EMBED and T-TOKFILE have one each.
+- *The real file as floats* (Karar-4B, the `Q4_K_M` file written as F16), both programs, three passages: 210 tokens, 1 - cosine of the logits 2.5e-7
+  at most, the same most likely token 210 times. So the graph is llama.cpp's.
+- *The real file as it is* (`tests/dense_ref.py`): 39 of 39 texts have the same tokens; the most likely token is the same for 207 of 210 (else 0.07
+  apart at most); of five texts of 48 tokens three are the same, two leave it where the two largest lie 0.02 and 0.09 apart. **One bound of
+  [D110](#d110) does not hold**: by the mean of 1 - cosine to the logits of the floats inferasm is at 0.00266 and llama.cpp at 0.00158, 1.7
+  times as far where 1.25 is allowed. One token makes it, a blank in the passage of Python (1 - cosine 0.245, llama.cpp 0.004): without it
+  inferasm is at 0.0015. By passage the means are 0.00061 against 0.00064, 0.00146 against 0.00139 and 0.00482 against 0.00232, the medians 0.00055, 0.00117 and 0.00147 against
+  0.00058, 0.00123 and 0.00172. With floats that token is right, so it is the rounding of activations, which the two programs do not do alike; why it weighs
+  so much at this token was not looked into. The bound stays, and this file fails it.
+- *Decisions*: the command and the server give the same answers for a question of each of two kinds.
+
+Fifteen faults put in one at a time: thirteen were found. The zeros behind a vector were not, until a model with infinite values was added. A state put
+aside that lies behind the place where a prompt begins again is dropped (`dl_sync`); without that nothing fails, since every
+prompt read to its end puts another aside, so this one stays as a guard without a test.
+
+**How good the answers are.** On `data/decide-invented.json` Karar-4B has 43 of 48 messages right by the most likely option, 47 with a threshold chosen on
+the other half, and all 576 pairs in the right order; Qwen4-35B-A3B has 38, 47 and 575, Qwen3 1.7B 24, 39 and 506. Of the pairs of requests
+it has 31 of 32 right in either order of the texts, and none of its answers changes with that order. [usage.md](usage.md#decisions) has the table.
+
+**Review** by a reader who had not seen the work, then a second one for the corrections. The first found a fault that gave wrong logits: in a file
+of this architecture whose blocks all have attention, the vectors were too short for the queries with their gates (`dl_widest` asked for a linear block, not
+for the architecture). The test meant for such files could not show it, since its feed-forward part was wider than anything else; two
+models show it now. It also asked for tests of embeddings and of prompts that a client leaves; the second reader found that the latter
+left nothing in the middle from the second time on, and it now counts that it does.
+
+**Not done.** The checks of `make check` with the language model were not run, for want of memory and time on the machine; of that model's path `src/zzsys.s`
+changed (`sy_begun` also returns the place), `src/ztok.s` and `src/zhparam.s` (a tokenizer more). T-WAKE cannot run on that file system. T-STUB has
+faults of timing there and on the laptop, also with the commit before this one, and passed when repeated. No times were measured. Deem-4B and
+Wähler-4B were compared by their metadata, tensors and template alone. Jev's prompt, with all questions of a request in one, is not built
+([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)). The port has no linear attention.

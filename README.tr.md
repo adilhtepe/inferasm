@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-494 KB'lık tek bir statik program.**
+506 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -28,7 +28,7 @@ O günden beri daha da hızlandı.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
   kısaltılmış vektörler, metinden ya da token numaralarından; birçok metnin ortak yönergesi
   bir kez okunur.
-- **Başka ailelerin küçük modelleri**, `llama`, `qwen2` ve `qwen3`, aynı sohbet sunucusunda ve
+- **Başka ailelerin küçük modelleri**, `llama`, `qwen2`, `qwen3` ve `qwen35`, aynı sohbet sunucusunda ve
   komut satırında.
 - **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
 - **AVX ve F16C'si olan her x86-64 Linux makinesi için tek derleme.** Program açılırken
@@ -184,7 +184,8 @@ curl -s http://127.0.0.1:8189/v1/systemone -d '{
 Olasılıklar modelin kendi olasılıklarıdır, kalibre edilmemiştir. Önemli kararlar için eşiği
 kendi etiketli metinlerinizle seçin
 ([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). Başka bir aileden
-küçük bir model de bu soruları yanıtlar ([D120](docs/decisions.md#d120)).
+küçük bir model de bu soruları yanıtlar ([D120](docs/decisions.md#d120)); en iyisi bunun için
+eğitilmiş olanıdır: 2,7 GB'lık Karar-4B, uydurma deneme metinlerinde 35B model kadar iyidir ([D123](docs/decisions.md#d123)).
 
 ### Embedding'ler
 
@@ -201,7 +202,7 @@ curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another on
 
 ### Başka bir aileden küçük bir model
 
-`llama`, `qwen2` ya da `qwen3` mimarisinde bir dosya verilirse aynı komut o modelin sohbet
+`llama`, `qwen2`, `qwen3` ya da `qwen35` mimarisinde bir dosya verilirse aynı komut o modelin sohbet
 sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decisions.md#d113)):
 
 ```bash
@@ -209,7 +210,7 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 ```
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır, yalnız araçlar yoktur. Şimdiye kadar llama.cpp
-ile karşılaştırılanlar: Qwen2.5 0.5B, Llama 3.2 1B ve Qwen3 0.6B.
+ile karşılaştırılanlar: Qwen2.5 0.5B, Llama 3.2 1B, Qwen3 0.6B ve Karar-4B.
 
 ### Servis olarak
 
@@ -224,7 +225,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-43.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+44.300 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -262,13 +263,13 @@ gerektirir ([D116](docs/decisions.md#d116)). Her konumda son sözü modelin kend
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
-**İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve `llama`, `qwen2`, `qwen3`
+**İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve `llama`, `qwen2`, `qwen3`, `qwen35`
 mimarilerindeki modelleri hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 210 şablondan biriyse onun biçiminde, örnekleme ve
+yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 211 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
 ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120)).
+[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123)).
 
 ```bash
 ./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
@@ -354,7 +355,7 @@ Kullanmadan önce bilinmesi gerekenler:
   şemaya uyulması zorlanmaz.
 - Öteki modellerden Qwen2.5 0.5B, Llama 3.2 1B ve Qwen3 0.6B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar ve araçları yoktur. Aralarında Qwen2.5, Qwen3 ve
-  Llama 3'ünkiler olan, yayımlanmış 210 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
+  Llama 3'ünkiler olan, yayımlanmış 211 sohbet şablonunu bilir; şablonu bunlardan biri olmayan
   dosyayı reddeder. Matris satırı 8.192 değerden uzun olan
   modeller, 8 milyar parametreliler de bunlara girer, reddedilir
   ([D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113)). llama.cpp'nin yanında hızları:
@@ -396,7 +397,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D120 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D123 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

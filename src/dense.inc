@@ -19,6 +19,8 @@
 .equ DN_QKNORM, 2                   /* an RMS norm on every head of q and k */
 
 .equ DN_FREQS, 4                    /* the file may have rope_freqs.weight */
+.equ DN_LIN, 1 << 11                /* blocks with linear attention among the others, and a gate */
+                                    /* behind the attention of those: src/zzdnlin.s */
 
 .equ DN_NAME, 24                    /* an entry of dn_archs: the name, zeros, the flags */
 .equ DN_ASIZE, 32
@@ -33,6 +35,9 @@ dn_archs:
     DN_ARCH "llama", DN_FREQS
     DN_ARCH "qwen2", DN_HALVES
     DN_ARCH "qwen3", DN_HALVES|DN_QKNORM
+.ifdef DN_HYBRID                    /* (the build has zzdnlin.s; the AArch64 port has not) */
+    DN_ARCH "qwen35", DN_HALVES|DN_QKNORM|DN_LIN
+.endif
     .skip DN_ASIZE                  /* (the end: an empty name) */
 .endif
 
@@ -46,17 +51,26 @@ dn_archs:
 .equ V_VL, 6                        /* and of v: the same */
 .equ V_EPS, 7                       /* (f32) of the RMS norms */
 .equ V_BASE, 8                      /* (f32) of rope */
-.equ V_ROT, 9                       /* width that rope turns: a whole head */
+.equ V_ROT, 9                       /* width that rope turns: a whole head, or with DN_LIN a part */
 .equ V_CTX, 10                      /* tokens the model was trained for */
 .equ V_VOC, 11
 .equ V_POOL, 12                     /* how the vectors of the tokens become one of the text: 3 = the last one's */
-.equ V_N, 13
+.equ V_CONV, 13                     /* with DN_LIN (the keys: zzdnlin.s): the inputs a convolution sees, */
+.equ V_S, 14                        /* width of a head of the linear attention, */
+.equ V_G, 15                        /* its heads of q and k, */
+.equ V_T, 16                        /* those of v, */
+.equ V_I, 17                        /* and the width of these together; */
+.equ V_FULL, 18                     /* every how many blocks one has attention, */
+.equ V_REC, 19                      /* or the address of a list, */
+.equ V_SEC, 20                      /* and that of the sections of rope */
+.equ V_N, 21
 
 .equ DK_INT, 1                      /* kinds of keys: a whole number, */
 .equ DK_F32, 2                      /* a float32, */
 .equ DK_ZERO, 3                     /* a whole number that has to be 0, */
 .equ DK_NONE, 4                     /* a string that has to be "none", */
 .equ DK_ANY, 5                      /* not read: it changes nothing in these architectures */
+.equ DK_ARR, 6                      /* an array: its address in the file */
 .equ DN_KSIZE, 48                   /* an entry: kind, place in dn_v, 1 = required, 0, the name */
 .macro DN_KEY name, kind, at=0, req=0
     .byte \kind, \at, \req, 0
@@ -112,7 +126,13 @@ dn_fams:
 .equ DM_H, 5                        /* one head */
 .equ DM_R, 6                        /* pairs that rope turns */
 .equ DM_F, 7
-.equ DM_N, 8
+.equ DM_Q2, 8                       /* with DN_LIN: q and its gates, */
+.equ DM_C, 9                        /* the channels of the convolution: q, k and v, */
+.equ DM_I, 10                       /* all heads of v, */
+.equ DM_T, 11                       /* their number, */
+.equ DM_S, 12                       /* the width of one, */
+.equ DM_4, 13                       /* and 4 */
+.equ DM_N, 14
 # An entry of dn_gtens and dn_ltens: place, need, the two extents, the name.  A tensor of one extent is
 # kept as f32 (the place holds the address of the values), a matrix as its table entry.
 .equ DT_OPT, 0
@@ -176,9 +196,10 @@ dn_ltens:                           /* after "blk.<block>." */
     .skip DN_TSIZE
 .endif
 
-# Limits.  A row of a product has at most 8,192 elements (blas.s).
+# Limits.
 .equ DN_MAXB, 256                   /* blocks */
 .equ DN_MAXW, 8192                  /* width of the stream, of the feed-forward part, of all heads */
+.equ DN_MAXFF, 32768                /* of the feed-forward part with DN_LIN */
 .equ DN_MAXH, 256                   /* heads */
 .equ DN_MAXHW, 512                  /* width of a head, a multiple of 16 */
 .equ DN_MAXV, 1 << 20               /* tokens of the vocabulary */

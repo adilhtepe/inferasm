@@ -349,7 +349,8 @@ they are announced as soon as the router has chosen them.
 ## Other models
 
 Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
-the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`. Three
+the form of Llama: `llama`, `qwen2` and `qwen3`, the names in `general.architecture`; since
+[D123](decisions.md#d123) also for `qwen35`, where [most blocks have linear attention](#blocks-with-linear-attention). Three
 commands run it: `fwd`; since [D109](decisions.md#d109) `embed`, with a server of its own
 for a model that was trained for embeddings ([An embedding](#an-embedding)); and since
 [D110](decisions.md#d110) `gen`.
@@ -358,7 +359,7 @@ for a model that was trained for embeddings ([An embedding](#an-embedding)); and
 flowchart LR
     f["model file"] --> a{"dn_check<br/>architecture"}
     a -- "qwen4exp, or unknown" --> h["hp_check: its numbers<br/>are those of model.s?"] --> m["model.s"]
-    a -- "llama, qwen2, qwen3" --> p["dn_params: every key known,<br/>every number possible"] --> t["dn_find: every tensor has a place<br/>and the right extents"] --> d["dn_batch"]
+    a -- "llama, qwen2, qwen3, qwen35" --> p["dn_params: every key known,<br/>every number possible"] --> t["dn_find: every tensor has a place<br/>and the right extents"] --> d["dn_batch"]
     m & d --> k["mv_begin ... mv_run: quantizing,<br/>kernels, thread pool"]
 ```
 
@@ -375,9 +376,23 @@ it: the architectures with their flags, the metadata keys with their kinds, the 
 with their extents. An architecture that differs from the three only in what a flag
 says already is one line there. The flags are which elements rope turns together
 (`DN_HALVES`), whether every head of q and k has a norm (`DN_QKNORM`) and whether the file may
-have `rope_freqs.weight` (`DN_FREQS`). What a file may
+have `rope_freqs.weight` (`DN_FREQS`); a fourth, `DN_LIN`, brings in the file of the next section. What a file may
 have or not is taken where it is there: biases of q, k and v, an output matrix of its own
 (else the lookup table serves).
+
+<a id="blocks-with-linear-attention"></a>**Blocks with linear attention.** Of the blocks of a `qwen35` model (Qwen3.5, and the models for decisions
+made from it: Karar-4B, Deem-4B, Wähler-4B) every fourth has the attention of `qwen3`, with a gate for each value it gives, and the
+others have linear attention, the operator of the language model's own linear blocks (a gated delta net). [`src/zzdnlin.s`](../src/zzdnlin.s) has both,
+with the sizes from the file. Such a block does not look back at the tokens: it has a matrix for every head
+and the last three inputs of a short convolution, 2.2 MB for a block of the 4B models after any number of tokens. A
+batch goes through it token by token, and the threads share the rows of the matrices, since a row needs nothing of
+another; so the bits do not depend on the batch or the threads.
+
+Such a state cannot go back, and that decides what a server can keep. Where the other models go back by a
+smaller `dn_past`, each linear block here has two states, the live one and one put aside (`dl_keep`), each with the
+number of tokens it has read. The one is put aside where the next prompt will most likely part from this one: where the turn of the
+answer begins, or, in a decision, where its text begins; a batch ends there. A prompt goes on from one of the two if it shares all
+that this state has read (`dl_legal`), and otherwise begins anew in the oldest place: no part of a state can be copied.
 
 **Text.** `gen` ([D110](decisions.md#d110)) is a loop beside the pass (`dn_gen`): the tokens of the
 text in batches, then one token at a time. `dn_batch` leaves the output norms and computes no
@@ -389,6 +404,7 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `qwen4` | yes | taken whole | 1 |
 | `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
 | `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
+| `qwen35` (Qwen3.5) | yes | merged like any other | 1 |
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
@@ -415,7 +431,8 @@ values of every block. The pass finds those in `dn_lt`, so another conversation 
 addresses there, and an earlier point of it by setting the length `dn_past`. The conversation with
 the longest common beginning goes on in place when the prompt continues it, at least to where the
 answer's turn began in its last prompt (what follows there may differ: Qwen3's closed reasoning). Otherwise what is shared is copied, cell by cell,
-to an empty place or over the conversation that was used the longest time ago.
+to an empty place or over the conversation that was used the longest time ago. (With linear attention
+it is [otherwise](#blocks-with-linear-attention).)
 
 The template is a program in Jinja, which is not run. `dc_template` computes its hash and looks it up in a
 table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](../tools/chat_templates.py)

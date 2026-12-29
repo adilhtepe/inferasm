@@ -75,9 +75,11 @@ gn_end:     .skip DN_NEND*4         # and which (u32)
 
 .section zcode,"ax",@progbits
 .balign 32
+.equ DN_HYBRID, 1                   # with zzdnlin.s
 .include "dense.inc"
 .balign 32
 .globl dn_fd                         # zzchat.s
+.globl dn_blame, dn_blame2, dn_aout, dn_qkv, dn_q, dn_k, dn_val, dn_o, dn_u, dn_x      # zzdnlin.s
 .globl dn_params                    # zzchat.s
 .globl dn_check, dn_batch, dn_open, dn_opts
 .globl dn_gt, dn_st, dn_t, dn_lcur                 # zzdnmul.s
@@ -205,8 +207,9 @@ dn_params:
     sub rdx, rcx
     dec rdx
     lea rdi, [rip+dn_keys]
+    xor r9d, r9d
 4:  cmp byte ptr [rdi], 0
-    je 18f
+    je 40f
     cmp rdx, DN_KSIZE-5             # (longer than any name of the table)
     ja 18f
     cmp byte ptr [rdi+4+rdx], 0
@@ -222,6 +225,13 @@ dn_params:
     inc rcx
     jmp 5b
 6:  add rdi, DN_KSIZE
+    jmp 4b
+40: xor r9d, 1                      # then the keys of zzdnlin.s
+    jz 18f
+    mov rdi, [rip+dn_arch]
+    test dword ptr [rdi+DN_NAME], DN_LIN
+    jz 18f
+    lea rdi, [rip+dl_keys]
     jmp 4b
 30: cmp rdx, DM_ARCHLEN             # another key.  The architecture, of every file: this one
     jne 34f
@@ -271,6 +281,8 @@ dn_params:
     je 11f
     cmp eax, DK_ANY
     je 19f
+    cmp eax, DK_ARR
+    je 13f
     cmp ecx, 4                      # u32, i32, u64, i64: from 0 to 2^31 - 1
     je 8f
     cmp ecx, 5
@@ -289,6 +301,10 @@ dn_params:
     test rdx, rdx
     jnz 17f
     jmp 19f
+13: mov rdx, rsi                    # an array
+    cmp ecx, 9
+    je 12f
+    jmp 17f
 10: cmp ecx, 6                      # a finite number above 0
     jne 17f
     mov edx, [rsi]
@@ -343,8 +359,14 @@ dn_params:
     WANT V_D, a
     test eax, 7
     WANT V_D, nz
+    mov rax, [rip+dn_arch]
+    mov r11d, [rax+DN_NAME]
+    and r11d, DN_LIN                # r11d = DN_LIN or 0
+    mov ecx, DN_MAXW
+    mov edx, DN_MAXFF
+    cmovnz ecx, edx
     mov rax, [rbx+V_FF*8]
-    cmp rax, DN_MAXW
+    cmp rax, rcx
     WANT V_FF, a
     test eax, 7
     WANT V_FF, nz
@@ -387,6 +409,8 @@ dn_params:
     mov rax, [rbx+V_ROT*8]
     test rax, rax
     jz 25f
+    test r11d, r11d                 # (dl_params looks at it)
+    jnz 25f
     cmp rax, r10
     WANT V_ROT, ne
 25: mov rax, r8
@@ -411,13 +435,18 @@ dn_params:
     mov [rdi+DM_D*8], rax
     mov rax, [rbx+V_FF*8]
     mov [rdi+DM_F*8], rax
+    test r11d, r11d
+    jnz dl_params
     ret
 # ecx = a place of dn_v: stop, naming its key.
 dn_blame:
     lea rsi, [rip+dn_keys]
+dn_blame2:                          # the same, rsi = the table with the key; neither returns
 1:  cmp byte ptr [rsi], DK_F32
-    ja 2f                           # (the kinds without a place)
-    cmp [rsi+1], cl
+    jbe 4f
+    cmp byte ptr [rsi], DK_ARR      # (the kinds between have no place)
+    jne 2f
+4:  cmp [rsi+1], cl
     je 3f
 2:  add rsi, DN_KSIZE
     jmp 1b
@@ -588,10 +617,14 @@ dn_init:
     lea rax, [rip+dn_lt]
     add r15, rax
     lea rbx, [rip+dn_ltens]
-    call dn_find
-    mov rdi, [rip+dn_dim+DM_K*8]    # its caches, f16
-    imul rdi, [rip+dn_ctx]
-    add rdi, rdi
+    mov rax, [rip+dn_arch]
+    test dword ptr [rax+DN_NAME], DN_LIN
+    jz 31f
+    call dl_table                   # (zzdnlin.s: two kinds of blocks)
+31: call dn_find
+    call dl_conv
+    mov rdi, r13                    # its caches, f16, or the states of a linear block
+    call dl_room
     mov rbx, rdi
     call alloc
     mov [r15+L_CK*8], rax
@@ -623,6 +656,7 @@ dn_init:
     mov rcx, [rip+dn_dim+DM_Q*8]
     cmp rax, rcx
     cmovb rax, rcx
+    call dl_widest
     add rax, 255                    # (zeros behind a vector, for the rows with such: zzdnmul.s)
     and rax, -256
     lea rax, [rax*4+64]
@@ -1081,7 +1115,10 @@ em_run:
     jne 12f
     inc rax
     jmp 11b
-12: mov [rip+dn_past], rax
+12: cmp qword ptr [rip+dl_n], 0      # (a linear block has nothing of them but its state)
+    je 13f
+    xor eax, eax
+13: mov [rip+dn_past], rax
     add [rip+em_kept], rax
     mov [rip+em_nhad], r13
     mov rsi, r15
@@ -2179,6 +2216,10 @@ dn_attn:
     mov r8, [rbx+L_AN*8]
     call dn_norms
     mov rbx, [rsp]
+    call dl_sort                    # (zzdnlin.s)
+    cmp eax, 1
+    ja dl_linear                    # goes on at dn_aout
+    mov r13d, eax                   # r13 = 1: with a gate
     mov rdi, [rbx+L_Q*8]
     mov rsi, [rip+dn_x]
     mov rdx, [rip+dn_q]
@@ -2195,9 +2236,19 @@ dn_attn:
     mov rcx, [rip+dn_st]
     call dn_mul_same
     lea rdi, [rip+dn_qkv]
+    lea rax, [rip+dl_qkv]
+    test r13d, r13d
+    cmovnz rdi, rax
     call dn_each
     lea rdi, [rip+dn_ajob]
     call pool_run
+    test r13d, r13d
+    jz dn_aout
+    lea rdi, [rip+dl_gate]
+    call dn_each
+# What the heads have read, in dn_o, to the stream.  Entered by a jump (dl_linear too) with rbx, the
+# block, and r13 of dn_attn's caller on the stack; returns to that caller.
+dn_aout:
     mov rbx, [rsp]
     mov rdi, [rbx+L_O*8]
     mov rsi, [rip+dn_o]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The dense decoders (llama, qwen2, qwen3) against llama.cpp on a real model, by hand (no
+"""The dense decoders (llama, qwen2, qwen3, qwen35) against llama.cpp on a real model, by hand (no
 part of `make check`: it needs the model file and the reference tool of a llama.cpp tree,
 `make build/ref W=<tree>`):
 

@@ -101,6 +101,7 @@
 .equ TK_QWEN4, 0         # "qwen4", or a file that names none
 .equ TK_QWEN2, 1
 .equ TK_LLAMA, 2         # "llama-bpe"
+.equ TK_QWEN35, 5        # "qwen35"
 .equ MAX_KVS, 1024
 
 # ggml tensor types used by the model

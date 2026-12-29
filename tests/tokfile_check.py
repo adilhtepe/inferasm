@@ -108,7 +108,7 @@ def code(ch, kind="qwen4"):
     if c & 1:
         return ch if ord(ch) < 128 else "a"
     if c & 2:
-        return "\x01" if kind == "qwen4" else "#"
+        return "\x01" if kind in ("qwen4", "qwen35") else "#"
     if c & 4:
         return "0"
     return "#"
@@ -171,7 +171,7 @@ def merged_fast(part, ranks):
 
 
 def bpe(piece, tokens, ranks, kind="qwen4"):
-    if piece in tokens and kind != "qwen2":     # the rule of the two others: such a piece is not merged
+    if piece in tokens and kind not in ("qwen2", "qwen35"):     # the rule of the others: such a piece is not merged
         return [tokens[piece]]
     syms = merged_fast(piece, ranks)
     if len(piece) <= SLOW:
@@ -579,24 +579,32 @@ def main():
         # The same vocabulary in a file that names another tokenizer.  "qwen2" (the Qwen2 and Qwen3
         # files): a mark is no letter, and a piece that is a token is merged like any other.
         # "llama-bpe" (Llama 3): a mark is no letter, and up to three numbers are one piece.
+        # "qwen35" (Qwen3.5): a mark is a letter, a piece that is a token is merged; the port,
+        # which has no model with it, refuses it.
         marked = f"{MARKED} x{MARKED}x {MARKED}{MARKED}"
         numbers = ("1 12 123 1234 12345 123456 1234567 x12y123z1234 -123.4567 \u00b2\u00b31 \u0661\u0662\u0663\u0664 "
                    "1\u03012345 12 345\n6789\t1\r\n\u216712\u216b\u00bd4 0")
         kind_note = ""
-        for kind in ("qwen2", "llama-bpe"):
+        for kind in ("qwen2", "llama-bpe", "qwen35"):
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
                     + strings("tokenizer.ggml.merges", lines)
                     + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))
             path.write_bytes(body + bytes(-len(body) % 32))
             assert tokens[MARKED.encode()] in encode(marked, tokens, ranks)
-            assert tokens[MARKED.encode()] not in encode(marked, tokens, ranks, kind)
+            assert (tokens[MARKED.encode()] in encode(marked, tokens, ranks, kind)) == (kind == "qwen35")
+            having = [b for b in args if kind != "qwen35" or b"processor:" in subprocess.run([b, "env"], capture_output=True).stdout]
+            for binary in set(args) - set(having):
+                run = subprocess.run([binary, "-t", "1", "tokenize", "a b", str(path)], capture_output=True, timeout=120)
+                if run.returncode != 1 or b"a tokenizer this engine does not have" not in run.stderr or run.stdout:
+                    failures += 1
+                    print(f"T-TOKFILE: {binary}: {kind}: status {run.returncode}, {run.stderr[-100:]!r}: not refused")
             other = 0
             for n, text in enumerate(texts + [marked, numbers, numbers[:-1] + "12", numbers[:-1] + "123"]):
                 if not isinstance(text, str):
                     continue
                 want = encode(text, tokens, ranks, kind)
                 other += want != encode(text, tokens, ranks)
-                for binary in args:
+                for binary in having:
                     label = f"{binary}: {kind}, text {n} ({text[:30]!r})"
                     run = subprocess.run([binary, "-t", "1", "tokenize", text.encode(), str(path)], capture_output=True,
                                          timeout=120)

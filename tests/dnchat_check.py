@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T-DNCHAT: the chat server with the dense decoders (src/zzchat.s: `inferasm serve` with a
-llama, qwen2 or qwen3 model) on small models the test writes.
+llama, qwen2, qwen3 or qwen35 model) on small models the test writes.
 
 - The prompt: for conversations of every kind the tokens of the request (-L writes them)
   spell the text jinja2 gives for the chat template of the file, the marks are the control
@@ -91,7 +91,25 @@ QWEN3 = r"""{%- set ns = namespace(open=true, last=messages|length - 1) %}
 {%- else %}{{- '<|im_start|>assistant\n' + content }}{%- endif %}{{- '<|im_end|>\n' }}{%- endif %}{%- endfor %}
 {%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}
 {%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- endif %}{%- endif %}"""
-# The other version of it: reasoning of white space alone is none.
+# Qwen3.5's: every text is trimmed, each answer behind the last question has the marks, and the
+# prompt opens the reasoning.  (The real one also refuses some conversations, which the server does not.)
+QWEN35 = r"""{%- set ns = namespace(open=true, last=messages|length - 1) %}
+{%- for message in messages[::-1] %}{%- set index = (messages|length - 1) - loop.index0 %}
+{%- if ns.open and message.role == "user" %}{%- set content = message.content|trim %}
+{%- if not(content.startswith('<tool_response>') and content.endswith('</tool_response>')) %}{%- set ns.open = false %}{%- set ns.last = index %}{%- endif %}{%- endif %}{%- endfor %}
+{%- for message in messages %}{%- set content = message.content|trim %}
+{%- if message.role != "assistant" %}{{- '<|im_start|>' + message.role + '\n' + content + '<|im_end|>' + '\n' }}
+{%- else %}{%- set reasoning = '' %}
+{%- if message.reasoning_content is string %}{%- set reasoning = message.reasoning_content %}
+{%- elif '</think>' in content %}
+{%- set reasoning = content.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') %}
+{%- set content = content.split('</think>')[-1].lstrip('\n') %}{%- endif %}
+{%- set reasoning = reasoning|trim %}
+{%- if loop.index0 > ns.last %}{{- '<|im_start|>assistant\n<think>\n' + reasoning + '\n</think>\n\n' + content }}
+{%- else %}{{- '<|im_start|>assistant\n' + content }}{%- endif %}{{- '<|im_end|>\n' }}{%- endif %}{%- endfor %}
+{%- if add_generation_prompt %}{{- '<|im_start|>assistant\n' }}
+{%- if enable_thinking is defined and enable_thinking is false %}{{- '<think>\n\n</think>\n\n' }}{%- else %}{{- '<think>\n' }}{%- endif %}{%- endif %}"""
+# The other version of Qwen3's: reasoning of white space alone is none.
 QWEN3B = QWEN3.replace("(loop.last or reasoning)", "(loop.last or (not reasoning.strip() == ''))").replace("reasoning.", "reasoning_content.").replace(
     "set reasoning ", "set reasoning_content ").replace("+ reasoning.", "+ reasoning_content.").replace("message.reasoning_content_content", "message.reasoning_content")
 # ChatML with a system text of its own that has quotes and braces, and with an empty one.
@@ -133,7 +151,8 @@ assert "strftime" not in LLAMA31
 
 
 def model(arch, template, end, pre="qwen2", bos=None, tokens=TOKENS, name=None, rows=None, **more):
-    m = dc.Model(arch, vocab=rows or len(tokens), spare=False, **more)
+    more |= {"vocab": rows or len(tokens), "spare": False}
+    m = dc.Hybrid(**more) if arch == "qwen35" else dc.Model(arch, **more)
     m.names, m.template = tokens, template
     first = min(FIRST, len(tokens))
     m.keys |= {"tokenizer.ggml.model": (dc.STR, "gpt2"), "tokenizer.ggml.pre": (dc.STR, pre),
@@ -165,11 +184,12 @@ def given(kind, dims, *rest, plain=dc.tensor):
 dc.value, dc.tensor = arrays, given
 
 
-def listed(chain, template=QWEN3, end=b"<|im_end|>", context=40960, **more):
+def listed(chain, template=QWEN3, end=b"<|im_end|>", context=40960, hybrid=False, **more):
     """A model that says: behind this token comes that one (any other: the end), or one of
     several, {token: logit}."""
     n = 512
-    m = model("qwen3", template, end, D=n, FF=8, H=1, KV=1, KL=16, blocks=1, qknorm=True, context=context, rows=n, own_output=True, **more)
+    more |= {"D": n, "FF": 8, "H": 1, "KV": 1, "KL": 16, "context": context, "rows": n, "own_output": True}
+    m = model("qwen35", template, end, pre="qwen35", blocks=2, G=1, T=1, **more) if hybrid else model("qwen3", template, end, blocks=1, qknorm=True, **more)
     for name, spec in m.tensors.items():
         shape = tuple(reversed(spec[1]))
         m.tensors[name] = (np.ones(shape, np.float32) if "norm" in name else np.zeros(shape, np.float32), spec[1])
@@ -321,6 +341,7 @@ FORMS = {
     "Llama 3": model("llama", LLAMA3, b"<|eot_id|>", pre="llama-bpe"),
     "Llama 3.1": model("llama", LLAMA31, b"<|eot_id|>", pre="llama-bpe", bos=False),
     "Llama 3.2": model("llama", LLAMA32, b"<|eot_id|>", pre="llama-bpe", freqs=True),
+    "Qwen3.5": model("qwen35", QWEN35, b"<|im_end|>", pre="qwen35", bos=False, blocks=3, KL=32, rot=16),
 }
 # (marks the user of a vocabulary defined, kind 4, are marks too)
 FORMS["ChatML, marks"].keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * FIRST + [4 if b"think" in t else 3 for t in MARKS], dtype=np.int32))
@@ -412,12 +433,12 @@ def prompts(binary, folder):
 def answers(binary, folder):
     """Every answer of a talk is the most likely one, whatever the server kept."""
     n = 0
-    for form in ("Qwen3", "Llama 3.2", "ChatML"):
+    for form in ("Qwen3", "Llama 3.2", "ChatML", "Qwen3.5"):
         m = FORMS[form]
         path = folder / f"form{list(FORMS).index(form)}.gguf"
         ends = {ID[t] for t in (b"<|endoftext|>", b"<|im_end|>", b"<|eot_id|>", b"<|fim_pad|>")}
 
-        def right(s, what, messages, new=6, least=None, most=None, **more):
+        def right(s, what, messages, new=6, least=None, most=None, shown=True, **more):
             nonlocal n
             status, r = s.chat(messages, max_tokens=new, **more)
             if status != 200:
@@ -434,10 +455,10 @@ def answers(binary, folder):
                 out.append(int(first))
             n += len(out)
             u = r["usage"]
-            want = whole(b"".join(m.names[t] for t in out if t not in (ID[b"<think>"], ID[b"</think>"]) or form != "Qwen3")).decode("utf-8", "replace")
+            want = whole(b"".join(m.names[t] for t in out if t not in (ID[b"<think>"], ID[b"</think>"]) or not form.startswith("Qwen3"))).decode("utf-8", "replace")
             choice = r["choices"][0]
             one = lambda t: re.sub("\ufffd+", "\ufffd", t)     # (how many marks stand for bytes that are no text is free)
-            check(clear and choice["message"].keys() == {"role", "content"} and one(choice["message"]["content"]) == one(want) and choice["finish_reason"] == finish
+            check(not shown or clear and choice["message"].keys() == {"role", "content"} and one(choice["message"]["content"]) == one(want) and choice["finish_reason"] == finish
                   and u["prompt_tokens"] == len(ids) and u["completion_tokens"] == len(out) and u["total_tokens"] == len(ids) + len(out),
                   f"{form}: {what}: the answer", (r, want, finish, len(ids), len(out)))
             cached = u["prompt_tokens_details"]["cached_tokens"]
@@ -449,6 +470,53 @@ def answers(binary, folder):
             with Server(binary, path, *options) as s:
                 rules = system("the rules " * 4)
                 first = [rules, user("tell me")]
+                if form == "Qwen3.5":   # it goes on from where a state is, or begins anew
+                    turn = lambda: len(s.ids()) - 1 - s.ids()[::-1].index(ID[b"<|im_start|>"])
+                    a, p = right(s, "a first question", first, most=0)
+                    at = turn()
+                    right(s, "the same again", first, least=at, most=at)
+                    talk = first + [said(a), user("and then? " + "x" * 200)]
+                    right(s, "it goes on", talk, least=at, most=at)
+                    at = turn()
+                    right(s, "another with the same rules", [rules, user("no, something else entirely, the other thing")], most=0)
+                    right(s, "back to the first", talk, least=at, most=at)
+                    right(s, "asked to reason", talk, least=at, most=at, enable_thinking=True, shown=False)
+                    _, p = right(s, "one token, which is not read", talk, new=1, least=at, most=at)
+                    talk += [said("the call"), user("<tool_response>x</tool_response>")]
+                    right(s, "behind the last token that was read", talk, least=p, most=p)
+                    at = turn()
+                    right(s, "the last question in other words", talk[:-1] + [user("stop")], most=0)
+                    right(s, "and back", talk, least=at, most=at)
+                    long = [rules, user("x" * 700)]     # (the turn begins inside of a batch)
+                    right(s, "a longer one", long, most=0)
+                    at = turn()
+                    right(s, "and again", long, least=at, most=at)
+                    began = time.monotonic()
+                    s.chat([rules, user("z" * 1900)], max_tokens=1)
+                    took, partly = time.monotonic() - began, 0
+                    full = [rules, user("y " * 990)]
+                    right(s, "a prompt that nearly fills the context", full, new=1)
+                    for k in range(12):     # clients that leave in one, each time another text; then the whole of it
+                        text = f"{k} " + chr(97 + k) * 1900
+                        c = s.open("POST", "/v1/chat/completions", {"messages": [rules, user(text)], "temperature": 0, "stream": True})
+                        time.sleep(took * (k % 4 + 1) / 8)
+                        c.close()
+                        if k % 2:           # (a shorter one that shares the beginning, before it)
+                            right(s, "behind one that was left, with its beginning", [rules, user(text[:60])], new=2)
+                        right(s, "the whole of one that was left", [rules, user(text)], new=2)
+                        read = [int(x) for x in re.findall(r"\((\d+) cached", s.said().decode())]
+                        partly += 100 < read[-1] < 1900
+                        if partly > 1 and k > 1:
+                            break
+                    check(partly > 1, f"{form}: prompts that were left while they were read", (partly, took))
+                    right(s, "the first again", full, new=1, most=0)
+                    at = turn()
+                    status, r = s.chat(full, max_tokens=500)        # to the end of the context
+                    check(status == 200 and r["choices"][0]["finish_reason"] == "length" and r["usage"]["total_tokens"] == 2049,
+                          f"{form}: a full context", r)
+                    right(s, "and the same again", full, new=2, least=at, most=at)
+                    right(s, "and another", first, most=0)
+                    continue
                 a, p = right(s, "a first question", first, most=0)
                 right(s, "the same again", first, least=p - 1, most=p - 1)
                 talk = first + [said(a), user("and then? " + "x" * 200)]
@@ -819,6 +887,23 @@ def behaviour(binary, folder):
         check(log.count("inferasm: prompt ") == 3, "a line for every request", log)
 
 
+def opened(binary, folder):
+    """Qwen3.5's form: the prompt opens the reasoning, so what comes first is reasoning."""
+    path = folder / "opened.gguf"
+    N = b"\n"
+    chain = {N: b"h", b"h": b"m", b"m": b"</think>", b"</think>": b"\n\n", b"\n\n": b"O", b"O": b"k", b"k": b"<|im_end|>"}
+    listed(chain, QWEN35, hybrid=True).write(path)
+    with Server(binary, path) as s:
+        for k in range(2):
+            for think, message in ((False, {"content": "Ok"}), (True, {"content": "Ok", "reasoning_content": "hm"})):
+                status, r = s.chat([user("go")], enable_thinking=think)
+                check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", **message}, f"an opened reasoning, asked for: {think}", r)
+        chunks = s.stream([user("go")], enable_thinking=True)
+        check(joined(chunks) == "Ok" and joined(chunks, "reasoning_content") == "hm", "an opened reasoning in a stream", chunks)
+        status, r = s.chat([user("go")], enable_thinking=True, max_tokens=1)
+        check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", "content": "", "reasoning_content": "h"}, "cut in an opened reasoning", r)
+
+
 def changed(template, old, new):
     assert old in template, old
     return template.replace(old, new)
@@ -911,7 +996,7 @@ def main():
         edges(binary, folder)
         n = prompts(binary, folder)
         tokens = answers(binary, folder)
-        for part in (sampling, places, ends, left, behaviour, queued):
+        for part in (sampling, places, ends, left, behaviour, opened, queued):
             part(binary, folder)
     if bad:
         sys.exit(f"T-DNCHAT: {bad} of {checks} checks failed")
