@@ -994,7 +994,8 @@ disk or a journal that restarts does not end it.
   `/health` and `/v1/models` are answered at once; with eight waiting no connection is
   taken until there is room, so a check of the health gets no answer then.
 - `stop` takes up to four strings of at most 253 bytes each, counted as they are written in
-  the request, with their escapes; longer ones and further ones are ignored;
+  the request, with their escapes; longer ones and further ones are ignored; the one that is complete first in the text
+  ends the answer, and of two that end at the same place the longer ([D128](decisions.md#d128));
   `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
   sampled under the grammar of the tool list as in llama.cpp, with the types of the
   values checked but not the schema inside them ([D37](decisions.md#d37));

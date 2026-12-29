@@ -163,9 +163,9 @@ def_top_k:  .long 20
 .globl id_eot, th_eff               # zzwith.s
 .globl rb_esc                       # zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key     # zzchat.s
-.globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new       # zzchat.s
+.globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut       # zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice          # zzchat.s
-.globl k_reasoning_content                                  # zzchat.s
+.globl k_reasoning_content, n_tc, fr_stop              # zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -1656,7 +1656,8 @@ tool_finish:
     sub rcx, rsi
     mov rdi, [rip+ct_p]
     rep movsb
-    mov [rip+ct_p], rdi
+    call tf_text                    # ct_p, and a stop string in it counts (zzchat.s, D128)
+    .byte 0x66, 0x90                # (two bytes for nothing: what follows stays where it was)
 99: pop r15
     pop r14
     pop r13
@@ -1736,37 +1737,8 @@ take_token:
 # A stop string in the content?  Then the content ends before it (only what was not sent
 # is looked at: stop_hold keeps that much back).  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 stop_find:
-    xor r8d, r8d
-1:  lea rax, [rip+stop_len]
-    mov rcx, [rax+r8*8]
-    test rcx, rcx
-    jz 5f
-    mov r9, r8
-    shl r9, 8
-    lea rdi, [rip+stop_s]
-    add rdi, r9                     # the string, rcx bytes
-    mov rsi, [rip+ct_sent]
-2:  lea rax, [rsi+rcx]
-    cmp rax, [rip+ct_p]
-    ja 5f
-    xor edx, edx
-3:  cmp rdx, rcx
-    jae 4f
-    mov al, [rsi+rdx]
-    cmp al, [rdi+rdx]
-    jne 31f
-    inc rdx
-    jmp 3b
-31: inc rsi
-    jmp 2b
-4:  mov [rip+ct_p], rsi
-    mov qword ptr [rip+stop_hit], 1
-    mov qword ptr [rip+stop_hold], 0
-    ret
-5:  inc r8
-    cmp r8, STOP_N
-    jb 1b
-    ret
+    jmp stop_first                  # zzchat.s: in the order of the text, not of the list (D128)
+.skip 116, 0xcc                     # (what follows stays where it was measured)
 
 # "stop" of the request: a string or an array of strings; the first STOP_N that are not
 # empty and shorter than STOP_L bytes are used.  Clobbers all caller-saved registers.
@@ -3263,22 +3235,11 @@ gen_tail:
 # Behind it (in_think 2) white space is left out until the content begins, as the template
 # trims both when it renders the answer in a later prompt; so is white space before the
 # reasoning.  eax = token.  gen_done, at the end of generation in place of the store it
-# begins with: an answer that ended inside its reasoning has no content.  Clobbers rax, rcx.
+# begins with: an answer that ended inside its reasoning has no content.  tk_pre clobbers
+# rax, rcx, and gen_done all caller-saved registers.
 gen_done:
-    mov qword ptr [rip+stop_hold], 0
-    cmp dword ptr [rip+in_think], 1
-    jne 2f
-    mov rax, [rip+ct_p]             # the white space at the end of what was not sent is left out
-    mov rcx, [rip+ct_sent]
-1:  cmp rax, rcx
-    jbe 3f
-    cmp byte ptr [rax-1], ' '
-    ja 3f
-    dec rax
-    jmp 1b
-3:  mov [rip+ct_p], rax
-    mov [rip+ct_split], rax
-2:  ret
+    jmp fl_done                    # zzchat.s, for the same reason
+.skip 60, 0xcc
 tk_pre:
     cmp dword ptr [rip+in_think], 0
     jne 1f
@@ -3372,28 +3333,15 @@ th_end:
 # for one), and white space at its end waits for what follows it, so that a stream gives
 # the reasoning as the answer in one document does (rb_tail).
 fl_reason:
-    push qword ptr [rip+stop_hold]
-    mov rax, [rip+ct_p]
-    mov rcx, [rip+ct_sent]
-    xor edx, edx
-1:  cmp rax, rcx
-    jbe 2f
-    cmp byte ptr [rax-1], ' '
-    ja 2f
-    dec rax
-    inc rdx
-    jmp 1b
-2:  mov [rip+stop_hold], rdx
-    call flush_content
-    pop qword ptr [rip+stop_hold]
-    ret
+    jmp fl_think                    # zzchat.s: an unfinished character first, as rb_tail (D128)
+.skip 55, 0xcc                      # (what follows stays where it was measured)
 
 # In the answer as one document, before the end of the message (in place of lit46 and its
 # rb_cstr): the reasoning without the white space at its end, when there is any.
 rb_tail:
     mov rsi, [rip+content]
     mov rdx, [rip+ct_split]
-    call utf8_cut
+    call th_ends
 1:  cmp rdx, rsi
     jbe 2f
     cmp byte ptr [rdx-1], ' '

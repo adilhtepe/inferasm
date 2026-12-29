@@ -5734,3 +5734,28 @@ under qemu, T-GGUF and T-KEEP at the second try after a limit of time, and on th
 **Not done.** The speed was not timed: the server was busy with other work (load 80 to 120). Tools. Two things that the review found are older than this step and as they were:
 of two stop strings inside one token `stop_find` takes the first of the list, not of the text; and reasoning that ends inside a character keeps in a stream the white space
 before it, which the answer in one document leaves out. Both hold for every model.
+
+<a id="d128"></a>**D128 - Stop strings in the order of the text, and the end of a streamed reasoning (2026-12-29, on request: go on with the open topics).**
+Faults that the reviews of [D127](#d127) and of this step found and that are older than both. They are in `src/chat.s`, so they concerned every model, the language model too.
+
+- **Of two stop strings inside one token the first of the list was taken, not the first of the text.** With `["no", "END"]` and a token `stop END and no more` the answer was
+  `stop END and `, which holds a stop string. Now the one that is complete first ends the answer, as if every byte were a token; of two that end at the same byte the longer
+  counts (`stop_first`).
+- **Reasoning that ended inside a character kept in a stream the white space before it**, which the answer in one document leaves out: the stream looked for the white space first and cut the
+  character afterwards. Both now take away unfinished characters and white space until nothing is left to take (`th_ends`), also where an answer ends in its reasoning. So what a stream has
+  sent is always the beginning of what one document has, also when a model writes bytes that are no text.
+- **A stop string in the text of a tool call that turned out to be none stayed in the answer** when no text followed it. The text is searched now when it becomes content (`tf_text`), and the
+  `finish_reason` is `stop`.
+
+`src/chat.s` may not change its length ([D90](#d90)). The three routines there (`stop_find`, `fl_reason`, `gen_done`) are a jump each to `src/zzchat.s`, and the
+rest of their place is filled; the two other places are a call each, so that T-PLACE finds everything where it was recorded.
+
+**Review:** independent, by two readers: the callers of the routines with the request path of the language model on the stub of T-STUB, and random answers of the small models. In about 130,000 random answers, cut into tokens
+at random, as a document and as a stream and on both architectures, the changed routines gave what the rules say; the build before the step failed in 3 to 8% of them. Both found the text of a call that is none and the white space
+behind an unfinished character, which are repaired above. Of 30 single faults the tests did not see four that matter: a stop string across the end of the reasoning,
+the fourth of the list, and long ones. There are cases for them now (that of 253 bytes was in T-STUB).
+
+**Verified:** the whole suite without the language model on the development server: 36 checks, all passed, T-DNCHAT with 4,650. The AArch64 build: `make check-a64` as a whole on an ARM processor (Neoverse-N1, two cores), passed in 661 s. Under qemu on the
+busy server two checks had failed before by their limits: T-EMBED by a request that may take 60 s, and T-STUB, where a request gave way 11 times and the test allows 8; the first passed with a longer limit, the second in three further runs.
+
+**Not done.** The checks that load the language model: its server was not stopped for this. The two routines run once for a token, and their time was not measured.

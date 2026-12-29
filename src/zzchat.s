@@ -148,6 +148,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 
 .section zcode,"ax",@progbits
 .balign 32
+.globl stop_first, tf_text, th_ends, fl_think, fl_done      # chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
@@ -2104,6 +2105,123 @@ tk_put:
     mov [rip+ct_p], rdi
 1:  ret
 
+# The text ends at r9: with a stop string, none of whose bytes was sent?  -> rax = where it
+# begins, 0 for none.  Of several that end there the longest counts.  Clobbers rcx, rdx, rsi,
+# rdi, r8.
+stop_ends:
+    xor edx, edx
+    xor r8d, r8d
+1:  lea rax, [rip+stop_len]
+    mov rcx, [rax+r8*8]
+    test rcx, rcx
+    jz 4f                           # (there are no more)
+    mov rsi, r9
+    sub rsi, rcx
+    cmp rsi, [rip+ct_sent]
+    jb 3f
+    mov rax, r8
+    shl rax, 8
+    lea rdi, [rip+stop_s]
+    add rdi, rax
+2:  mov al, [rsi]
+    cmp al, [rdi]
+    jne 3f
+    inc rsi
+    inc rdi
+    dec rcx
+    jnz 2b
+    lea rax, [rip+stop_len]
+    mov rcx, r9
+    sub rcx, [rax+r8*8]
+    test rdx, rdx
+    jz 21f
+    cmp rcx, rdx
+    jae 3f
+21: mov rdx, rcx
+3:  inc r8
+    cmp r8, STOP_N
+    jb 1b
+4:  mov rax, rdx
+    ret
+
+# The answer ends at rax, before a stop string.
+stop_cut:
+    mov [rip+ct_p], rax
+    mov qword ptr [rip+stop_hit], 1
+    mov qword ptr [rip+stop_hold], 0
+    ret
+
+# stop_find (chat.s) jumps here: is there a stop string in what was not sent?  Of several the
+# one that is complete first ends the answer.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+stop_first:
+    cmp qword ptr [rip+stop_len], 0
+    je 9f
+    mov r9, [rip+ct_sent]
+1:  inc r9
+    cmp r9, [rip+ct_p]
+    ja 9f
+    call stop_ends
+    test rax, rax
+    jz 1b
+    jmp stop_cut
+9:  ret
+
+# In tool_finish (chat.s): the text of a call that is none stands in the content now, to rdi.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+tf_text:
+    mov [rip+ct_p], rdi
+    jmp stop_first
+
+# What of the reasoning can be sent: rsi = its first byte that was not, rdx = the end.
+# th_ends (also for rb_tail, chat.s): the end rdx of the text at rsi without an unfinished
+# character and white space, in any order, so that nothing is left to take away: what a
+# stream has sent is then always the beginning of what one document has.
+# Clobber rax, rcx, r8.
+th_trim:
+    mov rsi, [rip+ct_sent]
+    mov rdx, [rip+ct_p]
+th_ends:
+    push rdx
+    call utf8_cut
+1:  cmp rdx, rsi
+    jbe 2f
+    cmp byte ptr [rdx-1], ' '
+    ja 2f
+    dec rdx
+    jmp 1b
+2:  pop rax
+    cmp rax, rdx
+    jne th_ends
+    ret
+
+# fl_reason (chat.s) jumps here.  Clobbers all caller-saved registers.
+fl_think:
+    push qword ptr [rip+stop_hold]
+    call th_trim
+    mov rax, [rip+ct_p]
+    sub rax, rdx
+    mov [rip+stop_hold], rax
+    call flush_content
+    pop qword ptr [rip+stop_hold]
+    ret
+
+# gen_done (chat.s) jumps here: an answer that ended in its reasoning has no content, and
+# what is left out of the reasoning is not sent either.  Clobbers all caller-saved registers.
+fl_done:
+    mov qword ptr [rip+stop_hold], 0
+    cmp qword ptr [rip+stop_hit], 0 # (one in the text of a call that the end closed)
+    je 2f
+    cmp qword ptr [rip+n_tc], 0
+    jne 2f
+    lea rax, [rip+fr_stop]
+    mov [rip+finish], rax
+2:  cmp dword ptr [rip+in_think], 1
+    jne 1f
+    call th_trim
+    mov [rip+ct_p], rdx
+    mov [rip+ct_split], rdx
+1:  ret
+
 # The same for the answer proper, which ends before a stop string.  They are looked for behind
 # every byte: of several the one that is complete first counts, however the text is cut.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
@@ -2121,35 +2239,11 @@ tk_text:
     call tk_put
     inc rbx
     dec r12
-    xor r8d, r8d
-2:  lea rax, [rip+stop_len]         # does the text end with the string r8?
-    mov rcx, [rax+r8*8]
-    test rcx, rcx
-    jz 4f
     mov r9, [rip+ct_p]
-    sub r9, rcx
-    cmp r9, [rip+ct_sent]
-    jb 4f
-    mov rsi, r9
-    mov rax, r8
-    shl rax, 8
-    lea rdi, [rip+stop_s]
-    add rdi, rax
-3:  mov al, [rsi]
-    cmp al, [rdi]
-    jne 4f
-    inc rsi
-    inc rdi
-    dec rcx
-    jnz 3b
-    mov [rip+ct_p], r9
-    mov qword ptr [rip+stop_hit], 1
-    mov qword ptr [rip+stop_hold], 0
-    jmp 9f
-4:  inc r8
-    cmp r8, STOP_N
-    jb 2b
-    jmp 1b
+    call stop_ends
+    test rax, rax
+    jz 1b
+    call stop_cut
 9:  pop r12
     pop rbx
     ret

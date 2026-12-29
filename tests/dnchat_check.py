@@ -975,7 +975,7 @@ def answered(thinks, tokens, most=None, stop=()):
     ends = [(content.find(t) + len(t), content.find(t)) for t in map(str.encode, stop) if t in content]     # the one that is complete first
     n = next((k for k in range(1, len(tokens[:most]) + 1) if parted(thinks, b"".join(tokens[:k]))[2]), len(tokens[:most]))
     text = lambda t: re.sub("\ufffd+$", "", t.decode("utf-8", "replace"))
-    return (text(content[:min(ends)[1]] if ends else content), text(reasons), "stop" if closed or ends or most is None or most > len(tokens) else "length", None if ends else n)
+    return (text(content[:min(ends)[1]] if ends else content), re.sub("[\ufffd\0- ]+$", "", reasons.decode("utf-8", "replace")), "stop" if closed or ends or most is None or most > len(tokens) else "length", None if ends else n)
 
 
 def in_letters(binary, folder):
@@ -1012,9 +1012,13 @@ def in_letters(binary, folder):
                                    (1, [A, "w", B, "<response>", "x END<", "/res", "ponse>"], ["END"]), (1, [f"{A}w{B}<response>", "a</", "resp", "x b"], ["esp", "</"]),
                                    (2, [H, " Here is my responseX", ", so Here's my response:", " x"], ["X"]), (1, ["    ", "code"], [" "], ["co"]), (2, ["\n", " Here", " x"], ["\n"], [" H"]),
                                    (1, [A, "w" * 100, B, "<response>", "x" * 100, "</response>"], ["xx"]), (1, [f"{A}w{B}<response>stop END and no more"], ["no", "END"], ["END", "no"]),
+                                   (1, ["stop END and no more"], ["no", "END"], ["END", "no"]), (1, [A, "a ", b"\xc3", B, "b"], ["b"]), (2, [H, "a", b" \xe2\x82", R, "b ", b"\xc3"], ["a"]),
+                                   (1, [A, "a", b"\xc3", " ", B, "X"], ["q"]), (1, [A, "a ", b"\xc3", " ", b"\xe2\x82", B, "X"], ["q"]), (2, [H, "a ", b"\xf0\x9f ", "\n", R, "b"], ["q"]),
                                    (1, [f"{A}no E{B}<response>ND x"], ["END"]), (1, [A, "no E", B, "<response>", "ND x"], ["END"]),       # (the reasoning is no part of it)
                                    (1, [f"{A}w{B}<response>abc</response>"], ["q1", "q2", "c"], ["q1", "q2", "q3", "c"])):
-        tokens = [t.encode() for t in tokens]
+        tokens = [t if isinstance(t, bytes) else t.encode() for t in tokens]
+        one = lambda t: re.sub("\ufffd+", "\ufffd", t)      # (how many marks stand for bytes that are no text is free)
+        raw = one(whole(b"".join(tokens)).decode("utf-8", "replace"))
         saying(tokens, template[thinks]).write(path)
         with Server(binary, path) as s:
             for stop in stops:
@@ -1026,9 +1030,9 @@ def in_letters(binary, folder):
             for told in ({"chat_template_kwargs": {"thinking": False}, "enable_thinking": True}, {"chat_template_kwargs": {"thinking": True}, "tool_choice": "required"},
                          {"chat_template_kwargs": {"thinking": True}, "tool_choice": {"type": "function", "function": {"name": "f"}}}):
                 r = s.chat([user("go")], **told)[1]["choices"][0]["message"]
-                check(r == {"role": "assistant", "content": b"".join(tokens).decode()}, f"Granite 3.{4 - thinks}: {told}: all of it is the answer", r)
+                check(r | {"content": one(r["content"])} == {"role": "assistant", "content": raw}, f"Granite 3.{4 - thinks}: {told}: all of it is the answer", r)
                 chunks = s.stream([user("go")], **told)
-                check(joined(chunks) == b"".join(tokens).decode() and not joined(chunks, "reasoning_content"), f"Granite 3.{4 - thinks}: {told}, in a stream", chunks)
+                check(one(joined(chunks)) == raw and not joined(chunks, "reasoning_content"), f"Granite 3.{4 - thinks}: {told}, in a stream", chunks)
     # What turns out to have no mark is sent at once, not with the next token.
     saying([b"  ", b"plain", b" text"], template[1]).write(path)
     with Server(binary, path) as s:
@@ -1163,7 +1167,11 @@ def behaviour(binary, folder):
         got("cut behind it", s.chat(q, enable_thinking=True, max_tokens=8), "O", "length", "hm.")
         got("max_completion_tokens", s.chat(q, max_completion_tokens=2), "Ok", "length")
         got("a stop string", s.chat(q, stop="!t"), "Ok")
+        got("a stop string that begins in the reasoning is none", s.chat(q, enable_thinking=True, stop=[".O"]), "Ok!the?", reasoning="hm.")
         got("one of several", s.chat(q, stop=["zz", "k"]), "O")
+        for stop, text in ((["e", "h"], "Ok!t"), (["?", "!", "k"], "O"), (["e", "the"], "Ok!"), (["he?", "!th", "e"], "Ok"), (["he?", "e?"], "Ok!t")):    # ("the" is one token)
+            got(f"the one that is complete first, and of two the longer: {stop}", s.chat(q, stop=stop), text)
+            check(joined(s.stream(q, stop=stop)) == text, f"and in a stream: {stop}")
         got("a stop string in the reasoning is none", s.chat(q, stop=["m"], enable_thinking=True), "Ok!the?", reasoning="hm.")
         for think in (False, True):
             chunks = s.stream(q, enable_thinking=think, stream_options={"include_usage": True})

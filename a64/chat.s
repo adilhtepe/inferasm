@@ -232,9 +232,9 @@ def_top_k:
 .globl id_eot, th_eff               // zzwith.s
 .globl rb_esc                       // zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key // zzchat.s
-.globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new // zzchat.s
+.globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut // zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice // zzchat.s
-.globl k_reasoning_content          // zzchat.s
+.globl k_reasoning_content, n_tc, fr_stop // zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n // zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
@@ -1820,9 +1820,12 @@ tool_finish:
     cbz rax, 90f
     add r12, rax, #10               // name
     mov rbx, r12
-1:  ldrb eax, [rbx]
-    cbz eax, 90f
-    cmp eax, #'>'
+1:  ldrb t0w, [rbx]
+    bfi rax, t0, #0, #8
+    uxtb t0w, eax
+    cbz t0w, 90f
+    uxtb t0w, eax
+    cmp t0w, #'>'
     b.eq 2f
     add rbx, rbx, #1
     b 1b
@@ -2028,8 +2031,7 @@ tool_finish:
     adrp t0, ct_p
     ldr rdi, [t0, :lo12:ct_p]
     REP_MOVSB
-    adrp t0, ct_p
-    str rdi, [t0, :lo12:ct_p]
+    bl tf_text                      // ct_p, and a stop string in it counts (zzchat.s, D128)
 99: POP r15
     POP r14
     POP r13
@@ -2143,46 +2145,7 @@ take_token:
 # A stop string in the content?  Then the content ends before it (only what was not sent
 # is looked at: stop_hold keeps that much back).  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 stop_find:
-    mov r8d, #0
-1:  LA rax, stop_len
-    ldr rcx, [rax, r8, lsl #3]
-    cbz rcx, 5f
-    mov r9, r8
-    lsl r9, r9, #8
-    LA rdi, stop_s
-    add rdi, rdi, r9                // the string, rcx bytes
-    adrp t0, ct_sent
-    ldr rsi, [t0, :lo12:ct_sent]
-2:  add rax, rsi, rcx
-    adrp t1, ct_p
-    ldr t0, [t1, :lo12:ct_p]
-    cmp rax, t0
-    b.hi 5f
-    mov edx, #0
-3:  cmp rdx, rcx
-    b.hs 4f
-    ldrb t0w, [rsi, rdx]
-    bfi rax, t0, #0, #8
-    uxtb t0w, eax
-    ldrb t1w, [rdi, rdx]
-    cmp t0w, t1w
-    b.ne 31f
-    add rdx, rdx, #1
-    b 3b
-31: add rsi, rsi, #1
-    b 2b
-4:  adrp t0, ct_p
-    str rsi, [t0, :lo12:ct_p]
-    mov t0, #1
-    adrp t1, stop_hit
-    str t0, [t1, :lo12:stop_hit]
-    adrp t0, stop_hold
-    str xzr, [t0, :lo12:stop_hold]
-    ret
-5:  add r8, r8, #1
-    cmp r8, #STOP_N
-    b.lo 1b
-    ret
+    b stop_first                    // zzchat.s: in the order of the text, not of the list (D128)
 
 # "stop" of the request: a string or an array of strings; the first STOP_N that are not
 # empty and shorter than STOP_L bytes are used.  Clobbers all caller-saved registers.
@@ -4133,30 +4096,10 @@ gen_tail:
 # Behind it (in_think 2) white space is left out until the content begins, as the template
 # trims both when it renders the answer in a later prompt; so is white space before the
 # reasoning.  eax = token.  gen_done, at the end of generation in place of the store it
-# begins with: an answer that ended inside its reasoning has no content.  Clobbers rax, rcx.
+# begins with: an answer that ended inside its reasoning has no content.  tk_pre clobbers
+# rax, rcx, and gen_done all caller-saved registers.
 gen_done:
-    adrp t0, stop_hold
-    str xzr, [t0, :lo12:stop_hold]
-    adrp t1, in_think
-    ldr t0w, [t1, :lo12:in_think]
-    cmp t0w, #1
-    b.ne 2f
-    adrp t0, ct_p                   // the white space at the end of what was not sent is left out
-    ldr rax, [t0, :lo12:ct_p]
-    adrp t0, ct_sent
-    ldr rcx, [t0, :lo12:ct_sent]
-1:  cmp rax, rcx
-    b.ls 3f
-    ldrb t0w, [rax, #-1]
-    cmp t0w, #' '
-    b.hi 3f
-    sub rax, rax, #1
-    b 1b
-3:  adrp t0, ct_p
-    str rax, [t0, :lo12:ct_p]
-    adrp t0, ct_split
-    str rax, [t0, :lo12:ct_split]
-2:  ret
+    b fl_done                       // zzchat.s, for the same reason
 tk_pre:
     PUSH x30
     adrp t1, in_think
@@ -4211,7 +4154,8 @@ tk_pre:
     REP_MOVSB
     adrp t0, ct_p
     str rdi, [t0, :lo12:ct_p]
-    b .Lfl_reason_in
+    POP x30
+    b fl_reason
 4:  adrp t1, id_tc
     ldr t0w, [t1, :lo12:id_tc]
     cmp eax, t0w
@@ -4297,32 +4241,7 @@ th_end:
 # for one), and white space at its end waits for what follows it, so that a stream gives
 # the reasoning as the answer in one document does (rb_tail).
 fl_reason:
-    PUSH x30
-.Lfl_reason_in:
-    adrp t1, stop_hold
-    ldr t0, [t1, :lo12:stop_hold]
-    PUSH t0
-    adrp t0, ct_p
-    ldr rax, [t0, :lo12:ct_p]
-    adrp t0, ct_sent
-    ldr rcx, [t0, :lo12:ct_sent]
-    mov edx, #0
-1:  cmp rax, rcx
-    b.ls 2f
-    ldrb t0w, [rax, #-1]
-    cmp t0w, #' '
-    b.hi 2f
-    sub rax, rax, #1
-    add rdx, rdx, #1
-    b 1b
-2:  adrp t0, stop_hold
-    str rdx, [t0, :lo12:stop_hold]
-    bl flush_content
-    POP t0
-    adrp t1, stop_hold
-    str t0, [t1, :lo12:stop_hold]
-    POP x30
-    ret
+    b fl_think                      // zzchat.s: an unfinished character first, as rb_tail (D128)
 
 # In the answer as one document, before the end of the message (in place of lit46 and its
 # rb_cstr): the reasoning without the white space at its end, when there is any.
@@ -4332,7 +4251,7 @@ rb_tail:
     ldr rsi, [t0, :lo12:content]
     adrp t0, ct_split
     ldr rdx, [t0, :lo12:ct_split]
-    bl utf8_cut
+    bl th_ends
 1:  cmp rdx, rsi
     b.ls 2f
     ldrb t0w, [rdx, #-1]

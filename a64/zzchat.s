@@ -180,6 +180,7 @@ dnc_slots:
 .popsection
 
 .section zcode,"ax",@progbits
+.globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
 .globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
@@ -2701,6 +2702,160 @@ tk_put:
     str rdi, [t0, :lo12:ct_p]
 1:  ret
 
+# The text ends at r9: with a stop string, none of whose bytes was sent?  -> rax = where it
+# begins, 0 for none.  Of several that end there the longest counts.  Clobbers rcx, rdx, rsi,
+# rdi, r8.
+stop_ends:
+    mov edx, #0
+    mov r8d, #0
+1:  LA rax, stop_len
+    ldr rcx, [rax, r8, lsl #3]
+    cbz rcx, 4f                     // (there are no more)
+    mov rsi, r9
+    sub rsi, rsi, rcx
+    adrp t1, ct_sent
+    ldr t0, [t1, :lo12:ct_sent]
+    cmp rsi, t0
+    b.lo 3f
+    mov rax, r8
+    lsl rax, rax, #8
+    LA rdi, stop_s
+    add rdi, rdi, rax
+2:  ldrb eax, [rsi]
+    ldrb t0w, [rdi]
+    cmp eax, t0w
+    b.ne 3f
+    add rsi, rsi, #1
+    add rdi, rdi, #1
+    subs rcx, rcx, #1
+    b.ne 2b
+    LA rax, stop_len
+    mov rcx, r9
+    ldr t0, [rax, r8, lsl #3]
+    sub rcx, rcx, t0
+    cbz rdx, 21f
+    cmp rcx, rdx
+    b.hs 3f
+21: mov rdx, rcx
+3:  add r8, r8, #1
+    cmp r8, #STOP_N
+    b.lo 1b
+4:  mov rax, rdx
+    ret
+
+# The answer ends at rax, before a stop string.
+stop_cut:
+    adrp t0, ct_p
+    str rax, [t0, :lo12:ct_p]
+    mov t0, #1
+    adrp t1, stop_hit
+    str t0, [t1, :lo12:stop_hit]
+    adrp t0, stop_hold
+    str xzr, [t0, :lo12:stop_hold]
+    ret
+
+# stop_find (chat.s) jumps here: is there a stop string in what was not sent?  Of several the
+# one that is complete first ends the answer.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+stop_first:
+    PUSH x30
+    adrp t1, stop_len
+    ldr t0, [t1, :lo12:stop_len]
+    cbz t0, 9f
+    adrp t0, ct_sent
+    ldr r9, [t0, :lo12:ct_sent]
+1:  add r9, r9, #1
+    adrp t1, ct_p
+    ldr t0, [t1, :lo12:ct_p]
+    cmp r9, t0
+    b.hi 9f
+    bl stop_ends
+    cbz rax, 1b
+    POP x30
+    b stop_cut
+9:  POP x30
+    ret
+
+# In tool_finish (chat.s): the text of a call that is none stands in the content now, to rdi.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+tf_text:
+    adrp t0, ct_p
+    str rdi, [t0, :lo12:ct_p]
+    b stop_first
+
+# What of the reasoning can be sent: rsi = its first byte that was not, rdx = the end.
+# th_ends (also for rb_tail, chat.s): the end rdx of the text at rsi without an unfinished
+# character and white space, in any order, so that nothing is left to take away: what a
+# stream has sent is then always the beginning of what one document has.
+# Clobber rax, rcx, r8.
+th_trim:
+    adrp t0, ct_sent
+    ldr rsi, [t0, :lo12:ct_sent]
+    adrp t0, ct_p
+    ldr rdx, [t0, :lo12:ct_p]
+th_ends:
+    PUSH x30
+.Lth_ends_in:
+    PUSH rdx
+    bl utf8_cut
+1:  cmp rdx, rsi
+    b.ls 2f
+    ldrb t0w, [rdx, #-1]
+    cmp t0w, #' '
+    b.hi 2f
+    sub rdx, rdx, #1
+    b 1b
+2:  POP rax
+    cmp rax, rdx
+    b.ne .Lth_ends_in
+    POP x30
+    ret
+
+# fl_reason (chat.s) jumps here.  Clobbers all caller-saved registers.
+fl_think:
+    PUSH x30
+    adrp t1, stop_hold
+    ldr t0, [t1, :lo12:stop_hold]
+    PUSH t0
+    bl th_trim
+    adrp t0, ct_p
+    ldr rax, [t0, :lo12:ct_p]
+    sub rax, rax, rdx
+    adrp t0, stop_hold
+    str rax, [t0, :lo12:stop_hold]
+    bl flush_content
+    POP t0
+    adrp t1, stop_hold
+    str t0, [t1, :lo12:stop_hold]
+    POP x30
+    ret
+
+# gen_done (chat.s) jumps here: an answer that ended in its reasoning has no content, and
+# what is left out of the reasoning is not sent either.  Clobbers all caller-saved registers.
+fl_done:
+    PUSH x30
+    adrp t0, stop_hold
+    str xzr, [t0, :lo12:stop_hold]
+    adrp t1, stop_hit               // (one in the text of a call that the end closed)
+    ldr t0, [t1, :lo12:stop_hit]
+    cbz t0, 2f
+    adrp t1, n_tc
+    ldr t0, [t1, :lo12:n_tc]
+    cbnz t0, 2f
+    LA rax, fr_stop
+    adrp t0, finish
+    str rax, [t0, :lo12:finish]
+2:  adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cmp t0w, #1
+    b.ne 1f
+    bl th_trim
+    adrp t0, ct_p
+    str rdx, [t0, :lo12:ct_p]
+    adrp t0, ct_split
+    str rdx, [t0, :lo12:ct_split]
+1:  POP x30
+    ret
+
 # The same for the answer proper, which ends before a stop string.  They are looked for behind
 # every byte: of several the one that is complete first counts, however the text is cut.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
@@ -2719,44 +2874,11 @@ tk_text:
     bl tk_put
     add rbx, rbx, #1
     sub r12, r12, #1
-    mov r8d, #0
-2:  LA rax, stop_len                // does the text end with the string r8?
-    ldr rcx, [rax, r8, lsl #3]
-    cbz rcx, 4f
     adrp t0, ct_p
     ldr r9, [t0, :lo12:ct_p]
-    sub r9, r9, rcx
-    adrp t1, ct_sent
-    ldr t0, [t1, :lo12:ct_sent]
-    cmp r9, t0
-    b.lo 4f
-    mov rsi, r9
-    mov rax, r8
-    lsl rax, rax, #8
-    LA rdi, stop_s
-    add rdi, rdi, rax
-3:  ldrb t0w, [rsi]
-    bfi rax, t0, #0, #8
-    uxtb t0w, eax
-    ldrb t1w, [rdi]
-    cmp t0w, t1w
-    b.ne 4f
-    add rsi, rsi, #1
-    add rdi, rdi, #1
-    subs rcx, rcx, #1
-    b.ne 3b
-    adrp t0, ct_p
-    str r9, [t0, :lo12:ct_p]
-    mov t0, #1
-    adrp t1, stop_hit
-    str t0, [t1, :lo12:stop_hit]
-    adrp t0, stop_hold
-    str xzr, [t0, :lo12:stop_hold]
-    b 9f
-4:  add r8, r8, #1
-    cmp r8, #STOP_N
-    b.lo 2b
-    b 1b
+    bl stop_ends
+    cbz rax, 1b
+    bl stop_cut
 9:  POP r12
     POP rbx
     POP x30

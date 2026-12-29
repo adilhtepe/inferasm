@@ -2204,6 +2204,27 @@ def stops(program):
     one("stops: 256 bytes are not used", [text[10:266]], None, 0)
     one("stops: a string that is not used takes no place", [text[10:266]] + none[:3] + [word], here, 4)
     s.stop("stops")
+    # The text of a call that is none is content, and a stop string in it counts.
+    f = {"tools": [tool("f", "a", "a")]}
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, (what, script, more, want) in enumerate((
+                ("closed", [*b"abE", TC, *b"ND of it", ETC], {"stop": ["END"]}, ("ab", "stop")),
+                ("closed, and more behind it", [*b"abE", TC, *b"ND of it", ETC, *b"more"], {"stop": ["END"]}, ("ab", "stop")),
+                ("closed, without one", [*b"abE", TC, *b"ND of it", ETC], {"stop": ["it "]}, ("abEND of it", "stop")),
+                ("closed by the end", [*b"ab", TC, *b"cd"], {"stop": ["c"]}, ("ab", "stop")),
+                ("cut", [*b"ab", TC, *b"\n<function"], {"stop": ["b\n"], "max_tokens": 5} | f, ("a", "stop")),
+                ("cut, without one", [*b"ab", TC, *b"\n<function"], {"stop": ["q"], "max_tokens": 5} | f, ("ab\n<", "length")))):
+            s = Server(program, 0, script=scripted(tmp, f"{i}", script))
+            for stream in (False, True):
+                data = Client(s, None, body=json.dumps({"messages": m, "temperature": 0, "stream": stream, **more})).end()
+                if stream:
+                    parts = [json.loads(x[x.index("data: ") + 6:])["choices"][0] for x in data.decode().split("\n\n") if '"choices":[{' in x]
+                    got = "".join(p["delta"].get("content") or "" for p in parts), parts[-1]["finish_reason"]
+                else:
+                    choice = json.loads(data.partition(b"\r\n\r\n")[2])["choices"][0]
+                    got = choice["message"]["content"], choice["finish_reason"]
+                check(got == want, f"stops: a call that is none, {what}, {'stream' if stream else 'plain'}", got)
+            s.stop(f"stops: {what}")
 
 
 def pieces(program):
