@@ -57,7 +57,8 @@ def prompt(binary, path, m, state, question):
     if state is EVIL:           # (pieces() takes a mark in a text for one of the template)
         return None
     messages = [chat.system(asked(question)), chat.user(about(state))]
-    return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False))
+    closed = "\n</think>\n\n" if m.template == chat.QWEN3O else ""      # (a decision has no reasoning, also where the template opens one)
+    return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False) + closed)
 
 
 def right(m, ids, question, got):
@@ -82,9 +83,10 @@ def command(binary, folder, path, document, *options):
     return subprocess.run([binary, "-t", "2", *options, "decide", str(request), str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=600)
 
 
-def forms(binary, folder):
+def forms(binary, folder, names):
     n = 0
-    for k, (form, m) in enumerate(chat.FORMS.items()):
+    for k, form in enumerate(names):
+        m = chat.FORMS[form]
         path = folder / f"form{k}.gguf"
         m.write(path)
         with chat.Server(binary, path) as s:
@@ -120,6 +122,10 @@ def forms(binary, folder):
             status, r = decide(s, STATES[1], QUESTIONS)
             check(status == 200 and r["answers"] == {q: alone[1, q] for q in QUESTIONS} and r["usage"]["output_tokens"] == 3,
                   f"{form}: three questions in one request: the answers of each alone", (status, r))
+            if form == "SmolLM3":       # a decision has no reasoning, also where its question has the words that ask for one
+                plain, words = ({"type": "noul", "instructions": f"Is it an and{w} case?"} for w in ("", "/think"))
+                a, b = ((decide(s, STATES[0], {"q": q}), s.ids())[1] for q in (plain, words))
+                check(a == b and chat.text_of(m, a).endswith(b"<|im_start|>assistant\n<think>\n\n</think>\n"), f"{form}: /think in a question", (chat.text_of(m, a), chat.text_of(m, b)))
         r = command(binary, folder, path, {"state": STATES[1], "questions": QUESTIONS})
         check(r.returncode == 0, f"{form}: decide", r.stderr[-300:])
         if r.returncode:
@@ -245,11 +251,13 @@ def together(binary, folder):
 
 
 def main():
+    global checks, bad
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     with tempfile.TemporaryDirectory() as folder:
-        n = forms(sys.argv[1], Path(folder))
         together(sys.argv[1], Path(folder))
+        c, b, n = chat.side_by_side([(forms, sys.argv[1], folder, [form]) for form in chat.FORMS])
+        checks, bad = checks + c, bad + b
     if bad:
         sys.exit(f"T-DNDECIDE: {bad} of {checks} checks failed")
     print(f"T-DNDECIDE: {checks} checks passed: {n} questions with the templates of {len(chat.FORMS)} models: the prompt of the template, the logits "

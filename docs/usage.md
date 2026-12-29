@@ -817,10 +817,10 @@ is different:
 
 | | With another model |
 |---|---|
-| The prompt | The chat template of the file is not run: the server knows 211 published ones by their hash, and writes the prompt itself in the form that was compared with jinja2 for each: **ChatML** (`<\|im_start\|>`), with the system text the template has for a conversation without one, whatever that text is; **Qwen3's**, the same with the reasoning, and Qwen3.5's, which opens it in the prompt; **Llama 3's** (`<\|start_header_id\|>`), from 3.1 on with its two dates, today's (UTC) where the template asks for it. Two things are not as the template has them: a message with `content` null is empty (some write "None"), and a conversation that a template refuses for the order of its roles is answered. A file without a template or with another one ends the program at the start. [What to do then](#another-chat-template) |
+| The prompt | The chat template of the file is not run: the server knows 247 published ones by their hash, and writes the prompt itself in the form that was compared with jinja2 for each: **ChatML** (`<\|im_start\|>`), with the system text the template has for a conversation without one, whatever that text is; **Qwen3's**, the same with the reasoning, and Qwen3.5's, which opens it in the prompt; **Llama 3's** (`<\|start_header_id\|>`), from 3.1 on with its two dates, today's (UTC) where the template asks for it; **Granite's** (`<\|start_of_role\|>`, 3.0 to 4.1), with the system text its template has for a conversation without one; **SmolLM3's**, ChatML behind a system turn that says the date and whether to reason ([D124](decisions.md#d124)). Some things are not as the template has them: a message with `content` null is empty (some write "None"), a conversation that a template refuses for the order of its roles is answered, and so is one of a system text alone, behind which some of Granite's begin no answer. A file without a template or with another one ends the program at the start. [What to do then](#another-chat-template) |
 | Roles | `system` (or `developer`), `user` and `assistant`; another one is answered with status 400. The letters of a mark inside a message are text |
 | Tools | none: a request with `tools`, or with a message that has `tool_calls`, is answered with status 400; with `tool_choice` `"none"` the tools are ignored |
-| Reasoning | only for Qwen3's form, off unless the request asks for it (`enable_thinking`, `reasoning_effort` and the other ways above), then in `reasoning_content`. How much effort is asked for makes no difference. A template without that switch (Qwen3-2507) leaves it to the model: what it writes between the marks is in `reasoning_content`, asked for or not. One that always closes the reasoning (Jan-nano) gets none, whatever the request says. An answer that begins with white space and only then opens its reasoning gives it as content |
+| Reasoning | only for Qwen3's form and SmolLM3's, off unless the request asks for it (`enable_thinking`, `reasoning_effort` and the other ways above), then in `reasoning_content`. How much effort is asked for makes no difference. A template without that switch (Qwen3-2507) leaves it to the model: what it writes between the marks is in `reasoning_content`, asked for or not. One that always closes the reasoning (Jan-nano) gets none, whatever the request says, and one that always opens it (Qwen3-Thinking-2507) always reasons. With SmolLM3 a system text that holds `/think` or `/no_think` has the last word, as in its template, but for a JSON answer and a decision, which have no reasoning. The `thinking` setting of Granite 3.2 and 3.3 is not read. An answer that begins with white space and only then opens its reasoning gives it as content |
 | Defaults | temperature 0.8, `top_k` 40, `top_p` 0.95, `min_p` 0.05, those of llama.cpp; `general.sampling.*` of the file is not read |
 | Context | `context_length` of the file, at most 32,768 tokens. A longer prompt gets status 400 with the code `context_length_exceeded`; an answer that reaches the end of the context ends with `finish_reason` `length` |
 | Requests | one at a time; the others wait in the queue, and `/health` and `/v1/models` are answered meanwhile, between two batches of a prompt: a batch that took more than a second is followed by a smaller one |
@@ -834,15 +834,15 @@ A file with a `pooling_type` makes the same command a server for [embeddings](#e
 #### Another chat template
 
 `inferasm: serve: the chat template of the model file is none of those the server knows` is said for
-other formats (Mistral's, DeepSeek's, Gemma's, Granite's, SmolLM3's) and for templates that a fine-tuned model changed. If
-the model was trained with one of the three forms all the same, give the file the template of the model it
+other formats (Mistral's, DeepSeek's, Gemma's, that of Granite 4.2 and of Granite's models for images and for guarding) and for templates that a fine-tuned model changed. If
+the model was trained with one of the five forms all the same, give the file the template of the model it
 comes from, with a tool of llama.cpp's `gguf-py`, which writes a second file:
 
 ```bash
 gguf-new-metadata --chat-template-file qwen2.5.jinja model.gguf model-known.gguf
 ```
 
-A template that is missing here can be added to the table where jinja2 writes one of the three forms with it:
+A template that is missing here can be added to the table where jinja2 writes one of the five forms with it:
 [`tools/chat_templates.py`](../tools/chat_templates.py).
 
 `gen` prints the ids of at most n tokens, each as soon as it is there, the most likely one every
@@ -857,9 +857,8 @@ llama.cpp) `gen` puts it there; `tokenize` prints the ids of the text alone. The
 128 tokens, or of `-b`; so does `serve`. `gen` draws no token: sampling is in the server.
 
 `tokenize`, `gen` and `serve` know the tokenizers `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe`
-(Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3) and `refact` (Granite). Mixtral is `llama` with experts, and its files have a tokenizer
-of another kind (`tokenizer.ggml.model` is `llama`), so `fwd` alone takes them. `serve` refuses the
-files of SmolLM3 and Granite, whose chat templates have [forms of their own](#another-chat-template). `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
+(Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3; `dbrx` in Granite 4 files is the same) and `refact` (Granite 3). Mixtral is `llama` with experts, and its files have a tokenizer
+of another kind (`tokenizer.ggml.model` is `llama`), so `fwd` alone takes them. `fwd` prints the most likely next token after every token, as ids. With a file name in the place of `-` it writes the embeddings, what both halves of
 every block add, the stream after every block, and the logits. `-t`, `-b` and `-l` count, the options about the weights and about drafts change nothing, and the
 timers are not printed. At the start the matrices are copied into private memory, as those of the language model
 are, if the machine has 1.5 times that much memory; else, and with `INFERASM_MEM=file`, they are read from the
@@ -888,7 +887,7 @@ bad request with an HTTP error instead and goes on. The messages a model file or
 |---|---|
 | The metadata of the file states another number than the engine is built for. 38 keys are compared when the model is loaded for a pass (`general.architecture` and 37 under `qwen4exp.`: widths, counts of heads, experts and blocks, the constants of rope and of the n-gram embedding) | `inferasm: the model file has qwen4exp.block_count = 42, this engine is built for 41`, with the key and the two values |
 | A value of those keys has a type or a length the engine does not read | `... has qwen4exp.block_count of GGUF type 8, a type this engine does not read for it`; `... with 3 values, this engine is built for 4` |
-| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3) and `refact` (Granite). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` |
+| The file names another kind of tokenizer than the engine has: `tokenizer.ggml.model` is not `gpt2`, or `tokenizer.ggml.pre` is none of `qwen4`, `qwen2` (the Qwen2 and Qwen3 files), `llama-bpe` (Llama 3), `qwen35` (Qwen3.5), `smaug-bpe` (SmolLM3), `dbrx` and `refact` (Granite). Compared by the commands that read the vocabulary | `inferasm: the model file has tokenizer.ggml.pre = tekken, this engine is built for qwen4` |
 | A tensor has a dimension of 0 | `inferasm: a tensor of the model file has a dimension of 0` |
 | The vocabulary lacks one of the 256 bytes: a text with that byte would lose it. C0, C1, F1 and F5 to FF may be missing, which no character of Unicode has (as in the files of Granite); a text that is no UTF-8 and has one of them loses it, where llama.cpp puts U+FFFD | `inferasm: the vocabulary of the model file has no token for one of the 256 bytes` |
 | The list of tokens or of merges is empty | `inferasm: tokenizer.ggml.tokens of the model file is empty`, or `tokenizer.ggml.merges` |

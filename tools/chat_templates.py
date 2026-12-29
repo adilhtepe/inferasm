@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""The chat templates that `inferasm serve` knows for the architectures llama, qwen2, qwen3 and
-qwen35 (docs/decisions.md, D113): the table src/zztpl.inc.
+"""The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
+(docs/decisions.md, D113, D124): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
-    python3 tools/chat_templates.py table FILE...          write src/zztpl.inc
-    python3 tools/chat_templates.py add FILE...            the same, and keep what is in it
+    python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
     python3 tools/chat_templates.py check PROGRAM FILE...  every one of them through the program
 
-A template is a program in Jinja, and the engine has no interpreter for it: it writes three forms
+A template is a program in Jinja, and the engine has no interpreter for it: it writes five forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
 know.  The default system text of a ChatML template is left out of the hash, since that is what most
@@ -31,12 +30,17 @@ from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 ROOT = Path(__file__).resolve().parent.parent
 TABLE = ROOT / "src" / "zztpl.inc"
-LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED = (1 << n for n in range(11))
+LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL, GRANITE, ALWAYS = (1 << n for n in range(14))
+# With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
+TEXT, SPACE, EMPTY = 1 << 1, 1 << 4, 1 << 7
 SYSTEM, END = b"<|im_start|>system", b"<|im_end|>"
 LONG, MUCH = 16, 4096                   # a default text of so many bytes is left out wherever it stands
 MOST = 1 << 16                          # bytes of a template
 TRIES = 64                              # marks that are looked at for a default text
 BOS_TEXT = "<|begin_of_text|>"
+ALONE = "only a system text", "only an empty system text"
+ARCHITECTURES = "llama qwen2 qwen3 qwen35 smollm3 granite granitemoe qwen2moe qwen3moe".split()
+ROW = re.compile(r"\.quad 0x([0-9a-f]{12})([0-9a-f]{4})(?:  # (.*))?")
 
 
 def default(raw):
@@ -121,9 +125,8 @@ def chatml(messages, flags, system, think):
             if n > last and (flags & OPENED or n == len(messages) - 1 or (reason.strip() if flags & BLANK else reason)):
                 body = "<think>\n" + reason.strip("\n") + "\n</think>\n\n" + body.lstrip("\n")
         out += f"<|im_start|>{m['role']}\n{body}<|im_end|>\n"
-    if flags & OPENED and think:
-        return out + "<|im_start|>assistant\n<think>\n"
-    return out + "<|im_start|>assistant\n" + ("<think>\n\n</think>\n\n" if flags & THINK and not flags & PLAIN and (flags & CLOSED or not think) else "")
+    return out + "<|im_start|>assistant\n" + ("<think>\n" if flags & ALWAYS or flags & OPENED and think else
+                                              "<think>\n\n</think>\n\n" if flags & THINK and not flags & PLAIN and (flags & CLOSED or not think) else "")
 
 
 def llama3(messages, flags, day):
@@ -137,6 +140,43 @@ def llama3(messages, flags, day):
             messages = messages[1:]
         out += "<|eot_id|>"
     return out + "".join(head(m["role"]) + text(m).strip() + "<|eot_id|>" for m in messages) + head("assistant")
+
+
+def granite(messages, flags, now):
+    from dnchat_check import GRANITES
+    default = GRANITES[flags // TEXT & 7]
+    def joined(m):                      # a text in parts: with a line feed before each that has something before it
+        out = ""
+        for p in m["content"] if isinstance(m["content"], list) else [{"type": "text", "text": text(m)}]:
+            out += ("\n" if out else "") + p["text"] if p["type"] == "text" else ""
+        return out
+    if flags & EMPTY and messages[0]["role"] == "system" and not joined(messages[0]):
+        messages = messages[1:]
+    if default and (not messages or messages[0]["role"] != "system"):
+        messages = [{"role": "system", "content": default.replace("DATE", now.strftime("%B %d, %Y"))}, *messages]
+    return "".join(f"<|start_of_role|>{m['role']}<|end_of_role|>{joined(m)}<|end_of_text|>" + (" " if flags & SPACE else "\n") for m in messages) + (
+        "<|start_of_role|>assistant<|end_of_role|>")
+
+
+def smol(messages, flags, now, think):
+    from dnchat_check import REASONS, SMOLLM
+    given = text(messages[0]) if messages[0]["role"] == "system" else ""
+    if "/no_think" in given or "/think" in given:
+        think = "/no_think" not in given
+    own = given.replace("/no_think", "").replace("/think", "").rstrip()
+    if "/system_override" in given:
+        out = own.replace("/system_override", "").rstrip() + "<|im_end|>\n"
+    else:
+        out = (f"## Metadata\n\nKnowledge Cutoff Date: June 2025\nToday Date: {now.strftime('%d %B %Y')}\nReasoning Mode: {'/think' if think else '/no_think'}\n\n"
+               f"## Custom Instructions\n\n{own or SMOLLM + (REASONS if think else '')}\n\n")
+    none = "" if think else "<think>\n\n</think>\n"
+    for m in messages:
+        if m["role"] == "user":
+            out += f"<|im_start|>user\n{text(m)}<|im_end|>\n"
+        elif m["role"] == "assistant":
+            body = text(m).lstrip("\n")
+            out += f"<|im_start|>assistant\n{none}{body}<|im_end|>\n"
+    return f"<|im_start|>system\n{out}<|im_start|>assistant\n{none}"
 
 
 # ---- jinja2, as llama.cpp and transformers set it up ----
@@ -160,9 +200,16 @@ def environment(now):
 
 
 def talks():
-    sys.path[:0] = [str(ROOT / "tests")]
-    from dnchat_check import TALKS
-    return TALKS
+    if str(ROOT / "tests") not in sys.path:     # (once: the path is a word of the command that starts a process of a pool)
+        sys.path[:0] = [str(ROOT / "tests")]
+    from dnchat_check import PARTS, TALKS
+    return TALKS | PARTS
+
+
+def parts():
+    talks()
+    from dnchat_check import PARTS
+    return PARTS
 
 
 def prompts(template, end, bos=BOS_TEXT):
@@ -188,19 +235,30 @@ NEEDED = ("one question", "a system text", "several turns")     # (no system tex
 
 def flags_of(template):
     """-> (the flags with which every prompt is the form's, or None, how many differed at the best)."""
-    form, end = (0, "<|im_end|>") if "<|im_start|>" in template else (LLAMA3, "<|eot_id|>")
+    form, end = ((0, "<|im_end|>") if "<|im_start|>" in template else (GRANITE, "<|end_of_text|>") if "<|start_of_role|>" in template else
+                 (LLAMA3, "<|eot_id|>"))
     want = prompts(template, end)
     if want is None or any(want[name, None] is None for name in NEEDED if name != "a system text"):
         return None, None
-    day = datetime.datetime.now(datetime.timezone.utc).strftime("%d %b %Y")
+    now = datetime.datetime.now(datetime.timezone.utc)
+    day = now.strftime("%d %b %Y")
     system = None if form else said(template.encode())
     best = None
-    for flags in ([LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY] if form else [0, THINK | OPENED, *(THINK | a | b | c for a in (0, PLAIN, CLOSED) for b in (0, BLANK) for c in (0, HOLDS))]):
+    tried = {LLAMA3: [LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY],
+             GRANITE: [GRANITE | n * TEXT | s | e for n in range(6) for s in (0, SPACE) for e in (0, EMPTY)],
+             0: [0, THINK | OPENED, *(THINK | a | b | c for a in (0, PLAIN, CLOSED, ALWAYS) for b in (0, BLANK) for c in (0, HOLDS)), THINK | SMOL]}
+    def written(messages, flags, think):
+        return (granite(messages, flags, now) if flags & GRANITE else llama3(messages, flags, day) if flags & LLAMA3 else
+                smol(messages, flags, now, think) if flags & SMOL else chatml(messages, flags, system, think))
+    for flags in tried[form]:
         for bos in (0, BOS):
-            wrong = [k for k, w in want.items() if w is not None and w != (BOS_TEXT if bos else "") + (
-                llama3(talks()[k[0]], flags, day) if form else chatml(talks()[k[0]], flags, system, bool(k[1])))]
+            wrong = [k for k, w in want.items() if w is not None and w != (BOS_TEXT if bos else "") + written(talks()[k[0]], flags, bool(k[1]))]
+            if flags & GRANITE:             # some begin no answer behind a system text alone; the server does
+                wrong = [k for k in wrong if k[0] not in ALONE or not want[k] or not written(talks()[k[0]], flags, None).startswith(want[k])]
+            if not (flags & GRANITE and flags & EMPTY):     # texts in parts: the server puts nothing between them; not compared
+                wrong = [k for k in wrong if not k[0] in parts()]
             # Without enable_thinking said the server closes the reasoning, as with the big model: another prompt than the template's.
-            if flags & THINK and not flags & (PLAIN | CLOSED):
+            if not flags & GRANITE and flags & THINK and not flags & (PLAIN | CLOSED | ALWAYS):
                 wrong = [k for k in wrong if k[1] is not None]
             if not wrong:
                 other = prompts(template, "<|other|>")
@@ -231,7 +289,7 @@ def fetch(path, pages=150):
         seen += len(rows)
         for row in rows:
             g = row.get("gguf") or {}
-            if g.get("architecture") in ("llama", "qwen2", "qwen3", "qwen35") and g.get("chat_template"):
+            if g.get("architecture") in ARCHITECTURES and g.get("chat_template"):
                 out.setdefault(g["chat_template"], {"repos": []})["repos"].append([row["id"], row.get("downloads", 0)])
         more = re.search(r'<([^>]+)>; rel="next"', link)
         if not more:
@@ -241,28 +299,30 @@ def fetch(path, pages=150):
     print(f"{len(out)} templates of {seen} repositories")
 
 
-def table(files, keep=False):
+def table(files):
     from dnchat_check import FORMS, TRIED, UNTRIED
-    known, lines = {}, []
-    if keep:                            # (a name in the table says that it is one of those with 100,000)
-        for x, name in re.findall(r"\.quad 0x([0-9a-f]{16})(?:  # (.*))?", TABLE.read_text()):
-            known[int(x, 16) >> 16] = int(x, 16) & 0xffff, 100000 * bool(name), name
+    # A row that is there was compared when it was added, and stays (but for those of the test).
+    known, lines = {int(k, 16): (int(f, 16), 0, name) for k, f, name in ROW.findall(TABLE.read_text()) if not name.startswith("tests/")}, []
     for name, t in [*((name, m.template) for name, m in FORMS.items()), ("63 marks", TRIED), ("64 marks", UNTRIED)]:
         flags, _ = flags_of(t)
         assert flags is not None, name
         known[key(t.encode())] = flags, 0, f"tests/dnchat_check.py: {name}"
     counts = collections.Counter()
-    for t, repos in read(files).items():
-        flags, _ = flags_of(t) if len(t.encode()) <= MOST else (None, None)
+    fresh = {t: repos for t, repos in read(files).items() if len(t.encode()) <= MOST}
+    with concurrent.futures.ProcessPoolExecutor(8) as pool:
+        found = list(pool.map(flags_of, fresh))
+    for (t, repos), (flags, _) in zip(fresh.items(), found):
         counts["fits" if flags is not None else "does not"] += 1
-        if flags is None:
-            continue
         k, (name, _) = key(t.encode()), max(repos, key=lambda r: r[1])
+        if flags is None:
+            assert k not in known, (name, "the table has a row for it, and it does not fit")
+            continue
         was = known.get(k)
         assert was is None or was[0] == flags, (name, was, flags)
-        known[k] = flags, sum(r[1] for r in repos) + (was[1] if was else 0), was[2] if was else name
+        if was is None or was[1]:       # (of a row that was there the name stays)
+            known[k] = flags, sum(r[1] for r in repos) + (was[1] if was else 0), was[2] if was else name
     for k, (flags, loads, name) in sorted(known.items()):
-        lines.append(f"    .quad 0x{k:012x}{flags:04x}" + (f"  # {name}" if loads >= 100000 or name.startswith("tests/") else ""))
+        lines.append(f"    .quad 0x{k:012x}{flags:04x}" + (f"  # {name}" if name and (loads == 0 or loads >= 100000) else ""))
     TABLE.write_text(f"""# The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
 # {len(known)} hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
@@ -275,8 +335,8 @@ def compare(job):
     """One template through the program: the prompt the server saves against jinja2's."""
     program, path, template, flags = job
     import dnchat_check as D
-    end = "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
-    m = D.model("llama", template, end.encode(), pre="llama-bpe" if flags & LLAMA3 else "qwen2", bos=False)
+    end = "<|end_of_text|>" if flags & GRANITE else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
+    m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
         m.write(file)
@@ -287,7 +347,9 @@ def compare(job):
             return 0, [str(e)]
         with s:
             for (name, think), want in prompts(template, end).items():
-                if want is None or flags & THINK and not flags & (PLAIN | CLOSED) and think is None:
+                if name in parts() and not (flags & GRANITE and flags & EMPTY):
+                    continue
+                if want is None or flags & GRANITE and name in ALONE or not flags & GRANITE and flags & THINK and not flags & (PLAIN | CLOSED | ALWAYS) and think is None:
                     continue
                 status, _ = s.chat(talks()[name], max_tokens=1, **({} if think is None else {"enable_thinking": think}))
                 have = D.text_of(m, s.ids()).decode(errors="replace") if status == 200 else status
@@ -300,7 +362,7 @@ def compare(job):
 
 
 def check(program, files):
-    known = {int(x, 16) >> 16: int(x, 16) & 0xffff for x in re.findall(r"\.quad 0x([0-9a-f]{16})", TABLE.read_text())}
+    known = {int(k, 16): int(f, 16) for k, f, _ in ROW.findall(TABLE.read_text())}
     jobs = [(program, max(repos, key=lambda r: r[1])[0], t, known[k]) for t, repos in read(files).items() if (k := key(t.encode())) in known]
     with concurrent.futures.ProcessPoolExecutor(8) as pool:     # (in threads the servers inherit each other's pipes)
         done = list(pool.map(compare, jobs, chunksize=4))
@@ -316,8 +378,8 @@ if __name__ == "__main__":
     sys.path[:0] = [str(ROOT / "tests")]
     if what == "fetch" and len(rest) == 1:
         fetch(rest[0])
-    elif what in ("table", "add") and rest:
-        table(rest, what == "add")
+    elif what == "table" and rest:
+        table(rest)
     elif what == "check" and len(rest) > 1:
         sys.exit(check(rest[0], rest[1:]))
     else:

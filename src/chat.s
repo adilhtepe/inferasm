@@ -163,7 +163,7 @@ def_top_k:  .long 20
 .globl id_eot, th_eff               # zzwith.s
 .globl rb_esc                       # zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key     # zzchat.s
-.globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_tool_calls, k_tool_choice          # zzchat.s
+.globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice          # zzchat.s
 .globl k_reasoning_content                                  # zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n     # zreq.s
 .globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find

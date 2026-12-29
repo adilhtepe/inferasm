@@ -428,8 +428,8 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
 | `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
 | `qwen35` (Qwen3.5) | yes | merged like any other | 1 |
-| `smaug-bpe` (SmolLM3) | no | merged like any other | up to 3 |
-| `refact` (Granite) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
+| `smaug-bpe` (SmolLM3), `dbrx` (Granite 4) | no | merged like any other | up to 3 |
+| `refact` (Granite 3) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
@@ -463,7 +463,8 @@ The template is a program in Jinja, which is not run. `dc_template` computes its
 table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](../tools/chat_templates.py)
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
-(the dates, the reasoning, the token before a text). The default system text is left out of the hash
+(the dates, the reasoning, the token before a text). The forms are ChatML with and without Qwen3's reasoning, Llama 3's,
+and since [D124](decisions.md#d124) Granite's and SmolLM3's. The default system text is left out of the hash
 (`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
 the program at the start: a prompt in another form than the one a model was trained on gives worse
 answers and no message.

@@ -155,6 +155,8 @@ hp_pres:                                # tokenizer.ggml.pre of the tokenizers o
     .ascii "smaug-bpe"
     .byte 6, TK_REFACT
     .ascii "refact"
+    .byte 4, TK_SMAUG                   # (Granite 4.0) the same rules under another name
+    .ascii "dbrx"
     .byte 6, TK_QWEN35
     .ascii "qwen35"
     .byte 0

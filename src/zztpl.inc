@@ -1,7 +1,9 @@
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 190 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 234 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
+    .quad 0x0071d6b07d892002
+    .quad 0x00c1ae7e83480802
     .quad 0x011d95a6ba540002  # bartowski/Qwen_Qwen3-8B-GGUF
     .quad 0x0490f8d003720021
     .quad 0x052151874ffd0000
@@ -11,16 +13,23 @@
     .quad 0x06d175778e7e0000
     .quad 0x0728e05857200002
     .quad 0x07a9286a1f210039
+    .quad 0x08f5e225d89a0802  # tests/dnchat_check.py: SmolLM3
     .quad 0x09281de34bd20000
+    .quad 0x0a01800d6ec30000
+    .quad 0x0a906b6c3f8b0000  # unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
     .quad 0x0aa998a60c310000  # limloop/MN-12B-LucidFaun-RP-RU-GGUF
     .quad 0x0ac29b9538e20039  # bartowski/Llama-3.2-3B-Instruct-GGUF
     .quad 0x0ae406bd6fd80021
     .quad 0x0b219ac78f970061
+    .quad 0x0cabcc19a9f81080  # taronaeo/Granite-4.1-8B-BE-GGUF
     .quad 0x0e60067a55370021  # bartowski/L3-8B-Stheno-v3.2-GGUF
+    .quad 0x0f0e220511601000
     .quad 0x0f8d49dfba3e0402  # tests/dnchat_check.py: Qwen3.5
     .quad 0x104a4b13144d0029  # bartowski/Meta-Llama-3.1-70B-Instruct-GGUF
+    .quad 0x1058b9d575191006  # tests/dnchat_check.py: Granite 3.3
     .quad 0x121f975036470000
     .quad 0x12d50e9f86730002
+    .quad 0x12f6ef9860d01004
     .quad 0x13a1446947430082  # tests/dnchat_check.py: Qwen3, not closed
     .quad 0x146005f80cde0002
     .quad 0x14b5377ff1fb0000  # bartowski/QwQ-32B-Preview-GGUF
@@ -28,8 +37,10 @@
     .quad 0x1648168b80030000
     .quad 0x16a79f5a6d1b0000  # bartowski/Qwen2.5-7B-Instruct-GGUF
     .quad 0x16df8fc8bc7d0002  # unsloth/Qwen3-1.7B-GGUF
+    .quad 0x187a4849ca690000
     .quad 0x1b503dcd39200000
     .quad 0x1dc6bea9c8f60000
+    .quad 0x209d604d7c3a1004
     .quad 0x2102d2c0ef680020  # tests/dnchat_check.py: 64 marks
     .quad 0x25c53352722a0102  # Qwen/Qwen3-4B-GGUF
     .quad 0x26ae73662fbc0039
@@ -39,6 +50,7 @@
     .quad 0x29fb81d749310002  # openbmb/MiniCPM-o-4_5-gguf
     .quad 0x2bdb6446f8d30000
     .quad 0x2bfdb7aa97540002  # Qwen/Qwen3-Embedding-0.6B-GGUF
+    .quad 0x2da5eccea9600802  # ggml-org/SmolLM3-3B-GGUF
     .quad 0x2db8fd8317750000
     .quad 0x2df99330401f0000
     .quad 0x2f9dbe7983da0082
@@ -47,6 +59,7 @@
     .quad 0x31fbfef64c520000  # Qwen/Qwen2.5-1.5B-Instruct-GGUF
     .quad 0x32844fd43eab0021
     .quad 0x32b1368470340000
+    .quad 0x32ed7ba71f710082
     .quad 0x35b09d9946b90000
     .quad 0x35c78ab8d7d50000
     .quad 0x368f4c34b8550039
@@ -55,6 +68,8 @@
     .quad 0x385a3c9555910002
     .quad 0x38c986fe2c950000
     .quad 0x397641a5de2b0021  # tests/dnchat_check.py: Llama 3
+    .quad 0x397f4e6b43dd0000
+    .quad 0x3da2a7a654432002
     .quad 0x3ebd0efcf5ca0000
     .quad 0x3f2eab76f5bb0000
     .quad 0x3ffdcf3b3eae0000
@@ -70,33 +85,44 @@
     .quad 0x4f23775ed1190000  # bartowski/TheDrummer_Big-Alice-28B-v1-GGUF
     .quad 0x515df9e5e2da0000
     .quad 0x52642d07ab060020  # tests/dnchat_check.py: ChatML, plain
+    .quad 0x534cbc76aaaa1006
     .quad 0x546ba1ef6e690002
+    .quad 0x5831f4351c070802
+    .quad 0x5fe46862955c1012
     .quad 0x6026a4efc1060020
     .quad 0x60848a05837c0029  # bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
     .quad 0x60b6f54caafc0021
     .quad 0x650f9f6692b00000
+    .quad 0x65e4b46d95771000
     .quad 0x68966be2af900002
     .quad 0x69358583e0850082  # bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF
     .quad 0x69f4d73af1a90002
+    .quad 0x69f624ccb7941012  # tests/dnchat_check.py: Granite 3.1
+    .quad 0x6a5fb417abe42002  # tests/dnchat_check.py: Qwen3, opened
     .quad 0x6a90436375490000
+    .quad 0x6b4ee8af8c260000
     .quad 0x6c3bc6126b490002
     .quad 0x6cd6dd63a5250000
     .quad 0x6f6f3abdfd550082
     .quad 0x70f1c712ab0f0020
+    .quad 0x71338c28f53a0802
     .quad 0x719a4e4064c20020
     .quad 0x73e9c7cbe7a90000  # tests/dnchat_check.py: 63 marks
     .quad 0x746e2fb051a90000  # Xylolabs/InternVL3.5-8B-GGUF
     .quad 0x74891e390e610021  # hugging-quants/Llama-3.2-1B-Instruct-Q4_K_M-GGUF
+    .quad 0x7549abf7a0280802
     .quad 0x75b262c3a5030021
     .quad 0x773d13e188af0000  # rippertnt/HyperCLOVAX-SEED-Text-Instruct-1.5B-Q4_K_M-GGUF
+    .quad 0x786fd7e7064b1080  # tests/dnchat_check.py: Granite
     .quad 0x79243d1194820000
     .quad 0x7a86ade5dd340000
     .quad 0x7bdc835850660000
     .quad 0x7d75debdce610040
-    .quad 0x7da0654266170000  # tests/dnchat_check.py: ChatML, empty
+    .quad 0x7da0654266170000  # tests/dnchat_check.py: ChatML, experts
     .quad 0x7db801c9c5fd0002
     .quad 0x80d0e5a571350000
     .quad 0x81012400037c0002
+    .quad 0x81300faa41700000
     .quad 0x81e53c19523c0000
     .quad 0x81fb7dd5176c0000
     .quad 0x8257499ac6120001
@@ -104,17 +130,21 @@
     .quad 0x831e668b7c4e0029  # tests/dnchat_check.py: Llama 3.1
     .quad 0x8698f3ae9fa30002
     .quad 0x86b995da66030002
+    .quad 0x86f0f60ed3841088
     .quad 0x87211746dfbc0021  # mradermacher/llama3-70b-instruct-mmlu-college-medicine-af-mmlu-good-GGUF
     .quad 0x88bf4138d5c80000  # NousResearch/Hermes-2-Pro-Mistral-7B-GGUF
     .quad 0x88ea2bb9aad20039  # tests/dnchat_check.py: Llama 3.2
     .quad 0x89bcbd75ce6a0020  # speakleash/Bielik-11B-v3.0-Instruct-GGUF
+    .quad 0x8b59b8db8da01088  # ibm-granite/granite-4.0-micro-GGUF
     .quad 0x8bfd6052757e0000  # SakuraLLM/GalTransl-v4-4B-2601
     .quad 0x8cd8b2dba5910021  # mradermacher/DeepSeek-R1-Distill-Llama-70B-Uncensored-v2-Unbiased-i1-GGUF
     .quad 0x8e8c961ddb870021
     .quad 0x90797a6ca77f0002
+    .quad 0x907bc898d9e40000
     .quad 0x90ee67f8e2870202  # tests/dnchat_check.py: Qwen3, always closed
     .quad 0x91fc4aaca7de0000
     .quad 0x926dc789b2490000
+    .quad 0x92a5ed939ade0802
     .quad 0x92cc18bd8ad20000
     .quad 0x92fe6eaf27db0202
     .quad 0x935bf4930f0d0000
@@ -124,13 +154,16 @@
     .quad 0x9c7e797089610202
     .quad 0x9dfd5d21fa370202
     .quad 0x9e3fae002b280000
+    .quad 0xa02807b496f4100a
     .quad 0xa0d53c12cb6d0000
     .quad 0xa41d6bae9b910000
     .quad 0xa4f215691f5e0000  # tests/dnchat_check.py: ChatML, twice
     .quad 0xa6f815010a550020
+    .quad 0xa72a487d0e220000  # mradermacher/Huihui-Qwen3-Coder-30B-A3B-Instruct-abliterated-GGUF
     .quad 0xa8351e906ad80000
     .quad 0xa8cbc2a8fa650000
     .quad 0xa9a7c5fd0a060000  # LocalAI-io/LocalAI-functioncall-qwen2.5-7b-v0.5-Q4_K_M-GGUF
+    .quad 0xabe67b0f93ae100a  # tests/dnchat_check.py: Granite 3.2, no date
     .quad 0xac1b57e2d8890021
     .quad 0xacf53a19a14d0000
     .quad 0xad7caa03ff9e0000
@@ -138,17 +171,23 @@
     .quad 0xae72f7d5f3ee0021
     .quad 0xaee5bf615f610000
     .quad 0xaf4d3c86a9a50000
+    .quad 0xb058ffc8efcc0802
+    .quad 0xb2a06f4cbcdb1000
     .quad 0xb2aab76fc0e50000
     .quad 0xb54ff7c601930006  # unsloth/Qwen3-4B-GGUF
     .quad 0xb6439d23cf780000
+    .quad 0xb64e8934aa391088  # tests/dnchat_check.py: Granite 4
     .quad 0xb70510edf88c0000
     .quad 0xb753a07e1e940000
     .quad 0xb7ed9e22d2e60082  # unsloth/Qwen3-4B-Instruct-2507-GGUF
     .quad 0xb8178993f07a0082
+    .quad 0xb880e96ea6c81004
     .quad 0xb99d480046e20000
     .quad 0xb9ba155861cc0002
     .quad 0xba918e67f4510000  # SupraLabs/Supra2-100M-Instruct
     .quad 0xbe10679872d50000
+    .quad 0xbe3e69702e871006
+    .quad 0xbe69db53ec321004  # tests/dnchat_check.py: Granite 3.2
     .quad 0xbec4e367cc440000
     .quad 0xbf8a9511146a0020
     .quad 0xc3c04d2842fd0020
@@ -161,24 +200,29 @@
     .quad 0xcb6ee962b0010202
     .quad 0xcba7df3aed570020
     .quad 0xcc0368e1ffb60029
+    .quad 0xcd0d41a64dfc2002  # Mungert/Qwen3-30B-A3B-Thinking-2507-GGUF
     .quad 0xd400423f1c600000
     .quad 0xd5f67528d1130029
     .quad 0xd61ea923f1090000
     .quad 0xd72de6d493d00002
     .quad 0xd8955726db360000
     .quad 0xdcdf2c79aa9a0000
+    .quad 0xdd72c70778d52002
     .quad 0xdf31833185780000
     .quad 0xdf9a96fdf32f0000
     .quad 0xe01559c3b94b0002  # Alcoft/soob3123_amoral-qwen3-14B-GGUF
     .quad 0xe176c278c6cb0000
     .quad 0xe38037dc77690021
+    .quad 0xe4ad24fd095a0802  # bartowski/HuggingFaceTB_SmolLM3-3B-GGUF
     .quad 0xe5d4e03a566d0021
     .quad 0xe7947a0c23e10000
     .quad 0xe8bb5c43354f0202
     .quad 0xe8c340f0fc540000
     .quad 0xe9781312e28b0202  # prism-ml/Ternary-Bonsai-8B-gguf
-    .quad 0xeac4e730696a0002  # tests/dnchat_check.py: Qwen3
+    .quad 0xe9b0e26c76fd100a
+    .quad 0xeac4e730696a0002  # tests/dnchat_check.py: Qwen3, experts
     .quad 0xec12fc24770d0000
+    .quad 0xed97b7712cb30000
     .quad 0xee10982e8cb40060  # tests/dnchat_check.py: ChatML, eos_token
     .quad 0xf00d7d97742f0000
     .quad 0xf07c510f47fb0402

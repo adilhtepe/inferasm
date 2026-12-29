@@ -22,13 +22,16 @@
 # ends at its logits
 # The command `decide` (dnc_decide) goes the same way without a server.
 #
-# The template of a file is a program (Jinja), which is not run.  Three forms are written here:
+# The template of a file is a program (Jinja), which is not run.  Five forms are written here:
 # ChatML      <|im_start|>role LF text <|im_end|> LF, with the system text the template
 # has for a conversation without one (Qwen2.5, Hermes)
 # Qwen3's     the same with the reasoning, which most of them close when it is not asked for;
 # Qwen3.5's opens it when it is
 # Llama 3's   <|start_header_id|>role<|end_header_id|> LF LF text <|eot_id|>, from 3.1 on
 # with the two dates in the system turn
+# Granite's   <|start_of_role|>role<|end_of_role|>text<|end_of_text|> LF, with one of six
+# system texts for a conversation without one, or none (D124)
+# SmolLM3's   ChatML behind a system turn that says the date and whether to reason (D124)
 # A template is not run.  The table zztpl.inc has the hashes of those that were compared with
 # jinja2 (tools/chat_templates.py) and what the form needs to know of each; a file with
 # another template is refused at the start.
@@ -71,6 +74,14 @@
 .equ DTB_CLOSED, 9                  // the reasoning is closed, whatever is asked
 .equ DTB_OPENED, 10                 // Qwen3.5's: the prompt opens it, every text is trimmed, and each
 # answer behind the last question has the marks
+.equ DTB_SMOL, 11                   // SmolLM3's form, with DTB_THINK
+.equ DTB_GRANITE, 12                // Granite's: with it bits 1 to 3 are the number of its system
+.equ DGB_TEXT, 1                    // text (dc_gtexts, 0 = none), and
+.equ DGB_BLANK, 4                   // a blank, no line feed, stands behind a turn
+.equ DGB_EMPTY, 7                   // an empty system text is none
+.equ DTB_ALWAYS, 13                 // the template opens the reasoning, whatever is asked
+.equ DT_SMOL, 2                     // (dnc_tpl of the two)
+.equ DT_GRANITE, 3
 .equ DT_MOST, 1 << 16               // bytes of a template
 .equ DT_MUCH, 4096                  // the longest default system text that is left out more than once
 .equ DC_MARK, 64                    // bytes of the longest mark in it
@@ -90,7 +101,7 @@ dnc_tpl:
 dnc_think:
     .skip 8                         // 1: with Qwen3's reasoning
 dnc_date:
-    .skip 8                         // Llama 3: 1 the dates, 2 with that of today
+    .skip 8                         // Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3
 dnc_bos:
     .skip 8                         // the token before a prompt, -1 = none
 dnc_eh:
@@ -114,7 +125,7 @@ dnc_some:
 dnc_types:
     .skip 8                         // the kinds of the tokens (i32), 0 = not in the file
 dnc_plain:
-    .skip 8                         // 1: no closed reasoning in the prompt (DTB_PLAIN)
+    .skip 8                         // 1: no closed reasoning in the prompt (DTB_PLAIN), 2: DTB_ALWAYS
 dnc_holds:
     .skip 8                         // 1: DTB_HOLDS
 dnc_closed:
@@ -127,6 +138,12 @@ dnc_cli:
     .skip 8                         // 1: the command decide: one place, and nothing is said of it
 dnc_eos:
     .skip 8                         // 1: eos_token has to be the mark that ends a message
+dnc_gtext:
+    .skip 8                         // Granite: the number of its system text, 0 = none
+dnc_sep:
+    .skip 8                         // what stands behind a turn of Granite's
+dnc_empty:
+    .skip 8                         // 1: an empty system text is none there
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -174,6 +191,18 @@ dc_t_etr:
     .asciz "</tool_response>"
 dc_t_none:
     .asciz "none"
+dc_t_sor:
+    .asciz "<|start_of_role|>"
+dc_t_eor:
+    .asciz "<|end_of_role|>"
+dc_t_eotx:
+    .asciz "<|end_of_text|>"
+dc_t_yes:
+    .asciz "/think"                 // in a system text of SmolLM3's
+dc_t_no:
+    .asciz "/no_think"
+dc_t_over:
+    .asciz "/system_override"
 .balign 8
 dt_known:
 .include "zztpl.inc"
@@ -205,6 +234,54 @@ dc_date2:
     .asciz "26 Jul 2024"
 dc_months:
     .ascii "JanFebMarAprMayJunJulAugSepOctNovDec"
+dc_longm:
+    .asciz "January"
+    .asciz "February"
+    .asciz "March"
+    .asciz "April"
+    .asciz "May"
+    .asciz "June"
+    .asciz "July"
+    .asciz "August"
+    .asciz "September"
+    .asciz "October"
+    .asciz "November"
+    .asciz "December"
+dc_blank:
+    .asciz " "
+# The system texts of Granite's templates, each in two parts: before the date, and behind it
+# (nothing there: no date).
+dc_gtexts:
+    .asciz "Knowledge Cutoff Date: April 2024. You are Granite, developed by IBM. You are a helpful AI assistant."
+    .asciz ""
+    .asciz "Knowledge Cutoff Date: April 2024.\nToday's Date: "
+    .asciz ".\nYou are Granite, developed by IBM. You are a helpful AI assistant."
+    .asciz " Knowledge Cutoff Date: April 2024.\n Today's Date: "
+    .asciz ". You are Granite, developed by IBM. You are a helpful AI assistant."
+    .asciz "You are a helpful assistant. Please ensure responses are professional, accurate, and safe."
+    .asciz ""
+    .asciz "Knowledge Cutoff Date: April 2024.\nYou are Granite, developed by IBM. You are a helpful AI assistant."
+    .asciz ""
+# SmolLM3's system turn, and its two texts for a conversation without one.
+dc_sm1:
+    .asciz "## Metadata\n\nKnowledge Cutoff Date: June 2025\nToday Date: "
+dc_sm2:
+    .asciz "\nReasoning Mode: "
+dc_sm3:
+    .asciz "\n\n## Custom Instructions\n\n"
+dc_sm4:
+    .asciz "You are a helpful AI assistant named SmolLM, trained by Hugging Face."
+dc_sm5:
+    .ascii " Your role as an assistant involves thoroughly exploring questions through a systematic thinking process before providing the final precise and accurate solutions."
+    .ascii " This requires engaging in a comprehensive cycle of analysis, summarizing, exploration, reassessment, reflection, backtracking, and iteration to develop well-considered thinking process."
+    .asciz " Please structure your response into two main sections: Thought and Solution using the specified format: "
+dc_sm6:
+    .asciz " Thought section "
+dc_sm7:
+    .ascii " Solution section. In the Thought section, detail your reasoning process in steps."
+    .ascii " Each step should include detailed considerations such as analysing questions, summarizing relevant findings, brainstorming new ideas, verifying the accuracy of the current steps, refining any errors, and revisiting previous steps."
+    .ascii " In the Solution section, based on various attempts, explorations, and reflections from the Thought section, systematically present the final solution that you deem correct."
+    .asciz " The Solution section should be logical, accurate, and concise and detail necessary steps needed to reach the conclusion."
 dc_jm:
     .asciz ",\"model\":\""
 .equ DC_JSKIP, 23                   // ,"model":"qwen4-35b-a3b in lit22, lit36 and lit40
@@ -464,10 +541,32 @@ dc_template:
     lsr rax, rax, #16
     cmp rax, #0
     b.ne 7b
+    tbnz ecx, #12, 10f
     mov eax, ecx
     and eax, eax, #DT_LLAMA3
     adrp t0, dnc_tpl
     str rax, [t0, :lo12:dnc_tpl]
+    tbz ecx, #11, 71f
+    mov t0, #DT_SMOL
+    adrp t1, dnc_tpl
+    str t0, [t1, :lo12:dnc_tpl]
+    mov t0, #4
+    adrp t1, dnc_date
+    str t0, [t1, :lo12:dnc_date]
+71: ubfx t0w, ecx, #DTB_ALWAYS, #1
+    cmp wzr, t0w
+    adrp t1, dnc_plain
+    ldr t0, [t1, :lo12:dnc_plain]
+    cinc t0, t0, lo
+    adrp t2, dnc_plain
+    str t0, [t2, :lo12:dnc_plain]
+    ubfx t0w, ecx, #DTB_ALWAYS, #1
+    cmp wzr, t0w
+    adrp t1, dnc_plain
+    ldr t0, [t1, :lo12:dnc_plain]
+    cinc t0, t0, lo
+    adrp t2, dnc_plain
+    str t0, [t2, :lo12:dnc_plain]
     ubfx t0w, ecx, #DTB_THINK, #1
     cmp wzr, t0w
     adrp t1, dnc_think
@@ -531,7 +630,7 @@ dc_template:
     cinc t0, t0, lo
     adrp t2, dnc_date
     str t0, [t2, :lo12:dnc_date]
-    PUSH rcx
+72: PUSH rcx
     cbz r14, 8f
     bl dc_said
 8:  bl dn_first                     // the token before every text, if the tokenizer or the
@@ -547,6 +646,39 @@ dc_template:
     str rax, [t0, :lo12:dnc_bos]
 9:  POP x30
     ret
+10: mov t0, #DT_GRANITE             // (the other bits say something else here)
+    adrp t1, dnc_tpl
+    str t0, [t1, :lo12:dnc_tpl]
+    mov t0, #3
+    adrp t1, dnc_date
+    str t0, [t1, :lo12:dnc_date]
+    mov eax, ecx
+    lsr eax, eax, #DGB_TEXT
+    and eax, eax, #7
+    adrp t0, dnc_gtext
+    str rax, [t0, :lo12:dnc_gtext]
+    LA rax, dc_nl
+    LA rdx, dc_blank
+    ubfx t0w, ecx, #DGB_BLANK, #1
+    cmp wzr, t0w
+    csel rax, rdx, rax, lo
+    adrp t0, dnc_sep
+    str rax, [t0, :lo12:dnc_sep]
+    ubfx t0w, ecx, #DGB_EMPTY, #1
+    cmp wzr, t0w
+    adrp t1, dnc_empty
+    ldr t0, [t1, :lo12:dnc_empty]
+    cinc t0, t0, lo
+    adrp t2, dnc_empty
+    str t0, [t2, :lo12:dnc_empty]
+    ubfx t0w, ecx, #DTB_EOS, #1
+    cmp wzr, t0w
+    adrp t1, dnc_eos
+    ldr t0, [t1, :lo12:dnc_eos]
+    cinc t0, t0, lo
+    adrp t2, dnc_eos
+    str t0, [t2, :lo12:dnc_eos]
+    b 72b
 .Ldt_bad:
     LA rsi, dc_e_tpl
     POP x30
@@ -747,7 +879,7 @@ dc_sysmarks:
     ret
 
 # The tokens of the template's marks.  chat_init has looked up those of ChatML.  id_im_start
-# begins a message and id_im_end ends it, and an answer, in both forms.
+# begins a message and id_im_end ends it, and an answer, in every form.
 # Clobbers all caller-saved registers.
 dc_tokens:
     PUSH x30
@@ -757,21 +889,37 @@ dc_tokens:
     mov t0w, #-1
     adrp t1, id_etc
     str t0w, [t1, :lo12:id_etc]
+    PUSH rbx
+    PUSH r12
+    LA rsi, dc_t_sh
+    LA rbx, dc_t_eh
+    LA r12, dc_t_eot
     adrp t1, dnc_tpl
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_LLAMA3
-    b.ne 1f
-    LA rsi, dc_t_sh
-    bl .Ldc_find
+    b.eq 10f
+    LA rsi, dc_t_sor
+    LA rbx, dc_t_eor
+    LA r12, dc_t_eotx
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_GRANITE
+    b.eq 10f
+    POP r12
+    POP rbx
+    b 1f
+10: bl .Ldc_find
     adrp t0, id_im_start
     str eax, [t0, :lo12:id_im_start]
-    LA rsi, dc_t_eh
+    mov rsi, rbx
     bl .Ldc_find
+    mov rsi, r12
+    POP r12
+    POP rbx
     cmn rax, #1
     b.eq 9f
     adrp t0, dnc_eh
     str rax, [t0, :lo12:dnc_eh]
-    LA rsi, dc_t_eot
     bl .Ldc_find
     adrp t0, id_im_end
     str eax, [t0, :lo12:id_im_end]
@@ -1180,6 +1328,10 @@ dnc_next:
     adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]
     cbnz t0, 9f                     // (unless the prompt has opened it)
+    adrp t1, dnc_plain
+    ldr t0, [t1, :lo12:dnc_plain]
+    cmp t0, #2
+    b.eq 9f
     adrp t1, id_think
     ldr t0w, [t1, :lo12:id_think]
     cmp eax, t0w
@@ -1302,6 +1454,14 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_LLAMA3
     b.eq .Ldc_llama
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_GRANITE
+    b.eq .Ldc_granite
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_SMOL
+    b.eq .Ldc_smol
 
     bl dc_role                      // ---- ChatML, and Qwen3's
     cbz eax, 3f
@@ -1362,20 +1522,25 @@ dnc_prompt:
     cbz t0, .Ldc_ready
     adrp t1, dnc_plain
     ldr t0, [t1, :lo12:dnc_plain]
-    cbnz t0, .Ldc_ready
+    cmp t0, #1
+    b.eq .Ldc_ready
     adrp t1, th_eff
     ldr t0w, [t1, :lo12:th_eff]
-    cbz t0w, 1f
+    cbz t0w, 6f
+    adrp t0, dnc_plain
+    ldr rax, [t0, :lo12:dnc_plain]
     adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]
-    cbz t0, .Ldc_ready
+    orr rax, rax, t0
+    cmp rax, #0
+    b.eq .Ldc_ready
     adrp t0, id_think               // opened for the model
     ldr eax, [t0, :lo12:id_think]
     bl pb_special
     LA rsi, dc_nl
     bl pb_cstr
     b .Ldc_ready
-1:  adrp t0, id_think               // no reasoning: it is opened and closed
+6:  adrp t0, id_think               // no reasoning: it is opened and closed
     ldr eax, [t0, :lo12:id_think]
     bl pb_special
     LA rsi, dc_nl2
@@ -1439,6 +1604,93 @@ dnc_prompt:
     bl pb_cstr
     b .Ldc_ready
 
+.Ldc_granite:
+                                    // ---- Granite's
+    bl dc_role
+    b.ne 3f
+    adrp t1, dnc_empty
+    ldr t0, [t1, :lo12:dnc_empty]
+    cbz t0, 1f
+    mov r12, r15
+    bl dc_content
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    cmp r15, r12
+    mov r15, r12
+    b.ne 1f
+    mov rsi, rbx                    // an empty one: as if it were not there
+    bl js_next
+    mov rbx, rax
+3:  bl dc_gsys                      // no system turn: the one of the template
+    cbz rbx, .Ldc_turng
+1:  bl dc_role
+    bl dc_rname
+    bl dc_head
+    bl dc_content
+    bl dc_gend
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    cbnz rax, 1b
+.Ldc_turng:
+    LA rsi, dc_role2
+    bl dc_head
+    b .Ldc_ready
+
+.Ldc_smol:
+                                    // ---- SmolLM3's
+    mov r12, r15                    // the system text, or nothing
+    bl dc_role
+    b.ne 1f
+    bl dc_content
+1:  bl dc_smhead
+2:  adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    bl dc_role
+    mov r13d, eax
+    b.eq 4f                         // (a system text behind the first message is left out)
+    bl dc_open
+    mov r12, r15
+    cmp r13d, #2
+    b.ne 3f
+    bl dc_smnone
+    mov r12, r15
+    bl dc_content
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    mov rsi, r12                    // an answer begins without its line feeds
+31: cmp rsi, r15
+    b.hs 32f
+    ldrb t0w, [rsi]
+    cmp t0w, #10
+    b.ne 32f
+    add rsi, rsi, #1
+    b 31b
+32: mov rcx, r15
+    sub rcx, rcx, rsi
+    mov rdi, r12
+    REP_MOVSB
+    mov r15, rdi
+    bl dc_close
+    b 4f
+3:  bl dc_content
+    bl dc_close
+4:  mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    cbnz rax, 2b
+.Ldc_turns:
+    mov eax, #2
+    bl dc_open
+    bl dc_smnone
+    b .Ldc_ready
+
 # A decision: the prompt the template gives for a system turn (what is asked, and the
 # options) and a user turn (the text), without reasoning, up to where the answer begins.
 .Ldc_decide:
@@ -1457,6 +1709,14 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_LLAMA3
     b.eq 2f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_GRANITE
+    b.eq 4f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_SMOL
+    b.eq 5f
     mov eax, #0
     bl dc_open
     mov r12, r15
@@ -1499,6 +1759,23 @@ dnc_prompt:
     ldr eax, [t0, :lo12:id_im_end]
     bl pb_special
     b .Ldc_turn3
+4:  LA rsi, dc_role0
+    bl dc_head
+    bl sy_ask
+    bl dc_gend
+    LA rsi, dc_role1
+    bl dc_head
+    bl sy_about
+    bl dc_gend
+    b .Ldc_turng
+5:  mov r12, r15
+    bl sy_ask
+    bl dc_smhead
+    mov eax, #1
+    bl dc_open
+    bl sy_about
+    bl dc_close
+    b .Ldc_turns
 
 .Ldc_ready:
                                     // ---- its tokens
@@ -1726,8 +2003,62 @@ dc_content:
     LA rdi, k_content
     bl js_get
     mov rsi, rax
+    adrp t1, dnc_empty
+    ldr t0, [t1, :lo12:dnc_empty]
+    cbnz t0, 199f
     POP x30
     b pb_content
+199:
+                                    // Granite 4: with a line feed before every part that is a text,
+    cbnz rsi, 199f                  // but where nothing stands before it (else as pb_content)
+    POP x30
+    b pb_content
+199:
+    ldrb t0w, [rsi]
+    cmp t0w, #'['
+    b.eq 199f
+    POP x30
+    b pb_content
+199:
+    PUSH rbx
+    PUSH r12
+    mov r12, r15
+    bl js_first
+1:  mov rbx, rax
+    cbz rax, 5f
+    mov rsi, rax
+    ldrb t0w, [rsi]
+    cmp t0w, #'"'
+    b.eq 3f
+    LA rdi, k_type
+    bl js_get
+    cbz rax, 2f
+    mov rsi, rax
+    LA rdi, k_text
+    bl js_is_str
+    b.ne 4f
+2:  mov rsi, rbx
+    LA rdi, k_text
+    bl js_get
+    mov rsi, rax
+    cbz rsi, 4f
+    ldrb t0w, [rsi]
+    cmp t0w, #'"'
+    b.ne 4f
+3:  cmp r15, r12
+    b.eq 31f
+    PUSH rsi
+    LA rsi, dc_nl
+    bl pb_cstr
+    POP rsi
+31: bl pb_str
+4:  mov rsi, rbx
+    bl js_next
+    b 1b
+5:  POP r12
+    POP rbx
+    POP x30
+    ret
 
 # The text from rdi to r15 without the white space around it, unless the prompt is too long
 # already (then r15 may lie before rdi).  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
@@ -1922,7 +2253,261 @@ dc_close:
     POP x30
     b pb_cstr
 
-# The header of a turn of Llama 3, rsi = the role's name.  Clobbers rax, rcx, rsi.
+# A turn of Granite's ends.  Clobbers rax, rcx, rsi.
+dc_gend:
+    PUSH x30
+.Ldc_gend_in:
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    bl pb_special
+    adrp t0, dnc_sep
+    ldr rsi, [t0, :lo12:dnc_sep]
+    POP x30
+    b pb_cstr
+
+# The system turn of a Granite template for a conversation without one, if it has one.
+# Clobbers all caller-saved registers.
+dc_gsys:
+    PUSH x30
+    adrp t1, dnc_gtext
+    ldr t0, [t1, :lo12:dnc_gtext]
+    cbz t0, 9f
+    LA rsi, dc_role0
+    bl dc_head
+    LA rsi, dc_gtexts
+    adrp t0, dnc_gtext
+    ldr rax, [t0, :lo12:dnc_gtext]
+    add rax, rax, rax               // the texts before it, in two parts each
+    sub rax, rax, #2
+    b 2f
+1:  bl cstr_len
+    add rsi, rsi, rdx
+    add rsi, rsi, #1
+    sub rax, rax, #1
+2:  cbnz rax, 1b
+    PUSH rsi
+    bl pb_cstr
+    POP rsi
+    bl cstr_len
+    add rsi, rsi, rdx
+    add rsi, rsi, #1
+    ldrb t0w, [rsi]
+    cbz t0w, 3f
+    PUSH rsi
+    bl dc_today
+    POP rsi
+    bl pb_cstr
+3:  b .Ldc_gend_in
+9:  POP x30
+    ret
+
+# SmolLM3: the reasoning, opened and closed, where the request has none.  Clobbers rax, rcx, rsi.
+dc_smnone:
+    PUSH x30
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cbnz t0w, 1f
+    adrp t0, id_think
+    ldr eax, [t0, :lo12:id_think]
+    bl pb_special
+    LA rsi, dc_nl2
+    bl pb_cstr
+    adrp t0, id_ethink
+    ldr eax, [t0, :lo12:id_ethink]
+    bl pb_special
+    LA rsi, dc_nl
+    POP x30
+    b pb_cstr
+1:  POP x30
+    ret
+
+# SmolLM3's system turn in the place of the text r12 .. r15, the system text of the request (or
+# nothing).  /think or /no_think in it has the last word on the reasoning, but for an answer that
+# must be JSON and for a decision, which have none; /system_override leaves out all but the text.  As in the template the
+# turn is ended by nothing unless the text says /system_override.  Clobbers all caller-saved registers.
+dc_smhead:
+    PUSH x30
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, 9f
+    mov rax, r15
+    sub rax, rax, r12
+    cmp rax, #12582912
+    b.hi 8f
+    PUSH r13
+    PUSH r14
+    LA rdi, dc_t_no
+    bl .Ldc_has
+    b.ne 1f
+    LA rdi, dc_t_yes
+    bl .Ldc_has
+    b.eq 2f
+    bl sy_is                        // it asks for reasoning
+    b.ne 2f
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbnz t0, 2f
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cbnz t0w, 2f
+    mov t0w, #1
+    adrp t1, th_eff
+    str t0w, [t1, :lo12:th_eff]
+    mov t0w, #1
+    adrp t1, in_think
+    str t0w, [t1, :lo12:in_think]
+    LA rax, th_key
+    b 11f
+1:  adrp t0, th_eff                 // it asks for none
+    str wzr, [t0, :lo12:th_eff]
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    LA rax, lit28
+11: adrp t0, fl_lit
+    str rax, [t0, :lo12:fl_lit]
+2:  LA rdi, dc_t_over
+    bl .Ldc_has
+    cset t0w, ne
+    bfi rax, t0, #0, #8
+    uxtb r13d, eax                  // r13 = 1: the text alone
+    mov rsi, r12                    // the text goes to tmp .. r14
+    mov rcx, r15
+    sub rcx, rcx, r12
+    adrp t0, tmp
+    ldr rdi, [t0, :lo12:tmp]
+    REP_MOVSB
+    mov r14, rdi
+    mov r15, r12
+    LA rdi, dc_t_no
+    bl dc_drop
+    LA rdi, dc_t_yes
+    bl dc_drop
+    bl .Ldc_right
+    mov eax, #0
+    bl dc_open
+    cbz r13d, 3f
+    LA rdi, dc_t_over
+    bl dc_drop
+    bl .Ldc_right
+    bl .Ldc_given
+    bl dc_close
+    b 7f
+3:  LA rsi, dc_sm1
+    bl pb_cstr
+    bl dc_today
+    LA rsi, dc_sm2
+    bl pb_cstr
+    LA rsi, dc_t_yes
+    LA rax, dc_t_no
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cmp t0w, #0
+    csel rsi, rax, rsi, eq
+    bl pb_cstr
+    LA rsi, dc_sm3
+    bl pb_cstr
+    adrp t1, tmp
+    ldr t0, [t1, :lo12:tmp]
+    cmp r14, t0
+    b.eq 4f
+    bl .Ldc_given
+    b 6f
+4:  LA rsi, dc_sm4
+    bl pb_cstr
+    adrp t1, th_eff
+    ldr t0w, [t1, :lo12:th_eff]
+    cbz t0w, 6f
+    LA rsi, dc_sm5
+    bl pb_cstr
+    adrp t0, id_think
+    ldr eax, [t0, :lo12:id_think]
+    bl pb_special
+    LA rsi, dc_sm6
+    bl pb_cstr
+    adrp t0, id_ethink
+    ldr eax, [t0, :lo12:id_ethink]
+    bl pb_special
+    LA rsi, dc_sm7
+    bl pb_cstr
+6:  LA rsi, dc_nl2
+    bl pb_cstr
+7:  POP r14
+    POP r13
+9:  POP x30
+    ret
+8:  mov t0, #1
+    adrp t1, pb_over
+    str t0, [t1, :lo12:pb_over]
+    POP x30
+    ret
+.Ldc_has:
+                                    // is the text rdi in r12 .. r15?  ZF clear = yes
+    PUSH x30
+    mov rsi, r12
+    mov rdx, r15
+    bl mem_find
+    cmp rax, #0
+    POP x30
+    ret
+.Ldc_given:
+                                    // tmp .. r14 to the prompt
+    PUSH x30
+    bl pb_guard
+    adrp t0, tmp
+    ldr rsi, [t0, :lo12:tmp]
+    mov rcx, r14
+    sub rcx, rcx, rsi
+    mov rdi, r15
+    REP_MOVSB
+    mov r15, rdi
+    POP x30
+    ret
+.Ldc_right:
+                                    // tmp .. r14 without the white space at its end
+    PUSH x30
+    adrp t0, tmp
+    ldr rsi, [t0, :lo12:tmp]
+    mov rcx, r14
+    bl dc_bare
+    cmp rsi, rcx                    // (all of it is white)
+    adrp t1, tmp
+    ldr t0, [t1, :lo12:tmp]
+    csel rcx, t0, rcx, eq
+    mov r14, rcx
+    POP x30
+    ret
+
+# The text tmp .. r14 without the text rdi in it, wherever that stands, as Python's replace.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+dc_drop:
+    PUSH x30
+    mov rsi, rdi
+    bl cstr_len
+    mov r10, rdx                    // r10 = its length
+    adrp t0, tmp                    // r9 = the end of what is kept
+    ldr r9, [t0, :lo12:tmp]
+    mov rsi, r9
+1:  PUSH rsi
+    mov rdx, r14
+    bl mem_find
+    POP rsi
+    mov rcx, rax
+    cmp rax, #0
+    csel rcx, r14, rcx, eq
+    sub rcx, rcx, rsi               // up to the next of them, or to the end
+    PUSH rdi
+    mov rdi, r9
+    REP_MOVSB
+    mov r9, rdi
+    POP rdi
+    cbz rax, 2f
+    add rsi, rax, r10
+    b 1b
+2:  mov r14, r9
+    POP x30
+    ret
+
+# The header of a turn of Llama 3 or Granite, rsi = the role's name.  Clobbers rax, rcx, rsi.
 dc_head:
     PUSH x30
     PUSH rsi
@@ -1937,14 +2522,14 @@ dc_head:
     b pb_special
 
 # "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
-# program without a clock.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# program without a clock; Granite's "December 28, 2026" and SmolLM3's "28 December 2026".  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 dc_today:
     PUSH x30
     adrp t1, dnc_date
     ldr t0, [t1, :lo12:dnc_date]
     cmp t0, #2
     LA rsi, dc_date2
-    b.eq 199f
+    b.hs 199f
     POP x30
     b pb_cstr
 199:
@@ -2026,6 +2611,10 @@ dc_today:
     mov rax, t0
     add eax, eax, #'0'
     add edx, edx, #'0'
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #2
+    b.hi 2f
     strb eax, [sp]
     strb edx, [sp, #1]
     mov t0w, #' '
@@ -2040,7 +2629,7 @@ dc_today:
     mov t0w, #' '
     strb t0w, [sp, #6]
     add rdi, sp, #7
-    mov rax, r9
+11: mov rax, r9
     bl fmt_u64
     strb wzr, [rdi]
     mov rsi, sp
@@ -2048,6 +2637,43 @@ dc_today:
     add sp, sp, #32
     POP x30
     ret
+2:  uxtb ecx, edx                   // the month with its whole name (at the most 18 bytes and a 0)
+    lsl ecx, ecx, #8
+    bfi ecx, eax, #0, #8            // cx = the two digits of the day
+    LA rsi, dc_longm
+    b 4f
+3:  add rsi, rsi, #1
+    ldrb t0w, [rsi, #-1]
+    cbnz t0w, 3b
+    sub r8, r8, #1
+4:  cbnz r8, 3b
+    mov rdi, sp
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #3
+    b.eq 5f
+    strh ecx, [rdi]
+    mov t0w, #' '
+    strb t0w, [rdi, #2]
+    add rdi, rdi, #3
+5:  ldrb eax, [rsi]
+    cbz eax, 6f
+    strb eax, [rdi]
+    add rsi, rsi, #1
+    add rdi, rdi, #1
+    b 5b
+6:  mov t0w, #' '
+    strb t0w, [rdi]
+    add rdi, rdi, #1
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #3
+    b.ne 11b
+    strh ecx, [rdi]
+    mov t0w, #0x202c                // ", "
+    strh t0w, [rdi, #2]
+    add rdi, rdi, #4
+    b 11b
 
 # The answer of an earlier turn, as Qwen3's template gives it back: the text from r12 to
 # r15, rbx = its message, r14 = the last question.  Its reasoning is reasoning_content, or

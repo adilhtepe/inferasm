@@ -19,13 +19,16 @@
 #                               ends at its logits
 # The command `decide` (dnc_decide) goes the same way without a server.
 #
-# The template of a file is a program (Jinja), which is not run.  Three forms are written here:
+# The template of a file is a program (Jinja), which is not run.  Five forms are written here:
 #   ChatML      <|im_start|>role LF text <|im_end|> LF, with the system text the template
 #               has for a conversation without one (Qwen2.5, Hermes)
 #   Qwen3's     the same with the reasoning, which most of them close when it is not asked for;
 #               Qwen3.5's opens it when it is
 #   Llama 3's   <|start_header_id|>role<|end_header_id|> LF LF text <|eot_id|>, from 3.1 on
 #               with the two dates in the system turn
+#   Granite's   <|start_of_role|>role<|end_of_role|>text<|end_of_text|> LF, with one of six
+#               system texts for a conversation without one, or none (D124)
+#   SmolLM3's   ChatML behind a system turn that says the date and whether to reason (D124)
 # A template is not run.  The table zztpl.inc has the hashes of those that were compared with
 # jinja2 (tools/chat_templates.py) and what the form needs to know of each; a file with
 # another template is refused at the start.
@@ -68,6 +71,14 @@
 .equ DTB_CLOSED, 9                  # the reasoning is closed, whatever is asked
 .equ DTB_OPENED, 10                 # Qwen3.5's: the prompt opens it, every text is trimmed, and each
                                     # answer behind the last question has the marks
+.equ DTB_SMOL, 11                   # SmolLM3's form, with DTB_THINK
+.equ DTB_GRANITE, 12                # Granite's: with it bits 1 to 3 are the number of its system
+.equ DGB_TEXT, 1                    # text (dc_gtexts, 0 = none), and
+.equ DGB_BLANK, 4                   # a blank, no line feed, stands behind a turn
+.equ DGB_EMPTY, 7                   # an empty system text is none
+.equ DTB_ALWAYS, 13                 # the template opens the reasoning, whatever is asked
+.equ DT_SMOL, 2                     # (dnc_tpl of the two)
+.equ DT_GRANITE, 3
 .equ DT_MOST, 1 << 16               # bytes of a template
 .equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
 .equ DC_MARK, 64                    # bytes of the longest mark in it
@@ -83,7 +94,7 @@ dnc_vars:
 dnc_on:     .skip 8                 # 1: this server runs
 dnc_tpl:    .skip 8                 # the form of the prompt
 dnc_think:  .skip 8                 # 1: with Qwen3's reasoning
-dnc_date:   .skip 8                 # Llama 3: 1 the dates, 2 with that of today
+dnc_date:   .skip 8                 # Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3
 dnc_bos:    .skip 8                 # the token before a prompt, -1 = none
 dnc_eh:     .skip 8                 # <|end_header_id|>
 dnc_sys:    .skip 8                 # the system text of the template, 0 = none
@@ -95,13 +106,16 @@ dnc_port:   .skip 8
 dnc_blank:  .skip 8                 # Qwen3: 1 = reasoning of white space alone is none
 dnc_some:   .skip 8                 # dc_hist: the answer in work has reasoning
 dnc_types:  .skip 8                 # the kinds of the tokens (i32), 0 = not in the file
-dnc_plain:  .skip 8                 # 1: no closed reasoning in the prompt (DTB_PLAIN)
+dnc_plain:  .skip 8                 # 1: no closed reasoning in the prompt (DTB_PLAIN), 2: DTB_ALWAYS
 dnc_holds:  .skip 8                 # 1: DTB_HOLDS
 dnc_closed: .skip 8                 # 1: DTB_CLOSED
 dnc_opened: .skip 8                 # 1: DTB_OPENED
 dnc_sysn:   .skip 8                 # the length of dnc_sys, from dc_sysmarks on
 dnc_cli:    .skip 8                 # 1: the command decide: one place, and nothing is said of it
 dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends a message
+dnc_gtext:  .skip 8                 # Granite: the number of its system text, 0 = none
+dnc_sep:    .skip 8                 # what stands behind a turn of Granite's
+dnc_empty:  .skip 8                 # 1: an empty system text is none there
 dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
@@ -136,6 +150,12 @@ dc_t_ime:   .asciz "<|im_end|>"
 dc_t_tr:    .asciz "<tool_response>"
 dc_t_etr:   .asciz "</tool_response>"
 dc_t_none:  .asciz "none"
+dc_t_sor:   .asciz "<|start_of_role|>"
+dc_t_eor:   .asciz "<|end_of_role|>"
+dc_t_eotx:  .asciz "<|end_of_text|>"
+dc_t_yes:   .asciz "/think"         # in a system text of SmolLM3's
+dc_t_no:    .asciz "/no_think"
+dc_t_over:  .asciz "/system_override"
     .balign 8
 dt_known:
 .include "zztpl.inc"
@@ -153,6 +173,44 @@ dc_nl2:     .asciz "\n\n"
 dc_date1:   .asciz "\n\nCutting Knowledge Date: December 2023\nToday Date: "
 dc_date2:   .asciz "26 Jul 2024"
 dc_months:  .ascii "JanFebMarAprMayJunJulAugSepOctNovDec"
+dc_longm:   .asciz "January"
+            .asciz "February"
+            .asciz "March"
+            .asciz "April"
+            .asciz "May"
+            .asciz "June"
+            .asciz "July"
+            .asciz "August"
+            .asciz "September"
+            .asciz "October"
+            .asciz "November"
+            .asciz "December"
+dc_blank:   .asciz " "
+# The system texts of Granite's templates, each in two parts: before the date, and behind it
+# (nothing there: no date).
+dc_gtexts:  .asciz "Knowledge Cutoff Date: April 2024. You are Granite, developed by IBM. You are a helpful AI assistant."
+            .asciz ""
+            .asciz "Knowledge Cutoff Date: April 2024.\nToday's Date: "
+            .asciz ".\nYou are Granite, developed by IBM. You are a helpful AI assistant."
+            .asciz " Knowledge Cutoff Date: April 2024.\n Today's Date: "
+            .asciz ". You are Granite, developed by IBM. You are a helpful AI assistant."
+            .asciz "You are a helpful assistant. Please ensure responses are professional, accurate, and safe."
+            .asciz ""
+            .asciz "Knowledge Cutoff Date: April 2024.\nYou are Granite, developed by IBM. You are a helpful AI assistant."
+            .asciz ""
+# SmolLM3's system turn, and its two texts for a conversation without one.
+dc_sm1:     .asciz "## Metadata\n\nKnowledge Cutoff Date: June 2025\nToday Date: "
+dc_sm2:     .asciz "\nReasoning Mode: "
+dc_sm3:     .asciz "\n\n## Custom Instructions\n\n"
+dc_sm4:     .asciz "You are a helpful AI assistant named SmolLM, trained by Hugging Face."
+dc_sm5:     .ascii " Your role as an assistant involves thoroughly exploring questions through a systematic thinking process before providing the final precise and accurate solutions."
+            .ascii " This requires engaging in a comprehensive cycle of analysis, summarizing, exploration, reassessment, reflection, backtracking, and iteration to develop well-considered thinking process."
+            .asciz " Please structure your response into two main sections: Thought and Solution using the specified format: "
+dc_sm6:     .asciz " Thought section "
+dc_sm7:     .ascii " Solution section. In the Thought section, detail your reasoning process in steps."
+            .ascii " Each step should include detailed considerations such as analysing questions, summarizing relevant findings, brainstorming new ideas, verifying the accuracy of the current steps, refining any errors, and revisiting previous steps."
+            .ascii " In the Solution section, based on various attempts, explorations, and reflections from the Thought section, systematically present the final solution that you deem correct."
+            .asciz " The Solution section should be logical, accurate, and concise and detail necessary steps needed to reach the conclusion."
 dc_jm:      .asciz ",\"model\":\""
 .equ DC_JSKIP, 23                   # ,"model":"qwen4-35b-a3b in lit22, lit36 and lit40
     NAMED dc_e_none, "inferasm: serve: the model file has no chat template (docs/usage.md, With another model)\n"
@@ -337,9 +395,19 @@ dc_template:
     add rsi, 8
     shr rax, 16
     jnz 7b
+    bt ecx, DTB_GRANITE
+    jc 10f
     mov eax, ecx
     and eax, DT_LLAMA3
     mov [rip+dnc_tpl], rax
+    bt ecx, DTB_SMOL
+    jnc 71f
+    mov qword ptr [rip+dnc_tpl], DT_SMOL
+    mov qword ptr [rip+dnc_date], 4
+71: bt ecx, DTB_ALWAYS
+    adc qword ptr [rip+dnc_plain], 0
+    bt ecx, DTB_ALWAYS
+    adc qword ptr [rip+dnc_plain], 0
     bt ecx, DTB_THINK
     adc qword ptr [rip+dnc_think], 0
     bt ecx, DTB_BLANK
@@ -358,7 +426,7 @@ dc_template:
     adc qword ptr [rip+dnc_date], 0
     bt ecx, DTB_TODAY
     adc qword ptr [rip+dnc_date], 0
-    push rcx
+72: push rcx
     test r14, r14
     jz 8f
     call dc_said
@@ -373,6 +441,22 @@ dc_template:
     call dn_tokid
     mov [rip+dnc_bos], rax
 9:  ret
+10: mov qword ptr [rip+dnc_tpl], DT_GRANITE     # (the other bits say something else here)
+    mov qword ptr [rip+dnc_date], 3
+    mov eax, ecx
+    shr eax, DGB_TEXT
+    and eax, 7
+    mov [rip+dnc_gtext], rax
+    lea rax, [rip+dc_nl]
+    lea rdx, [rip+dc_blank]
+    bt ecx, DGB_BLANK
+    cmovc rax, rdx
+    mov [rip+dnc_sep], rax
+    bt ecx, DGB_EMPTY
+    adc qword ptr [rip+dnc_empty], 0
+    bt ecx, DTB_EOS
+    adc qword ptr [rip+dnc_eos], 0
+    jmp 72b
 .Ldt_bad:
     lea rsi, [rip+dc_e_tpl]
     jmp die
@@ -555,22 +639,36 @@ dc_sysmarks:
 9:  ret
 
 # The tokens of the template's marks.  chat_init has looked up those of ChatML.  id_im_start
-# begins a message and id_im_end ends it, and an answer, in both forms.
+# begins a message and id_im_end ends it, and an answer, in every form.
 # Clobbers all caller-saved registers.
 dc_tokens:
     mov dword ptr [rip+id_tc], -1   # nothing opens a tool call
     mov dword ptr [rip+id_etc], -1
-    cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
-    jne 1f
+    push rbx
+    push r12
     lea rsi, [rip+dc_t_sh]
-    call .Ldc_find
+    lea rbx, [rip+dc_t_eh]
+    lea r12, [rip+dc_t_eot]
+    cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
+    je 10f
+    lea rsi, [rip+dc_t_sor]
+    lea rbx, [rip+dc_t_eor]
+    lea r12, [rip+dc_t_eotx]
+    cmp qword ptr [rip+dnc_tpl], DT_GRANITE
+    je 10f
+    pop r12
+    pop rbx
+    jmp 1f
+10: call .Ldc_find
     mov [rip+id_im_start], eax
-    lea rsi, [rip+dc_t_eh]
+    mov rsi, rbx
     call .Ldc_find
+    mov rsi, r12
+    pop r12
+    pop rbx
     cmp rax, -1
     je 9f
     mov [rip+dnc_eh], rax
-    lea rsi, [rip+dc_t_eot]
     call .Ldc_find
     mov [rip+id_im_end], eax
 1:  cmp dword ptr [rip+id_im_start], -1
@@ -871,6 +969,8 @@ dnc_next:
     jne 9f                          # an answer that begins otherwise has none
     cmp qword ptr [rip+dnc_opened], 0
     jne 9f                          # (unless the prompt has opened it)
+    cmp qword ptr [rip+dnc_plain], 2
+    je 9f
     cmp eax, [rip+id_think]
     je 9f
     mov dword ptr [rip+in_think], 0
@@ -955,6 +1055,10 @@ dnc_prompt:
     mov rbx, rax                    # rbx = the message in work
     cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
     je .Ldc_llama
+    cmp qword ptr [rip+dnc_tpl], DT_GRANITE
+    je .Ldc_granite
+    cmp qword ptr [rip+dnc_tpl], DT_SMOL
+    je .Ldc_smol
 
     call dc_role                    # ---- ChatML, and Qwen3's
     test eax, eax
@@ -1010,18 +1114,19 @@ dnc_prompt:
     call dc_open
     cmp qword ptr [rip+dnc_think], 0
     je .Ldc_ready
-    cmp qword ptr [rip+dnc_plain], 0
-    jne .Ldc_ready
-    cmp dword ptr [rip+th_eff], 0
-    je 1f
-    cmp qword ptr [rip+dnc_opened], 0
+    cmp qword ptr [rip+dnc_plain], 1
     je .Ldc_ready
+    cmp dword ptr [rip+th_eff], 0
+    je 6f
+    mov rax, [rip+dnc_plain]
+    or rax, [rip+dnc_opened]
+    jz .Ldc_ready
     mov eax, [rip+id_think]         # opened for the model
     call pb_special
     lea rsi, [rip+dc_nl]
     call pb_cstr
     jmp .Ldc_ready
-1:  mov eax, [rip+id_think]         # no reasoning: it is opened and closed
+6:  mov eax, [rip+id_think]         # no reasoning: it is opened and closed
     call pb_special
     lea rsi, [rip+dc_nl2]
     call pb_cstr
@@ -1079,6 +1184,88 @@ dnc_prompt:
     call pb_cstr
     jmp .Ldc_ready
 
+.Ldc_granite:                       # ---- Granite's
+    call dc_role
+    jnz 3f
+    cmp qword ptr [rip+dnc_empty], 0
+    je 1f
+    mov r12, r15
+    call dc_content
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    cmp r15, r12
+    mov r15, r12
+    jne 1f
+    mov rsi, rbx                    # an empty one: as if it were not there
+    call js_next
+    mov rbx, rax
+3:  call dc_gsys                    # no system turn: the one of the template
+    test rbx, rbx
+    jz .Ldc_turng
+1:  call dc_role
+    call dc_rname
+    call dc_head
+    call dc_content
+    call dc_gend
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    mov rsi, rbx
+    call js_next
+    mov rbx, rax
+    test rax, rax
+    jnz 1b
+.Ldc_turng:
+    lea rsi, [rip+dc_role2]
+    call dc_head
+    jmp .Ldc_ready
+
+.Ldc_smol:                          # ---- SmolLM3's
+    mov r12, r15                    # the system text, or nothing
+    call dc_role
+    jnz 1f
+    call dc_content
+1:  call dc_smhead
+2:  cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    call dc_role
+    mov r13d, eax
+    jz 4f                           # (a system text behind the first message is left out)
+    call dc_open
+    mov r12, r15
+    cmp r13d, 2
+    jne 3f
+    call dc_smnone
+    mov r12, r15
+    call dc_content
+    cmp qword ptr [rip+pb_over], 0
+    jne .Ldc_long
+    mov rsi, r12                    # an answer begins without its line feeds
+31: cmp rsi, r15
+    jae 32f
+    cmp byte ptr [rsi], 10
+    jne 32f
+    inc rsi
+    jmp 31b
+32: mov rcx, r15
+    sub rcx, rsi
+    mov rdi, r12
+    rep movsb
+    mov r15, rdi
+    call dc_close
+    jmp 4f
+3:  call dc_content
+    call dc_close
+4:  mov rsi, rbx
+    call js_next
+    mov rbx, rax
+    test rax, rax
+    jnz 2b
+.Ldc_turns:
+    mov eax, 2
+    call dc_open
+    call dc_smnone
+    jmp .Ldc_ready
+
 # A decision: the prompt the template gives for a system turn (what is asked, and the
 # options) and a user turn (the text), without reasoning, up to where the answer begins.
 .Ldc_decide:
@@ -1091,6 +1278,10 @@ dnc_prompt:
     call pb_special
 1:  cmp qword ptr [rip+dnc_tpl], DT_LLAMA3
     je 2f
+    cmp qword ptr [rip+dnc_tpl], DT_GRANITE
+    je 4f
+    cmp qword ptr [rip+dnc_tpl], DT_SMOL
+    je 5f
     xor eax, eax
     call dc_open
     mov r12, r15
@@ -1130,6 +1321,23 @@ dnc_prompt:
     mov eax, [rip+id_im_end]
     call pb_special
     jmp .Ldc_turn3
+4:  lea rsi, [rip+dc_role0]
+    call dc_head
+    call sy_ask
+    call dc_gend
+    lea rsi, [rip+dc_role1]
+    call dc_head
+    call sy_about
+    call dc_gend
+    jmp .Ldc_turng
+5:  mov r12, r15
+    call sy_ask
+    call dc_smhead
+    mov eax, 1
+    call dc_open
+    call sy_about
+    call dc_close
+    jmp .Ldc_turns
 
 .Ldc_ready:                         # ---- its tokens
     cmp qword ptr [rip+pb_over], 0
@@ -1333,7 +1541,51 @@ dc_content:
     lea rdi, [rip+k_content]
     call js_get
     mov rsi, rax
-    jmp pb_content
+    cmp qword ptr [rip+dnc_empty], 0
+    je pb_content
+    test rsi, rsi                   # Granite 4: with a line feed before every part that is a text,
+    jz pb_content                   # but where nothing stands before it (else as pb_content)
+    cmp byte ptr [rsi], '['
+    jne pb_content
+    push rbx
+    push r12
+    mov r12, r15
+    call js_first
+1:  mov rbx, rax
+    test rax, rax
+    jz 5f
+    mov rsi, rax
+    cmp byte ptr [rsi], '"'
+    je 3f
+    lea rdi, [rip+k_type]
+    call js_get
+    test rax, rax
+    jz 2f
+    mov rsi, rax
+    lea rdi, [rip+k_text]
+    call js_is_str
+    jne 4f
+2:  mov rsi, rbx
+    lea rdi, [rip+k_text]
+    call js_get
+    mov rsi, rax
+    test rsi, rsi
+    jz 4f
+    cmp byte ptr [rsi], '"'
+    jne 4f
+3:  cmp r15, r12
+    je 31f
+    push rsi
+    lea rsi, [rip+dc_nl]
+    call pb_cstr
+    pop rsi
+31: call pb_str
+4:  mov rsi, rbx
+    call js_next
+    jmp 1b
+5:  pop r12
+    pop rbx
+    ret
 
 # The text from rdi to r15 without the white space around it, unless the prompt is too long
 # already (then r15 may lie before rdi).  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
@@ -1504,7 +1756,206 @@ dc_close:
     lea rsi, [rip+dc_nl]
     jmp pb_cstr
 
-# The header of a turn of Llama 3, rsi = the role's name.  Clobbers rax, rcx, rsi.
+# A turn of Granite's ends.  Clobbers rax, rcx, rsi.
+dc_gend:
+    mov eax, [rip+id_im_end]
+    call pb_special
+    mov rsi, [rip+dnc_sep]
+    jmp pb_cstr
+
+# The system turn of a Granite template for a conversation without one, if it has one.
+# Clobbers all caller-saved registers.
+dc_gsys:
+    cmp qword ptr [rip+dnc_gtext], 0
+    je 9f
+    lea rsi, [rip+dc_role0]
+    call dc_head
+    lea rsi, [rip+dc_gtexts]
+    mov rax, [rip+dnc_gtext]
+    lea rax, [rax+rax-2]            # the texts before it, in two parts each
+    jmp 2f
+1:  call cstr_len
+    lea rsi, [rsi+rdx+1]
+    dec rax
+2:  test rax, rax
+    jnz 1b
+    push rsi
+    call pb_cstr
+    pop rsi
+    call cstr_len
+    lea rsi, [rsi+rdx+1]
+    cmp byte ptr [rsi], 0
+    je 3f
+    push rsi
+    call dc_today
+    pop rsi
+    call pb_cstr
+3:  jmp dc_gend
+9:  ret
+
+# SmolLM3: the reasoning, opened and closed, where the request has none.  Clobbers rax, rcx, rsi.
+dc_smnone:
+    cmp dword ptr [rip+th_eff], 0
+    jne 1f
+    mov eax, [rip+id_think]
+    call pb_special
+    lea rsi, [rip+dc_nl2]
+    call pb_cstr
+    mov eax, [rip+id_ethink]
+    call pb_special
+    lea rsi, [rip+dc_nl]
+    jmp pb_cstr
+1:  ret
+
+# SmolLM3's system turn in the place of the text r12 .. r15, the system text of the request (or
+# nothing).  /think or /no_think in it has the last word on the reasoning, but for an answer that
+# must be JSON and for a decision, which have none; /system_override leaves out all but the text.  As in the template the
+# turn is ended by nothing unless the text says /system_override.  Clobbers all caller-saved registers.
+dc_smhead:
+    cmp qword ptr [rip+pb_over], 0
+    jne 9f
+    mov rax, r15
+    sub rax, r12
+    cmp rax, DC_BIG
+    ja 8f
+    push r13
+    push r14
+    lea rdi, [rip+dc_t_no]
+    call .Ldc_has
+    jnz 1f
+    lea rdi, [rip+dc_t_yes]
+    call .Ldc_has
+    jz 2f
+    call sy_is                      # it asks for reasoning
+    jnz 2f
+    cmp qword ptr [rip+jc_on], 0
+    jne 2f
+    cmp dword ptr [rip+th_eff], 0
+    jne 2f
+    mov dword ptr [rip+th_eff], 1
+    mov dword ptr [rip+in_think], 1
+    lea rax, [rip+th_key]
+    jmp 11f
+1:  mov dword ptr [rip+th_eff], 0   # it asks for none
+    mov dword ptr [rip+in_think], 0
+    lea rax, [rip+lit28]
+11: mov [rip+fl_lit], rax
+2:  lea rdi, [rip+dc_t_over]
+    call .Ldc_has
+    setnz al
+    movzx r13d, al                  # r13 = 1: the text alone
+    mov rsi, r12                    # the text goes to tmp .. r14
+    mov rcx, r15
+    sub rcx, r12
+    mov rdi, [rip+tmp]
+    rep movsb
+    mov r14, rdi
+    mov r15, r12
+    lea rdi, [rip+dc_t_no]
+    call dc_drop
+    lea rdi, [rip+dc_t_yes]
+    call dc_drop
+    call .Ldc_right
+    xor eax, eax
+    call dc_open
+    test r13d, r13d
+    jz 3f
+    lea rdi, [rip+dc_t_over]
+    call dc_drop
+    call .Ldc_right
+    call .Ldc_given
+    call dc_close
+    jmp 7f
+3:  lea rsi, [rip+dc_sm1]
+    call pb_cstr
+    call dc_today
+    lea rsi, [rip+dc_sm2]
+    call pb_cstr
+    lea rsi, [rip+dc_t_yes]
+    lea rax, [rip+dc_t_no]
+    cmp dword ptr [rip+th_eff], 0
+    cmove rsi, rax
+    call pb_cstr
+    lea rsi, [rip+dc_sm3]
+    call pb_cstr
+    cmp r14, [rip+tmp]
+    je 4f
+    call .Ldc_given
+    jmp 6f
+4:  lea rsi, [rip+dc_sm4]
+    call pb_cstr
+    cmp dword ptr [rip+th_eff], 0
+    je 6f
+    lea rsi, [rip+dc_sm5]
+    call pb_cstr
+    mov eax, [rip+id_think]
+    call pb_special
+    lea rsi, [rip+dc_sm6]
+    call pb_cstr
+    mov eax, [rip+id_ethink]
+    call pb_special
+    lea rsi, [rip+dc_sm7]
+    call pb_cstr
+6:  lea rsi, [rip+dc_nl2]
+    call pb_cstr
+7:  pop r14
+    pop r13
+9:  ret
+8:  mov qword ptr [rip+pb_over], 1
+    ret
+.Ldc_has:                           # is the text rdi in r12 .. r15?  ZF clear = yes
+    mov rsi, r12
+    mov rdx, r15
+    call mem_find
+    test rax, rax
+    ret
+.Ldc_given:                         # tmp .. r14 to the prompt
+    call pb_guard
+    mov rsi, [rip+tmp]
+    mov rcx, r14
+    sub rcx, rsi
+    mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    ret
+.Ldc_right:                         # tmp .. r14 without the white space at its end
+    mov rsi, [rip+tmp]
+    mov rcx, r14
+    call dc_bare
+    cmp rsi, rcx                    # (all of it is white)
+    cmove rcx, [rip+tmp]
+    mov r14, rcx
+    ret
+
+# The text tmp .. r14 without the text rdi in it, wherever that stands, as Python's replace.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+dc_drop:
+    mov rsi, rdi
+    call cstr_len
+    mov r10, rdx                    # r10 = its length
+    mov r9, [rip+tmp]               # r9 = the end of what is kept
+    mov rsi, r9
+1:  push rsi
+    mov rdx, r14
+    call mem_find
+    pop rsi
+    mov rcx, rax
+    test rax, rax
+    cmovz rcx, r14
+    sub rcx, rsi                    # up to the next of them, or to the end
+    push rdi
+    mov rdi, r9
+    rep movsb
+    mov r9, rdi
+    pop rdi
+    test rax, rax
+    jz 2f
+    lea rsi, [rax+r10]
+    jmp 1b
+2:  mov r14, r9
+    ret
+
+# The header of a turn of Llama 3 or Granite, rsi = the role's name.  Clobbers rax, rcx, rsi.
 dc_head:
     push rsi
     mov eax, [rip+id_im_start]
@@ -1515,11 +1966,11 @@ dc_head:
     jmp pb_special
 
 # "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
-# program without a clock.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# program without a clock; Granite's "December 28, 2026" and SmolLM3's "28 December 2026".  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 dc_today:
     cmp qword ptr [rip+dnc_date], 2
     lea rsi, [rip+dc_date2]
-    jne pb_cstr
+    jb pb_cstr
     mov rax, [rip+created]
     xor edx, edx
     mov ecx, 86400
@@ -1585,6 +2036,8 @@ dc_today:
     div rcx
     add al, '0'
     add dl, '0'
+    cmp qword ptr [rip+dnc_date], 2
+    ja 2f
     mov [rsp], al
     mov [rsp+1], dl
     mov byte ptr [rsp+2], ' '
@@ -1596,13 +2049,45 @@ dc_today:
     mov [rsp+5], dl
     mov byte ptr [rsp+6], ' '
     lea rdi, [rsp+7]
-    mov rax, r9
+11: mov rax, r9
     call fmt_u64
     mov byte ptr [rdi], 0
     mov rsi, rsp
     call pb_cstr
     add rsp, 24
     ret
+2:  movzx ecx, dl                   # the month with its whole name (at the most 18 bytes and a 0)
+    shl ecx, 8
+    mov cl, al                      # cx = the two digits of the day
+    lea rsi, [rip+dc_longm]
+    jmp 4f
+3:  inc rsi
+    cmp byte ptr [rsi-1], 0
+    jne 3b
+    dec r8
+4:  test r8, r8
+    jnz 3b
+    mov rdi, rsp
+    cmp qword ptr [rip+dnc_date], 3
+    je 5f
+    mov [rdi], cx
+    mov byte ptr [rdi+2], ' '
+    add rdi, 3
+5:  mov al, [rsi]
+    test al, al
+    jz 6f
+    mov [rdi], al
+    inc rsi
+    inc rdi
+    jmp 5b
+6:  mov byte ptr [rdi], ' '
+    inc rdi
+    cmp qword ptr [rip+dnc_date], 3
+    jne 11b
+    mov [rdi], cx
+    mov word ptr [rdi+2], 0x202c    # ", "
+    add rdi, 4
+    jmp 11b
 
 # The answer of an earlier turn, as Qwen3's template gives it back: the text from r12 to
 # r15, rbx = its message, r14 = the last question.  Its reasoning is reasoning_content, or

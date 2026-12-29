@@ -5613,3 +5613,49 @@ changed (`sy_begun` also returns the place), `src/ztok.s` and `src/zhparam.s` (a
 faults of timing there and on the laptop, also with the commit before this one, and passed when repeated. No times were measured. Deem-4B and
 Wähler-4B were compared by their metadata, tensors and template alone. Jev's prompt, with all questions of a request in one, is not built
 ([plan.md](plan.md#decisions-from-the-probabilities-of-the-options)). The port has no linear attention (it has since [D117](#d117)).
+
+<a id="d124"></a>**D124 - The chat templates of SmolLM3 and Granite (2026-12-29, on request: go on with the open topics).**
+[D119](#d119) runs these models, and `serve` refused their files: their templates were none it knew.
+
+*What was measured first.* 159 templates of the most downloaded public files of the eight architectures of D119, found by search words, with the number of
+their downloads. For each the form was asked for that gives its prompts in 37 conversations, 40 since the review.
+
+*What was built.*
+
+- **Granite's form** (3.0 to 4.1): `<|start_of_role|>`, the role, `<|end_of_role|>`, the text, `<|end_of_text|>`. The versions differ in the system text for a
+  conversation without one (none, or one of five, two of them with today's date), in the sign behind a turn, and in whether an empty system text counts
+  as none. These are bits of the row in the table, not code.
+- **SmolLM3's form**: ChatML behind a system turn with the date and the way of reasoning. The system text may choose: `/think`, `/no_think`,
+  `/system_override`, taken out of the text in the order in which the template does it. The mode is a matter of the prompt and of the answer: with it
+  changes whether what stands between the marks goes to `reasoning_content`.
+- **Templates that open the reasoning themselves** (Qwen3-Thinking-2507). The server took an answer that does not begin with `<think>` for one without
+  reasoning; here the mark is the end of the prompt, and all of the reasoning would have been the answer.
+- **The tokenizer name `dbrx`** (Granite 4): the rules of `smaug-bpe`, as in llama.cpp.
+- **36 templates more**, 247 with the 211 of [D113](#d113) and [D123](#d123). Twelve are of `qwen3moe`, Qwen3-Coder's among them, and needed no code but the row. `table` adds rows and
+  keeps the ones that are there: a row was compared when it was made, and the collection of D113 no longer exists. The command `add` of D123, made for the same reason, went with that.
+
+*Not as the template has it.* Some of Granite's begin no answer behind a system text alone; the server does. A JSON answer and a decision have no reasoning, also
+where the text says `/think`.
+
+**Review:** independent, by three readers with a part each (the assembly, the prompts against jinja2, the tests and the tool) and a second one for
+their findings. One fault in the engine: where a message has its text in parts, Granite 4's template puts a line feed before a part with something
+before it, and the server wrote the parts without one, as the other templates have it. The tests let five faults through that the third reader put in one at a time: two
+guards without which one request ends the server (an empty system text alone; an earlier answer of nothing but line feeds), a decision that reasons when its question
+says `/think`, and names of months that are not today's. The tool took a flag of Granite's for another form's, and kept a row that it had just found
+wrong. All are corrected. Seven faults put in one at a time, these five and
+two in the line feed between the parts, are each seen by T-DNCHAT or T-DNDECIDE now.
+
+A second review, by two readers, was of this step and the two before it put together with [D117](#d117) and [D123](#d123). It found none in the engine
+for x86-64. In the port, putting the two sides together had lost two constants of the tokenizers and the name of one
+message, so that it could not be built, which T-PORT does not see and `make check-a64` does; and some
+statements in the documents were those of one side alone. They are put right.
+
+**Verified:** 71 of the 159 templates have a row now, and every prompt of them that the server wrote is jinja2's: 7,842 prompts, no difference. T-DNCHAT has twenty-five templates and 40
+conversations, T-DNDECIDE the same templates, T-TOKFILE a seventh kind of tokenizer. Both chat checks run their models in four processes side by side.
+By hand, files of `Q4_K_M` on the server: SmolLM3 3B, Granite 3.1 2B and 1B-A400M and the mixture of four Qwen3 0.6B answer a question, SmolLM3 with
+reasoning when the request or the system text asks for it. All 36 checks of `make check-nomodel` pass on the
+server, side by side, and the 28 of `make check-a64` on the port under emulation. T-KEEP, T-DNCHAT and T-STUB
+had run out of time there, on a server busy with other work; they pass with the limits of time that [D117](#d117) gives them.
+
+**Not done.** Granite 4.2, the most downloaded of the 159: a form of ChatML with an empty reasoning before every answer, and a tokenizer of its own (`granite-docling`).
+The `thinking` setting of Granite 3.2 and 3.3. Granite's models for guarding and for images, whose templates are programs of another kind. Tools.

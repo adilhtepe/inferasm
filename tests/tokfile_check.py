@@ -130,6 +130,7 @@ PIECE_GPT2 = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?[^\sA-Za-z]+|\s+
 
 
 def pieces(text, kind="qwen4"):
+    kind = "smaug-bpe" if kind == "dbrx" else kind       # (one tokenizer under two names)
     coded, at, out = "".join(code(ch, kind) for ch in text), 0, []
     if kind == "refact":
         for part in re.split("(0)", coded):
@@ -633,7 +634,7 @@ def main():
             wrong = [rest] if parts[-1] != "z" else [wide + wide[:2], wide[2:], b"z"]
             assert encode(text, tokens, ranks, "refact") != [i for p in (b"x", *wrong) for i in bpe(p, tokens, ranks, "refact")], text
         blanks += ["".join(parts) for parts in cuts]
-        for kind in ("qwen2", "llama-bpe", "smaug-bpe", "refact", "qwen35"):
+        for kind in ("qwen2", "llama-bpe", "smaug-bpe", "refact", "dbrx", "qwen35"):
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
                     + strings("tokenizer.ggml.merges", lines)
                     + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))
@@ -658,7 +659,7 @@ def main():
             if kind == "llama-bpe":
                 assert encode(numbers, tokens, ranks, kind) != encode(numbers, tokens, ranks, "qwen2")
                 assert tokens[b"123"] in encode(numbers, tokens, ranks, kind), "no text has a token of three digits"
-            if kind == "smaug-bpe":
+            if kind in ("smaug-bpe", "dbrx"):
                 assert any(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "llama-bpe") for t in texts if isinstance(t, str))
             if kind == "refact":
                 assert encode(blanks[0], tokens, ranks, kind) != encode(blanks[0], tokens, ranks, "qwen2")
