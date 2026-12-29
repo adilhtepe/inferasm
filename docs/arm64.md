@@ -12,7 +12,8 @@ drafts and to the server, decisions, embeddings, the chat server for models of [
 architectures](architecture.md#other-models), adapters, kept conversations. Until 2026-12-28 it had no more than the
 products, the tokenizer and the pass of those other models; since [D117](decisions.md#d117)
 most of its files are made from `src/` by a program. On 2026-12-29 every check without a model passed on the
-machine described below. With a model it has run in an emulator only, and no speed has been measured
+machine described below, and Qwen3.5 with 2 and 9 billion weights gave the bytes of the x86 engine there
+([with their speed](#models-on-an-arm-processor)). Qwen4-35B-A3B has run in an emulator only: that machine cannot hold it
 ([What has been checked](#what-has-been-checked)).
 
 ## The machine it was begun for
@@ -758,6 +759,23 @@ the file is byte for byte the one the development server builds with the cross b
 - Left out there, as the checks say themselves: the interrupted write of T-IO and the server without `/dev/urandom` of T-STUB (no
   `strace`), and threads on two third-level caches in T-ARGS.
 
-**Not checked:** a model on an ARM processor, and with it the speed. A missing `ldar` or `stlr` shows rarely, and two cores
-give it few occasions: that T-POOL passes there makes such a fault unlikely, it does not exclude it. Pages of 16 or 64 KB
-were not met.
+<a id="models-on-an-arm-processor"></a>**Models on an ARM processor**, the same day, the same machine and build, two threads. The service with a language model that runs
+there was stopped for it, so that 7.7 GB were free. The outputs were compared with those of the x86 engine (AVX, on
+the development server) by their checksums:
+
+- Qwen3.5-2B (`Q4_K_M`, 1.3 GB): `list`, `tokenize`, `fwd` with the vectors of every block (30.3 MB), `gen` with 48 tokens: the same bytes.
+- Qwen3.5-9B (`Q4_K_M`, 5.6 GB): the same commands (49.1 MB of vectors, 32 tokens) and the fourteen requests to a server, decisions among
+  them: the same bytes, but for ids and times.
+
+| Tokens a second, two cores | inferasm, prompt / answer | llama.cpp, prompt / answer | Memory of inferasm |
+|---|---|---|---|
+| Qwen3.5-2B, `Q4_K_M` | 24 / 9 to 10 | **34.6** / 9.2 | 2.4 GiB |
+| Qwen3.5-9B, `Q4_K_M` | 4 to 5 / **2.7 to 3.2** | **7.5** / 1.7 | 7.3 GiB |
+
+inferasm: a prompt of 531 tokens and 32 tokens of answer with `gen`, twice, the time to load taken off (1.5 s, and 46 s from the disk), and
+with the 9B model the server's own figures. llama.cpp: `llama-bench -p 512 -n 32 -r 2` of its build on the machine (79e2e74), under the same limits. The
+two measure alike, not the same. So the port writes as fast as llama.cpp or faster, and reads a prompt at 0.6 to 0.7 of its speed. Where
+the time goes was not measured; the kernels of K rows (`a64/qdotf.s`), which unpack a block at every product, are the first to look at.
+
+**Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
+fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. Qwen4-35B-A3B has not run on an ARM processor.

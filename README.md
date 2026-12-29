@@ -304,8 +304,9 @@ the exceptions, which it does not meet, and what was not compared are in
 **AArch64.** `make inferasm-a64` builds the engine for 64-bit ARM processors (ARMv8.2 with the
 dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
 The kernels are written by hand; a program makes the rest from `src/`
-([D117](docs/decisions.md#d117)). Its checks without a model pass on an ARM processor
-(Neoverse-N1); with a model it has run in an emulator only, so its speed is not known.
+([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a
+model pass, and Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: 9 to 10 and about 3 tokens a second.
+Qwen4-35B-A3B has run in an emulator only.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests

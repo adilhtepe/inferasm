@@ -305,8 +305,9 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 **AArch64.** `make inferasm-a64`, motoru `a64/` altından 64 bit ARM işlemciler için derler (nokta
 çarpımlı ARMv8.2): Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. Hesap
 rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
-([D117](docs/decisions.md#d117)). Modelsiz kontrolleri bir ARM
-işlemcide (Neoverse-N1) geçiyor; modelle yalnız öykünücüde çalıştırıldı, hızı bu yüzden bilinmiyor.
+([D117](docs/decisions.md#d117)). İki Neoverse-N1 çekirdeğinde modelsiz
+kontrolleri geçiyor; 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede 9-10 ve yaklaşık 3 token.
+Qwen4-35B-A3B yalnız öykünücüde çalıştırıldı.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler

@@ -76,6 +76,9 @@ with the others, and writes 1.4 to 4.2 times as fast. The server is ready 0.1 to
 its start, where it was 0.1 s: it copies the weights. How the pass does it:
 [architecture.md](architecture.md#the-speed-of-the-second-pass).
 
+On an ARM processor (two Neoverse-N1 cores), Qwen3.5 with 2 and 9 billion weights:
+[arm64.md](arm64.md#models-on-an-arm-processor).
+
 ## The limit is the memory bus
 
 ![Where the time of one pass goes](img/budget.svg)

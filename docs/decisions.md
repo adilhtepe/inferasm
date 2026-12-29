@@ -5305,7 +5305,8 @@ stands out, the 427th of the first: the cosine of the two programs is 0.76 there
 0.13 for llama.cpp, so both leave them at that token. Over the 480 tokens of that text the means are 0.001414 and
 0.000798, more than the 1.25 times that the rule allows its own texts, and without that one token 0.000538 and 0.000536.
 
-**Not known.** The speed, and a model on an ARM processor. The emulator keeps the order of stores of the processor it runs on, so
+**Not known** when this was published: the speed, and a model on an ARM processor; both were tried later that day
+([arm64.md](arm64.md#models-on-an-arm-processor)). The emulator keeps the order of stores of the processor it runs on, so
 a missing barrier is seen by none of the emulated checks; T-POOL on the ARM machine is the one that can show it, on two cores.
 
 **Review.** Three independent ones. The first compared the translator with the processor on 9,587 pairs of

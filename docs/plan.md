@@ -534,8 +534,6 @@ Documents:
 
 Checks:
 
-- A model on an ARM processor: the outputs against those of the x86 engine, and the speed. `make check-a64`, T-POOL in
-  it, passed on one on 2026-12-29 ([arm64.md](arm64.md#what-has-been-checked)).
 - T-SPEC, T-SRV, T-PART, T-ISA, T-DECIDE and T-TWO with Qwen4-35B-A3B on the final build of the port: they need an ARM
   machine that holds the model (36 GB); under emulation they were ended or not begun
   ([arm64.md](arm64.md#what-has-been-checked)).
@@ -945,7 +943,8 @@ since 2026-12-28 ([D117](decisions.md#d117)), and its checks without a model pas
 [arm64.md](arm64.md#milestones). Open is what needs an ARM machine
 ([above](#needs-an-arm-machine)), and there:
 
-- The speed: no time was measured on an ARM processor, and nothing was tuned to one (the chunks of
+- The speed: on two Neoverse-N1 cores an answer comes as fast as from llama.cpp or faster, a prompt is read at 0.6 to 0.7 of its
+  speed ([arm64.md](arm64.md#models-on-an-arm-processor)). Nothing was tuned to an ARM processor (the chunks of
   a row job, the spin before a thread sleeps, prefetches). The first loads to look at are the
   products of K rows (`a64/qdotf.s`), which unpack a block at every product where the x86 build
   has a form of its own.
