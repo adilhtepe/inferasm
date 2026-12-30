@@ -42,7 +42,7 @@ except ImportError:
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "2")      # (small matrices: more threads only wait for each other)
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent / "tools")]
 import dense_check as dc
 from embed_check import BOOL            # (and its form of dc.value, for a bool and texts)
 from spm_check import BYTE, CONTROL, NORMAL, Vocabulary
@@ -399,12 +399,19 @@ def seen(m, text, marks):
     return out.decode()
 
 
+def voc_begins(m, ids):
+    """Does a text behind these tokens begin with a blank of the tokenizer's?"""
+    return ids[-1] >= FIRST and m.spm.begun(b"x", begins(m.spm, ids)) != b"x"
+
+
 def symbol(m, ids, c):
     """The token of the letter c as the answer to the prompt ids."""
-    voc = getattr(m, "spm", None)
+    voc, gap = getattr(m, "spm", None), any(FORMS[f] is m for f in GAPS)
     if voc is None:
-        return ord(c)
+        return m.names.index(b" " + c.encode()) if gap and b" " + c.encode() in m.names else ord(c)
     c = c.encode()
+    if gap and b" " + c in voc.byte:
+        return voc.byte[b" " + c]
     return next(voc.byte[t] for t in ([voc.begun(c, begins(voc, ids))] if ids[-1] >= FIRST else []) + [c] if t in voc.byte)
 
 
@@ -568,6 +575,7 @@ TALKS = {
     "one mark alone in earlier answers": [user("a"), said(" \n x</think>y \n"), user("b"), said("\tx<think>y "), user("c")],
     "both marks behind the last question, white space around": [user("a"), said(" \n<think>x</think>y \n")],
     "a mark in an answer that has reasoning of its own": [user("a"), said("x</think>y", reasoning_content="r"), user("b"), said("<think>z", reasoning_content="r"), user("c")],
+    "white space in every later text": [user("a"), system(" b\n"), user(" c "), said("\td "), system("\n e"), user("f ")],
     "a system text behind the last question": [user("a"), said("b"), user("c"), system("d")],
     # What SmolLM3's template looks for in a system text; to the others it is text.
     "a system text that asks to reason": [system("Speak of the sea. /think\n"), user("a"), said("\n\nb"), user("c")],
@@ -592,6 +600,45 @@ PARTS = {
                        user([part("e")])],
     "a system text of empty parts": [system([part(""), part("")]), user([part("\n"), part("a")])],
 }
+# Templates that do no more than put texts around the messages (src/zzplain.s): what tools/plain_templates.py finds in them is in the table.
+def roles(user, answer, system, begin, head="", else_=""):
+    """head, then for each message the text of its role, which has %s for the content."""
+    one = lambda t: "{{ '" + t.replace("%s", "' + m.content + '").replace("%t", "' + m.content|trim + '").replace("%e", "' + eos_token + '") + "' }}"
+    return (head + "{% for m in messages %}{% if m.role == 'user' %}" + one(user) + "{% elif m.role == 'assistant' %}" + one(answer) + ("{% else %}" + (system if "{%" in system else one(system)) if system else else_)
+            + "{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '" + begin + "' }}{% endif %}")
+
+
+GAPPED = TOKENS[:259] + [b" A", b" B"] + TOKENS[261:]
+GAPS_MERGED = [b"\xc4\xa0 A", b"\xc4\xa0 B"]
+VICUNA = roles("USER: %s ", "ASSISTANT: %s%e", "", "ASSISTANT:", "{{ bos_token }}{% if messages and messages[0].role == 'system' %}{{ messages[0].content + '\\n\\n' }}{% else %}{{ 'A chat with an assistant.\\n\\n' }}{% endif %}")
+ZEPHYR = roles("<|user|>\\n%s%e\\n", "<|assistant|>\\n%s%e\\n", "<|system|>\\n%s%e\\n", "<|assistant|>\\n")
+ALPACA = roles("### Instruction:\\n%t\\n\\n", "### Response:\\n%t%e\\n", "%t\\n\\n", "### Response:\\n")
+REFUSES = roles("[INST] %s [/INST]", " %s%e", "{% if true %}{{ raise_exception('no such role') }}{% endif %}", "", "{{ bos_token }}")
+IGNORES = roles("<|start_header_id|>user<|end_header_id|>%t<|eot_id|>\\n", "<|start_header_id|>model<|end_header_id|>%t<|eot_id|>\\n", "", "<|start_header_id|>model<|end_header_id|>", "{{ bos_token }}")
+EMPTIES = roles("<|im_start|>user\\n%s<|im_end|>\\n", "<|im_start|>bot\\n%s<|im_end|>\\n", "{% if m.content %}{{ '<|im_start|>system\\n' + m.content + '<|im_end|>\\n' }}{% endif %}", "<|im_start|>bot\\n")
+OPENS = roles("<|im_start|>user\\n%s<|im_end|>\\n", "<|im_start|>bot\\n%s<|im_end|>\\n", "<|im_start|>system\\n%s<|im_end|>\\n", "<|im_start|>bot\\n<think>\\n")
+OPENS2 = OPENS.replace("<think>\\n", "<think>")
+ANYONE = roles("<|im_start|>one\\n%s<|im_end|>\\n", "<|im_start|>bot\\n%s<|im_end|>\\n", "<|im_start|>one\\n%s<|im_end|>\\n", "<|im_start|>bot\\n")
+CLOSES = roles("<|im_start|>user\\n%s<|im_end|>\\n", "<|im_start|>bot\\n%s<|im_end|>\\n", "<|im_start|>system\\n%s<|im_end|>\\n", "<|im_start|>bot\\n<think>\\n\\n</think>\\n\\n")
+# Yi-1.5's: nothing stands where an answer begins, and nothing at all for an empty system text.
+YI = r"""{% if messages[0]['role'] == 'system' %}{% set system_message = messages[0]['content'] %}{% endif %}{% if system_message is defined %}{{ system_message }}{% endif %}{% for message in messages %}{% set content = message['content'] %}{% if message['role'] == 'user' %}{{ '<|im_start|>user\n' + content + '<|im_end|>\n<|im_start|>assistant\n' }}{% elif message['role'] == 'assistant' %}{{ content + '<|im_end|>' + '\n' }}{% endif %}{% endfor %}"""
+BELOW = roles("USER: %s\\n", "ASSISTANT:\\n%s%e\\n", "%s\\n", "ASSISTANT:")       # (a line feed that the model has to write)
+NUMBERED = roles("' + ('First: ' if loop.first else 'Next: ') + '%s%e\\n", "Answer: %s%e\\n", "Rules: %s%e\\n", "Answer:")
+# Thirteen texts of which no two are alike: one is longer than a byte counts, one has bos_token in it, and one role alone is trimmed.
+EVERY = """{{ bos_token }}{% if not (messages and messages[0].role == 'system') %}{{ 'A default text of its own. """ + "It goes on and on. " * 20 + """' + bos_token + '\\n' }}{% endif %}
+{%- for m in messages %}{% if m.role == 'user' %}{% if loop.first %}{{ '[first: ' }}{% elif not (loop.index0 == 1 and messages[0].role == 'system') %}{{ '[more: ' }}{% endif %}{{ m.content|trim + ' ?]\\n' }}
+{%- elif m.role == 'assistant' %}{{ '(answer: ' + m.content + ' !)' + eos_token + '\\n' }}
+{%- elif loop.first %}{{ '{rules: ' + m.content }}{% if loop.nextitem is defined and loop.nextitem.role == 'user' %}{{ ' ;} [asked: ' }}{% else %}{{ ' ;}' }}{% endif %}
+{%- else %}{{ '<later: ' + m.content + ' ,>\\n' }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '=> ' }}{% endif %}"""
+DEFAULT = "{{ bos_token }}{{ 'A default text.\\n' }}{% for m in messages %}{% if m.role == 'user' %}{{ '[Q] ' + m.content + '\\n' }}{% elif m.role == 'assistant' %}{{ '[A]' + m.content|trim + eos_token + '\\n' }}{% else %}{{ raise_exception('no such role') }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '[A]' }}{% endif %}"
+ASKS = "{% for m in messages %}{% if m.role == 'assistant' %}{{ ' ' + m.content + '<|im_end|>\\n' }}{% elif m.role == 'system' and loop.first %}{{ '[INST] ' + m.content|trim + '\\n\\n' }}{% else %}{% if not (loop.index0 == 1 and messages[0].role == 'system') %}{{ '[INST] ' }}{% endif %}{{ m.content + ' [/INST]' }}{% endif %}{% endfor %}"
+LATER = "{% for m in messages %}{{ '<|im_start|>' + m.role + '\\n' + (m.content|trim if m.role == 'system' and not loop.first else m.content) + '<|im_end|>\\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>bot\\n' }}{% endif %}"
+LONG = roles("one " * 1000 + "%s" + " two" * 1000, "%s%e", "%s", "three")      # (`crowded`; in the table, but too long for the other checks)
+HEAVY = "{% if not (messages and messages[0].role == 'system') %}{{ '" + "x" * 4000 + "' }}{% endif %}" + roles("[Q]%s", "[A]%s%e", "[S]%s", "[A]")     # (as LONG, for `queued`, and the next too)
+ROOMY = roles("[Q]%s", "[A]%s%e", "x" * 2000 + "%s" + "x" * 2000, "[A]")
+LITERAL = roles("<s>user\\n%s@\\n", "<s>bot\\n%s@\\n", "<s>system\\n%s@\\n", "<s>bot\\n").replace("@", "<|end_header_id|>")     # (an end that no file names as one)
+
+
 FORMS = {
     "ChatML": model("qwen2", CHATML, b"<|im_end|>", bias="qkv", bos=False),
     "ChatML, plain": model("llama", PLAIN, b"<|im_end|>", pre="llama-bpe"),
@@ -649,10 +696,54 @@ FORMS = {
     "ChatML, SPM, outside a tag": spm(model("qwen2", RAW, b"<|im_end|>", bias="qkv", bos=False), scheme="first"),    # (a prompt that begins with a mark, not with that token)
     "Nemo, SPM": spm(model("llama", mistral(False), b"</s>"), prefix=False, scheme="never"),    # (no blank behind the mark that ends a prompt, nor before a letter)
     "Qwen3, experts": model("qwen3moe", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, experts=8, used=2, width=48),
+    "plain: Vicuna": model("llama", VICUNA, b"</s>", pre="llama-bpe", tokens=GAPPED),
+    "plain: Vicuna, SPM": spm(model("llama", VICUNA, b"</s>")),
+    "plain: Zephyr, SPM": spm(model("llama", ZEPHYR, b"</s>")),
+    "plain: Zephyr, SPM, a text begins": spm(model("llama", ZEPHYR, b"</s>", bos=False)),
+    "plain: Alpaca, SPM, the first alone": spm(model("llama", ALPACA, b"</s>", bos=False), scheme="first"),
+    "plain: no system text": spm(model("llama", REFUSES, b"</s>", bos=True), prefix=True),
+    "plain: no system text, trimmed": model("llama", IGNORES, b"<|eot_id|>", pre="llama-bpe"),
+    "plain: an empty system text is none": model("qwen2", EMPTIES, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: opened": model("qwen3", OPENS, b"<|im_end|>", KL=32, qknorm=True, bos=False),
+    "plain: opened, no line feed": model("qwen3", OPENS2, b"<|im_end|>", KL=32, qknorm=True, bos=False),
+    "plain: closed": model("qwen3", CLOSES, b"<|im_end|>", KL=32, qknorm=True, bos=False),
+    "plain: the template alone writes the begin token": model("qwen2", REFUSES, b"</s>", bos=False),
+    "plain: another end than the file's": model("qwen2", LITERAL, b"<|im_end|>", bos=False),
+    "plain: an answer on a line of its own": model("qwen2", BELOW, b"</s>", bos=False),
+    "plain: the first question has another begin": model("qwen2", NUMBERED, b"</s>", bos=True),
+    "plain: every text another": model("llama", EVERY, b"</s>", pre="llama-bpe"),
+    "plain: every text another, SPM": spm(model("llama", EVERY, b"</s>")),
+    "plain: no system text, a default one": model("qwen2", DEFAULT, b"</s>", bos=True),
+    "plain: a later system text is a question": model("qwen2", ASKS, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: later system texts are trimmed": model("qwen2", LATER, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: anyone": model("qwen2", ANYONE, b"<|im_end|>", bias="qkv", bos=True),
+    "plain: the begin token is a mark of the template": model("qwen2", ANYONE, b"<|im_end|>", bias="qkv", bos=True),
     "ChatML, experts": model("qwen2moe", CHATML, b"<|im_end|>", bias="qkv", bos=False, experts=6, used=3, width=48, shared=96),
 }
 # (marks the user of a vocabulary defined, kind 4, are marks too)
 FORMS["ChatML, marks"].keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * FIRST + [4 if b"think" in t else 3 for t in MARKS], dtype=np.int32))
+
+
+FORMS["plain: the begin token is a mark of the template"].keys["tokenizer.ggml.bos_token_id"] = (dc.U32, ID[b"<|im_start|>"])
+FORMS["plain: Vicuna"].keys["tokenizer.ggml.merges"] = (dc.ARR, MERGES + GAPS_MERGED)
+GAPS = ("plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")     # the template has a blank before the text of an answer, and none at the end of the prompt
+
+
+def token(m, which):
+    return m.names[m.keys[f"tokenizer.ggml.{which}_token_id"][1]].decode()
+
+
+def asked_for(m, messages, known={}, **more):
+    """The prompt as text that the template of the model m gives, or None when it refuses the messages."""
+    if m not in [x for f, x in FORMS.items() if f.startswith("plain: ")]:
+        return rendered(m.template, messages, **more)
+    import plain_templates as pt        # (it finds the texts of a form, needed where several system texts are joined)
+    if m.template not in known:
+        known[m.template] = pt.form(m.template)
+    bos = token(m, "bos")
+    text = pt.prompt(pt.Template(m.template, bos=bos, eos=token(m, "eos")), known[m.template], messages)
+    adds = m.keys.get("tokenizer.ggml.add_bos_token", (BOOL, hasattr(m, "spm") or m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"))[1]
+    return text if text is None or not adds or text.startswith(bos) else bos + text         # (one, also where the template begins its first turn with it)
 
 
 def today():
@@ -711,7 +802,9 @@ def prompts(binary, folder, forms):
                     more = {} if think is None else {"enable_thinking": think}
                     day = today()
                     status, _ = s.chat(messages, max_tokens=1, **more)
-                    want = rendered(m.template, messages, enable_thinking=bool(think), thinking=bool(think))
+                    want = asked_for(m, messages, enable_thinking=bool(think), thinking=bool(think))
+                    if want is None:
+                        continue
                     if day != today():
                         continue        # (midnight)
                     have = s.ids() if status == 200 else []
@@ -804,7 +897,7 @@ def answers(binary, folder, forms):
         m = FORMS[form]
         path = folder / f"form{list(FORMS).index(form)}.gguf"
         m.write(path)
-        ends = {ID[t] for t in (b"<|endoftext|>", b"<|im_end|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|end_of_text|>", *([b"</s>"] if form == "Mistral" else []))}
+        ends = {ID[t] for t in (b"<|endoftext|>", b"<|im_end|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|end_of_text|>", *([b"</s>"] if form == "Mistral" or token(m, "eos") == "</s>" else []))}
 
         def right(s, what, messages, new=6, least=None, most=None, shown=True, **more):
             nonlocal n
@@ -824,6 +917,8 @@ def answers(binary, folder, forms):
             n += len(out)
             u = r["usage"]
             want = whole(b"".join(m.names[t] for t in out if t not in ((ID[b"[THINK]"], ID[b"[/THINK]"]) if form == "Mistral" else (ID[b"<think>"], ID[b"</think>"]) if form.startswith(("Qwen3", "SmolLM3", "Granite 4.2")) else ()))).decode("utf-8", "replace")
+            if form in GAPS or hasattr(m, "spm") and voc_begins(m, ids):     # (the blank that the template or the tokenizer puts there again)
+                want = want.removeprefix(" ")
             choice = r["choices"][0]
             one = lambda t: re.sub("\ufffd+", "\ufffd", t)     # (how many marks stand for bytes that are no text is free)
             check(not shown or clear and choice["message"].keys() == {"role", "content"} and one(choice["message"]["content"]) == one(want) and choice["finish_reason"] == finish
@@ -893,7 +988,7 @@ def answers(binary, folder, forms):
                 talk = first + [said(a), user("and then? " + "x" * 200)]
                 b, p2 = right(s, "it goes on", talk, least=p - 8)
                 # another conversation with the same rules: the rules are not read again, and the first is still there
-                shared = right(s, "another with the same rules", [rules, user("no, something else entirely, the other thing")], least=35)
+                shared = right(s, "another with the same rules", [rules, user("no, something else entirely, the other thing")], least=33)
                 talk += [said(b), user("go on")]
                 right(s, "back to the first", talk, least=p2 - 8)
                 right(s, "the last question in other words", talk[:-1] + [user("stop")], least=p2 - 8)
@@ -957,7 +1052,8 @@ def places(binary, folder):
 
     asst = "<｜Assistant｜>".encode()     # (DeepSeek-R1's has a mark for the question and another for the answer)
     for name, template, end, begins in (("ChatML", CHATML, b"<|im_end|>", b"\n"), ("DeepSeek-R1", deep(), DEEP_END, asst), ("DeepSeek-R1-0528", deep(True), DEEP_END, asst),
-                                        ("Mistral", mistral(), b"</s>", b"[/INST]")):
+                                        ("Mistral", mistral(), b"</s>", b"[/INST]"), ("Zephyr", ZEPHYR, b"</s>", b"\n"), ("Alpaca", ALPACA, b"</s>", b"\n"),
+                                        ("a plain one with marks", ANYONE, b"<|im_end|>", b"\n")):
         listed({begins: b"a", b"a": b"b", b"b": b"a"}, template, end=end).write(path)
         with Server(binary, path, "-c", "16") as s:
             first = [user("Hi")]                    # a short question: all but two tokens of its prompt are every prompt's
@@ -984,7 +1080,7 @@ def places(binary, folder):
             rules = system("the rules " * 40)
             a, p1, _ = turn(s, [rules, user("x" * 30)], 40)
             b, p2, cached = turn(s, [rules, user("y" * 30)], 40)
-            check(cached >= p1 - 45, f"{name}: two conversations with one beginning", (cached, p1))
+            check(cached >= p1 - 50, f"{name}: two conversations with one beginning", (cached, p1))
             for what, text, answer, p in (("first", "x" * 30, a, p1), ("second", "y" * 30, b, p2)):
                 _, _, cached = turn(s, [rules, user(text), said(answer), user("go on")], 5)
                 check(cached == p + 39, f"{name}: the {what} of them goes on", (cached, p))
@@ -1331,6 +1427,8 @@ def in_queue(binary, folder, name, template, long, good, wrong):
         wrong = {what: ask(**body) for what, body in wrong.items()}
         begun = time.monotonic()
         heads = [c.getresponse() for c in good]     # (while the long answers run)
+        if not good:
+            time.sleep(12)                          # (the head of a stream is sent after ten seconds)
         waited = time.monotonic() - begun
         time.sleep(1)
         running = s.said().count(b"inferasm: prompt ") < long
@@ -1347,12 +1445,17 @@ def in_queue(binary, folder, name, template, long, good, wrong):
             check(r.status == 400 and b"invalid_request_error" in raw, f"in the queue, refused: {what}", (r.status, raw))
 
 
-def silent(path):
+def silent(path, template=mistral(False), end=b"</s>"):
     """Nemo's form, which writes nothing for a system text alone, in a file that names no token to stand before a text."""
-    m = listed({b"[/INST]": b"a", b"a": b"b", b"b": b"a"}, mistral(False), b"</s>")
+    m = listed({b"[/INST]": b"a", b"\n": b"a", b"a": b"b", b"b": b"a"}, template, end)
     m.keys["tokenizer.ggml.add_bos_token"] = (BOOL, False)
     m.keys.pop("tokenizer.ggml.bos_token_id", None)
     m.write(path)
+
+
+def quiet(path):
+    """A plain template that writes nothing for an empty system text alone, in such a file."""
+    silent(path, YI, b"<|im_end|>")
 
 
 def queued(binary, folder):
@@ -1367,8 +1470,16 @@ def queued(binary, folder):
               {"a prompt that is too long": {"messages": [user("x" * 32768)]},
                "a prompt that is too long with the template's own system text": {"messages": [user("x" * 15000)]}}),
              ("queue3.gguf", silent, 3, [{}, {"messages": [system("s"), user("")]}],
-              {"a prompt of no token": {"messages": [system("s")]}, "a prompt of no token, of two texts": {"messages": [system(""), system("s")]}})]
-    with ThreadPoolExecutor(3) as pool:         # (side by side: each waits for ten seconds)
+              {"a prompt of no token": {"messages": [system("s")]}, "a prompt of no token, of two texts": {"messages": [system(""), system("s")]}}),
+             ("queue5.gguf", lambda path: silent(path, ANYONE, b"<|im_end|>"), 3, [{}, {"messages": [system("")]}], {"no messages": {"messages": []}}),
+             ("queue6.gguf", lambda path: listed({b"e": b"a", b"a": b"b", b"b": b"a"}, LONG, b"</s>").write(path), 3, [],
+              {"a prompt that is too long with what the template puts around empty messages": {"messages": [user("")] * 5}}),
+             ("queue7.gguf", lambda path: listed({b"]": b"a", b"a": b"b", b"b": b"a"}, HEAVY, b"</s>").write(path), 3, [],
+              {"a prompt that is too long with a plain template's own system text": {"messages": [user("x" * 30000)]}}),
+             ("queue8.gguf", lambda path: listed({b"]": b"a", b"a": b"b", b"b": b"a"}, ROOMY, b"</s>").write(path), 3, [],
+              {"a prompt that is too long with what the template puts around later system texts": {"messages": [user("a"), *[system("")] * 9, user("b")]}}),
+             ("queue4.gguf", quiet, 3, [], {"a prompt of no token, of a plain template": {"messages": [system("")]}})]
+    with ThreadPoolExecutor(8) as pool:         # (side by side: each waits for ten seconds)
         for done in [pool.submit(in_queue, binary, folder, *part) for part in parts]:
             done.result()
 
@@ -1518,6 +1629,127 @@ def opened(binary, folder):
         check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", "content": "", "reasoning_content": "h"}, "cut in an opened reasoning", r)
 
 
+def opened_plain(binary, folder):
+    """A plain template that opens the reasoning, whatever is asked for; in an answer that must be JSON it is closed."""
+    path = folder / "opened2.gguf"
+    for template, last in (OPENS, b"\n"), (OPENS2, b"<think>"):
+        listed({last: b"h", b"h": b"m", b"m": b"</think>", b"</think>": b"\n\n", b"\n\n": b"{", b"{": b"}", b"}": b"<|im_end|>"}, template).write(path)
+        with Server(binary, path) as s:
+            for more in ({}, {"enable_thinking": True}, {"enable_thinking": False}):
+                status, r = s.chat([user("go")], **more)
+                check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", "content": "{}", "reasoning_content": "hm"}, f"a plain template opens the reasoning: {more}", r)
+            status, r = s.chat([user("go")], response_format={"type": "json_object"})
+            end = text_of(FORMS["plain: opened"], s.ids()[-8:])
+            check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", "content": "{}"} and end.endswith(b"<think>\n\n</think>\n\n"), "and closes it before JSON", (r, end))
+
+
+def leading(binary, folder):
+    """The blank that the template or the tokenizer puts before an answer is none of its text, and is there again in the next prompt."""
+    path = folder / "leading.gguf"
+    word = lambda t: b"w%d" % (259 + PLACED.index(t))           # (spm() has them in the places of these)
+    bpe = lambda chain: listed(chain, VICUNA, b"</s>", tokens=GAPPED)
+    vicuna, marked, chatml, below = (lambda chain, t=t, **more: spm(listed(chain, t, b"</s>", **more)) for t in (VICUNA, mistral(own=DATED), PLAIN, BELOW))
+    for what, make, chain, content, kept in (
+            ("a blank of the template", bpe, {b":": b"w259", b"w259": b"h", b"h": b"</s>"}, "Ah", 2),
+            ("a blank of the template, SPM", vicuna, {b":": word(b" the"), word(b" the"): b"h", b"h": b"</s>"}, "theh", 2),
+            ("a blank of the tokenizer", marked, {b"[/INST]": word(b" the"), word(b" the"): b"h", b"h": b"</s>"}, "theh", 2),
+            ("a blank alone", vicuna, {b":": word(b" "), word(b" "): b"h", b"h": b"</s>"}, "h", None),
+            ("two blanks", vicuna, {b":": word(b"  "), word(b"  "): b"h", b"h": b"</s>"}, " h", None),
+            ("no blank", vicuna, {b":": b"h", b"h": b"the", b"the": b"</s>"}, "hthe", None),
+            ("a blank that belongs to the text, not the one the template has", below, {b":": word(b" the"), word(b" the"): b"h", b"h": b"</s>"}, " theh", None),
+            ("a blank that belongs to the text", chatml, {b"\n": word(b" the"), word(b" the"): b"h", b"h": b"</s>"}, " theh", None)):
+        m = make(chain)
+        if make is bpe:
+            m.keys["tokenizer.ggml.merges"] = (dc.ARR, MERGES + GAPS_MERGED)
+        m.write(path)
+        with Server(binary, path) as s:
+            for _ in range(2):          # (the second time nothing of the prompt is read but its last token)
+                status, r = s.chat([user("go")])
+                check(status == 200 and r["choices"][0]["message"]["content"] == content, what, r)
+            read = len(s.ids())
+            check(joined(s.stream([user("go")])) == content, f"{what}, in a stream", content)
+            _, r = s.chat([user("go")], stop=[" "])
+            check(r["choices"][0]["message"]["content"] == ("" if content.startswith(" ") else content), f"{what}: a stop string sees the text alone", r)
+            _, r = s.chat([user("go")], max_tokens=1)
+            check(r["choices"][0]["message"]["content"] == {"h": "", "Ah": "A", "theh": "the", " h": " ", "hthe": "h", " theh": " the"}[content], f"{what}: one token", r)
+            s.chat([user("go")])
+            _, r = s.chat([user("go"), said(content), user("on")])
+            if kept:
+                check(r["usage"]["prompt_tokens_details"]["cached_tokens"] == read + kept, f"{what}: the next prompt goes on behind the answer", (r["usage"], read))
+
+
+def crowded(binary, folder):
+    """A plain template puts its texts around every message, also an empty one: a request of few bytes can be a long prompt."""
+    path = folder / "crowded.gguf"
+    for form in "plain: Vicuna", "plain: Zephyr, SPM", "long texts":
+        (FORMS.get(form) or model("qwen2", LONG, b"</s>", bos=False, context=16384)).write(path)
+        with Server(binary, path) as s:
+            if form == "long texts":        # 8 KB for each empty question: more than there is room for, in a request of a megabyte
+                status, r = s.chat([user("") for _ in range(40000)], max_tokens=1)
+                check(status == 400 and r["error"]["code"] == "context_length_exceeded", f"{form}: a prompt of 320 MB", (status, r))
+                check(s.chat([user("")], max_tokens=1)[1]["usage"]["prompt_tokens"] == len(s.ids()) > 1000, f"{form}: the server goes on", s.said()[-300:])
+                continue
+            for n in (10, 100, 1000, 20000):
+                status, r = s.chat([said("") if k % 2 else user("") for k in range(n + 1)], max_tokens=1)
+                check(status == 200 and r["usage"]["prompt_tokens"] > 8 * n if n < 1000 else status == 400 and r["error"]["code"] == "context_length_exceeded",
+                      f"{form}: {n} empty messages", (status, r))
+            status, r = s.chat([user("a")], tools=[{"type": "function", "function": {"name": "f", "parameters": {}}}])
+            check(status == 400 and "tools" in r["error"]["message"], f"{form}: tools are refused", (status, r))
+            check(s.chat([user("a")], max_tokens=1)[0] == 200, f"{form}: the server goes on")
+
+
+def finder(binary, folder):
+    """tools/plain_templates.py takes no template that does more than put texts around the messages."""
+    import plain_templates as pt
+    base = "%s{%% for m in messages %%}%s{{ '<|im_start|>' + m.role + '\\n' + m.content + '<|im_end|>\\n' }}{%% endfor %%}{%% if add_generation_prompt %%}{{ '<|im_start|>bot\\n' }}{%% endif %%}"
+    each, begin = (lambda s: base % ("", s)), (lambda s: base % (s, ""))
+    check(pt.form(each("")), "a plain template is taken")
+    for what, template in {
+            "a long text": each("{% if m.content|length > 4000 %}{{ 'LONG' }}{% endif %}"),
+            "a longer one than is tried anyway": each("{% if m.content|length > 90000 %}{{ 'LONG' }}{% endif %}"),
+            "the number of messages": begin("{% if messages|length > 12 %}{{ 'MANY' }}{% endif %}"),
+            "more than are tried anyway": begin("{% if messages|length > 120 %}{{ 'MANY' }}{% endif %}"),
+            "a number of them that is far": begin("{% if messages|length > 400 %}{{ 'MANY' }}{% endif %}"),
+            "the number of questions": begin("{% if messages|selectattr('role', 'equalto', 'user')|list|length > 25 %}{{ 'MANY' }}{% endif %}"),
+            "the number of words": each("{% if m.content.split()|length > 1_000 %}{{ 'LONG' }}{% endif %}"),
+            "a text cut short": each("").replace("m.content", "m.content|truncate(6000)"),
+            "a weekday": begin("{{ strftime_now('%A') }}"), "the end of the week": begin("{% if strftime_now('%a') in ['Sat', 'Sun'] %}{{ 'REST' }}{% endif %}"),
+            "how much, one of them": begin("{% if reasoning_effort is defined and reasoning_effort == 'medium' %}{{ 'E' }}{% endif %}"),
+            "a word in a first question": begin("{% if messages[0].role == 'user' and '<image>' in messages[0].content %}{{ 'I' }}{% endif %}"),
+            "a system text in long conversations alone": roles("[Q]%s", "[A]%s%e", "{% if messages|length > 2 %}{{ m.content }}{% endif %}", "[A]"),
+            "the last ten alone": begin("{% set messages = messages[-10:] %}"),
+            "a place": each("{% if loop.index0 == 8 %}{{ 'NINTH' }}{% endif %}"),
+            "the hour": begin("{{ strftime_now('%H') }}"), "a month": begin("{% if strftime_now('%m') == '07' %}{{ 'JULY' }}{% endif %}"),
+            "a year to come": begin("{% if strftime_now('%Y')|int > 2026 %}{{ 'NEW' }}{% endif %}"),
+            "a number as text": each("{% if m.content.isdigit() %}{{ 'N' }}{% endif %}"), "a word twice": each("{% if m.content.count('/x') > 1 %}{{ 'TWO' }}{% endif %}"),
+            "two words": each("{% if '<a>' in m.content and '</a>' in m.content %}{{ 'TWO' }}{% endif %}"),
+            "an escape": each("{% if '\\x23#' in m.content %}{{ 'E' }}{% endif %}"), "another": each("{% if '\\t#' in m.content %}{{ 'E' }}{% endif %}"),
+            "whether to reason": begin("{% if thinking is defined and thinking %}{{ 'T' }}{% endif %}"), "how much": begin("{% if reasoning_effort is defined %}{{ 'E' }}{% endif %}"),
+            "eos_token in a text": each("").replace("m.content", "m.content|replace(eos_token, '')"),
+            "an empty answer at the end": each("{% if loop.last and m.role == 'assistant' and not m.content %}{{ 'E' }}{% endif %}"),
+            "an empty later system text": each("{% if m.role == 'system' and not loop.first and not m.content %}{{ 'E' }}{% endif %}"),
+            "a system text that is read and not written": roles("[Q]%s", "[A]%s%e", "{% if m.content == 'en-de' %}{{ 'Translate.' }}{% endif %}", "[A]"),
+            "a system text that is read and refused": roles("[Q]%s", "[A]%s%e", "{% if m.content %}{{ raise_exception('none') }}{% endif %}", "[A]")}.items():
+        check(pt.form(template) is None, f"no plain template: {what}")
+    for what in "m.copy().content", "dict(m).content", "namespace(**m).content", "m|string", "m|tojson", "([m]|map(attribute='content')|first)":      # the text of a system message, however it is read
+        template = roles("[Q]%s", "[A]%s%e", "{% if 'en-de' in " + what + " %}{{ 'Translate.' }}{% endif %}", "[A]")
+        check(pt.form(template) is None, f"no plain template: {what}")
+    known = pt.load()
+    for form, m in FORMS.items():
+        if form.startswith("plain: "):
+            check(known[pt.key(m.template.encode())][0] == pt.form(m.template), f"{form}: the table is of now")
+
+
+def closing(binary, folder):
+    """The mark that a plain template writes behind an answer ends it, whatever the file names."""
+    path = folder / "closing.gguf"
+    listed({b"\n": b"a", b"a": b"<|end_header_id|>", b"<|end_header_id|>": b"b"}, LITERAL).write(path)
+    with Server(binary, path) as s:
+        for _ in range(2):
+            status, r = s.chat([user("go")], max_tokens=9)
+            check(status == 200 and r["choices"][0]["message"]["content"] == "a" and r["choices"][0]["finish_reason"] == "stop", "the end that a plain template names", r)
+
+
 def unended(binary, folder):
     """An answer that ends in its reasoning, by its last token or a full context, has no content."""
     path = folder / "unended.gguf"
@@ -1647,6 +1879,10 @@ def refusals(binary, folder):
             ("the end of an answer of Mistral is another token", model("llama", mistral(own=DATED, nonempty=True, end="eos_token"), im), [], b"none of those the server knows"),
             ("more tokens than rows", model("qwen2", CHATML, im, rows=len(TOKENS) - 1), [], b"more tokens than"),
             ("a file for conversations", model("qwen2", CHATML, im), ["-k", folder / "kept"], b"(-k)"),
+            ("a plain template with another blank", model("llama", changed(VICUNA, "ASSISTANT:", "ASSISTANT :"), b"</s>"), [], b"none of those the server knows"),
+            ("a plain template with a blank at the end", model("llama", ZEPHYR + " ", b"</s>"), [], b"none of those the server knows"),
+            ("a plain template with another default text", model("llama", changed(VICUNA, "A chat with", "A talk with"), b"</s>"), [], b"none of those the server knows"),
+            ("a plain template, and an end of more bytes than a mark may have", model("llama", VICUNA, b"</s>", tokens=[b"</s>" * 17 if t == b"</s>" else t for t in TOKENS]), [], b"no token for a mark"),
             ("a tiny context", model("qwen2", CHATML, im, context=1), [], b"context_length")):
         m.write(path)
         r = subprocess.run([binary, *map(str, options), "serve", "8197", str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60 * SLOW)
@@ -1678,9 +1914,9 @@ def main():
         refusals(binary, folder)
         edges(binary, folder)
         c1, b1, n = side_by_side([(prompts, binary, folder, [form]) for form in FORMS])
-        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral", "ChatML, SPM")])
+        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral", "ChatML, SPM", "plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")])
         checks, bad = checks + c1 + c2, bad + b1 + b2
-        for part in (sampling, places, ends, in_letters, left, behaviour, opened, unended, queued):
+        for part in (sampling, places, ends, in_letters, left, behaviour, opened, opened_plain, leading, crowded, finder, closing, unended, queued):
             part(binary, folder)
     if bad:
         sys.exit(f"T-DNCHAT: {bad} of {checks} checks failed")

@@ -453,8 +453,8 @@ sy_pin:
 
 # In dnc_prompt (zzchat.s), what sy_pin does for the big model: rbx = the tokens the prompt goes
 # on from.  For a decision they are noted, and where its text begins: at the second of the
-# three marks that begin a turn (edx = 2), or at the only one, where the system text has none
-# (edx = 1).  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
+# three marks that begin a turn (edx = 2), at the only one, where the system text has none
+# (edx = 1), or at pl_at (edx = 0).  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
 sy_begun:
     PUSH x30
     bl sy_is
@@ -463,23 +463,29 @@ sy_begun:
     str rbx, [rbp, #SY_CACHED]
     adrp t0, n_shared               // (as in sy_pin)
     str rbx, [t0, :lo12:n_shared]
-    adrp t0, ids
+    cbnz edx, 3f
+    adrp t0, pl_at
+    ldr rcx, [t0, :lo12:pl_at]
+    b 1f
+3:  adrp t0, ids
     ldr rsi, [t0, :lo12:ids]
     adrp t0, id_im_start
     ldr eax, [t0, :lo12:id_im_start]
-    mov ecx, #0                     // the token before every text is no turn, whichever it is
+    adrp t1, pl_fused               // the token before every text is no turn, whichever it is, unless the first turn
+    ldr t0, [t1, :lo12:pl_fused]
+    cbnz t0, 0f                     // begins with the same one
     adrp t1, dnc_bos
     ldr t0, [t1, :lo12:dnc_bos]
     cmn t0, #1
-    b.ne 0f
-    mov rcx, #-1
+    b.eq 0f
+    mov ecx, #0
 0:  add rcx, rcx, #1
     ldr t0w, [rsi, rcx, lsl #2]
     cmp t0w, eax
     b.ne 0b
     subs edx, edx, #1
     b.ne 0b
-    str rcx, [rbp, #SY_F]
+1:  str rcx, [rbp, #SY_F]
 2:  POP x30
     ret
 

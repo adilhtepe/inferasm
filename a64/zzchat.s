@@ -106,6 +106,7 @@
 .equ DT_BARE, 4
 .equ DT_DEEP, 5
 .equ DT_MISTRAL, 6                  // Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
+.equ DT_PLAIN, 7                    // a form of zzplain.s
 .equ DT_MOST, 1 << 16               // bytes of a template
 .equ DT_MUCH, 4096                  // the longest default system text that is left out more than once
 .equ DC_MARK, 64                    // bytes of the longest mark in it
@@ -267,6 +268,7 @@ dnc_slots:
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long // zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
+.globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dc_ready, dc_long // zzplain.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -636,11 +638,17 @@ dc_template:
 199:
     ldr t0w, [rax, #K_TYPE]
     cmp t0w, #8
-    b.ne .Ldt_bad
+    b.eq 199f
+    POP x30
+    b .Ldt_bad
+199:
     ldr rax, [rax, #K_VAL]
     ldr r13, [rax]
     cmp r13, #65536
-    b.hi .Ldt_bad
+    b.ls 199f
+    POP x30
+    b .Ldt_bad
+199:
     add r12, rax, #8                // the template: r12 .. r13
     add r13, r13, r12
     bl dc_default                   // r14 .. rbx = its default system text, r15 = the quote around it
@@ -706,7 +714,10 @@ dc_template:
 6:  LA rsi, dt_known
     LA rdx, dt_kend
 7:  cmp rsi, rdx
-    b.hs .Ldt_bad
+    b.lo 199f                       // (zzplain.s)
+    POP x30
+    b pl_known
+199:
     ldr rax, [rsi]
     uxth ecx, eax                   // what is known of it
     eor rax, rax, r8
@@ -887,19 +898,16 @@ dc_template:
 72: PUSH rcx
     cbz r14, 8f
     bl dc_said
-8:  bl dn_first                     // the token before every text, if the tokenizer or the
-    adrp t0, dnc_bos                // template puts one there: one, also where both do
-    str rax, [t0, :lo12:dnc_bos]
-    POP rcx
-    cmn rax, #1
-    b.ne 9f
-    tbz ecx, #5, 9f
-    LA rsi, dm_kbos
-    bl dn_tokid
-    adrp t0, dnc_bos
-    str rax, [t0, :lo12:dnc_bos]
-9:  POP x30
-    ret
+8:  POP rcx
+    ubfx t0w, ecx, #DTB_BOS, #1
+    cmp wzr, t0w
+    adrp t1, pl_own
+    ldr t0, [t1, :lo12:pl_own]
+    cinc t0, t0, lo
+    adrp t2, pl_own
+    str t0, [t2, :lo12:pl_own]
+    POP x30
+    b pl_first
 12: bl mi_known                     // Mistral's (the other bits say something else here)
     b 72b
 11: mov t0, #5                      // Qwen3-Coder's (the other bits say something else here)
@@ -975,9 +983,9 @@ dc_template:
     adrp t2, dnc_eos
     str t0, [t2, :lo12:dnc_eos]
     b 72b
+dc_bad:
 .Ldt_bad:
     LA rsi, dc_e_tpl
-    POP x30
     b die
 
 # The default system text of the template r12 .. r13: what stands between <|im_start|>system and
@@ -1084,21 +1092,16 @@ dc_said:
     mov rsi, r14
 1:  cmp rsi, rbx
     b.hs 9f
-    ldrb t0w, [rsi]
-    bfi rcx, t0, #0, #8
+    ldrb ecx, [rsi]
     add rsi, rsi, #1
-    uxtb t0w, ecx
-    cmp t0w, #'\\'
+    cmp ecx, #'\\'
     b.ne 2f
     cbz r15d, 2f
-    ldrb t0w, [rsi]
-    bfi rcx, t0, #0, #8
+    ldrb ecx, [rsi]
     add rsi, rsi, #1
-    uxtb t0w, ecx
-    cmp t0w, #'n'
+    cmp ecx, #'n'
     b.ne 2f
-    mov t0w, #10
-    bfi rcx, t0, #0, #8
+    mov ecx, #10
 2:  strb ecx, [rax]
     add rax, rax, #1
     b 1b
@@ -1111,6 +1114,13 @@ dc_said:
 # registers.
 dc_sysmarks:
     PUSH x30
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.ne 199f
+    POP x30
+    b pl_tokens
+199:
     adrp t0, dnc_sys
     ldr rsi, [t0, :lo12:dnc_sys]
     cbz rsi, 1f
@@ -1196,6 +1206,10 @@ dc_tokens:
     swpal eax, eax, [t0]
     adrp t0, dh_etc
     str rax, [t0, :lo12:dh_etc]
+    adrp t1, dnc_tpl                // (pl_tokens)
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.eq 3f
     PUSH rbx
     PUSH r12
     LA rsi, dc_t_sh
@@ -1278,7 +1292,10 @@ dc_tokens:
     bl dn_tokid
     POP rcx
     cmp rax, rcx
-    b.ne .Ldt_bad
+    b.eq 199f
+    POP x30
+    b .Ldt_bad
+199:
 11: adrp t1, dnc_think
     ldr t0, [t1, :lo12:dnc_think]
     cbz t0, 2f
@@ -1304,7 +1321,7 @@ dc_tokens:
 21: mov t0w, #-1
     adrp t1, id_ethink
     str t0w, [t1, :lo12:id_ethink]
-    POP x30
+3:  POP x30
     ret
 .Ldc_find:
     PUSH x30
@@ -1561,7 +1578,8 @@ dnc_begin:
 # document -> eax = 1 when it is one that dnc_prompt does not refuse: only then it may be sent
 # the head of a stream before its turn.  Whether a prompt has no token (dc_ready) shows when it is
 # written; of Mistral's templates, in a file without a token before a text, a question gives one, and
-# without a question the answer here is 0.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# without a question the answer here is 0, as it is with a plain one that writes nothing where an answer begins.
+# Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dnc_valid:
     PUSH x30
     adrp t1, dnc_on
@@ -1580,13 +1598,17 @@ dnc_valid:
     bl dc_refuse
     mov eax, #0
     cbnz rcx, 8f
-    adrp t1, dnc_tpl
-    ldr t0, [t1, :lo12:dnc_tpl]
-    cmp t0, #DT_MISTRAL
-    b.ne 7f
     adrp t1, dnc_bos
     ldr t0, [t1, :lo12:dnc_bos]
     cmn t0, #1
+    b.ne 7f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.eq pl_valid
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
     b.ne 7f
     mov rsi, rbx
     bl js_ws
@@ -1602,6 +1624,7 @@ dnc_valid:
     mov rsi, rbx
     bl js_next
     b 1b
+dc_valid:
 7:  mov eax, #1
 8:  POP rbx
 9:  POP x30
@@ -2018,6 +2041,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_MISTRAL
     b.eq mi_prompt
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.eq pl_prompt
 
     mov eax, #0                     // ---- ChatML, and Qwen3's
     adrp t0, dh_first
@@ -2541,6 +2568,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_MISTRAL
     b.eq mi_decide
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.eq pl_decide
     mov eax, #0
     bl dc_open
     mov r12, r15
@@ -2622,6 +2653,7 @@ dc_ready:
     adrp t1, pb_over
     ldr t0, [t1, :lo12:pb_over]
     cbnz t0, .Ldc_long
+    bl pl_once
     bl prompt_tokens
     bl dh_force
     adrp t1, dn_ctx
@@ -2631,6 +2663,7 @@ dc_ready:
     LA rcx, dc_m_empty
                                     // (Nemo's form writes nothing for a system text alone, and the
     cbz rax, .Ldc_no                // file may name no token to stand before a text)
+    bl pl_ready
     bl dc_match
     mov rbx, rax                    // rbx = the tokens that need not be read again
     bl rq_save                      // -L (n_shared is set)
@@ -2640,6 +2673,11 @@ dc_ready:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
     b.lo 0f
+    sub edx, edx, #1
+    adrp t1, dnc_tpl                // (there pl_ready has found it)
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.ne 0f
     sub edx, edx, #1
 0:  bl sy_begun                     // (a decision: where its text begins)
     mov r14, #-1                    // r14 = with linear attention the place its states are put
@@ -3610,7 +3648,27 @@ stop_cut:
 # one that is complete first ends the answer.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 stop_first:
     PUSH x30
-    adrp t1, stop_len
+    adrp t1, pl_lead                // the begin of the text, without the blank that is not of it (zzplain.s)
+    ldr t0, [t1, :lo12:pl_lead]
+    cbz t0, 8f
+    adrp t0, ct_sent
+    ldr rsi, [t0, :lo12:ct_sent]
+    adrp t0, ct_p
+    ldr rcx, [t0, :lo12:ct_p]
+    subs rcx, rcx, rsi
+    b.ls 9f
+    adrp t0, pl_lead
+    str xzr, [t0, :lo12:pl_lead]
+    ldrb t0w, [rsi]
+    cmp t0w, #' '
+    b.ne 8f
+    mov rdi, rsi
+    add rsi, rsi, #1
+    sub rcx, rcx, #1
+    REP_MOVSB
+    adrp t0, ct_p
+    str rdi, [t0, :lo12:ct_p]
+8:  adrp t1, stop_len
     ldr t0, [t1, :lo12:stop_len]
     cbz t0, 9f
     adrp t0, ct_sent
@@ -4717,7 +4775,14 @@ dc_match:
     str r13, [r12, #DS_N]
     adrp t0, dn_past
     str r13, [t0, :lo12:dn_past]
-    adrp t0, ids                    // the last message mark: the answer's turn
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.ne 81f
+    adrp t0, pl_at                  // (there pl_ready has counted them)
+    ldr rax, [t0, :lo12:pl_at]
+    b 10f
+81: adrp t0, ids                    // the last message mark: the answer's turn
     ldr rsi, [t0, :lo12:ids]
     adrp t0, id_im_start
     ldr edx, [t0, :lo12:id_im_start]

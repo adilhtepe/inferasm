@@ -57,8 +57,16 @@ def prompt(binary, path, m, state, question):
     if state is EVIL:           # (pieces() takes a mark in a text for one of the template)
         return None
     messages = [chat.system(asked(question)), chat.user(about(state))]
-    closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True)) else ""      # (a decision has no reasoning, also where the template opens one)
-    return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False) + closed, [t for t in chat.MARKS if t in m.names])
+    text = chat.asked_for(m, messages, enable_thinking=False)
+    closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True), chat.OPENS) else "\n\n</think>\n\n" if m.template == chat.OPENS2 else ""      # (a decision has no reasoning, also where the template opens one)
+    return chat.pieces(binary, path, text + closed, [t for t in chat.MARKS if t in m.names])
+
+
+def before(binary, path, m, question, ids):
+    """How many of the tokens ids stand before the text of a decision: those that its begin alone gives too."""
+    text = chat.asked_for(m, [chat.system(asked(question)), chat.user("QxQ")]).partition("QxQ")[0]
+    head = chat.pieces(binary, path, text, [t for t in chat.MARKS if t in m.names])
+    return next((i for i, (a, b) in enumerate(zip(head, ids[:-1])) if a != b), min(len(head), len(ids) - 1))
 
 
 def right(m, ids, question, got):
@@ -116,6 +124,14 @@ def forms(binary, folder, names):
                         check(r["usage"]["cached_tokens"] == fixed if t else r["usage"]["cached_tokens"] <= fixed, f"{what}: the text alone is read again", (r["usage"], fixed))
                         check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
                         alone[t, name] = got
+                        continue
+                    if form.startswith("plain: "):
+                        fixed = before(binary, path, m, question, ids)
+                        was = alone.get((t - 1, name, "at"), fixed)
+                        cached = r["usage"]["cached_tokens"]
+                        check(min(was, fixed) <= cached <= fixed if t else cached < fixed, f"{what}: the text alone is read again", (cached, was, fixed, len(ids)))
+                        check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
+                        alone[t, name], alone[t, name, "at"] = got, fixed
                         continue
                     start = ids[[i for i, x in enumerate(ids) if x >= chat.FIRST and x != chat.ID[b"<|begin_of_text|>"]][0]]
                     fixed = [i for i, x in enumerate(ids) if x == start][0 if form.startswith("DeepSeek") else 1]     # (no mark stands before that one's system text)
@@ -213,17 +229,20 @@ def together(binary, folder):
         check(min(have) > common, "a conversation takes the place used the longest time ago", (common, have))
         have = cached("q0")
         check(have == common, "and that one is read again", (common, have))
-    # a token before every text that is the mark of a turn is no turn
-    marked = copy.deepcopy(next(m for m in chat.FORMS.values() if m.template == chat.PLAIN))
-    marked.keys["tokenizer.ggml.bos_token_id"] = (chat.dc.U32, chat.ID[b"<|im_start|>"])
+    # a token before every text that is the mark of a turn is no turn; where the tokenizer alone puts it there and the template begins with that mark, it is one
     path2 = folder / "mark.gguf"
-    marked.write(path2)
-    with chat.Server(binary, path2) as s:
-        decide(s, STATES[0], {"asks": QUESTIONS["asks"]})
-        _, r = decide(s, STATES[1], {"asks": QUESTIONS["asks"]})
-        ids = s.ids()
-        at = [i for i, x in enumerate(ids) if x == chat.ID[b"<|im_start|>"]]
-        check(at[:2] == [0, 1] and r["usage"]["cached_tokens"] == at[2], "a mark of a turn as the token before a text", (at, r["usage"]))
+    for template, own in (chat.PLAIN, 1), (chat.CHATML, 0):
+        marked = copy.deepcopy(next(m for m in chat.FORMS.values() if m.template == template and not hasattr(m, "spm")))
+        marked.keys["tokenizer.ggml.bos_token_id"] = (chat.dc.U32, chat.ID[b"<|im_start|>"])
+        marked.keys["tokenizer.ggml.add_bos_token"] = (chat.BOOL, True)
+        marked.write(path2)
+        with chat.Server(binary, path2) as s:
+            decide(s, STATES[0], {"asks": QUESTIONS["asks"]})
+            _, r = decide(s, STATES[1], {"asks": QUESTIONS["asks"]})
+            at = [i for i, x in enumerate(s.ids()) if x == chat.ID[b"<|im_start|>"]]
+            check(at[0] == 0 and (at[1] == 1) == bool(own) and r["usage"]["cached_tokens"] == at[1 + own], "a mark of a turn as the token before a text", (at, r["usage"], own))
+            s.chat([chat.user("go")], max_tokens=1)
+            check((s.ids()[1] == chat.ID[b"<|im_start|>"]) == bool(own), "and in a conversation", s.ids()[:4])
     with chat.Server(binary, path, "-c", "1") as s:
         for k in range(2):
             for name in QUESTIONS:

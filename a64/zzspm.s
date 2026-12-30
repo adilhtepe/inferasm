@@ -65,7 +65,7 @@ sp_room:
     .skip 8                         // for how many there is room
 
 .section zcode,"ax",@progbits
-.globl tok_init, tok_encode, tok_run, tok_on, tok_behind, sp_answer
+.globl tok_init, tok_encode, tok_run, tok_on, tok_behind, sp_answer, sp_marked
 
 sp_karch:
     .asciz "general.architecture"
@@ -575,6 +575,8 @@ sp_marked:
 sp_answer:
     PUSH x30
     mov ecx, eax
+    bl pl_answer                    // (the template has one there: zzplain.s)
+    b.eq 1f
     adrp t0, n_ids
     ldr rdi, [t0, :lo12:n_ids]
     lsl rdi, rdi, #2
@@ -584,7 +586,7 @@ sp_answer:
     bl sp_marked
     mov eax, ecx
     b.ne 9f
-    PUSH rcx
+1:  PUSH rcx
     lsl rcx, rcx, #4
     LA t1, tok_tab
     ldr t0, [t1]

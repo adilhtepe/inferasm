@@ -6250,3 +6250,54 @@ A GGUF file says in `tokenizer.ggml.model` how its texts become tokens. The prog
 A third reviewer read the queue, which was written after the first two, and compared it with an implementation of their own: about 45,000 texts on random vocabularies, 27,000 more in one process, all texts of two letters up to nine characters, and seven of 300,000 to 1,000,001 bytes, 0 different. Four comments and a count were wrong.
 
 **Not done.** The chat server knows the templates of hardly any of these files: of 497 repositories read, one. Most of their templates only join texts, each in a way of its own, and need a form that says how; that is the next step. So these files give text with `gen` now and are refused by `serve`. No file was run with its own weights: the smallest that are useful have 600 MB and the test server has no room for them. The speed of the models was not timed; the tokenizer has no part in it.
+
+<a id="d143"></a>**D143 - Plain chat templates: Zephyr, Vicuna, Alpaca, Mistral 7B and 200 more (2026-12-30, on request: go on with the open topics).**
+With [D140](#d140) the program read the files of Mistral 7B, Mixtral, TinyLlama and Yi, and the server refused nearly all of them for their chat templates. The eight forms of the prompt that the server had are each a routine in assembly for a family whose templates are long and nearly alike. What was left is the other way round: many short templates, each a little different, that do no more than put texts around the messages.
+
+*The choice.* An interpreter for Jinja would take every template. It would also be a language with filters, macros and namespaces, written in assembly and fed with programs out of downloaded files. So a plain form is **data**: thirteen texts and eight flags.
+
+| | |
+|---|---|
+| The texts | before everything; where a conversation begins without a system text; before a first question, before any other, behind each; around an answer; around a system text that is the first message, and behind it where a question follows; around a later one; where the answer begins |
+| The flags | the texts of a role are trimmed (four: later system texts are one of their own); an empty system text is none; there is no place for a system text; a later one is a question, or is left out |
+
+*What was built.*
+
+- **The finder** ([`tools/plain_templates.py`](../tools/plain_templates.py)) runs a template with jinja2 on messages of a word each, cuts the prompt at the words and so has the texts. It takes the template if the form then writes what jinja2 writes: for every conversation of T-DNCHAT, on two other days and hours, with every literal of the template and the names of its two tokens inside the messages, and with more messages and longer texts than the numbers in it say, up to 1,000 messages and 131,072 characters. A template that looks at more than that is left out. It is no proof: a template that puts together the word it looks for gets through.
+- **The table** ([`src/zzplain.inc`](../src/zzplain.inc)): 225 templates in 195 forms, 205 of them published ones with 500 downloads or more, 8.0 million together; the rest are those of the tests. Three templates that fit were left out by hand, since their default texts are about a person.
+- **The prompt** ([`src/zzplain.s`](../src/zzplain.s)). The hash is of every byte of the template, the default text too, since that is one of the thirteen. The marks in the texts are looked up at the start and are tokens where the vocabulary has them; in a message they are text.
+- **A template that never reads a system text** refuses one or leaves it out. The server does what llama.cpp does: the text stands at the beginning of the first other message, with a line feed between.
+- **The end of an answer** is the first mark that the template writes behind one, else the token the file names. Reasoning is looked for wherever the vocabulary has both of its marks. Where the template opens it, an answer that must be JSON gets it closed at once, and so does a decision.
+
+*Two things for every form, not only for these.*
+
+- **A blank that is not of the answer.** SPM puts one before a text behind a mark, and Vicuna's template has one between `ASSISTANT:` and the text. The model writes it as the first token of its answer. It is left out of the answer, once: the client sends the text back without it, the template puts it there again, and the next prompt goes on behind the kept tokens. Before, the answers of Mistral's form with SPM began with a blank.
+- **The token before a text, once.** Where the tokenizer puts it there and the template begins with a mark that is the same token, a prompt had it twice. It is there once now, unless the template asks for it by name.
+
+*What surely fits.* A stream that waits for its turn gets the head of its answer after ten seconds, with status 200, and only if nothing can refuse it any more. Whether its prompt fits the context is told from the bytes of the request, which rested on a message costing more bytes than tokens. A template can put 4,096 bytes before and behind an empty message, so that bound is lowered at the start by what the texts of the form can add.
+
+*Where it parts from the template.* A conversation that a template refuses for the order of its roles is answered, as with the other forms. So is a system text alone, for which nine of the templates write something else. Tools are refused with status 400.
+
+*Checks.* Every published template of the table was compared with jinja2 by hand (`tools/plain_templates.py check`): 205 templates, 10,104 prompts, none different. T-DNCHAT (9,755 comparisons) and T-DNDECIDE (6,052) have 22 forms more on small models, six of them with SPM; T-DNTOOL has 21,341. All 39 checks without the large model passed on the development machine, with the tree as it is here. On an AArch64 machine T-DNCHAT, T-DNDECIDE and T-DNTOOL passed. T-STUB did not: in a unit held to one processor it missed limits of time (how often a long prompt gives way, the time between two chunks). The version before ([D140](#d140)) missed the same ones in four of four runs in turn with this one, so they say nothing of this change, and T-STUB counts as not checked there. The checks with the large model were not run.
+
+87 wrong versions of the assembly were built, one fault each, and the tests see 82. Of the other five, three take away a guard that a second one repeats, one looks for the end of an answer in another way that finds the same token, and one is off by a token at most when the server chooses the place for a prompt that had the first token twice; no answer changes by it.
+
+**Review.** Two fresh reviewers, one for the assembly and one for the finder, the table and the tests, and a third for the corrections. What the first found is closed, each with a test that fails without it:
+
+- *A conversation with a short question lost its place.* The server keeps the beginning of a conversation for the next request, and a new prompt may take a place over if it shares as much with it as the next turn would. For these forms that was guessed from the bytes of the texts, too low for a short question, so that another conversation overwrote it with places free (9 of 126 tokens kept with Zephyr's form). The text before the answer is made tokens a second time now, after the prompt has been found to fit, and the place is where the two agree.
+- *A queued stream got status 200 and then an error* where 400 is due, with a template that writes nothing where an answer begins, an empty system text alone and a file without a begin token.
+- *The names of the two tokens had no limit.* A file whose `eos_token` has 8 MB made the start take 288 s. One of more than 64 bytes is refused, since no mark of that length is found.
+
+The reviewer sent up to 600,000 empty messages, 400,000 joined system texts and 5,808 random requests, and no prompt was wrong and no buffer overrun.
+
+The second looked for templates that the finder takes and should not, and for wrong versions of the assembly that the tests let pass:
+
+- *Five templates read the system text and use it for something else:* one takes the languages of a translation from it. The finder saw only that the text was not in the prompt, and the server would have put it into the question. A template that reads it and does not write it is no plain one now.
+- *Two trim a later system text but not the first,* which no conversation of the test showed. That is the eighth flag.
+- *One takes `eos_token` out of the messages.* The finder did not try that. The template is out, with 81,000 downloads.
+- *20 of 25 templates made up for the purpose* were taken, though they look at the length of a text, the hour or the number of messages. No published one did. They are in T-DNCHAT now, with others, and none is taken.
+- *14 of 16 wrong versions passed the tests,* since the forms there had several texts alike. There is a form with thirteen different ones now, and one for each other rule that was not seen.
+
+The third found the assembly and the table right: 3,300 random conversations over the forms of the test and 500 for each published template, with no difference but for a system text alone. The finder still took templates that look at the day of the week (both days tried were a Wednesday), at an effort of `medium`, at a word in a first question, at more than 400 messages, or at a system text through a copy of the message. None is published. They are 15 further cases of T-DNCHAT, and the table came out the same. Two parts of the bound for the queue had no test and have one now.
+
+**Not done.** 377 of the 889 templates collected are still unknown, with 13.9 million downloads of 195 million. The largest need a form of their own: MiniCPM5, a distillation of MiMo, Mistral Small 2409, those that cut the reasoning out of earlier answers. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.

@@ -221,7 +221,7 @@ real_ms:                            # clobbers rcx, rdx, rsi, rdi, r11, as now_m
     ret
 
 # ---- the tokenizer ----
-.globl tok_find, tok_piece, tok_encode, tok_run, tok_on, tok_behind, sp_answer
+.globl tok_find, tok_piece, tok_encode, tok_run, tok_on, tok_behind, sp_answer, sp_marked
 tok_find:                           # only the control tokens are asked for
     mov ecx, 256
     lea rdi, [rip+specials]
@@ -284,6 +284,7 @@ tok_encode:
     jmp 1b
 2:  ret
 sp_answer:
+sp_marked:
     ret
 
 # ---- the state and the caches ----

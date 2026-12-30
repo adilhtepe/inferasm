@@ -313,26 +313,31 @@ sy_pin:
 
 # In dnc_prompt (zzchat.s), what sy_pin does for the big model: rbx = the tokens the prompt goes
 # on from.  For a decision they are noted, and where its text begins: at the second of the
-# three marks that begin a turn (edx = 2), or at the only one, where the system text has none
-# (edx = 1).  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
+# three marks that begin a turn (edx = 2), at the only one, where the system text has none
+# (edx = 1), or at pl_at (edx = 0).  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
 sy_begun:
     call sy_is
     mov rcx, -1
     jz 2f
     mov [rbp+SY_CACHED], rbx
     mov [rip+n_shared], rbx         # (as in sy_pin)
-    mov rsi, [rip+ids]
+    test edx, edx
+    jnz 3f
+    mov rcx, [rip+pl_at]
+    jmp 1f
+3:  mov rsi, [rip+ids]
     mov eax, [rip+id_im_start]
-    xor ecx, ecx                    # the token before every text is no turn, whichever it is
+    cmp qword ptr [rip+pl_fused], 0 # the token before every text is no turn, whichever it is, unless the first turn
+    jne 0f                          # begins with the same one
     cmp qword ptr [rip+dnc_bos], -1
-    jne 0f
-    mov rcx, -1
+    je 0f
+    xor ecx, ecx
 0:  inc rcx
     cmp [rsi+rcx*4], eax
     jne 0b
     dec edx
     jnz 0b
-    mov [rbp+SY_F], rcx
+1:  mov [rbp+SY_F], rcx
 2:  ret
 
 # After the answer to a question: the sequence goes back to where the text began, and

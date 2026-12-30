@@ -103,6 +103,7 @@
 .equ DT_BARE, 4
 .equ DT_DEEP, 5
 .equ DT_MISTRAL, 6                  # Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
+.equ DT_PLAIN, 7                    # a form of zzplain.s
 .equ DT_MOST, 1 << 16               # bytes of a template
 .equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
 .equ DC_MARK, 64                    # bytes of the longest mark in it
@@ -204,6 +205,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long     # zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain     # zzmtool.s, zzmist.s
+.globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dc_ready, dc_long     # zzplain.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -506,7 +508,7 @@ dc_template:
 6:  lea rsi, [rip+dt_known]
     lea rdx, [rip+dt_kend]
 7:  cmp rsi, rdx
-    jae .Ldt_bad
+    jae pl_known                    # (zzplain.s)
     mov rax, [rsi]
     movzx ecx, ax                   # what is known of it
     xor rax, r8
@@ -592,17 +594,10 @@ dc_template:
     test r14, r14
     jz 8f
     call dc_said
-8:  call dn_first                   # the token before every text, if the tokenizer or the
-    mov [rip+dnc_bos], rax          # template puts one there: one, also where both do
-    pop rcx
-    cmp rax, -1
-    jne 9f
+8:  pop rcx
     bt ecx, DTB_BOS
-    jnc 9f
-    lea rsi, [rip+dm_kbos]
-    call dn_tokid
-    mov [rip+dnc_bos], rax
-9:  ret
+    adc qword ptr [rip+pl_own], 0
+    jmp pl_first
 12: call mi_known                   # Mistral's (the other bits say something else here)
     jmp 72b
 11: mov qword ptr [rip+dh_form], 5  # Qwen3-Coder's (the other bits say something else here)
@@ -641,6 +636,7 @@ dc_template:
     bt ecx, DTB_EOS
     adc qword ptr [rip+dnc_eos], 0
     jmp 72b
+dc_bad:
 .Ldt_bad:
     lea rsi, [rip+dc_e_tpl]
     jmp die
@@ -766,6 +762,8 @@ dc_said:
 # where the file does not say the kinds of its tokens, stays text.  Behind dc_kinds.  Clobbers all caller-saved
 # registers.
 dc_sysmarks:
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
+    je pl_tokens
     mov rsi, [rip+dnc_sys]
     test rsi, rsi
     jz 1f
@@ -839,6 +837,8 @@ dc_tokens:
     mov eax, -1
     xchg eax, [rip+id_etc]
     mov [rip+dh_etc], rax
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (pl_tokens)
+    je 3f
     push rbx
     push r12
     lea rsi, [rip+dc_t_sh]
@@ -913,7 +913,7 @@ dc_tokens:
     mov dword ptr [rip+id_think], DN_NONE   # (what dnc_next gives take_token to leave out)
 21:
     mov dword ptr [rip+id_ethink], -1
-    ret
+3:  ret
 .Ldc_find:
     call cstr_len
     jmp tok_find
@@ -1115,7 +1115,8 @@ dnc_begin:
 # document -> eax = 1 when it is one that dnc_prompt does not refuse: only then it may be sent
 # the head of a stream before its turn.  Whether a prompt has no token (dc_ready) shows when it is
 # written; of Mistral's templates, in a file without a token before a text, a question gives one, and
-# without a question the answer here is 0.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# without a question the answer here is 0, as it is with a plain one that writes nothing where an answer begins.
+# Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dnc_valid:
     cmp qword ptr [rip+dnc_on], 0
     je js_valid
@@ -1130,9 +1131,11 @@ dnc_valid:
     xor eax, eax
     test rcx, rcx
     jnz 8f
-    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
-    jne 7f
     cmp qword ptr [rip+dnc_bos], -1
+    jne 7f
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
+    je pl_valid
+    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
     jne 7f
     mov rsi, rbx
     call js_ws
@@ -1149,6 +1152,7 @@ dnc_valid:
     mov rsi, rbx
     call js_next
     jmp 1b
+dc_valid:
 7:  mov eax, 1
 8:  pop rbx
 9:  ret
@@ -1420,6 +1424,8 @@ dnc_prompt:
     je .Ldc_deep
     cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
     je mi_prompt
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
+    je pl_prompt
 
     xor eax, eax                    # ---- ChatML, and Qwen3's
     mov [rip+dh_first], rax
@@ -1869,6 +1875,8 @@ dnc_prompt:
     je 7f
     cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
     je mi_decide
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
+    je pl_decide
     xor eax, eax
     call dc_open
     mov r12, r15
@@ -1944,6 +1952,7 @@ dc_ready:
 .Ldc_ready:                         # ---- its tokens
     cmp qword ptr [rip+pb_over], 0
     jne .Ldc_long
+    call pl_once
     call prompt_tokens
     call dh_force
     cmp rax, [rip+dn_ctx]
@@ -1951,6 +1960,7 @@ dc_ready:
     lea rcx, [rip+dc_m_empty]
     test rax, rax                   # (Nemo's form writes nothing for a system text alone, and the
     jz .Ldc_no                      # file may name no token to stand before a text)
+    call pl_ready
     call dc_match
     mov rbx, rax                    # rbx = the tokens that need not be read again
     call rq_save                    # -L (n_shared is set)
@@ -1958,6 +1968,9 @@ dc_ready:
     mov edx, 2
     cmp qword ptr [rip+dnc_tpl], DT_DEEP    # (and Mistral's)
     jb 0f
+    dec edx
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (there pl_ready has found it)
+    jne 0f
     dec edx
 0:  call sy_begun                   # (a decision: where its text begins)
     mov r14, -1                     # r14 = with linear attention the place its states are put
@@ -2777,6 +2790,21 @@ stop_cut:
 # stop_find (chat.s) jumps here: is there a stop string in what was not sent?  Of several the
 # one that is complete first ends the answer.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 stop_first:
+    cmp qword ptr [rip+pl_lead], 0  # the begin of the text, without the blank that is not of it (zzplain.s)
+    je 8f
+    mov rsi, [rip+ct_sent]
+    mov rcx, [rip+ct_p]
+    sub rcx, rsi
+    jbe 9f
+    mov qword ptr [rip+pl_lead], 0
+    cmp byte ptr [rsi], ' '
+    jne 8f
+    mov rdi, rsi
+    inc rsi
+    dec rcx
+    rep movsb
+    mov [rip+ct_p], rdi
+8:
     cmp qword ptr [rip+stop_len], 0
     je 9f
     mov r9, [rip+ct_sent]
@@ -3671,7 +3699,11 @@ dc_match:
     cmova r13, rax
     mov [r12+DS_N], r13
     mov [rip+dn_past], r13
-    mov rsi, [rip+ids]              # the last message mark: the answer's turn
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
+    jne 81f
+    mov rax, [rip+pl_at]            # (there pl_ready has counted them)
+    jmp 10f
+81: mov rsi, [rip+ids]              # the last message mark: the answer's turn
     mov edx, [rip+id_im_start]
     cmp qword ptr [rip+dnc_tpl], DT_DEEP    # (an answer has another mark there than a question, as with Mistral's)
     jb 9f

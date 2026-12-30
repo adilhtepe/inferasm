@@ -51,7 +51,7 @@ sp_room:    .skip 8                 # for how many there is room
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl tok_init, tok_encode, tok_run, tok_on, tok_behind, sp_answer
+.globl tok_init, tok_encode, tok_run, tok_on, tok_behind, sp_answer, sp_marked
 
 sp_karch:   .asciz "general.architecture"
 sp_kmodel:  .asciz "tokenizer.ggml.model"
@@ -461,13 +461,15 @@ sp_marked:
 # in ids: with a blank before it, where one goes there and the two are a token.  Clobbers rcx, rdx, rsi, rdi, r8-r11.
 sp_answer:
     mov ecx, eax
+    call pl_answer                  # (the template has one there: zzplain.s)
+    je 1f
     mov rdi, [rip+n_ids]
     shl rdi, 2
     add rdi, [rip+ids]
     call sp_marked
     mov eax, ecx
     jne 9f
-    push rcx
+1:  push rcx
     shl rcx, 4
     add rcx, [rip+tok_tab]
     mov rcx, [rcx]
