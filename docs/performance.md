@@ -476,6 +476,10 @@ In the order they were made, each kept only after the same checks passed:
     on 2026-12-30, which gives the same 235 for the same order. The text is the same, token for token.
     The service's own requests of that afternoon were of another kind: 14 short answers of 5 and 6
     tokens, 11 of them alone behind a long one, at 34.9 tokens a second, and 45 longer ones at 54.9.
+    With [D141](decisions.md#d141), which guesses and keeps by what a prompt begins with, that order (invented texts)
+    gives the short ones at 61 to 63 where the build before gives 35, and with `-c 8` such a request takes
+    1.3 s where it took 5.1; the longer ones are unchanged
+    ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
 57. **Threads that leave a crowded cpu** ([D144](decisions.md#d144)). This one is for a machine
     with other work on it. Every thread was bound to one cpu, thread 0 of every inferasm to
     the same one, and the main thread's part of a pass can be done by no other. On the

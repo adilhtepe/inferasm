@@ -50,7 +50,10 @@ of the server's lines, no answer left out, that build writes the order at 106 to
 235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same for the same order. Its own requests of that afternoon were
 few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at 54.9
 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). What held those up is
-corrected with [D141](decisions.md#d141), in the repository only: not measured, not in the service.
+corrected with [D141](decisions.md#d141): the same order with invented texts gives such answers at 61 to 63 where it gave 35,
+and with `-c 8` a short request takes 1.3 s in the middle where it took 5.1. The service runs that build with `-c 8` since
+2026-12-30, 21:17. Longer answers are what they were, and no option makes them faster by more than 2% without loss
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
 
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
 tokens a second with a small model, because its main thread waited for one cpu. Since
@@ -567,9 +570,12 @@ takes the machine while it runs
 
 To be measured:
 
-- [D141](decisions.md#d141) (kept conversations and short answers by what a prompt begins with): the
-  checks with the model and the speed of the service's own requests, on the Ryzen 9 7950X while its
-  service is stopped; and `-c 8` there.
+- [D141](decisions.md#d141) with `-c 8` in the service of the Ryzen 9 7950X: the speed of its own requests,
+  read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
+- On the same machine, while its service is stopped, for longer answers
+  ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): the draft block of
+  [D85](decisions.md#d85), whose file is not there; and the pauses between two products, in which the memory
+  gives 58 GB/s where single products get 68 to 72.
 
 Defects:
 
