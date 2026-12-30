@@ -479,9 +479,30 @@ answer of 8 or 9 tokens, the kind the order above consists of, came in these fiv
 Eleven of the 14 short ones came alone behind a long answer: 166 to 258 ms, 167 in the middle, 4 of 12 guesses right in nine of them. The
 build of D116 gave 21 answers of 5 and 6 tokens in that place: 16 took 124 to 297 ms, 172.5 in the middle, with 4 of 12 or 5 of 13 guesses
 right most often, and five were held up for 0.8 to 3.7 s. What makes the other kind fast is an answer of its own kind right before it: with D116
-those of 5 and 6 tokens in a longer run came most often in 21 to 51 ms with every guess right. With D125 only three had one before them, 171, 171 and 80 ms; in the first two only 4 of 12 guesses were right, which none
-of the 12 second ones in the log of D116 shows. Three are too few to say whether the build does it, and the cause was not looked for.
-Neither row is a comparison of builds: the requests are not the same.
+those of 5 and 6 tokens in a longer run came most often in 21 to 51 ms with every guess right. With D125 only three had one before them, 171, 171 and
+80 ms, and in the first two only 4 of 12 guesses were right. Neither row of the table is a comparison of builds: the requests are not the same.
+
+Two causes, found afterwards by playing the order of the log through models of the two rules; the service was not touched.
+
+- **The guess** (`am_find` in `src/zzwhole.s`) takes, where nothing is known of what follows the answer before, the kept answer that was given most often. That was
+  one of 9 tokens, counted 33 times, and all of those counts came from the 199 requests sent to measure the service. Its 8 drafts are wrong and the 4 behind the first token of the
+  right one are right: 4 of 12. The model names the 9 tokens for 13 of the 14 and the 6 for the last, the only one with 5 of 5. A long answer in
+  between clears what is known of the answer before (`am_last`), so after one it is always the count that decides. D125 did not change this rule, and the log of D116 has
+  the same 4 of 12 behind long answers.
+- **The prompt**, which is most of what such a request waits for: 4.6 to 5.8 s where it is read from the start (10 of the 14), 1.5 to 1.8 s where 1,024 tokens of
+  it are kept. The rule for the four kept conversations ([D93](../decisions.md#d93)) looks at age and length only. The longer requests share their first 1,117 tokens with one another, each takes
+  a place of its own, and the one conversation that begins as the short requests do is pushed out, though nothing else holds its beginning. The model of the rule goes
+  back to the same kept conversation as the log in all 60 requests, and reads the same number of short ones from the start.
+
+What other rules would have done with these requests, by the same model (one afternoon, not measured):
+
+| Rule | Places | Short requests read from the start, of 14 | Prompt tokens read, all requests |
+|---|---|---|---|
+| The engine's | 4 | 10 | 98,520 |
+| Of the short conversations, first one whose beginning another one holds too | 4 | 7 | 89,901 |
+| The engine's, `-c 8` | 8 | 6 | 87,938 |
+| First one whose beginning another one holds too, whatever its length | 4 | 1 | 102,958 |
+| The same, `-c 8` | 8 | 1 | 82,818 |
 
 ## Checks
 
