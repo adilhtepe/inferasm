@@ -577,7 +577,8 @@ To be measured:
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
   58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`),
   and the spread of the last chunks of a product is
-  little of it: guided chunks with `mv_static` at 1 MB halve that wait and give 1.0 to 1.3%, not adopted.
+  little of it: guided chunks with `mv_static` at 1 MB halve that wait and give 1.0 to 1.3% ([D148](decisions.md#d148)).
+- [D148](decisions.md#d148) on that machine: T-SPEC, T-AGAIN and T-SRV with the build as committed, the time of prompts with it, and then the service.
 
 Defects:
 

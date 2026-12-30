@@ -613,8 +613,8 @@ like the cause. It was measured the same night, below, and is the smaller part o
 | Below 16 MB, in 16 parts | 33,609 | 2,094 | 19,258 | 930 |
 
 The text and the drafts are the same in all 54 runs. Only guided chunks with fixed shares below 1 MB are faster than the build as it is in every round of both kinds, by 1.3% and 1.0%. The wait falls by half with them,
-by 1,131 million cycles, and the run by 451: while the last threads end they have more of the memory to themselves, as [D60](../decisions.md#d60) says for a single token. **Not adopted**: 1% is
-less than what runs of one build differ by, prompts were not measured with it, and the limits are shared with the other machines. What the rest of the loss is, is not known.
+by 1,131 million cycles, and the run by 451: while the last threads end they have more of the memory to themselves, as [D60](../decisions.md#d60) says for a single token. It was left out that night, 1% being less
+than what runs of one build differ by, and taken in on request the next day for this kind of machine only ([D148](../decisions.md#d148)); prompts were not measured with it, and it is not in the service. What the rest of the loss is, is not known.
 
 ## Checks
 

@@ -71,6 +71,7 @@ NOT_A64 = {
     "install_check.py": "the installer reads the x86-64 program",
     "make_check.py": "about the Makefile, not the engine",
     "roam_check.py": "src/zzroam.s, which the port does not have: the threads of a64/thread.s stay on their cpus",
+    "rows_check.py": "a rule for the AVX-512 kernels, which the port does not have",
 }
 NOT_RUN = {
     "nll_check.py": "T-PPL, by hand: it writes a dump of 2.6 GB",

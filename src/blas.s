@@ -595,7 +595,7 @@ mv_run:
     bts rcx, 32
 11:
     lea rdi, [rip+mv_rows]
-    call pool_rows
+    call rows_out                   # pool_rows, by the machine (zzrows.s)
     rdtsc
     shl rdx, 32
     or rax, rdx

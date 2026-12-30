@@ -309,7 +309,9 @@ below 4 MB gives every thread a fixed share, claimed without a shared counter. S
 the chunks are guided: a chunk is a 32nd of what is left on the socket, not more than
 the usual chunk and not less than a quarter of it, so that the threads end close together
 ([D60](decisions.md#d60)); and a product below 4 MB goes out as one chunk a thread
-instead of shares in parts ([D59](decisions.md#d59), [D61](decisions.md#d61)).
+instead of shares in parts ([D59](decisions.md#d59), [D61](decisions.md#d61)). With the
+AVX-512 kernels and one memory node every chunked product is guided and fixed shares end
+at 1 MB (`zzrows.s`, [D148](decisions.md#d148)).
 
 Between two products a batch has short work for each of its tokens: norms, gates,
 activations to quantize (`tok_par`). With four or more tokens it is a row job on all

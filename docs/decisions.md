@@ -6518,3 +6518,27 @@ A plain template ([D143](#d143), [D146](#d146)) refused tools with status 400, a
 - *The finder did not try* a tool with exactly the name that a template looks for, a parameter that must be there, the names of the two tokens in a result, every effort, and every order of messages. It does now, and the 27 keep their rows.
 
 **Not done.** The calls in XML of MiMo and MiniCPM5, Llama 3's templates with the tools in the question, Mistral Small 2409. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.
+
+<a id="d148"></a>**D148 - Rows go out in guided chunks on a machine with AVX-512 and one memory node (2026-12-31, on request: the 1% too).**
+A product is handed out in chunks of one size from 4 MB on and in fixed shares below (`mv_static`, [D22](#d22)); only those of a prompt batch are guided ([D60](#d60)). Both were chosen on the development server. On the
+Ryzen 9 7950X the main thread waits 7% of a plain run for the last rows of the others, and nine builds were measured there with the service stopped
+([the record](machines/ryzen7950x.md#later-that-evening-the-trained-draft-block-and-what-idle-threads-fetch)). One was faster than the build as it was in every round, plain and with drafts: every chunked product
+guided, as the products of a prompt batch are since [D60](#d60), and fixed shares only below 1 MB. 1.3% fewer cycles without drafts and 1.0% with them, medians of three; the text the same.
+
+**What it does** (`src/zzrows.s`). `rows_out` stands in the place of the call of `pool_rows` in `mv_run` (`src/blas.s`), of the same length, so no measured code moves. With the kernels of `zk_zen4.s` and one
+memory node, the cpus being known, it sets `mv_static` to 1 MB and marks every chunk as guided; on any other machine, in the macOS builds and in the port, it only goes on to `pool_rows`. There is no option for it: it changes no result.
+
+**Why only there.** It was measured on that machine alone. On the development server limits of 2 and 8 MB were not better than 4 ([D22](#d22)) and guided chunks for every job of a prompt batch showed
+nothing ([D61](#d61)); 1 MB, and guided chunks for single tokens, were not measured there, and a rule that is not measured there is not set there.
+
+**Verified:** T-ROWS (new, without the model): 288 combinations of kernels, known cpus, memory nodes, limit and chunk against the rule written again in Python, the registers it has to keep, and the call in `src/blas.s`; 15 of
+15 faults put into the file are found. T-PLACE: no code moved. `make check-nomodel` on the laptop, whose processor has no AVX-512, so that the rule is off there: everything passes but T-DENSE (the 14 runs that [plan.md](plan.md) has as a
+known defect, the same lines with the code before) and T-DNTOOL with `inferasm-macemu`, where the head of a stream comes too late in 6 of 22,469 checks (4 when repeated, 5 with the code before). T-WAKE does not
+run on that file system.
+
+**Review.** One fresh reviewer, who looked at the correction again. One finding in the code: the number of memory nodes is 1 too where the system does not say which cpus there are, so the rule was on in the macOS builds;
+it asks for that now, and T-ROWS has the case. T-ROWS did not see a register lost; it does. No row lost or computed twice in 6,000 guided jobs each with 1, 2, 3, 5 and 8 threads of the real pool. What an idle thread fetches ahead
+assumes chunks of one size, which does not fit with half the threads: left, it is only a prefetch.
+
+**Not done.** The build as committed has not run with the model: the numbers are those of a trial build that had the same two changes in `src/blas.s` itself. Prompts were not measured with it, and the experts' product of a
+prompt batch, which has fewer than 16 activations a segment, is now guided too. It is not in the service. T-SPEC, T-AGAIN and the timing of prompts on that machine come before that.

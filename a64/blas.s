@@ -625,7 +625,7 @@ mv_run:
     b.lo 11f
     orr rcx, rcx, #0x100000000
 11: LA rdi, mv_rows
-    bl pool_rows
+    bl rows_out                     // pool_rows, by the machine (zzrows.s)
     mrs t0, cntvct_el0
     mov eax, t0w
     lsr rdx, t0, #32
