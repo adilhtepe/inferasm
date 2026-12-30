@@ -5543,7 +5543,10 @@ T-SPEC, T-SRV from its start, and T-STUB as corrected were still to run; what th
   looked at. It was run by another session's `make check` on the same machine with these files and the tests of this change. Its engine was not that of `main`: it had a
   change to where the threads run (`src/thread.s`, `src/zenv.s` and a new `src/zzroam.s`), and is otherwise the source T-STUB passed with above.
 - *T-SPEC in that same run*: the first six prompts passed again; the first run of the long one, without drafts, passed the limit of 1,800 seconds.
-- *Still open with these files*: T-SPEC beyond the two runs of its long prompt. It needs the machine with less other work on it.
+- *T-SPEC's long prompt, passed* on 2026-12-30, on its own in 5 hours and 28 minutes with four hours allowed for a run: with every option the tokens and
+  the state of plain decoding, 44 of 56 to 62 of 78 drafts accepted. The engine was the one T-STUB passed with above, not the `main` of that day.
+- *So every check of `make check` that loads the model has passed with these files*, in several runs and with the engines named here. One run of `make check` as a whole has not: on
+  this machine, as loaded as it was, the long prompt does not keep to the 1,800 seconds.
 
 **The tests assumed a speed and a model.** The case of T-SRV that failed asked for a stop at `five` where this model writes `Five`; it
 takes the word as the model writes it now. T-SRV's bounds on how soon the server answers beside a prompt (5 and 8 seconds) were in truth bounds on a batch,

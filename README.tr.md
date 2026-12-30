@@ -348,8 +348,8 @@ testler orada 2026-12-28'de, kararları ve embedding'leri olan derlemeyle geçti
 beri bu derlemeyi çalıştırıyor ([D109](docs/decisions.md#d109)). Testler
 [Hızlı başlangıç](#hızlı-başlangıç) bölümünde adı geçen model dosyalarıyla koşuldu. 2026-12-29'dan
 beri orada servis de testler de aynı modelin 8 bitlik üçüncü sürümünü (61 GB dosya) kullanıyor;
-testler uzmanları dosyada bırakıyor; T-SPEC'in uzun istemi bu dosyalarla henüz
-geçmedi ([D121](docs/decisions.md#d121),
+testler uzmanları dosyada bırakıyor; modeli yükleyen bütün testler bu dosyalarla geçti, ama tek bir `make check`
+koşusunda değil ([D121](docs/decisions.md#d121),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)).
 [Sonuçlar](#sonuçlar) bölümündeki hızlar 2026-12-20'ye kadarki derlemelerindir.
 
