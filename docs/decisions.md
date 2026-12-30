@@ -6540,8 +6540,11 @@ run on that file system.
 it asks for that now, and T-ROWS has the case. T-ROWS did not see a register lost; it does. No row lost or computed twice in 6,000 guided jobs each with 1, 2, 3, 5 and 8 threads of the real pool. What an idle thread fetches ahead
 assumes chunks of one size, which does not fit with half the threads: left, it is only a prefetch.
 
-**Not done.** The build as committed has not run with the model: the numbers are those of a trial build that had the same two changes in `src/blas.s` itself. Prompts were not measured with it, and the experts' product of a
-prompt batch, which has fewer than 16 activations a segment, is now guided too. It is not in the service. T-SPEC, T-AGAIN and the timing of prompts on that machine come before that.
+**With the model (the same night, [the record](machines/ryzen7950x.md#later-that-evening-the-trained-draft-block-and-what-idle-threads-fetch)).** The numbers above are those of a trial build that had the same two changes in
+`src/blas.s` itself. The build as committed takes 1.1% fewer cycles without drafts and 0.2% with them, ahead in all six pairs; for fourteen longer requests on a server, as the service runs, no gain is shown: 35.8 and 36.7 tokens
+a second before, 36.5 and 36.6 with it. Prompts, whose experts' product is guided too now, are not slower. The texts are the same; T-AGAIN and T-SPEC pass.
+
+**Not done.** It is not in the service. T-SRV was not run with it.
 
 <a id="d149"></a>**D149 - Tools whose calls are XML of their own: MiMo, MiniCPM5 and Nanbeige (2026-12-31, on request: go on with the open topics).**
 [D147](#d147) left the second group of its table for a step by itself: templates with more downloads than all others without tools together, whose calls are XML, but not that of Qwen3.5. jinja2 shows what each writes for a call:

@@ -614,7 +614,24 @@ like the cause. It was measured the same night, below, and is the smaller part o
 
 The text and the drafts are the same in all 54 runs. Only guided chunks with fixed shares below 1 MB are faster than the build as it is in every round of both kinds, by 1.3% and 1.0%. The wait falls by half with them,
 by 1,131 million cycles, and the run by 451: while the last threads end they have more of the memory to themselves, as [D60](../decisions.md#d60) says for a single token. It was left out that night, 1% being less
-than what runs of one build differ by, and taken in on request the next day for this kind of machine only ([D148](../decisions.md#d148)); prompts were not measured with it, and it is not in the service. What the rest of the loss is, is not known.
+than what runs of one build differ by, and taken in on request the next day for this kind of machine only ([D148](../decisions.md#d148)); what it gives in the service's own way of working is below. What the rest of the loss is, is not known.
+
+*The build of D148 with the model.* On 2026-12-31 the service was stopped with the owner's word from 02:27:49 to 02:53:34: the build in the service (`ad8e403c74d7722f`) against that of
+[D148](../decisions.md#d148) (`a76cd2662c45914a`). The run of the table above, three rounds in changing order, medians: without drafts 33,684 against 33,298 million cycles (1.1% fewer), with drafts 19,117 against
+19,074 (0.2% fewer), the new build ahead in all six pairs; the wait 2,300 to 1,210 and 922 to 660. The trial build had given 1.3% and 1.0%. The fourteen longer Turkish requests on a server with `-c 8` and the
+block of D85, in the order they ran:
+
+| | Written | New tokens of the prompts |
+|---|---|---|
+| In the service, first | 35.8 tokens/s | 276 tokens/s |
+| D148, first | 36.5 | 279 |
+| D148, second | 36.6 | 283 |
+| In the service, second | 36.7 | 283 |
+
+The means differ by 0.9% and the two runs of one build by 2.7%, and the fastest run is one of the build in the service: no gain is shown there. Prompts are not slower. The texts are the same in all runs.
+
+*Requests of the service's own.* The first since D85's block is in it: nine between 01:59 and 02:00 on 2026-12-31, prompts of about 1,860 tokens, 169 to 202 tokens each. 1,627 tokens in 28.4 s, 57.2 tokens a
+second, 48 to 70 for single ones; 1,309 of 1,906 drafts were accepted. The first prompt took 8.6 s, the others, of which 1,280 to 1,365 tokens were kept, 1.9 to 2.2 s.
 
 ## Checks
 
@@ -671,3 +688,4 @@ On 2026-12-30, with the service stopped, the build of [D141](../decisions.md#d14
 T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed with every build here among them. With the `main` of that evening
 (`02c35d862b8c0d17`) T-AGAIN alone was run, and passes. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, T-BATCH, T-ISA.
 The same build with the draft block of [D85](../decisions.md#d85) as the file of `-M`: T-AGAIN (16) and T-SPEC (95) pass; T-SRV was not run with it.
+On 2026-12-31 the build of [D148](../decisions.md#d148) (`a76cd2662c45914a`) with that block: T-AGAIN (16) and T-SPEC (95) pass; no other check was run with the model.

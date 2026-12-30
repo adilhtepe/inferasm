@@ -571,14 +571,13 @@ takes the machine while it runs
 
 To be measured:
 
-- [D141](decisions.md#d141) with `-c 8` and the draft block of [D85](decisions.md#d85) in the service of the Ryzen 9 7950X: the speed of its own requests,
-  read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
+- [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
   58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`),
   and the spread of the last chunks of a product is
-  little of it: guided chunks with `mv_static` at 1 MB halve that wait and give 1.0 to 1.3% ([D148](decisions.md#d148)).
-- [D148](decisions.md#d148) on that machine: T-SPEC, T-AGAIN and T-SRV with the build as committed, the time of prompts with it, and then the service.
+  little of it: guided chunks with `mv_static` at 1 MB halve that wait and give 0.2 to 1.1%, and nothing that shows on a server ([D148](decisions.md#d148)).
+- [D148](decisions.md#d148) on that machine: T-SRV, before it goes into the service.
 
 Defects:
 
