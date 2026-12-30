@@ -594,8 +594,27 @@ slow either: those of 2.2 MB are read at 86 GB/s one after the other (`bench-mv`
 
 *Where the loss sits*, from the same runs (100 tokens without drafts, 121 passes, about 490 products each). The output matrix, 398 MB, is read at 66 GB/s in a pass too. The others lose about the same time each,
 whatever their size: with 68 GB/s for the memory it is 7 us for a product of 2 MB, 13 us for the Q8_0 ones (5 MB in the middle) and 20 to 29 us for those of 9 to 13 MB, 11% of the run together. The main thread
-waits 9 us a product for the last rows of the others, 7% of the run. A product from 4 MB on is handed out in four chunks a thread, and one chunk takes 19 us at 5 MB and 48 at 13. So the spread of the last chunks is
-the likely cause; that is a calculation, not a measurement. The limits (`mv_static`, `mv_big`) are those of the first server, where other values changed nothing, and were never varied here.
+waits 9 us a product for the last rows of the others, 7% of the run. A product from 4 MB on is handed out in four chunks a thread, and one chunk takes 19 us at 5 MB and 48 at 13. So the spread of the last chunks looked
+like the cause. It was measured the same night, below, and is the smaller part of it.
+
+*How the rows are handed out.* With the owner's word the service was stopped from 23:52:25 to 00:00:43. Nine builds, three rounds in changing order, `-t 16`, one of the prompts above; million cycles for
+100 tokens without drafts and for 160 with drafts (the block of D85), medians, and the main thread's wait for the last rows:
+
+| | No drafts | Wait | With drafts | Wait |
+|---|---|---|---|---|
+| As it is | 33,845 | 2,302 | 19,282 | 972 |
+| Guided chunks for every product | 33,486 | 1,414 | 19,244 | 718 |
+| Eight chunks a thread instead of four | 33,665 | 1,782 | 19,206 | 843 |
+| Fixed shares below 1 MB only (`mv_static`; 4 MB as it is) | 33,596 | 2,546 | 19,259 | 1,024 |
+| The same with guided chunks | 33,394 | 1,171 | 19,085 | 661 |
+| Fixed shares below 16 MB | 33,887 | 2,265 | 19,241 | 945 |
+| Fixed shares below 64 MB | 33,858 | 2,400 | 19,440 | 1,169 |
+| Fixed shares in 16 parts instead of 8 | 33,778 | 2,245 | 19,341 | 1,009 |
+| Below 16 MB, in 16 parts | 33,609 | 2,094 | 19,258 | 930 |
+
+The text and the drafts are the same in all 54 runs. Only guided chunks with fixed shares below 1 MB are faster than the build as it is in every round of both kinds, by 1.3% and 1.0%. The wait falls by half with them,
+by 1,131 million cycles, and the run by 451: while the last threads end they have more of the memory to themselves, as [D60](../decisions.md#d60) says for a single token. **Not adopted**: 1% is
+less than what runs of one build differ by, prompts were not measured with it, and the limits are shared with the other machines. What the rest of the loss is, is not known.
 
 ## Checks
 
