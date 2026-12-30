@@ -1178,7 +1178,7 @@ def unit_text(o, stop, words):
     return f"""{OURS.decode()}, which shows with `plan` why each option is there.
 # Change it by running the installer again; `deploy/install rollback` goes back.
 [Unit]
-Description=inferasm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:{o.port}, OpenAI chat API)
+Description=inferasm: LLM inference server in assembly (127.0.0.1:{o.port}, OpenAI chat API)
 # A server that ends four times in ten minutes stays down (`systemctl --user reset-failed inferasm`).
 StartLimitIntervalSec=600
 StartLimitBurst=4
