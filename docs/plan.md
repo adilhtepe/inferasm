@@ -540,10 +540,12 @@ Documents:
 
 Checks:
 
-- T-SPEC, T-SRV, T-PART, T-ISA, T-DECIDE and T-TWO with Qwen4-35B-A3B on the final build of the port: they need an ARM
-  machine that holds the model (36 GB); under emulation they were ended or not begun
-  ([arm64.md](arm64.md#what-has-been-checked)). T-ISA, `fwd` and a few tokens could be tried on the machine at hand, from its disk and
-  with its services stopped for hours ([arm64.md](arm64.md#what-this-machine-cannot-do)); not tried.
+- T-TWO, T-PART and T-DECIDE with Qwen4-35B-A3B on the final build of the port. By the speed measured on the machine at hand, which reads the
+  model from its disk ([arm64.md](arm64.md#the-large-model-from-the-disk)), they would take some hours each there, with its service
+  stopped: an estimate. Not run.
+- T-SPEC and T-SRV with that model: T-SRV alone reads some 70,000 tokens, which is more than a day at that speed, and its bounds on waits are for
+  a faster machine. They need an ARM machine that holds the model (36 GB) in memory. Under emulation they were ended without a result
+  ([arm64.md](arm64.md#what-has-been-checked)).
 
 ### Needs the model
 

@@ -310,7 +310,7 @@ The kernels are written by hand; a program makes the rest from `src/`
 ([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a
 model pass, and Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a second. The smaller one
 reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of the speed of llama.cpp there.
-Qwen4-35B-A3B has run in an emulator only.
+Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those bytes too, read from the disk at up to half a token a second.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests

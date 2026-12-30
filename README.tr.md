@@ -311,7 +311,7 @@ rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
 ([D117](docs/decisions.md#d117)). İki Neoverse-N1 çekirdeğinde modelsiz
 kontrolleri geçiyor; 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
-Qwen4-35B-A3B yalnız öykünücüde çalıştırıldı.
+Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler

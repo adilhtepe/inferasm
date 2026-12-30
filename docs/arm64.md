@@ -13,8 +13,8 @@ architectures](architecture.md#other-models), adapters, kept conversations. Unti
 products, the tokenizer and the pass of those other models; since [D117](decisions.md#d117)
 most of its files are made from `src/` by a program. On 2026-12-29 every check without a model passed on the
 machine described below, and Qwen3.5 with 2 and 9 billion weights gave the bytes of the x86 engine there
-([with their speed](#models-on-an-arm-processor)). Qwen4-35B-A3B has run in an emulator only: it does not fit into the memory of that machine, and to
-run it there from the disk [has not been tried](#what-this-machine-cannot-do)
+([with their speed](#models-on-an-arm-processor)). Qwen4-35B-A3B does not fit into the memory of that machine; since 2026-12-30 it has run
+there from the disk, with the bytes of the x86 engine and [at half a token a second](#the-large-model-from-the-disk)
 ([What has been checked](#what-has-been-checked)).
 
 ## The machine it was begun for
@@ -48,10 +48,10 @@ weights of a pass come from the disk, not from memory, and two cores read what t
 server reads with 24. No model file was found on the machine. The port was asked for
 (2026-12-24) in that knowledge: it makes the engine run on AArch64, and it will run
 the model at a useful speed only on an ARM machine with the memory for it.
-Slowly it may run: the disk has room for the files, the engine reads experts that are not in memory from the file, and with the
-other programs stopped the copy and the state sets fit. The disk gave about 120 MB a second when a model was loaded; by that a token would
-take 15 to 25 seconds, an estimate and no measurement. That would do for `fwd` and a few tokens beside the x86 engine and for T-ISA; the checks that
-write thousands of tokens would take days, and the waits of the server's checks would run out.
+Slowly it does run: with the other programs stopped the copy and the state sets fit, and the engine reads the experts that are not in memory
+from the file ([measured on 2026-12-30](#the-large-model-from-the-disk)). The estimate that stood here before, 15 to 25 seconds a
+token, was too high by a factor of about seven: it took every expert of every token to come from the disk, but tokens that follow each other
+pick many of the same ones, and those are still in the page cache.
 What fits a machine like this one are the models of A9: one of a billion weights is about 1 GB in 8 bits.
 
 ## How the port is written
@@ -732,7 +732,7 @@ With Qwen4-35B-A3B (UD-Q4_K_XL, the experts left in the file with `INFERASM_MEM=
 - **Not finished:** T-SPEC (`-n 24`, build `0443336e27565553`) was ended after 18.5 hours in the seventh of its eleven runs. It
   writes its result at the end, so it gave none. T-SRV (build `1f7c4cc40c57ebe0`) was ended after 37 of its cases, all passed. T-PART
   and T-ISA with the model, and T-DECIDE and T-TWO with the final build, were not begun. The owner ended the emulated runs on
-  2026-12-29; the ARM machine at hand has not the memory for this model.
+  2026-12-29. T-ISA has passed since, [on the ARM machine](#the-large-model-from-the-disk).
 
 With Llama 3.2 3B Instruct (`Q4_K_M`, 2.0 GB, the widest rows this engine reads: 8,192 values), a file that a small
 ARM machine can hold, 2026-12-29:
@@ -784,6 +784,29 @@ inferasm: a prompt of 531 tokens and 32 tokens of answer with `gen`, twice, the 
 with the 9B model the server's own figures. llama.cpp: `llama-bench -p 512 -n 32 -r 2` of its build on the machine (79e2e74), under the same limits. The
 two measure alike, not the same. So the port wrote as fast as llama.cpp or faster, and read a prompt at 0.6 to 0.7 of its speed.
 The kernels of the K rows were made faster after that:
+
+<a id="the-large-model-from-the-disk"></a>**The large model from the disk**, 2026-12-30, the same machine, build `c80c1c050cee6849`
+(commit a0b4043), Qwen4-35B-A3B in UD-Q4_K_XL (36 GB). The service with a language model and its reports were stopped for 41 minutes,
+so that 7.7 GB were free. The same commands ran on the development server with the x86 engine of the same commit:
+
+- `list`, `tokenize`, `fwd` with the vectors of every block for 1 token (12.6 MB) and for 19 (239 MB), the logits of 48 tokens in batches of 16
+  (47.7 MB), `gen` with 4 tokens, a draft and the checksum of the state: the same bytes, but for the lines with times.
+- Fourteen requests to a server of each build: health, the list of models, chat with and without a stream, sampling with a seed, `logprobs`, a
+  tool call, an answer as JSON, a stop string, a conversation of three messages, two decisions with four questions of all three types, two
+  errors. The answers are the same bytes, but for ids and times; the drafts too were made on the way, 66 of 90 accepted.
+- T-ISA with the model: passed. This processor has one level of kernels and the machine's own choice leaves the experts in the file, so its
+  part with the model compares two runs of one setting here; the comparison with the x86 engine above says more.
+
+| From the disk, two cores | Time | Read from the disk | Memory |
+|---|---|---|---|
+| Load the model and one token | 69 s | 6.8 GB | 6.5 GiB |
+| Load, a prompt of 19 tokens and 4 tokens of answer | 109 s | 10.7 GB | 6.9 GiB |
+| Load and 48 tokens in batches of 16 | 139 s | 13.6 GB | 6.8 GiB |
+| The server: prompts of 27 to 185 tokens | 0.4 to 0.8 tokens/s | | 7.1 GiB |
+| The server: answers | 0.3 to 0.5 tokens/s | | 7.1 GiB |
+
+The memory counts the pages of the mapped file that were in it. One run each. It shows that the port is right with this model, not
+that the model is of use on such a machine.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no

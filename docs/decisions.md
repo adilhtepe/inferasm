@@ -5293,7 +5293,8 @@ file of the cross build, and T-POOL 1,200 times.
 one had passed them). They need days under emulation. T-SPEC was ended in the seventh of eleven runs, without a result; T-SRV after
 37 cases, all passed. By the owner's decision of 2026-12-29 the port is checked on the ARM machine only, which cannot hold this
 model, and its checks without a model took the place of T-SPEC as the condition of this step. So drafts with the large model are compared with the x86 engine
-in the runs of `gen` and by T-AGAIN, not by T-SPEC.
+in the runs of `gen` and by T-AGAIN, not by T-SPEC. *Added 2026-12-30:* the ARM machine does run this model, from its disk and with its
+service stopped; T-ISA, `fwd`, `gen` and fourteen requests to a server passed there ([arm64.md](arm64.md#the-large-model-from-the-disk)).
 
 *A model for a small ARM machine.* Llama 3.2 3B Instruct as `Q4_K_M` (2.0 GB) was run on both builds, and, since it had not
 been run before, on the x86-64 build against llama.cpp by the rule of [D110](#d110) (`tests/dense_ref.py`): 39 of 39 texts
