@@ -575,7 +575,8 @@ To be measured:
   read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
-  58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`).
+  58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`),
+  and the likely cause is the spread of the last chunks of a product: `mv_static`, `mv_big` and guided chunks are to be tried there.
 
 Defects:
 

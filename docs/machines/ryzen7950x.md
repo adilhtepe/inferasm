@@ -590,7 +590,12 @@ table of `-s gain`. The start script before is kept at `~/inferasm-hedef/build/b
 
 *What idle threads fetch.* `WARM_MAX` at 1 KB, 256 KB, 512 KB, 1 MB (as it is) and 2 MB, five builds in three rounds of changing order, `gen` with one of the prompts above: 100 tokens without drafts
 take 33,551 to 34,091 million cycles and 160 with drafts 19,454 to 19,798, and the builds differ by less than their own runs do. It stays. So fetching ahead gains nothing here, and small matrices are not
-slow either: those of 2.2 MB are read at 86 GB/s one after the other (`bench-mv`; part of them from the cache), where the largest one gives 69. Why the products are slower in a pass is still not known.
+slow either: those of 2.2 MB are read at 86 GB/s one after the other (`bench-mv`; part of them from the cache), where the largest one gives 69.
+
+*Where the loss sits*, from the same runs (100 tokens without drafts, 121 passes, about 490 products each). The output matrix, 398 MB, is read at 66 GB/s in a pass too. The others lose about the same time each,
+whatever their size: with 68 GB/s for the memory it is 7 us for a product of 2 MB, 13 us for the Q8_0 ones (5 MB in the middle) and 20 to 29 us for those of 9 to 13 MB, 11% of the run together. The main thread
+waits 9 us a product for the last rows of the others, 7% of the run. A product from 4 MB on is handed out in four chunks a thread, and one chunk takes 19 us at 5 MB and 48 at 13. So the spread of the last chunks is
+the likely cause; that is a calculation, not a measurement. The limits (`mv_static`, `mv_big`) are those of the first server, where other values changed nothing, and were never varied here.
 
 ## Checks
 
