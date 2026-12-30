@@ -14,6 +14,9 @@
 # which key begins, goes on or ends, which value begins, which object ends, and at how deep a place.
 # TS_VPOS  0: "name" comes, 1: "arguments" comes or is read, 2: it is there
 # TS_SEEN  the parameters given (bits)      TS_NL  1: the key is none of the parameters
+# Llama 3's calls (form 6, zzllama.s) are the same with "parameters" for "arguments", without marks: JT_START comes
+# before an answer, and TS_LN is 1 until the text can be nothing but a call, which is where the name begins.  "type":
+# "function" may stand before the name (TS_VPOS 3, and then TS_NL 1).
 #
 # jt_begin    dh_begin        what the table of tg_build does not say, or no grammar
 # jt_tok, jt_take, jt_first   dnc_tgt, dnc_take, dnc_first     in the place of tg_*, which they
@@ -25,11 +28,18 @@
 
 .section zcode,"ax",@progbits
 .globl jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
+.weak gn_end, gn_nend               // (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:
     .asciz "name\""
 jt_k2:
     .asciz "arguments\""
+jt_k3:
+    .asciz "parameters\""
+jt_kt:
+    .asciz "type\""
+jt_kf:
+    .asciz "function\""
 jt_kadd:
     .asciz "additionalProperties"
 jt_m1:
@@ -42,8 +52,12 @@ jt_m1:
 jt_json:
     adrp t0, dh_form
     ldr rax, [t0, :lo12:dh_form]
+    cmp rax, #6
+    b.eq 1f
     sub rax, rax, #1
     cmp rax, #2
+    ret
+1:  cmn xzr, xzr
     ret
 
 # Behind tg_build, for a request with tools: whether a tool takes other keys than its parameters
@@ -155,7 +169,17 @@ jt_begin:
     LA rsi, jt_m1
     mov edx, #JT_M1
     SYSCALL SYS_write
-8:  POP r15
+8:  adrp t1, dh_form                // Llama 3's calls have no mark: any answer may be one
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 81f
+    adrp t1, tg_min
+    ldr t0, [t1, :lo12:tg_min]
+    cbnz t0, 81f
+    mov t0, #14
+    adrp t1, tg_st+TS_ST
+    str t0, [t1, :lo12:tg_st+TS_ST]
+81: POP r15
     POP r14
     POP r13
     POP r12
@@ -328,6 +352,8 @@ jt_open:
     str t0, [t1, :lo12:tg_st+TS_ST]
     adrp t0, tg_st+TS_WS
     str xzr, [t0, :lo12:tg_st+TS_WS]
+    adrp t0, tg_st+TS_LN
+    str xzr, [t0, :lo12:tg_st+TS_LN]
 9:  ret
 
 # And it goes on with the text from rsi to rdi.  Clobbers all caller-saved registers but rdi.
@@ -401,11 +427,22 @@ jt_feed:
     ldr t0w, [t1, :lo12:id_tc]
     cmp edi, t0w
     b.ne 1f
-    bl tg_feed                      // (between calls only)
+    ldr t0, [r8]
+    cmp t0, #14
+    b.eq 11f
+    ldr t0, [r8]
+    cmp t0, #11
+    b.lo 10f
+    ldr t0, [r8, #TS_LN]            // (what began with a brace may still be any text: here a call begins behind it)
+    cmp t0, #1
+    b.ne 10f
+11: str xzr, [r8]
+10: bl tg_feed                      // (between calls only)
     b.lo 9f
     mov t0, #11
     str t0, [r8]
     str xzr, [r8, #TS_WS]
+    str xzr, [r8, #TS_LN]
     cmp xzr, xzr
 9:  POP x30
     ret
@@ -455,7 +492,35 @@ jt_feed:
 4:  POP r12
     POP x30
     ret
-8:  cmn xzr, xzr
+8:  ldr t0, [r8]                    // a mark, or a token without a text
+    cmp t0, #14
+    b.eq 81f
+    ldr t0, [r8, #TS_LN]
+    cmp t0, #1
+    b.eq 81f
+    adrp t1, dh_form                // behind Llama 3's call the answer ends, with any token that ends one
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 83f
+    ldr t0, [r8]
+    cmp t0, #13
+    b.ne 83f
+    LA rcx, gn_end
+    adrp t0, gn_nend
+    ldr rax, [t0, :lo12:gn_nend]
+82: subs rax, rax, #1
+    b.mi 83f
+    ldr t0w, [rcx, rax, lsl #2]
+    cmp t0w, edi
+    b.ne 82b
+    cmp xzr, xzr
+    POP x30
+    ret
+81: str xzr, [r8]
+    cmp xzr, xzr
+    POP x30
+    ret
+83: cmn xzr, xzr
     POP x30
     ret
 
@@ -516,9 +581,42 @@ jt_first:
     POP x30
     ret
 
-# The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.
+# The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.  Where the
+# answer may still be any text (JT_START, TS_LN 1) every byte can, and one that is not that of a call makes it text.
 # Keeps r8, r9, r12, rbx.  Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 jt_byte:
+    PUSH x30
+    ldr rcx, [r8]
+    cbz rcx, 2f
+    cmp rcx, #14
+    b.eq 3f
+    bl jt_one
+    b.hs 9f
+    ldr t0, [r8, #TS_LN]
+    cmp t0, #1
+    b.eq 1f
+    cmn xzr, xzr
+    POP x30
+    ret
+1:  str xzr, [r8]
+2:  cmp xzr, xzr
+9:  POP x30
+    ret
+3:  uxtb t0w, eax
+    cmp t0w, #' '
+    b.ls 2b                         // white space before it
+    uxtb t0w, eax
+    cmp t0w, #'{'
+    b.ne 1b
+    mov t0, #11
+    str t0, [r8]
+    bl jt_one
+    mov t0, #1
+    str t0, [r8, #TS_LN]
+    cmp xzr, xzr
+    POP x30
+    ret
+jt_one:
     PUSH x30
     uxtb r11d, eax
     ldr rcx, [r8]
@@ -556,6 +654,7 @@ jt_byte:
 4:  mov t0, #12
     str t0, [r8]
     str xzr, [r8, #TS_VPOS]
+    str xzr, [r8, #TS_NL]
     add r8, r8, #TS_JS
     bl jt_zero
     sub r8, r8, #TS_JS
@@ -590,12 +689,19 @@ jt_byte:
     b.eq .Lt_good
     cmp r12, #2
     b.eq .Lt_type
-    ldr t0, [r8, #TS_VPOS]          // the name is a string, the arguments none
-    cbnz t0, .Lt_bad
-    uxtb t0w, r11d
+    uxtb t0w, r11d                  // the name is a string, the arguments none
     cmp t0w, #'"'
     b.ne .Lt_bad
+    ldr t0, [r8, #TS_VPOS]
+    cmp t0, #3
+    b.eq 21f
+    ldr t0, [r8, #TS_VPOS]
+    cbnz t0, .Lt_bad
     str xzr, [r8, #TS_NLEN]
+    str xzr, [r8, #TS_LN]           // (from here on it is a call)
+    b .Lt_good
+21: LA rax, jt_kf                   // "type" has one value
+    str rax, [r8, #TS_LP]
     b .Lt_good
 3:  sub rax, rbx, #7
     cmp rax, #3
@@ -606,7 +712,10 @@ jt_byte:
     b.eq 4f
     ldr t0, [r8, #TS_VPOS]
     cmp t0, #1
-    b.ne .Lt_bad
+    b.eq .Lt_good
+    b.hi .Lt_bad
+    ldr t0, [r8, #TS_NL]            // (behind "type")
+    cbz t0, .Lt_bad
     b .Lt_good
 4:  bl jt_left
     b.eq .Lt_bad
@@ -702,6 +811,11 @@ jt_byte:
     b.eq 1f
     LA rax, jt_k1
     LA rcx, jt_k2
+    LA rdx, jt_k3
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    csel rcx, rdx, rcx, eq
     ldr t0, [r8, #TS_VPOS]
     cmp t0, #0
     csel rax, rcx, rax, ne
@@ -719,13 +833,28 @@ jt_byte:
     cmp r12, #2
     b.eq 1f
     ldr rcx, [r8, #TS_LP]           // "name" or "arguments"
-    uxtb t0w, r11d
+11: uxtb t0w, r11d
     ldrb t1w, [rcx]
     cmp t0w, t1w
-    b.ne .Lt_bad
+    b.ne 12f
     add rcx, rcx, #1
     str rcx, [r8, #TS_LP]
     b .Lt_good
+12: adrp t1, dh_form                // Llama 3's: "type" may stand before "name"
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne .Lt_bad
+    LA rax, jt_k1
+    cmp rax, rcx
+    b.ne .Lt_bad
+    ldr t0, [r8, #TS_NL]
+    cbnz t0, .Lt_bad
+    mov t0, #1
+    str t0, [r8, #TS_NL]
+    mov t0, #3
+    str t0, [r8, #TS_VPOS]
+    LA rcx, jt_kt
+    b 11b
 1:  ldr t0, [r8, #TS_NL]            // a key of the arguments
     cbnz t0, 3f
     uxtb t0w, r11d
@@ -773,6 +902,9 @@ jt_byte:
     b .Lt_good
 5:  cmp r12, #1                     // a value: the name of the tool, or one of the arguments
     b.ne .Lt_good
+    ldr t0, [r8, #TS_VPOS]
+    cmp t0, #3
+    b.eq 7f
     uxtb t0w, r11d
     cmp t0w, #'"'
     b.ne 6f
@@ -789,6 +921,18 @@ jt_byte:
     ldr t0, [r8, #TS_NLEN]
     add t0, t0, #1
     str t0, [r8, #TS_NLEN]
+    b .Lt_good
+7:  ldr rcx, [r8, #TS_LP]           // the value of "type"
+    uxtb t0w, r11d
+    ldrb t1w, [rcx]
+    cmp t0w, t1w
+    b.ne .Lt_bad
+    add rcx, rcx, #1
+    str rcx, [r8, #TS_LP]
+    uxtb t0w, r11d
+    cmp t0w, #'"'
+    b.ne .Lt_good
+    str xzr, [r8, #TS_VPOS]
     b .Lt_good
 
 # May the arguments have one more key?  -> ZF set: no.  Clobbers rax, rcx, rdx.

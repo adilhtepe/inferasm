@@ -16,6 +16,7 @@
 #   dh_again    take_token      (chat.s) a call that is opened inside another
 #   dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 #   dh_expect   chat_complete   (chat.s) no drafts here
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -38,7 +39,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl dh_put, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
+.globl dh_put, dh_args, dh_mark, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
 
@@ -104,6 +105,7 @@ dh_nl2:     .asciz "\n\n"
 dh_none:    .asciz "{}"
 dh_open:    .asciz "\n{\"name\": \""
 dh_behind:  .asciz "\", \"arguments\":"     # (the blank behind it belongs to the token that follows)
+dh_behind3: .asciz "\", \"parameters\":"
 dh_k_par:   .asciz "parallel_tool_calls"
 dh_k_xools: .asciz "xools"
 dh_t_tc:    .asciz "<tool_call>"
@@ -116,6 +118,8 @@ dh_sys:     .asciz "system"
 dh_start:
     cmp qword ptr [rip+dh_form], 0
     je 9f
+    cmp qword ptr [rip+dh_form], 6
+    je l3_start
     mov eax, [rip+dh_tc]
     call dh_mark
     jne 8f
@@ -194,11 +198,15 @@ dh_begin:
     xor eax, eax
     mov [rip+dh_tools], rax
     mov [rip+dh_one], rax
+    mov [rip+l3_on], rax
+    mov [rip+l3_held], rax
     cmp [rip+dh_form], rax
     je 9f
+    cmp qword ptr [rip+dh_form], 6
+    je 101f
     cmp qword ptr [rip+dh_form], 3
     jae 0f
-    call jt_begin                   # (tg_build has made the grammar, for the big model's calls)
+101:call jt_begin                   # (tg_build has made the grammar, for the big model's calls)
 0:  mov dword ptr [rip+id_tc], -1
     mov dword ptr [rip+id_etc], -1
     cmp qword ptr [rip+ban_id], -1  # tool_choice "none": the model cannot open a call either
@@ -211,7 +219,7 @@ dh_begin:
     call js_first
     test rax, rax
     jz 1f
-    mov eax, [rip+dh_tc]
+    movsxd rax, dword ptr [rip+dh_tc]       # (-1: Llama 3's calls need no mark)
     mov [rip+ban_id], rax
 1:  mov rsi, [rip+body]
     lea rdi, [rip+k_tools]
@@ -227,7 +235,12 @@ dh_begin:
     mov [rip+id_tc], eax
     mov eax, [rip+dh_etc]
     mov [rip+id_etc], eax
-    mov rsi, [rip+body]
+    cmp qword ptr [rip+dh_form], 6  # Llama 3's: one call is the whole answer
+    jne 2f
+    mov qword ptr [rip+l3_on], 1
+    mov qword ptr [rip+dh_one], 1
+    ret
+2:  mov rsi, [rip+body]
     lea rdi, [rip+dh_k_par]
     call js_get
     test rax, rax
@@ -497,9 +510,11 @@ dh_calls:
 # A string that holds none is written as it is, and nothing is {}.  Clobbers all caller-saved
 # registers.
 dh_args:
+    cmp qword ptr [rip+dh_form], 6
+    je 1f
     cmp qword ptr [rip+dh_form], 3
     jae dh_params
-    test rsi, rsi
+1:  test rsi, rsi
     jz 5f
     cmp byte ptr [rsi], 'n'         # null
     je 5f
@@ -716,6 +731,8 @@ dh_results:
 dh_force:
     cmp qword ptr [rip+tc_force], 0
     je 9f
+    cmp qword ptr [rip+l3_on], 0
+    jne 91f
     mov edx, [rip+id_tc]
     cmp edx, -1
     je 9f
@@ -725,14 +742,16 @@ dh_force:
     mov [rcx+rax*4], edx
     inc rax
     mov [rip+n_ids], rax
-    mov qword ptr [rip+in_tool], 1
+92: mov qword ptr [rip+in_tool], 1
     mov rax, [rip+cap]
     mov [rip+cap_p], rax
     mov edi, 1
     call tg_forced
+    cmp qword ptr [rip+l3_on], 0
+    jne 101f
     cmp qword ptr [rip+dh_form], 3
     jae 0f
-    call jt_open
+101:call jt_open
 0:
     cmp qword ptr [rip+tc_force], 2
     jne 8f
@@ -765,6 +784,8 @@ dh_force:
     call js_str
     mov rbx, rdi
     mov rdi, [rip+cap]
+    cmp qword ptr [rip+l3_on], 0
+    jne 1f
     cmp qword ptr [rip+dh_form], 3
     jb 1f
     lea rsi, [rip+dh_xopen]
@@ -780,12 +801,18 @@ dh_force:
     pop rdi
     jmp 2f
 1:  lea rsi, [rip+dh_open]
-    call dh_copy
+    cmp qword ptr [rip+l3_on], 0
+    je 11f
+    inc rsi                         # (no mark stands before it, and no line feed)
+11: call dh_copy
     mov rsi, [rip+tmp]
     mov rdx, rbx
     sub rdx, rsi
     call js_esc
     lea rsi, [rip+dh_behind]
+    lea rax, [rip+dh_behind3]
+    cmp qword ptr [rip+l3_on], 0
+    cmovne rsi, rax
     call dh_copy
     mov rsi, [rip+cap]
     call jt_given
@@ -802,6 +829,10 @@ dh_force:
 7:  pop rbx
 8:  mov rax, [rip+n_ids]
 9:  ret
+91: cmp rax, [rip+dn_ctx]           # Llama 3's: the call has no mark
+    jae 9b
+    mov qword ptr [rip+l3_held], 1
+    jmp 92b
 
 # The text at rsi without its 0 to rdi, which moves on.  Clobbers al, rsi.
 dh_copy:
@@ -832,6 +863,7 @@ dh_again:
     je flush_content
     mov qword ptr [rip+in_tool], 0
     call tool_finish
+    mov qword ptr [rip+l3_held], 0  # (the new one has its mark)
     cmp qword ptr [rip+stop_hit], 0
     jne 8f
     cmp qword ptr [rip+dh_one], 0
@@ -957,6 +989,8 @@ dh_find:
     cmp qword ptr [rip+dh_form], 0
     je mem_find
     xor ebx, ebx                    # the place of a brace that was taken away
+    cmp qword ptr [rip+dh_form], 6
+    je 10f
     cmp qword ptr [rip+dh_form], 3
     jb 10f
     call mem_find                   # (rdx, the end, stays)
@@ -1040,10 +1074,13 @@ dh_find:
     mov r13, rax                    # r13 = the name
     mov rsi, r12
     lea rdi, [rip+k_arguments]
-    call js_get
+    cmp qword ptr [rip+dh_form], 6
+    jne 14f
+    lea rdi, [rip+k_parameters]     # (Llama 3's; without them an object with a name is no call)
+14: call js_get
     mov rdi, [rip+argj]
     test rax, rax
-    jz 2f
+    jz 21f
     mov rsi, rax
     cmp byte ptr [rax], 'n'
     je 2f
@@ -1071,6 +1108,8 @@ dh_find:
     mov rsi, r15
     rep movsb                       # (to a lower address or another buffer)
     jmp 3f
+21: cmp qword ptr [rip+dh_form], 6
+    je 9f
 2:  mov byte ptr [rdi], '{'
     inc rdi
 3:  mov r14, rdi
@@ -1085,8 +1124,13 @@ dh_find:
 9:  test rbx, rbx
     jz 91f
     mov byte ptr [rbx], '}'
-91: mov rdi, [rip+ct_p]
-    lea rsi, [rip+dh_t_tc]
+91: lea rsi, [rip+dh_t_tc]
+    cmp qword ptr [rip+dh_form], 6
+    jne 92f
+    cmp qword ptr [rip+l3_held], 0  # (it began with a brace, or with the mark of Llama 3.1)
+    jne 8f
+    lea rsi, [rip+l3_t_tag]
+92: mov rdi, [rip+ct_p]
     call dh_copy
     mov [rip+ct_p], rdi
     mov eax, [rip+dh_etc]           # closed by its mark, or by the end of the answer

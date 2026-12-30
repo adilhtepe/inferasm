@@ -165,6 +165,8 @@ dh_json:    .skip 8                 # 1: DTB_JSON
 dh_some:    .skip 8                 # the answer in work has a text before its calls
 dh_first:   .skip 8                 # the message whose turn no template opens when a tool gave it, or 0
 dh_t:       .skip 7*16              # the fixed texts: address and length
+l3_on:      .skip 8                 # Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
+l3_held:    .skip 8                 # 1: the call in work began with a brace, not with the mark
 dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
@@ -183,7 +185,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend     # zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
-.globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
+.globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
 .weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
@@ -307,6 +309,7 @@ dc_jm:      .asciz ",\"model\":\""
     NAMED dc_e_ctx, "inferasm: serve: the context_length of the model is below 2\n"
 dc_m_tools: .asciz "tools are not built for the chat template of this model"
 dc_m_own:   .asciz "with the chat template of this model a request with tools must begin with a system message"
+dc_m_first: .asciz "with the chat template of this model a request with tools must have a message behind its system message"
 dc_m_none:  .asciz "messages must have at least one message"
 dc_m_role:  .asciz "every message must be an object with the role system, user, assistant or, where the model has tools, tool"
 dc_m_long:  .asciz "the prompt does not fit the context of this engine\",\"code\":\"context_length_exceeded"
@@ -535,7 +538,9 @@ dc_template:
     jnc 72f
     mov qword ptr [rip+dh_form], 3
     jmp 72f
-75: bt ecx, DTB_TOOLS
+75: test ecx, DT_LLAMA3
+    jnz 74f
+    bt ecx, DTB_TOOLS
     jnc 74f
     mov qword ptr [rip+dh_form], 4
     cmp qword ptr [rip+dnc_tpl], DT_BARE
@@ -546,7 +551,10 @@ dc_template:
     bt ecx, DTB_OWN
     adc qword ptr [rip+dh_own], 0
     jmp 72f
-74: bt ecx, DTB_DATE
+74: bt ecx, DTB_TOOLS               # Llama 3's (the others that come here have no tools)
+    jnc 76f
+    mov qword ptr [rip+dh_form], 6
+76: bt ecx, DTB_DATE
     adc qword ptr [rip+dnc_date], 0
     bt ecx, DTB_TODAY
     adc qword ptr [rip+dnc_date], 0
@@ -1174,7 +1182,11 @@ dnc_next:
     je 5f
     cmp qword ptr [rip+n_tc], 0
     jne 8f
-5:  mov rbx, [rip+dnc_pend]
+5:  call l3_step
+    mov eax, [rip+id_im_end]
+    cmp qword ptr [rip+stop_hit], 0
+    jne 8f
+    mov rbx, [rip+dnc_pend]
     cmp rbx, -1
     je 1f                           # the first: the logits of the prompt
     mov rax, [rip+dn_past]
@@ -1200,6 +1212,7 @@ dnc_next:
     mov eax, [rip+id_im_end]        # (but a stop string, which ends an answer in a full context, too)
     jmp 9f
 3:  mov [rip+dnc_pend], rax
+    call l3_open
     cmp qword ptr [rip+dnc_marks], 0
     je 4f
     cmp qword ptr [rip+dnc_part], SP_PLAIN
@@ -1263,6 +1276,8 @@ dnc_prompt:
     mov [rip+n_resumed], rax
     mov [rip+dnc_part], rax
     mov [rip+dnc_nheld], rax
+    mov [rip+l3_on], rax
+    mov [rip+l3_held], rax
     call sy_is
     jnz .Ldc_decide
     call dh_begin
@@ -1440,7 +1455,13 @@ dnc_prompt:
     lea rsi, [rip+dc_role0]         # the system turn is always there, with the dates
     call dc_head
     lea rsi, [rip+dc_date1]
+    cmp qword ptr [rip+dh_tools], 0
+    je 5f
+    lea rsi, [rip+dc_nl2]
     call pb_cstr
+    call l3_env
+    lea rsi, [rip+dc_date1+2]       # (its line feeds are there)
+5:  call pb_cstr
     call dc_today
     lea rsi, [rip+dc_nl2]
     call pb_cstr
@@ -1455,8 +1476,11 @@ dnc_prompt:
     mov rbx, rax
 6:  mov eax, [rip+id_im_end]
     call pb_special
+    call l3_tools
 7:  test rbx, rbx
     jz 8f
+    call l3_turn                    # a call, or what a tool gave
+    je 71f
     call dc_role
     call dc_rname
     call dc_head
@@ -1468,7 +1492,7 @@ dnc_prompt:
     call dc_trim
     mov eax, [rip+id_im_end]
     call pb_special
-    cmp qword ptr [rip+pb_over], 0
+71: cmp qword ptr [rip+pb_over], 0
     jne .Ldc_long
     mov rsi, rbx
     call js_next
@@ -1862,6 +1886,14 @@ dc_refuse:
     jz 2f
     cmp qword ptr [rip+dh_form], 0
     je 6f
+    cmp qword ptr [rip+dh_form], 6
+    jne 11f
+    mov rsi, r12
+    call l3_first
+    lea rcx, [rip+dc_m_first]
+    test rax, rax
+    jz 9f
+11:
     mov r13, [rip+dh_own]
 2:  mov rsi, r12
     lea rdi, [rip+k_messages]

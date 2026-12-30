@@ -11,6 +11,9 @@
 # which key begins, goes on or ends, which value begins, which object ends, and at how deep a place.
 #   TS_VPOS  0: "name" comes, 1: "arguments" comes or is read, 2: it is there
 #   TS_SEEN  the parameters given (bits)      TS_NL  1: the key is none of the parameters
+# Llama 3's calls (form 6, zzllama.s) are the same with "parameters" for "arguments", without marks: JT_START comes
+# before an answer, and TS_LN is 1 until the text can be nothing but a call, which is where the name begins.  "type":
+# "function" may stand before the name (TS_VPOS 3, and then TS_NL 1).
 #
 #   jt_begin    dh_begin        what the table of tg_build does not say, or no grammar
 #   jt_tok, jt_take, jt_first   dnc_tgt, dnc_take, dnc_first     in the place of tg_*, which they
@@ -23,9 +26,13 @@
 .section zcode,"ax",@progbits
 .balign 32
 .globl jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
+.weak gn_end, gn_nend                           # (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:      .asciz "name\""
 jt_k2:      .asciz "arguments\""
+jt_k3:      .asciz "parameters\""
+jt_kt:      .asciz "type\""
+jt_kf:      .asciz "function\""
 jt_kadd:    .asciz "additionalProperties"
 jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty: "
             .ascii "the calls of this answer are not held to the list\n"
@@ -35,8 +42,12 @@ jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an 
 # Are the calls JSON?  -> CF set: yes.  Clobbers rax.
 jt_json:
     mov rax, [rip+dh_form]
+    cmp rax, 6
+    je 1f
     dec rax
     cmp rax, 2
+    ret
+1:  stc
     ret
 
 # Behind tg_build, for a request with tools: whether a tool takes other keys than its parameters
@@ -135,7 +146,12 @@ jt_begin:
     mov edx, JT_M1
     mov eax, SYS_write
     syscall
-8:  pop r15
+8:  cmp qword ptr [rip+dh_form], 6  # Llama 3's calls have no mark: any answer may be one
+    jne 81f
+    cmp qword ptr [rip+tg_min], 0
+    jne 81f
+    mov qword ptr [rip+tg_st+TS_ST], JT_START
+81: pop r15
     pop r14
     pop r13
     pop r12
@@ -275,6 +291,7 @@ jt_open:
     je 9f
     mov qword ptr [rip+tg_st+TS_ST], JT_OPEN
     mov qword ptr [rip+tg_st+TS_WS], 0
+    mov qword ptr [rip+tg_st+TS_LN], 0
 9:  ret
 
 # And it goes on with the text from rsi to rdi.  Clobbers all caller-saved registers but rdi.
@@ -326,10 +343,18 @@ jt_take:
 jt_feed:
     cmp edi, [rip+id_tc]
     jne 1f
-    call tg_feed                    # (between calls only)
+    cmp qword ptr [r8+TS_ST], JT_START
+    je 11f
+    cmp qword ptr [r8+TS_ST], JT_OPEN
+    jb 10f
+    cmp qword ptr [r8+TS_LN], 1     # (what began with a brace may still be any text: here a call begins behind it)
+    jne 10f
+11: mov qword ptr [r8+TS_ST], TG_CONTENT
+10: call tg_feed                    # (between calls only)
     jc 9f
     mov qword ptr [r8+TS_ST], JT_OPEN
     mov qword ptr [r8+TS_WS], 0
+    mov qword ptr [r8+TS_LN], 0
     clc
 9:  ret
 1:  cmp edi, [rip+id_etc]
@@ -362,7 +387,26 @@ jt_feed:
     clc
 4:  pop r12
     ret
-8:  stc
+8:  cmp qword ptr [r8+TS_ST], JT_START      # a mark, or a token without a text
+    je 81f
+    cmp qword ptr [r8+TS_LN], 1
+    je 81f
+    cmp qword ptr [rip+dh_form], 6  # behind Llama 3's call the answer ends, with any token that ends one
+    jne 83f
+    cmp qword ptr [r8+TS_ST], JT_TAIL
+    jne 83f
+    lea rcx, [rip+gn_end]
+    mov rax, [rip+gn_nend]
+82: dec rax
+    js 83f
+    cmp [rcx+rax*4], edi
+    jne 82b
+    clc
+    ret
+81: mov qword ptr [r8+TS_ST], TG_CONTENT
+    clc
+    ret
+83: stc
     ret
 
 # The bytes that may come next, as tg_first.  Clobbers all caller-saved registers.
@@ -397,9 +441,34 @@ jt_first:
     pop rbx
     ret
 
-# The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.
+# The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.  Where the
+# answer may still be any text (JT_START, TS_LN 1) every byte can, and one that is not that of a call makes it text.
 # Keeps r8, r9, r12, rbx.  Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 jt_byte:
+    mov rcx, [r8+TS_ST]
+    cmp rcx, TG_CONTENT
+    je 2f
+    cmp rcx, JT_START
+    je 3f
+    call jt_one
+    jnc 9f
+    cmp qword ptr [r8+TS_LN], 1
+    je 1f
+    stc
+    ret
+1:  mov qword ptr [r8+TS_ST], TG_CONTENT
+2:  clc
+9:  ret
+3:  cmp al, ' '
+    jbe 2b                          # white space before it
+    cmp al, '{'
+    jne 1b
+    mov qword ptr [r8+TS_ST], JT_OPEN
+    call jt_one
+    mov qword ptr [r8+TS_LN], 1
+    clc
+    ret
+jt_one:
     movzx r11d, al
     mov rcx, [r8+TS_ST]
     cmp rcx, JT_IN
@@ -425,6 +494,7 @@ jt_byte:
     ret
 4:  mov qword ptr [r8+TS_ST], JT_IN
     mov qword ptr [r8+TS_VPOS], 0
+    mov qword ptr [r8+TS_NL], 0
     add r8, TS_JS
     call jt_zero
     sub r8, TS_JS
@@ -459,11 +529,17 @@ jt_byte:
     je .Lt_good
     cmp r12, 2
     je .Lt_type
-    cmp qword ptr [r8+TS_VPOS], 0   # the name is a string, the arguments none
+    cmp r11b, '"'                   # the name is a string, the arguments none
     jne .Lt_bad
-    cmp r11b, '"'
+    cmp qword ptr [r8+TS_VPOS], 3
+    je 21f
+    cmp qword ptr [r8+TS_VPOS], 0
     jne .Lt_bad
     mov qword ptr [r8+TS_NLEN], 0
+    mov qword ptr [r8+TS_LN], 0     # (from here on it is a call)
+    jmp .Lt_good
+21: lea rax, [rip+jt_kf]            # "type" has one value
+    mov [r8+TS_LP], rax
     jmp .Lt_good
 3:  lea rax, [rbx-JM_STR]
     cmp rax, JM_UTF-JM_STR
@@ -473,7 +549,10 @@ jt_byte:
     cmp r12, 2
     je 4f
     cmp qword ptr [r8+TS_VPOS], 1
-    jne .Lt_bad
+    je .Lt_good
+    ja .Lt_bad
+    cmp qword ptr [r8+TS_NL], 0     # (behind "type")
+    je .Lt_bad
     jmp .Lt_good
 4:  call jt_left
     jz .Lt_bad
@@ -551,6 +630,9 @@ jt_byte:
     je 1f
     lea rax, [rip+jt_k1]
     lea rcx, [rip+jt_k2]
+    lea rdx, [rip+jt_k3]
+    cmp qword ptr [rip+dh_form], 6
+    cmove rcx, rdx
     cmp qword ptr [r8+TS_VPOS], 0
     cmovne rax, rcx
     mov [r8+TS_LP], rax
@@ -567,11 +649,22 @@ jt_byte:
     cmp r12, 2
     je 1f
     mov rcx, [r8+TS_LP]             # "name" or "arguments"
-    cmp r11b, [rcx]
-    jne .Lt_bad
+11: cmp r11b, [rcx]
+    jne 12f
     inc rcx
     mov [r8+TS_LP], rcx
     jmp .Lt_good
+12: cmp qword ptr [rip+dh_form], 6  # Llama 3's: "type" may stand before "name"
+    jne .Lt_bad
+    lea rax, [rip+jt_k1]
+    cmp rax, rcx
+    jne .Lt_bad
+    cmp qword ptr [r8+TS_NL], 0
+    jne .Lt_bad
+    mov qword ptr [r8+TS_NL], 1
+    mov qword ptr [r8+TS_VPOS], 3
+    lea rcx, [rip+jt_kt]
+    jmp 11b
 1:  cmp qword ptr [r8+TS_NL], 0     # a key of the arguments
     jne 3f
     cmp r11b, '"'
@@ -606,6 +699,8 @@ jt_byte:
     jmp .Lt_good
 5:  cmp r12, 1                      # a value: the name of the tool, or one of the arguments
     jne .Lt_good
+    cmp qword ptr [r8+TS_VPOS], 3
+    je 7f
     cmp r11b, '"'
     jne 6f
     mov r11, -1
@@ -620,6 +715,15 @@ jt_byte:
     js .Lt_bad
     mov [r8+TS_NBUF], rsi
     inc qword ptr [r8+TS_NLEN]
+    jmp .Lt_good
+7:  mov rcx, [r8+TS_LP]             # the value of "type"
+    cmp r11b, [rcx]
+    jne .Lt_bad
+    inc rcx
+    mov [r8+TS_LP], rcx
+    cmp r11b, '"'
+    jne .Lt_good
+    mov qword ptr [r8+TS_VPOS], 0
     jmp .Lt_good
 
 # May the arguments have one more key?  -> ZF set: no.  Clobbers rax, rcx, rdx.

@@ -548,7 +548,7 @@ def today():
 
 def rendered(template, messages, **more):
     env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True)
-    env.filters["tojson"] = lambda x: json.dumps(x, ensure_ascii=False)     # (as transformers and llama.cpp have it)
+    env.filters["tojson"] = lambda x, indent=None: json.dumps(x, ensure_ascii=False, indent=indent)     # (as transformers and llama.cpp have it)
     extra = {"strftime_now": lambda form: datetime.datetime.now(datetime.timezone.utc).strftime(form)} if "strftime_now" in template else {}
     return env.from_string(template).render(messages=messages, add_generation_prompt=True, bos_token="<|begin_of_text|>", eos_token="<|im_end|>", **extra, **more)
 
@@ -1150,7 +1150,7 @@ def in_queue(binary, folder, name, template, long, good, wrong):
     # Eight lie in the queue (PQ_N, http.s) beside the one that runs; a ninth would not be looked at while it waits.
     assert long - 1 + len(good) + len(wrong) <= 8
     path = folder / name
-    listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
+    template(path) if callable(template) else listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
     with Server(binary, path) as s:
         ask = lambda **body: s.open("POST", "/v1/chat/completions", {"messages": q, "temperature": 0, "stream": True, "max_tokens": 4, **body})
         enough = threading.Event()

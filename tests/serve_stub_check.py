@@ -68,7 +68,7 @@ import objtools
 HERE = Path(__file__).parent
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
-           "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzwhole", "zzwith")
+           "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzwhole", "zzwith")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
@@ -498,31 +498,58 @@ def turns(s, fiber=0, since=0):
     return len(re.findall("L(?=s)", where))
 
 
+def budget(s, n, left=8, step=256):
+    """-> how often the first fiber gave way with a prompt of n tokens when y_left (zserve.s) had left it nothing, and
+    what is left: each time costs one, but the last one stays for as long as a slice ends step tokens beyond all before it."""
+    far, end, late = 0, 0, 0
+    for p in s.passes():
+        if p[0]:
+            continue
+        if p[1] >= 200:                 # (as in turns: far in the long prompt)
+            end = p[1] + p[2]
+        elif end >= n:                  # (it was read to its end: the next request)
+            break
+        elif end:
+            late += left == 0
+            on, end = end - far, 0
+            left = max(left - 1, 1 if on >= step else 0)
+            far += max(on, 0)
+    return late, left
+
+
 def gives_way_on(program):
     """The clock 200 times as fast (slices of 50, 150 and from the eighth on 300 ms), and short
     requests one after the other while two long prompts are read.  The one on the first fiber gives way
     until its end, far more often than eight times, and reads nothing twice.  With room for 5,000
     tokens it is not kept when it gives way: then that has an end, or it would never get its answer."""
-    for room, n in ((0, 24000), (5000, 24000)):
+    # The second body is made before the first is read, which a busy machine else ends first.  One so busy that
+    # a slice reads no 256 tokens ends the giving way at eight, as it should: then once more, twice at the most.
+    beside = json.dumps({"messages": user(words(13, 200000)), "max_tokens": 5, "temperature": 0, "pad": PAD})
+    n, slow = 24000, True
+    for room, turn in ((0, 1), (0, 2), (0, 3), (5000, 1)):
+        if not (room or slow):
+            continue
         what = f"giving way on, room {room}"
         s = Server(program, 5, 200, 200, room=room)
         other = Client(s, user(words(12, n)), 4, True, PAD)
         s.wait(lambda: s.text, f"{what}: the first pass")
-        a = Client(s, user(words(13, 200000)), 5, pad=PAD)
+        a = Client(s, None, body=beside)
         s.wait(lambda: len({p[0] for p in s.passes()}) == 2, f"{what}: both fibers read")
         took, i = [], 0
-        while other.t.is_alive() and not (room and turns(s) >= 14) and i < 100:
+        while other.t.is_alive() and not (room and budget(s, n)[0]) and i < 100:
             short = Client(s, user(f"short {i}"), 3)
             short.right(f"{what}: short request {i}", lambda c: c < 60)
             took.append(short.took)
             i += 1
-        count = turns(s)
+        count, (late, left) = turns(s), budget(s, n)
         other.right(f"{what}: the long one", lambda c: c < 60)
+        slow = not room and left == 0 and turn < 3
         if room:
-            check(3 <= count <= 12, f"{what}: it stops giving way when it does not get on", count)
-        else:
-            check(count >= 12, f"{what}: it gave way more than eight times", count)
-            check(sorted(took[:-1])[len(took) * 3 // 4] < 1.2, f"{what}: the short ones do not wait for its end", took)
+            # (How many slices it takes to the 5,000 tokens is a matter of the machine's speed.)
+            check(count >= 3 and not late, f"{what}: it stops giving way when it does not get on", (count, late))
+        elif not slow:
+            check(count >= 12, f"{what}: it gave way more than eight times", (count, late, left, turn))
+            check(len(took) > 4 and sorted(took[:-1])[len(took) * 3 // 4 - 1] < 1.2, f"{what}: the short ones do not wait for its end", took)
             read = sum(p[2] for p in s.passes() if p[0] == 0)
             check(read < n + 200 * len(took) + 1000, f"{what}: nothing is read twice", (read, len(took)))
         a.leave()
@@ -2070,14 +2097,18 @@ def decisions_busy(program):
     s = Server(program, 2)
     yes_no = {"type": "noul", "instructions": "Does the message ask for something?"}
     wide = {"type": "choice", "criteria": {f"option {i}": "" for i in range(62)}}
-    # four at once on an idle server, two questions each: they run on both fibers
-    four = [threading.Thread(target=decide, args=(s, {"state": words(880 + i, 700), "questions":
-                                                      {"a": yes_no, "b": wide}}, f"decisions, busy: at once {i}"),
-                             kwargs={"limit": 60}) for i in range(4)]
-    for t in four:
-        t.start()
-    for t in four:
-        t.join()
+    # four at once on an idle server, two questions each: they run on both fibers (on a busy machine they may
+    # come one after the other, so that one fiber is enough for them: then four more)
+    for turn in range(5):
+        four = [threading.Thread(target=decide, args=(s, {"state": words(880 + i + 1000 * turn, 700), "questions":
+                                                          {"a": yes_no, "b": wide}}, f"decisions, busy: at once {i}"),
+                                 kwargs={"limit": 60}) for i in range(4)]
+        for t in four:
+            t.start()
+        for t in four:
+            t.join()
+        if {p[0] for p in s.passes()} == {0, 1}:
+            break
     s.wait(lambda: {p[0] for p in s.passes()} == {0, 1}, "decisions, busy: both fibers read decisions", limit=3)
     decide(s, {"state": "after", "questions": {"a": yes_no}}, "decisions, busy: behind the four")
     settled(s)

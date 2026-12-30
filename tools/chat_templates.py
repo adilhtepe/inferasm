@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
-(docs/decisions.md, D113, D124, D126, D129, D130, D132): the table src/zztpl.inc.
+(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
@@ -9,7 +9,7 @@
 A template is a program in Jinja, and the engine has no interpreter for it: it writes six forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
-know.  Those of ChatML, Granite and Qwen3.5 are compared once more with tools (src/zztool.s) on the
+know.  Those of ChatML, Granite, Qwen3.5 and Llama 3 with its two dates are compared once more with tools (src/zztool.s) on the
 conversations of tests/dntool_check.py.  The default system text of a ChatML template is left out of the hash, since that is what most
 fine-tuned models change.  FILE is a JSON object {template: {"repos": [[name, downloads], ...]}}.
 
@@ -224,17 +224,29 @@ def chatml(messages, flags, system, think, tools=None):
                                               "<think>\n\n</think>\n\n" if flags & THINK and not flags & PLAIN and (flags & CLOSED or not think) else "")
 
 
-def llama3(messages, flags, day):
+def llama3(messages, flags, day, tools=None):
     def head(role):
         return f"<|start_header_id|>{role}<|end_header_id|>\n\n"
     out = ""
     if flags & DATE:
-        out = head("system") + "Cutting Knowledge Date: December 2023\nToday Date: " + (day if flags & TODAY else "26 Jul 2024") + "\n\n"
+        out = head("system") + ("Environment: ipython\n" if tools else "") + "Cutting Knowledge Date: December 2023\nToday Date: " + (day if flags & TODAY else "26 Jul 2024") + "\n\n"
         if messages[0]["role"] == "system":
             out += text(messages[0]).strip()
             messages = messages[1:]
         out += "<|eot_id|>"
-    return out + "".join(head(m["role"]) + text(m).strip() + "<|eot_id|>" for m in messages) + head("assistant")
+    if tools:                           # (they stand before the text of the first message, whoever sent it)
+        out += (head("user") + "Given the following functions, please respond with a JSON for a function call with its proper arguments that best answers the given prompt.\n\n"
+                'Respond in the format {"name": function name, "parameters": dictionary of argument name and its value}.Do not use variables.\n\n'
+                + "".join(json.dumps(t, ensure_ascii=False, indent=4) + "\n\n" for t in tools) + text(messages[0]).strip() + "<|eot_id|>")
+        messages = messages[1:]
+    for m in messages:
+        if m["role"] == "tool":
+            out += head("ipython") + tojson(m["content"]) + "<|eot_id|>"
+        elif m.get("tool_calls"):       # (a turn for each, where the templates take one call)
+            out += "".join(head("assistant") + f'{{"name": "{c["function"]["name"]}", "parameters": {tojson(c["function"]["arguments"])}}}<|eot_id|>' for c in m["tool_calls"])
+        else:
+            out += head(m["role"]) + text(m).strip() + "<|eot_id|>"
+    return out + head("assistant")
 
 
 def granite(messages, flags, now, think=False, tools=None):
@@ -418,12 +430,12 @@ def tooled(template):
     """-> ({name: conversation}, {name: list of tools or None}) of tests/dntool_check.py, as a template gets them: arguments are objects."""
     talks()
     from dntool_check import KITS, SCHEMAS, TALKS, plain
-    return {name: plain(m) for name, m in TALKS.items()}, KITS | (SCHEMAS if "<parameters>" in template else {})     # (what Qwen3-Coder's show of a schema)
+    return {name: plain(m) for name, m in TALKS.items()}, KITS | (SCHEMAS if "<parameters>" in template or "Environment: ipython" in template else {})     # (what Qwen3-Coder's show of a schema, and the lines of Llama 3's)
 
 
 def tools_of(template, end, flags):
     """The flags of a template of a known form for tools: those of src/zztool.s, or 0."""
-    if flags & (LLAMA3 | SMOL) or flags & GRANITE and flags & (TAGS | HEADS):
+    if flags & SMOL or flags & LLAMA3 and not flags & DATE or flags & GRANITE and flags & (TAGS | HEADS):
         return 0
     about, kits = tooled(template)
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -432,7 +444,8 @@ def tools_of(template, end, flags):
     asks = [k for k in want if not (closes(flags) and k[2] is None)]
     # Every one must be there: a template that refuses one that the server takes has no tools here.  Qwen3.5's
     # refuse a second system text and a talk without a question, and there the server is let off.
-    if any(want[k] is None and not (flags & OPENED and k[1] in ("two system texts", "three system texts", "only a system text", "nothing but tools")) for k in asks):
+    # Llama 3's take one call in a message, and need one for the tools to stand before.
+    if any(want[k] is None and not (flags & LLAMA3 and (k[0] != "no tools" and k[1] == "only a system text" or any(len(m.get("tool_calls") or []) > 1 for m in about[k[1]]))) and not (flags & OPENED and k[1] in ("two system texts", "three system texts", "only a system text", "nothing but tools")) for k in asks):
         return 0
     asks = [k for k in asks if want[k] is not None]
     # Another eos_token or bos_token must do with tools what the row says of the prompts without.
@@ -445,11 +458,11 @@ def tools_of(template, end, flags):
                 return 0
     # A default text that is left out of the hash in one place only may be another one in the branch for tools.
     once = system is not None and not (LONG <= len(system.encode()) <= MUCH and not set(system) & set("'\""))
-    for bits in [TOOLS, TOOLS | VALUES] if flags & OPENED else [TOOLS] if flags & (GRANITE | BARE) else [TOOLS | a | b for b in ([OWN] if once else [0, OWN]) for a in (0, DOUBLED)] + (
+    for bits in [TOOLS, TOOLS | VALUES] if flags & OPENED else [TOOLS] if flags & (GRANITE | BARE | LLAMA3) else [TOOLS | a | b for b in ([OWN] if once else [0, OWN]) for a in (0, DOUBLED)] + (
             [TOOLS | CODER | way * WAY | a | b for b in (0, OWN) for way in range(4) for a in (0, HELP)] if not flags & ~(BOS | EOS) and system is None else []):
         def written(kit, name, think, effort="xhigh"):
             m, tools = about[name], kits[kit]
-            return ((BOS_TEXT if flags & BOS else "") + (granite(m, flags, now, bool(think), tools) if flags & GRANITE else qwen35(m, flags | bits, bool(think), tools, effort) if flags & OPENED else
+            return ((BOS_TEXT if flags & BOS else "") + (granite(m, flags, now, bool(think), tools) if flags & GRANITE else llama3(m, flags, now.strftime("%d %b %Y"), tools) if flags & LLAMA3 else qwen35(m, flags | bits, bool(think), tools, effort) if flags & OPENED else
                                                          bare(m, bool(think), effort == "low", tools=tools) if flags & BARE else coder(m, bits, tools) if bits & CODER else
                                                          chatml(m, flags & ~(DOUBLED | OWN) | bits, system, bool(think), tools)))
         if all(want[k] == written(*k) or not flags & OPENED and bits & OWN and kits[k[0]] and about[k[1]][0]["role"] != "system" for k in asks):
@@ -583,7 +596,7 @@ def table(files):
         was = known.get(k)
         if was and flags & GRANITE and was[0] == flags & ~(TAGS | HEADS):  # (a row from before D127: the reasoning is new)
             was = known[k] = flags, was[1], was[2]
-        if was and flags & TOOLS and was[0] == flags & ~(TOOLS | VALUES if flags & OPENED else TOOLS if flags & (GRANITE | BARE) else TOOLS | CODER | 3 * WAY | HELP | OWN if is_coder(flags) else TOOLS | DOUBLED | OWN):     # (one from before D129, D130 or D132)
+        if was and flags & TOOLS and was[0] == flags & ~(TOOLS | VALUES if flags & OPENED else TOOLS if flags & (GRANITE | BARE | LLAMA3) else TOOLS | CODER | 3 * WAY | HELP | OWN if is_coder(flags) else TOOLS | DOUBLED | OWN):     # (one from before D129, D130 or D132)
             was = known[k] = flags, was[1], was[2]
         assert was is None or was[0] == flags, (name, was, flags)
         if was is None or was[1]:       # (of a row that was there the name stays)
@@ -633,7 +646,7 @@ def compare(job):
                         if want is None or closes(flags) and think is None:     # (None: the template refuses it)
                             continue
                         status, _ = s.chat(sent[name], max_tokens=1, **({} if think is None else {"enable_thinking": think}), **({"tools": tools} if tools else {}))
-                        if not flags & (GRANITE | OPENED) and flags & OWN and tools and sent[name][0]["role"] != "system":
+                        if not flags & (GRANITE | OPENED | LLAMA3) and flags & OWN and tools and sent[name][0]["role"] != "system":
                             have, want = status, 400
                         else:
                             have = D.text_of(m, s.ids()).decode(errors="replace") if status == 200 else status

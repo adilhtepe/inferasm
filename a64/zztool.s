@@ -19,6 +19,7 @@
 # dh_again    take_token      (chat.s) a call that is opened inside another
 # dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 # dh_expect   chat_complete   (chat.s) no drafts here
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -40,7 +41,7 @@
 .equ DH_ROOM, 1400                  // tokens of the beginning of a forced call at most
 
 .section zcode,"ax",@progbits
-.globl dh_put, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
+.globl dh_put, dh_args, dh_mark, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
 
@@ -138,6 +139,8 @@ dh_open:
     .asciz "\n{\"name\": \""
 dh_behind:
     .asciz "\", \"arguments\":"     // (the blank behind it belongs to the token that follows)
+dh_behind3:
+    .asciz "\", \"parameters\":"
 dh_k_par:
     .asciz "parallel_tool_calls"
 dh_k_xools:
@@ -159,6 +162,13 @@ dh_start:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cbz t0, 9f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 199f
+    POP x30
+    b l3_start
+199:
     adrp t0, dh_tc
     ldr eax, [t0, :lo12:dh_tc]
     bl dh_mark
@@ -258,14 +268,23 @@ dh_begin:
     str rax, [t0, :lo12:dh_tools]
     adrp t0, dh_one
     str rax, [t0, :lo12:dh_one]
+    adrp t0, l3_on
+    str rax, [t0, :lo12:l3_on]
+    adrp t0, l3_held
+    str rax, [t0, :lo12:l3_held]
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, rax
     b.eq 9f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.eq 101f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.hs 0f
+101:
     bl jt_begin                     // (tg_build has made the grammar, for the big model's calls)
 0:  mov t0w, #-1
     adrp t1, id_tc
@@ -287,8 +306,8 @@ dh_begin:
     mov rsi, rax
     bl js_first
     cbz rax, 1f
-    adrp t0, dh_tc
-    ldr eax, [t0, :lo12:dh_tc]
+    adrp t0, dh_tc                  // (-1: Llama 3's calls need no mark)
+    ldrsw rax, [t0, :lo12:dh_tc]
     adrp t0, ban_id
     str rax, [t0, :lo12:ban_id]
 1:  adrp t0, body
@@ -311,7 +330,19 @@ dh_begin:
     ldr eax, [t0, :lo12:dh_etc]
     adrp t0, id_etc
     str eax, [t0, :lo12:id_etc]
-    adrp t0, body
+    adrp t1, dh_form                // Llama 3's: one call is the whole answer
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 2f
+    mov t0, #1
+    adrp t1, l3_on
+    str t0, [t1, :lo12:l3_on]
+    mov t0, #1
+    adrp t1, dh_one
+    str t0, [t1, :lo12:dh_one]
+    POP x30
+    ret
+2:  adrp t0, body
     ldr rsi, [t0, :lo12:body]
     LA rdi, dh_k_par
     bl js_get
@@ -642,9 +673,13 @@ dh_args:
     PUSH x30
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.eq 1f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.hs dh_params
-    cbz rsi, 5f
+1:  cbz rsi, 5f
     ldrb t0w, [rsi]                 // null
     cmp t0w, #'n'
     b.eq 5f
@@ -897,6 +932,9 @@ dh_force:
     adrp t1, tc_force
     ldr t0, [t1, :lo12:tc_force]
     cbz t0, 9f
+    adrp t1, l3_on
+    ldr t0, [t1, :lo12:l3_on]
+    cbnz t0, 91f
     adrp t0, id_tc
     ldr edx, [t0, :lo12:id_tc]
     cmn edx, #1
@@ -911,7 +949,7 @@ dh_force:
     add rax, rax, #1
     adrp t0, n_ids
     str rax, [t0, :lo12:n_ids]
-    mov t0, #1
+92: mov t0, #1
     adrp t1, in_tool
     str t0, [t1, :lo12:in_tool]
     adrp t0, cap
@@ -920,10 +958,14 @@ dh_force:
     str rax, [t0, :lo12:cap_p]
     mov edi, #1
     bl tg_forced
+    adrp t1, l3_on
+    ldr t0, [t1, :lo12:l3_on]
+    cbnz t0, 101f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.hs 0f
+101:
     bl jt_open
 0:  adrp t1, tc_force
     ldr t0, [t1, :lo12:tc_force]
@@ -959,6 +1001,9 @@ dh_force:
     mov rbx, rdi
     adrp t0, cap
     ldr rdi, [t0, :lo12:cap]
+    adrp t1, l3_on
+    ldr t0, [t1, :lo12:l3_on]
+    cbnz t0, 1f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
@@ -977,13 +1022,22 @@ dh_force:
     POP rdi
     b 2f
 1:  LA rsi, dh_open
-    bl dh_copy
+    adrp t1, l3_on
+    ldr t0, [t1, :lo12:l3_on]
+    cbz t0, 11f
+    add rsi, rsi, #1                // (no mark stands before it, and no line feed)
+11: bl dh_copy
     adrp t0, tmp
     ldr rsi, [t0, :lo12:tmp]
     mov rdx, rbx
     sub rdx, rdx, rsi
     bl js_esc
     LA rsi, dh_behind
+    LA rax, dh_behind3
+    adrp t1, l3_on
+    ldr t0, [t1, :lo12:l3_on]
+    cmp t0, #0
+    csel rsi, rax, rsi, ne
     bl dh_copy
     adrp t0, cap
     ldr rsi, [t0, :lo12:cap]
@@ -1012,6 +1066,14 @@ dh_force:
     ldr rax, [t0, :lo12:n_ids]
 9:  POP x30
     ret
+91: adrp t1, dn_ctx                 // Llama 3's: the call has no mark
+    ldr t0, [t1, :lo12:dn_ctx]
+    cmp rax, t0
+    b.hs 9b
+    mov t0, #1
+    adrp t1, l3_held
+    str t0, [t1, :lo12:l3_held]
+    b 92b
 
 # The text at rsi without its 0 to rdi, which moves on.  Clobbers al, rsi.
 dh_copy:
@@ -1054,6 +1116,8 @@ dh_again:
     adrp t0, in_tool
     str xzr, [t0, :lo12:in_tool]
     bl tool_finish
+    adrp t0, l3_held                // (the new one has its mark)
+    str xzr, [t0, :lo12:l3_held]
     adrp t1, stop_hit
     ldr t0, [t1, :lo12:stop_hit]
     cbnz t0, 8f
@@ -1237,6 +1301,10 @@ dh_find:
     mov ebx, #0                     // the place of a brace that was taken away
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.eq 10f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.lo 10f
     bl mem_find                     // (rdx, the end, stays)
@@ -1336,10 +1404,15 @@ dh_find:
     mov r13, rax                    // r13 = the name
     mov rsi, r12
     LA rdi, k_arguments
-    bl js_get
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 14f
+    LA rdi, k_parameters            // (Llama 3's; without them an object with a name is no call)
+14: bl js_get
     adrp t0, argj
     ldr rdi, [t0, :lo12:argj]
-    cbz rax, 2f
+    cbz rax, 21f
     mov rsi, rax
     ldrb t0w, [rax]
     cmp t0w, #'n'
@@ -1372,6 +1445,10 @@ dh_find:
     mov rsi, r15
     REP_MOVSB                       // (to a lower address or another buffer)
     b 3f
+21: adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.eq 9f
 2:  mov t0w, #'{'
     strb t0w, [rdi]
     add rdi, rdi, #1
@@ -1388,9 +1465,17 @@ dh_find:
 9:  cbz rbx, 91f
     mov t0w, #'}'
     strb t0w, [rbx]
-91: adrp t0, ct_p
+91: LA rsi, dh_t_tc
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 92f
+    adrp t1, l3_held                // (it began with a brace, or with the mark of Llama 3.1)
+    ldr t0, [t1, :lo12:l3_held]
+    cbnz t0, 8f
+    LA rsi, l3_t_tag
+92: adrp t0, ct_p
     ldr rdi, [t0, :lo12:ct_p]
-    LA rsi, dh_t_tc
     bl dh_copy
     adrp t0, ct_p
     str rdi, [t0, :lo12:ct_p]

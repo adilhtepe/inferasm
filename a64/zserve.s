@@ -45,7 +45,7 @@ ka_ms:
     .skip 8                         // not 0: in the place of KA_MS (tests/serve_stub.s)
 rq_tab:
     .skip RQ_N*RQ_SIZE              // one entry for every request buffer of http.s (defs.inc)
-.globl sv_most
+.globl sv_most, sv_fits
 sv_most:
     .skip 8                         // not 0: in the place of SV_MOST (tests/serve_stub.s)
 ac_last:
@@ -546,7 +546,7 @@ sv_tell:
 sv_known:
     PUSH x30
     ldr rsi, [rbp, #RQ_BODY]
-    bl sv_fits                      // (first: it looks at no more than SV_MOST bytes)
+    bl l3_fits                      // sv_fits (first: it looks at no more than SV_MOST bytes), or less of it (zzllama.s)
     subs eax, eax, #1
     b.mi 9f
     b .Lsv_known2_in

@@ -5896,6 +5896,32 @@ on an ARM machine passed with the code as it is here.
 
 **Not done.** No Qwen3-Coder ran: the smallest file that was looked at is about 18 GB. Llama 3's tools. The speed was not timed.
 
+<a id="d133"></a>**D133 - The tools of Llama 3.1 and 3.2 (2026-12-30, on request: go on with the open topics).**
+Eight published templates of Llama 3.1 and 3.2, 3.7 million downloads together, were in the table since [D113](#d113), but not for tools: a request with some was refused.
+
+*What is different.* These models write no mark before a call. The whole answer is `{"name": "NAME", "parameters": {...}}`, so the server must tell from the text alone whether an answer is a call, while a client may be reading it as a stream.
+
+*What was built* (`src/zzllama.s`).
+
+- **The prompt.** The system turn begins with `Environment: ipython`; the tools stand as JSON with an indent of 4 before the text of the first message behind the system text, which becomes the user's whoever sent it; an earlier call is a turn of the assistant, and what a tool gave a JSON string in a turn of `ipython`.
+- **What is a call.** An answer whose first letter that is not white space is a brace is kept back. Before each token the server looks whether the text can still be the beginning of `{"name": "` or `{"type": "function", "name": "`; as soon as it cannot, it is given as text and stays text. At the end it is a call when it is one object with a name and with parameters that are an object, a text that holds one, or null for none, and else text. `<|python_tag|>`, which Llama 3.1 may write before a call, opens one as `<tool_call>` does elsewhere.
+- **The grammar** of [D131](#d131), with `parameters` for `arguments` and one state before all others: until the name of the tool begins the model may say what it likes (more than 32 bytes of white space in a row there make the answer a text), and from there on the call is held to the tools of the request. With `required` or a named function there is no such choice.
+- **The queue.** A line for every value makes up to sixteen times as many bytes of a list of tools, so of a request that waits the tools count sixteen times before it is promised a place, and the rest once, as with the other forms.
+
+*Not as in the templates.* They refuse a message with more than one call; the server gives each a turn, and passes over what is no object. A list of tools with no message behind the system text is refused, as by them. An empty list of tools is none. The tools that the template of 3.1 has for `builtin_tools` are not offered.
+
+**Review:** two independent readers. The first compared 3,322 random prompts of the eight templates with jinja2 and 880 random answers with a reader of its own: no difference, and four small faults in cases it made. `<|python_tag|>` behind a brace that was held back was lost from the text, and under the grammar it could not be said there; an earlier call that is no object
+stood as an empty one, which the count of the queue did not know, so that a stream could begin and then be refused; and an ordinary request with tools was seldom promised a place. All four are mended, and the tests fail with the program from before. The second put faults in, one at a time: 20 of 45 were seen. 17 of the others change what a client gets (a stream that is held up for nothing, two calls for one, a mark in a text), two concern the queue, and for six no request was found that shows them; T-DNTOOL has a case for each of the 17 and for the queue now, and with the faults put in once more all 17 are seen, and the queue's when it counts as for the other forms. That reader also sent 20,600 random requests against a reader of its own and found the
+lost mark once more. In the commit that was read T-STUB did not link, and with one of the two linkers the variables of the big model had moved; both are mended.
+
+**Verified:** the prompts of 29 templates of Llama 3 through the program against jinja2, 7,470 of them, the eight with tools among them: no difference. T-DNTOOL: 13,692 checks, 3,914 prompts of 19 templates among them, on both processors. The whole suite of the processor of the server, 37 checks, and that of the ARM port on an ARM machine passed before the last cases came in, which changed the tests and one comment. Llama 3.2 1B in 4 bits made valid calls for a question about the weather, for a mail, with `required`, with a named
+function and in a stream; it also called a tool for "Who wrote Hamlet?", and again after it had the result. That is put down to so small a model, without a comparison with llama.cpp.
+
+*Two checks of T-STUB were a matter of the machine's speed.* How often a long prompt gives way was held to two fixed numbers, and a busy ARM machine missed both: a slice is a time, and how many tokens it reads is not. The check now follows the rule itself (`y_left`) in the log of the passes. Nine runs on that machine passed, six of them beside two loops that
+took its processor, and two programs with the rule broken fail.
+
+**Not done.** Further templates of Llama 3 with tools that say other dates or do not trim a text (about 0.5 million downloads) are not in the table. More than one call in an answer, which these templates have no form for. The speed was not timed.
+
 <a id="d134"></a>**D134 - The kernels of the K rows for an ARM processor (2026-12-30, on request: carry out the plan of the AArch64 port).**
 The port read a prompt at 0.6 to 0.7 of the speed of llama.cpp on two Neoverse-N1 cores ([D117](#d117)), and where the time goes was not known. The processor's counters say: over 90% of it in
 `a64/qdotf.s`, and there most samples lay behind the loads of the activations. Two changes, both in that file:

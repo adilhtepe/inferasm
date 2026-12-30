@@ -227,6 +227,8 @@
 .equ JT_OPEN, 11                    # behind <tool_call>: white space, then '{'
 .equ JT_IN, 12                      # in the object
 .equ JT_TAIL, 13                    # behind it: white space, then the token </tool_call>
+.equ JT_START, 14                   # before an answer that may be a call without a mark (Llama 3's): TS_LN 1 in the states
+                                    # behind it, as long as the text may still be any other
 .equ JT_ANY, 24                     # in the entry of a tool: the types of what other keys give, 0: none may come
 
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.

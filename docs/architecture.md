@@ -493,6 +493,11 @@ Qwen3-Coder's templates ([D132](decisions.md#d132)) have the calls of Qwen3.5 an
 schema, with a writer of what Python's `str()` and `repr()` give. The row says which of four ways of showing a schema the template has (`dh_way`), and which system text stands there when there are tools and no other
 (without tools there is none). As that list has a key twice and an escape can make four bytes of one, the promise of `sv_fits`, that a request in the queue fits whatever it holds, is made for a quarter of the bytes with this form.
 
+Llama 3.1's and 3.2's templates ([D133](decisions.md#d133)) have no marks for a call: the whole answer is `{"name": …, "parameters": …}`. [`src/zzllama.s`](../src/zzllama.s) writes their prompt, with the tools as JSON on lines of their own before the text of
+the first message. An answer that begins with a brace is kept back as the text of a call, and `l3_step` looks at it before each token: as soon as it can be none it is given as text, so other JSON is held up in a stream until its first key is another. The grammar of `zzcall.s` has a state
+for that, too: before the name of a tool begins every byte is let through, and one that is not that of a call makes the answer free text; from there on the call is held to the tools. More than 32 bytes of white space in a row before the name end that, too. A line for each value makes up to sixteen times as many bytes of a list,
+so `l3_fits` counts the tools of a request that waits sixteen times before it makes the promise of `sv_fits`, and the rest once.
+
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
 of the file is put behind it, the tokens go through `dn_batch`, and the

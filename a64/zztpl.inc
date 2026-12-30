@@ -1,6 +1,6 @@
 # AArch64.  Written by tools/a64/port.py from src/zztpl.inc.
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 269 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 271 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x0071d6b07d89a002
@@ -21,13 +21,13 @@
     .quad 0x0a906b6c3f8b8800  // unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF
     .quad 0x0aa998a60c310000  // limloop/MN-12B-LucidFaun-RP-RU-GGUF
     .quad 0x0aaef265a4ae881c  // tests/dntool_check.py: Coder, JSON lists
-    .quad 0x0ac29b9538e20039  // bartowski/Llama-3.2-3B-Instruct-GGUF
+    .quad 0x0ac29b9538e28039  // bartowski/Llama-3.2-3B-Instruct-GGUF
     .quad 0x0ae406bd6fd80021
     .quad 0x0b219ac78f970061
     .quad 0x0cabcc19a9f89080  // taronaeo/Granite-4.1-8B-BE-GGUF
     .quad 0x0e60067a55370021  // bartowski/L3-8B-Stheno-v3.2-GGUF
     .quad 0x0f0e220511601000
-    .quad 0x104a4b13144d0029  // bartowski/Meta-Llama-3.1-70B-Instruct-GGUF
+    .quad 0x104a4b13144d8029  // bartowski/Meta-Llama-3.1-70B-Instruct-GGUF
     .quad 0x121f975036470000
     .quad 0x12d50e9f86738002
     .quad 0x12f6ef9860d01104
@@ -47,7 +47,7 @@
     .quad 0x209d604d7c3a1004
     .quad 0x2102d2c0ef680020  // tests/dnchat_check.py: 64 marks
     .quad 0x25c53352722a8102  // Qwen/Qwen3-4B-GGUF
-    .quad 0x26ae73662fbc0039
+    .quad 0x26ae73662fbc8039
     .quad 0x26dd310cc9a90000
     .quad 0x289bbd6e4bbf8010
     .quad 0x28d4a94ae01d0000
@@ -67,13 +67,14 @@
     .quad 0x32ed7ba71f718082
     .quad 0x35b09d9946b98010
     .quad 0x35c78ab8d7d58000
-    .quad 0x368f4c34b8550039
+    .quad 0x368f4c34b8558039
     .quad 0x36f274c37b240000
     .quad 0x3751fe8ea4848000  // janhq/Jan-v3.5-4B-gguf
     .quad 0x385a3c9555918002
     .quad 0x38c986fe2c950000
     .quad 0x397641a5de2b0021  // tests/dnchat_check.py: Llama 3
     .quad 0x397f4e6b43dd0000
+    .quad 0x3d2420993ec98039  // tests/dntool_check.py: Llama 3.2
     .quad 0x3da2a7a65443a002
     .quad 0x3ebd0efcf5ca8010
     .quad 0x3f2eab76f5bb0000
@@ -82,10 +83,10 @@
     .quad 0x4156e2e4dd6b0000
     .quad 0x460e5e34f2a38002
     .quad 0x463d664d3088888c
-    .quad 0x476ad79bd8690009
+    .quad 0x476ad79bd8698009
     .quad 0x4800521016850082
     .quad 0x4a99b26513ea8002
-    .quad 0x4abe05ee7f430019
+    .quad 0x4abe05ee7f438019
     .quad 0x4c91e53b42b20000
     .quad 0x4eecf9040c080000
     .quad 0x4f23775ed1190000  // bartowski/TheDrummer_Big-Alice-28B-v1-GGUF
@@ -101,7 +102,7 @@
     .quad 0x5996eed5aa408010  // tests/dntool_check.py: Hermes, a text of its own
     .quad 0x5fe46862955c1012
     .quad 0x6026a4efc1060020
-    .quad 0x60848a05837c0029  // bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
+    .quad 0x60848a05837c8029  // bartowski/Meta-Llama-3.1-8B-Instruct-GGUF
     .quad 0x60b6f54caafc0021
     .quad 0x62b290a980eb8008  // tests/dntool_check.py: Qwen2.5, doubled braces
     .quad 0x650f9f6692b08010
@@ -192,6 +193,7 @@
     .quad 0xacf53a19a14d0000
     .quad 0xad7caa03ff9e0000
     .quad 0xad9b4d725af30021
+    .quad 0xadfdd1641ff98029  // tests/dntool_check.py: Llama 3.1
     .quad 0xae72f7d5f3ee0021
     .quad 0xaee5bf615f610000
     .quad 0xaf4d3c86a9a50000
@@ -227,7 +229,7 @@
     .quad 0xcb3119360e4d0001
     .quad 0xcb6ee962b0018202
     .quad 0xcba7df3aed570020
-    .quad 0xcc0368e1ffb60029
+    .quad 0xcc0368e1ffb68029
     .quad 0xcd0d41a64dfca002  // Mungert/Qwen3-30B-A3B-Thinking-2507-GGUF
     .quad 0xd400423f1c608010
     .quad 0xd4df636ada168800  // tests/dntool_check.py: Coder

@@ -213,6 +213,10 @@ dh_first:
     .skip 8                         // the message whose turn no template opens when a tool gave it, or 0
 dh_t:
     .skip 7*16                      // the fixed texts: address and length
+l3_on:
+    .skip 8                         // Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
+l3_held:
+    .skip 8                         // 1: the call in work began with a brace, not with the mark
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -231,7 +235,7 @@ dnc_slots:
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
-.globl dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
+.globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
 .weak dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2
@@ -412,6 +416,8 @@ dc_m_tools:
     .asciz "tools are not built for the chat template of this model"
 dc_m_own:
     .asciz "with the chat template of this model a request with tools must begin with a system message"
+dc_m_first:
+    .asciz "with the chat template of this model a request with tools must have a message behind its system message"
 dc_m_none:
     .asciz "messages must have at least one message"
 dc_m_role:
@@ -782,7 +788,8 @@ dc_template:
     adrp t1, dh_form
     str t0, [t1, :lo12:dh_form]
     b 72f
-75: tbz ecx, #15, 74f
+75: tbnz ecx, #0, 74f
+    tbz ecx, #15, 74f
     mov t0, #4
     adrp t1, dh_form
     str t0, [t1, :lo12:dh_form]
@@ -808,7 +815,13 @@ dc_template:
     adrp t2, dh_own
     str t0, [t2, :lo12:dh_own]
     b 72f
-74: ubfx t0w, ecx, #DTB_DATE, #1
+74:
+                                    // Llama 3's (the others that come here have no tools)
+    tbz ecx, #15, 76f
+    mov t0, #6
+    adrp t1, dh_form
+    str t0, [t1, :lo12:dh_form]
+76: ubfx t0w, ecx, #DTB_DATE, #1
     cmp wzr, t0w
     adrp t1, dnc_date
     ldr t0, [t1, :lo12:dnc_date]
@@ -1653,7 +1666,13 @@ dnc_next:
     adrp t1, n_tc
     ldr t0, [t1, :lo12:n_tc]
     cbnz t0, 8f
-5:  adrp t0, dnc_pend
+5:  bl l3_step
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    adrp t1, stop_hit
+    ldr t0, [t1, :lo12:stop_hit]
+    cbnz t0, 8f
+    adrp t0, dnc_pend
     ldr rbx, [t0, :lo12:dnc_pend]
     cmn rbx, #1
     b.eq 1f                         // the first: the logits of the prompt
@@ -1689,6 +1708,7 @@ dnc_next:
     b 9f
 3:  adrp t0, dnc_pend
     str rax, [t0, :lo12:dnc_pend]
+    bl l3_open
     adrp t1, dnc_marks
     ldr t0, [t1, :lo12:dnc_marks]
     cbz t0, 4f
@@ -1782,6 +1802,10 @@ dnc_prompt:
     str rax, [t0, :lo12:dnc_part]
     adrp t0, dnc_nheld
     str rax, [t0, :lo12:dnc_nheld]
+    adrp t0, l3_on
+    str rax, [t0, :lo12:l3_on]
+    adrp t0, l3_held
+    str rax, [t0, :lo12:l3_held]
     bl sy_is
     b.ne .Ldc_decide
     bl dh_begin
@@ -2018,7 +2042,14 @@ dnc_prompt:
     LA rsi, dc_role0                // the system turn is always there, with the dates
     bl dc_head
     LA rsi, dc_date1
+    adrp t1, dh_tools
+    ldr t0, [t1, :lo12:dh_tools]
+    cbz t0, 5f
+    LA rsi, dc_nl2
     bl pb_cstr
+    bl l3_env
+    LA rsi, dc_date1+2              // (its line feeds are there)
+5:  bl pb_cstr
     bl dc_today
     LA rsi, dc_nl2
     bl pb_cstr
@@ -2034,7 +2065,10 @@ dnc_prompt:
 6:  adrp t0, id_im_end
     ldr eax, [t0, :lo12:id_im_end]
     bl pb_special
+    bl l3_tools
 7:  cbz rbx, 8f
+    bl l3_turn                      // a call, or what a tool gave
+    b.eq 71f
     bl dc_role
     bl dc_rname
     bl dc_head
@@ -2047,7 +2081,7 @@ dnc_prompt:
     adrp t0, id_im_end
     ldr eax, [t0, :lo12:id_im_end]
     bl pb_special
-    adrp t1, pb_over
+71: adrp t1, pb_over
     ldr t0, [t1, :lo12:pb_over]
     cbnz t0, .Ldc_long
     mov rsi, rbx
@@ -2502,7 +2536,15 @@ dc_refuse:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cbz t0, 6f
-    adrp t0, dh_own
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 11f
+    mov rsi, r12
+    bl l3_first
+    LA rcx, dc_m_first
+    cbz rax, 9f
+11: adrp t0, dh_own
     ldr r13, [t0, :lo12:dh_own]
 2:  mov rsi, r12
     LA rdi, k_messages
