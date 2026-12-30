@@ -837,7 +837,7 @@ dh_forced:                          # the text cap .. rdi goes behind the prompt
     shl rdi, 2
     add rdi, [rip+ids]
     mov ecx, DH_ROOM
-    call tok_encode
+    call tok_behind
     add [rip+n_ids], rax
 7:  pop rbx
 8:  mov rax, [rip+n_ids]

@@ -956,7 +956,7 @@ prompt_tokens:
     mov rsi, r12
     mov rdi, r13
     mov rcx, rbx
-    call tok_encode
+    call tok_run                    # tok_encode, with a word on blanks (zzspm.s)
     lea r13, [r13+rax*4]
     sub rbx, rax
     pop rsi

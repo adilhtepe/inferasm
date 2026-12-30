@@ -45,6 +45,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
 from embed_check import BOOL            # (and its form of dc.value, for a bool and texts)
+from spm_check import BYTE, CONTROL, NORMAL, Vocabulary
 from tokfile_check import mapped
 
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
@@ -359,19 +360,52 @@ def model(arch, template, end, pre="qwen2", bos=None, tokens=TOKENS, name=None, 
     return m
 
 
-def arrays(kind, v, plain=dc.value):
-    """embed_check's values, and an array of i32."""
-    if kind == dc.ARR and isinstance(v, np.ndarray) and v.dtype == np.int32:
-        return dc.struct.pack("<IQ", dc.I32, len(v)) + v.tobytes()
-    return plain(kind, v)
+SPM = {}                                # the file: its vocabulary, for those with the tokenizer SPM
+PLACED = [b" ", b" the", b"A", b"B", b" A", b" B", b"  ", b" <", b" x", b" th", b"xx", b" a", b"\n ", b" s"]     # (not " C": that symbol of a decision stands without a blank)
 
 
-def given(kind, dims, *rest, plain=dc.tensor):
-    """dense_check's tensors, and one whose values are given."""
-    return (0, kind.astype("<f4").tobytes(), kind) if isinstance(kind, np.ndarray) else plain(kind, dims, *rest)
+def spm(m, prefix=None, scheme=None):
+    """The model m with the tokenizer SPM (T-SPM has its definition) in the place of its own: the bytes, the marks and the first words have the same ids."""
+    texts = m.names[256:259] + PLACED + m.names[259 + len(PLACED):FIRST]
+    voc = Vocabulary([(b"<0x%02X>" % b, BYTE, 0.0) for b in range(256)] + [(t.replace(b" ", "\u2581".encode()), NORMAL, -float(n % 7)) for n, t in enumerate(texts)]
+                     + [(t, CONTROL, 0.0) for t in m.names[FIRST:]], prefix, scheme)
+    m.names, m.spm, voc.own = voc.raw, voc, m.keys.get("tokenizer.ggml.add_bos_token", (BOOL, True))[1]
+    for k in ("model", "pre", "tokens", "token_type", "merges"):
+        del m.keys["tokenizer.ggml." + k]
+    m.keys |= voc.keys()
+    write = m.write
+
+    def known(path, *rest):
+        SPM[str(path)] = voc
+        return write(path, *rest)
+    m.write = known
+    return m
 
 
-dc.value, dc.tensor = arrays, given
+def begins(voc, ids):
+    """Is what comes next the first text of the prompt?  A token before it that the file does not ask for, only the template, is a mark as any."""
+    return ids == [] or ids == [ID[b"<|begin_of_text|>"]] and voc.own
+
+
+def seen(m, text, marks):
+    """A rendered prompt as its tokens spell it: SPM puts a blank before a text."""
+    voc = getattr(m, "spm", None)
+    if voc is None:
+        return text
+    out, before = b"", []
+    for part in re.split(b"(" + b"|".join(map(re.escape, marks)) + b")", text.encode()):
+        out += part if part in marks else voc.begun(part, begins(voc, before))
+        before += [ID[part]] if part in marks else [0] if part else []
+    return out.decode()
+
+
+def symbol(m, ids, c):
+    """The token of the letter c as the answer to the prompt ids."""
+    voc = getattr(m, "spm", None)
+    if voc is None:
+        return ord(c)
+    c = c.encode()
+    return next(voc.byte[t] for t in ([voc.begun(c, begins(voc, ids))] if ids[-1] >= FIRST else []) + [c] if t in voc.byte)
 
 
 def listed(chain, template=QWEN3, end=b"<|im_end|>", context=40960, hybrid=False, **more):
@@ -606,6 +640,14 @@ FORMS = {
     "Nemo, blanks": model("llama", mistral(False, spaced=True, end="eos_token"), b"</s>", pre="tekken", bos=False),
     "Mistral, no marks in the vocabulary": model("llama", mistral(own=DATED), b"</s>", pre="tekken", bos=True, tokens=UNMARKED),
     "Qwen3, opened": model("qwen3", QWEN3O, b"<|im_end|>", KL=32, qknorm=True, bos=False),
+    "ChatML, SPM": spm(model("llama", PLAIN, b"<|im_end|>")),
+    "Qwen3, SPM, no blank": spm(model("qwen3", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, name='A "small" model'), prefix=False),
+    "Mistral, SPM": spm(model("llama", mistral(own=DATED), b"</s>"), prefix=True, scheme="always"),
+    "Mistral, SPM, the first alone": spm(model("llama", mistral(spaced=True), b"</s>", bos=True), scheme="first"),
+    "DeepSeek-R1, SPM, the first alone": spm(model("llama", deep(), DEEP_END, bos=True), scheme="first"),    # (its system text stands behind the token before a text)
+    "DeepSeek-R1, SPM, a mark alone": spm(model("llama", deep(), DEEP_END, bos=False), scheme="first"),    # (and here behind one that only the template puts there)
+    "ChatML, SPM, outside a tag": spm(model("qwen2", RAW, b"<|im_end|>", bias="qkv", bos=False), scheme="first"),    # (a prompt that begins with a mark, not with that token)
+    "Nemo, SPM": spm(model("llama", mistral(False), b"</s>"), prefix=False, scheme="never"),    # (no blank behind the mark that ends a prompt, nor before a letter)
     "Qwen3, experts": model("qwen3moe", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, experts=8, used=2, width=48),
     "ChatML, experts": model("qwen2moe", CHATML, b"<|im_end|>", bias="qkv", bos=False, experts=6, used=3, width=48, shared=96),
 }
@@ -631,7 +673,10 @@ def pieces(binary, path, text, marks=MARKS, known={}):
         at = min(((text.find(m.decode()), m) for m in marks if m.decode() in text), default=(len(text), b""))
         if at[0]:
             part = text[:at[0]]
-            if (path, part) not in known:
+            voc = SPM.get(str(path))
+            if voc:                     # (by its definition, which T-SPM compares with `tokenize`)
+                known[path, part] = voc.encode(part, begins(voc, ids))
+            elif (path, part) not in known:
                 r = subprocess.run([binary, "tokenize", part, str(path)], capture_output=True, stdin=subprocess.DEVNULL)
                 assert r.returncode == 0, r.stderr
                 known[path, part] = [int(x) for x in r.stdout.split()]
@@ -671,7 +716,7 @@ def prompts(binary, folder, forms):
                         continue        # (midnight)
                     have = s.ids() if status == 200 else []
                     n += 1
-                    if status == 200 and text_of(m, have).decode(errors="replace") != want:
+                    if status == 200 and text_of(m, have).decode(errors="replace") != seen(m, want, [t for t in marks if b"think" not in t]):      # (in these forms the reasoning is text)
                         check(False, f"{what}: the text", (text_of(m, have), want))
                         continue
                     # A mark of the reasoning in an answer that the template leaves there is text, and
@@ -745,7 +790,7 @@ def prompts(binary, folder, forms):
             status2, _ = s.chat([user("a"), said(""), said(""), user("b")], max_tokens=1)
             check(status == status2 == 200 and also == s.ids(), f"{form}: no content is an empty one", status)
             status, models = s.ask("GET", "/v1/models")
-            name = 'A "small" model' if form == "Qwen3" else m.arch
+            name = 'A "small" model' if form in ("Qwen3", "Qwen3, SPM, no blank") else m.arch
             check(status == 200 and json.loads(models)["data"][0]["id"] == name, f"{form}: the name of the model", models)
     return n
 
@@ -1633,7 +1678,7 @@ def main():
         refusals(binary, folder)
         edges(binary, folder)
         c1, b1, n = side_by_side([(prompts, binary, folder, [form]) for form in FORMS])
-        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral")])
+        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral", "ChatML, SPM")])
         checks, bad = checks + c1 + c2, bad + b1 + b2
         for part in (sampling, places, ends, in_letters, left, behaviour, opened, unended, queued):
             part(binary, folder)

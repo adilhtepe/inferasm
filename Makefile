@@ -184,6 +184,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/lora_check.py $(A64_X86) build/a64/run
 	python3 tests/io_check.py $(A64_X86) build/a64/run
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(A64_X86) build/a64/run
+	python3 tests/spm_check.py $(A64_X86) build/a64/run
 	python3 tests/dense_check.py --bits $(A64_DENSE_BITS) $(A64_X86) build/a64/run
 	python3 tests/dngen_check.py $(A64_X86) build/a64/run
 	python3 tests/lossy_check.py --bits $(A64_LOSSY_BITS) $(A64_X86) build/a64/run
@@ -417,6 +418,11 @@ check-kfile: $(Q)
 .PHONY: check-tokfile
 check-tokfile: $(Q)
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(Q)
+# T-SPM: the tokenizer SPM (src/zzspm.s: tokenizer.ggml.model "llama") on vocabularies the test
+# writes, against its definition in Python, and what it refuses.  No model needed.
+.PHONY: check-spm
+check-spm: $(Q)
+	python3 tests/spm_check.py $(Q)
 # T-DENSE: the forward pass of the dense decoders (src/zzdense.s: llama, qwen2, qwen3) on
 # small models the test writes, against a pass in NumPy, and what it refuses.  No model needed.
 .PHONY: check-dense
@@ -507,7 +513,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -534,7 +540,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-hc check-wake check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-q8convert check-isa-file check-lossy check-hc check-wake check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

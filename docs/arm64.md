@@ -148,7 +148,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool` and the table `zztpl.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm` and the table `zztpl.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
@@ -189,7 +189,7 @@ uses the atomic instructions of ARMv8.1, the integer kernels of A4 `sdot`.
 
 `make check-a64` runs the checks of `make check-nomodel` that say something about the port.
 Where the port must write what the x86 engine writes (T-EXP, T-MATH, T-LINEAR, T-KFILE,
-T-LORA, T-LOSSY, T-TOKFILE, T-DENSE, T-DNGEN), it on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
+T-LORA, T-LOSSY, T-TOKFILE, T-SPM, T-DENSE, T-DNGEN), it on an x86-64 machine builds that engine and runs it beside the port. On an AArch64
 machine it cannot be built, and the checksums of its output that the Makefile records
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
@@ -840,6 +840,10 @@ Later that day, with [D118](decisions.md#d118), [D119](decisions.md#d119), [D124
 template of the 2B file in the table: `make check-a64` passed there again (T-DENSE 45 models, T-DNCHAT 2,929, T-DNDECIDE 2,371). The 2B
 model answered the fourteen requests as a server beside the other programs, the weights left in the file (`INFERASM_MEM=file`, `-c 1`): the bytes of
 the x86 engine, 1.3 GiB of memory in all, 10 to 12 tokens a second, a prompt at 22 to 24.
+
+2026-12-30, with the tokenizer SPM ([D140](decisions.md#d140)), the port built there: T-SPM 2,835 comparisons, T-TOKFILE with the recorded ids, T-DNGEN 260,
+T-DNCHAT 7,994, T-DNTOOL 21,341 and T-DNDECIDE 4,553, all passed, beside the service and under a limit of 1.2 GB of memory. The other checks were not run
+again with it.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. Qwen4-35B-A3B has not run on an ARM processor.

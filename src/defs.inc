@@ -106,6 +106,7 @@
 .equ TK_QWEN35, 5        # "qwen35"
 .equ TK_GPT2, 6          # "granite-docling"
 .equ TK_TEKKEN, 7        # "tekken"
+.equ TK_SPM, 8           # "llama" in tokenizer.ggml.model (zzspm.s)
 .equ MAX_KVS, 1024
 
 # ggml tensor types used by the model

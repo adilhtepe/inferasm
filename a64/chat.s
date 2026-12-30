@@ -1183,7 +1183,7 @@ prompt_tokens:
     mov rsi, r12
     mov rdi, r13
     mov rcx, rbx
-    bl tok_encode
+    bl tok_run                      // tok_encode, with a word on blanks (zzspm.s)
     add r13, r13, rax, lsl #2
     sub rbx, rbx, rax
     POP rsi

@@ -973,7 +973,7 @@ makes each step useful by itself. Every step is made in both builds.
 2. Text in and out. Done with [D110](decisions.md#d110): the tokenizers `qwen2` and `llama-bpe` by
    `tokenizer.ggml.pre`, and `gen` for these models, in both builds. It is a loop of its own in the
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
-   `model.s` by name. Files with another tokenizer are refused by name.
+   `model.s` by name. Files with another tokenizer are refused by name. The tokenizer SPM with [D140](decisions.md#d140).
 3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
    [D117](decisions.md#d117): the chat templates of 312 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130), those of DeepSeek-R1's distillations with [D135](decisions.md#d135), Mistral's since Nemo with [D136](decisions.md#d136)), tools for 155 of them ([D129](decisions.md#d129), [D130](decisions.md#d130), [D132](decisions.md#d132), [D133](decisions.md#d133), [D137](decisions.md#d137)), whose calls a grammar holds to the request ([D131](decisions.md#d131)),
    the sampler and the kept conversations, with the request path of the language model. Open: other templates (an interpreter for Jinja would take all, and the tools with them); the tools of other templates than the 155 that have them,
@@ -987,7 +987,7 @@ makes each step useful by itself. Every step is made in both builds.
 6. More architectures. Done with [D119](decisions.md#d119): `smollm3` and `granite` with a flag each, and with experts `qwen2moe`,
    `qwen3moe`, `granitemoe` and `llama`; the tokenizers `smaug-bpe` and `refact`, `granite-docling` with [D126](decisions.md#d126) and `tekken` with [D136](decisions.md#d136). `qwen35` with [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)), `mistral3` with [D139](decisions.md#d139). Open: YaRN in files of `llama` (Devstral 2 with 123 billion parameters: llama.cpp and the definition differ there); architectures whose blocks have another form (norms
    behind the halves of a block as in `gemma3` and `olmo2`, one matrix for q, k and v as in `phi3`, sliding windows, `deepseek2` with its
-   compressed keys); the tokenizers of the SPM kind, which the files of Mixtral, Mistral 7B and Mistral Small 22B have (those since Nemo have `tekken`); experts whose width is no multiple of 8;
+   compressed keys); the chat templates of the files with the tokenizer SPM, which `gen` and `embed` take since [D140](decisions.md#d140) (most of them only join texts, each in a way of its own); experts whose width is no multiple of 8;
    drafts for any of these models.
 
 ### Embeddings

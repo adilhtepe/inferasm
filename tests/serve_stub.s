@@ -221,7 +221,7 @@ real_ms:                            # clobbers rcx, rdx, rsi, rdi, r11, as now_m
     ret
 
 # ---- the tokenizer ----
-.globl tok_find, tok_piece, tok_encode
+.globl tok_find, tok_piece, tok_encode, tok_run, tok_on, tok_behind, sp_answer
 tok_find:                           # only the control tokens are asked for
     mov ecx, 256
     lea rdi, [rip+specials]
@@ -269,6 +269,9 @@ tok_piece:
 1:  lea rax, [rip+specials]
     mov edx, 7                      # (no text a check reads has one)
     ret
+tok_run:                            # (those of zzspm.s: no text gets a blank before it here)
+tok_on:
+tok_behind:
 tok_encode:
     xor eax, eax
 1:  cmp rax, rdx
@@ -280,6 +283,8 @@ tok_encode:
     inc rax
     jmp 1b
 2:  ret
+sp_answer:
+    ret
 
 # ---- the state and the caches ----
 .globl model_reset, model_swap, state_save, state_restore, ctx_save, ctx_load, par_copy, st_a, st_b, st_p

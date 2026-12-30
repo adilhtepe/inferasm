@@ -36,6 +36,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
+from spm_check import BYTE, CONTROL, NORMAL, Vocabulary
 from tokfile_check import mapped
 
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
@@ -44,7 +45,9 @@ bad = checks = 0
 
 
 def value(kind, v, plain=dc.value):
-    """dense_check's values, and a bool and an array of strings."""
+    """dense_check's values, a bool, and arrays of strings, i32 and f32."""
+    if kind == dc.ARR and isinstance(v, np.ndarray):
+        return struct.pack("<IQ", {"int32": dc.I32, "float32": dc.F32}[v.dtype.name], len(v)) + v.tobytes()
     if kind == BOOL:
         return struct.pack("<B", v)
     if kind == dc.ARR and v and isinstance(v[0], bytes):
@@ -84,10 +87,19 @@ def model(pool=3, add=True, end=END, bos=False, rows=len(VOCAB), hybrid=False, *
     return m
 
 
+def spm(m):
+    """The model with the tokenizer SPM (T-SPM has its definition): the same texts of tokens, and a blank."""
+    m.spm = Vocabulary([(b"<0x%02X>" % b, BYTE, 0.0) for b in range(256)] + [(b"th", NORMAL, -1.0), (VOCAB[257], CONTROL, 0.0), ("\u2581".encode(), NORMAL, -2.0)])
+    for k in ("pre", "merges"):
+        del m.keys["tokenizer.ggml." + k]
+    m.keys |= m.spm.keys()
+    return m
+
+
 TEXTS = ["the cat sat on the mat", "Merhaba dünya, bugün hava çok güzel.", "a", "then there were none: 12345",
          "x" * 300 + " the end"]
 MODELS = {"f32": model(), "q8": model(kinds={"": "q8"}, FF=160), "f16": model(kinds={"": "f16"}, blocks=3, context=400),
-          "hybrid": model(hybrid=True, blocks=3, full=(1,), rot=16)}
+          "hybrid": model(hybrid=True, blocks=3, full=(1,), rot=16), "SPM": spm(model(rows=len(VOCAB) + 1))}
 
 
 def run(binary, words, env=None):
@@ -147,7 +159,9 @@ def main():
                 r = run(binary, ["-t", "1", "tokenize", text, str(path)])
                 ids = [int(x) for x in r.stdout.split()]
                 check(r.returncode == 0 and ids and END not in ids, f"{what}: tokenize", r.stderr[-200:])
-                if n == 0:
+                if hasattr(m, "spm"):
+                    check(ids == m.spm.encode(text), f"{what}: the tokens of the definition of SPM", ids)
+                elif n == 0:
                     check(ids == [256, 101, 32, 99, 97, 116, 32, 115, 97, 116, 32, 111, 110, 32, 256, 101, 32, 109, 97, 116],
                           f"{what}: the bytes of the text, th merged", ids)
                 counts[name, n] = len(ids) + 1
@@ -375,6 +389,9 @@ def main():
                  ("an end token that is not named", model(end=None), b"names none of its vocabulary"),
                  ("an end token beyond the vocabulary", model(end=300), b"names none of its vocabulary"),
                  ("a context of 8 tokens", model(context=8), b"more tokens than the context_length")]
+        cases.append(("the tokenizer SPM, with a token before every text unless the file says no", spm(model(rows=len(VOCAB) + 1)), b"add_bos_token"))
+        del cases[-1][1].keys["tokenizer.ggml.add_bos_token"]
+        cases.append(cases.pop(-2))
         for value, what in ((np.nan, "values that are no numbers"), (0.0, "values that are all 0")):
             m = model()
             kind, shape = m.tensors["output_norm.weight"][:2]

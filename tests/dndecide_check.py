@@ -65,7 +65,7 @@ def right(m, ids, question, got):
     """What is wrong with the answer got, for the prompt ids."""
     row = m.run(ids)["logits", -1][-1]
     names = list(got["logits"])
-    want = [float(row[ord(c)]) for c in SYMBOLS[:len(names)]]       # (a byte is its own token here)
+    want = [float(row[chat.symbol(m, ids, c)]) for c in SYMBOLS[:len(names)]]
     off = max(abs(got["logits"][n] - x) for n, x in zip(names, want))
     bound = BOUND * float(np.linalg.norm(row)) + 1e-6
     wrong = [] if off <= bound else [f"a logit is {off:.2e} off, bound {bound:.2e}"]
@@ -123,7 +123,7 @@ def forms(binary, folder, names):
                     cached = r["usage"]["cached_tokens"]
                     check(cached == fixed if t else cached < fixed, f"{what}: the text alone is read again", (cached, fixed, len(ids)))
                     check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
-                    check(r["model"] == ('A "small" model' if form == "Qwen3" else m.arch), f"{what}: the name of the model", r["model"])
+                    check(r["model"] == ('A "small" model' if form in ("Qwen3", "Qwen3, SPM, no blank") else m.arch), f"{what}: the name of the model", r["model"])
                     alone[t, name] = got
             status, r = decide(s, STATES[1], QUESTIONS)
             check(status == 200 and r["answers"] == {q: alone[1, q] for q in QUESTIONS} and r["usage"]["output_tokens"] == 3,
@@ -139,7 +139,7 @@ def forms(binary, folder, names):
         out = json.loads(r.stdout)
         check(out["answers"] == {q: alone[1, q] for q in QUESTIONS}, f"{form}: decide: the answers of the server", out)
         shown = re.findall(r"question \"(\w+)\": the symbols are the tokens ([\d,]+) behind the (\d+) tokens ([\d,]+)\n", r.stderr.decode())
-        check([(q, a, int(c)) for q, a, c, _ in shown] == [(q, ",".join(str(ord(c)) for c in "ABC"[:2 if q == "asks" else 3]), len(i.split(","))) for q, _, _, i in shown]
+        check([(q, a, int(c)) for q, a, c, _ in shown] == [(q, ",".join(str(chat.symbol(m, [int(x) for x in i.split(",")], c)) for c in "ABC"[:2 if q == "asks" else 3]), len(i.split(","))) for q, _, _, i in shown]
               and len(shown) == 3 and b"conversations" not in r.stderr, f"{form}: decide: what it shows", r.stderr[-300:])
         r = command(binary, folder, path, {"state": STATES[1], "questions": QUESTIONS}, "-b", "1")
         check(r.returncode == 0 and json.loads(r.stdout)["answers"] == out["answers"], f"{form}: decide -b 1: the same answers", r.stderr[-300:])

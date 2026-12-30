@@ -28,6 +28,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
 import dnchat_check as D
+from spm_check import characters
 from dnchat_check import ID, MARKS, Server, check, joined, model, said, system, user
 
 # ---- what is asked ----
@@ -333,6 +334,7 @@ def mistrals():
 TOOLED = {
     **mistrals(),
     "Qwen2.5": model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False),
+    "Qwen2.5, SPM": D.spm(model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)),
     "Qwen2.5, doubled braces": model("qwen2", hermes(behind=BEHIND.replace("{", "{{").replace("}", "}}")), b"<|im_end|>", bias="qkv", bos=False),
     "Hermes, a text of its own": rich(model("qwen2", hermes(other="You are another model."), b"<|im_end|>", bias="qkv", bos=False)),
     "Qwen3": rich(model("qwen3", qwen3(D.QWEN3), b"<|im_end|>", KL=32, qknorm=True, bos=False)),
@@ -430,6 +432,11 @@ def mistral_ids(s, m, form):
     return n
 
 
+def spelled(m, text):
+    """A rendered prompt as its tokens spell it (the form with SPM leaves the marks of a reasoning text)."""
+    return D.seen(m, text, [t for t in MARKS if t in m.names and b"think" not in t])
+
+
 def prompts(binary, folder, form):
     m, path, n = TOOLED[form], folder / "tools.gguf", 0
     m.write(path)
@@ -450,7 +457,7 @@ def prompts(binary, folder, form):
                         continue
                     want = D.rendered(m.template, one_each(plain(messages)) if form in LLAMA else plain(messages), tools=[shown(t) for t in tools] if kit in NO_FUNCTIONS else tools, enable_thinking=bool(think))
                     have = s.ids() if status == 200 else []
-                    if D.text_of(m, have).decode(errors="replace") != want:
+                    if D.text_of(m, have).decode(errors="replace") != spelled(m, want):
                         check(False, f"{what}: the text", (status, D.text_of(m, have).decode(errors="replace"), want))
                     elif not any("think>" in (x["content"] or "") for x in messages):       # (there marks of a message are letters)
                         check(have == pieces(binary, path, m, want), f"{what}: the tokens", (have, pieces(binary, path, m, want)))
@@ -505,7 +512,7 @@ def prompts(binary, folder, form):
                                          '{"name": "f", "parameters": {}}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n{"name": "g", "parameters": {}}<|eot_id|>' if form in LLAMA else
                                          '[TOOL_CALLS][{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
                                          "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
-                                         '{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n') in have, f"{form}: a bare call, and one without arguments", have)
+                                         spelled(m, '<tool_call>\n{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n')) in have, f"{form}: a bare call, and one without arguments", have)
         # Texts in parts, for the templates that put something between them, and the other name of a system text.
         def cut(m):
             return m | {"content": [{"type": "text", "text": t} for t in ("one", "two\n", "three")]}
@@ -516,7 +523,7 @@ def prompts(binary, folder, form):
             for one in (talk, [cut(x) if x["content"] == whole else x for x in talk]):
                 status, r = s.chat([one[0] | {"role": first}, *one[1:]], max_tokens=1, tools=[WEATHER])
                 asks.append(D.text_of(m, s.ids()) if status == 200 else r)
-            check(asks[0] == asks[1] and asks[0] == D.rendered(m.template, plain(talk), tools=[WEATHER], enable_thinking=False).encode(), f"{form}: texts in parts, {first}", asks)
+            check(asks[0] == asks[1] and asks[0] == spelled(m, D.rendered(m.template, plain(talk), tools=[WEATHER], enable_thinking=False)).encode(), f"{form}: texts in parts, {first}", asks)
         if form in LLAMA:       # what a tool gave is JSON, whatever it is
             for given in ({"a": [1, "ş\n"], "b": {}}, {}, None, [], [{"type": "text", "text": ""}], [{"type": "text", "text": '"'}, {"type": "text", "text": "\\"}, {"type": "text", "text": ""}, {"type": "text", "text": "İ\n"}]):
                 have = text([*q, said("", tool_calls=[call("now", "{}")]), tool(given)])
@@ -567,8 +574,8 @@ def spoken(template, tokens, end=b"<|im_end|>", context=2048):
     return names, ids, m
 
 
-def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}, end=b"<|im_end|>"):
-    """kinds: other kinds of marks; names_of: other names of them; starts: the answer begins behind these; again: it begins once more behind its last token, without an end."""
+def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}, end=b"<|im_end|>", spm=False):
+    """kinds: other kinds of marks; names_of: other names of them; spm: with the tokenizer SPM, or the scheme of its blanks; starts: the answer begins behind these; again: it begins once more behind its last token, without an end."""
     names, ids, m = spoken(template, tokens, end, context=context)
     then = np.zeros((512, 512), np.float32)
     then[ID[end], :] = 0.01
@@ -584,6 +591,14 @@ def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, contex
     m.keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * D.FIRST + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7) + [1] * (len(names) - len(D.TOKENS)), dtype=np.int32))
     for mark, kind in kinds.items():
         m.keys["tokenizer.ggml.token_type"][1][ID[mark]] = kind
+    D.SPM.pop(str(path), None)
+    if spm:
+        voc = D.Vocabulary([(b"<0x%02X>" % b, D.BYTE, 0.0) for b in range(256)] + [(t.replace(b" ", "\u2581".encode()) if k == D.NORMAL else t, int(k), 0.0)
+                                                                                 for t, k in zip(names[256:], m.keys["tokenizer.ggml.token_type"][1][256:])] + [("\u2581".encode(), D.NORMAL, 0.0)],
+                           scheme=None if spm is True else spm)
+        voc.own = m.keys.get("tokenizer.ggml.add_bos_token", (D.BOOL, True))[1]
+        D.SPM[str(path)] = voc
+        m.keys |= voc.keys()
     m.write(path)
 
 
@@ -763,6 +778,26 @@ def answers(binary, folder):
         for choice in ("required", named):
             r = s.chat(q, tool_choice=choice, max_tokens=1)
             check(r[0] == 200 and s.ids()[-1] != ID[TC] and ID[TC] not in s.ids()[-20:], "without tools nothing is forced", s.ids()[-9:])
+    # The same with the tokenizer SPM: the text behind the mark begins with a blank, as every text there, but with the scheme "first",
+    # and one that goes on behind a text has none (Llama's calls have no mark).
+    for scheme in (True, "first"):
+        write(path, plain_one, [b" {", b'"a": 1}', b"}", b"\n", ETC, b"so"], starts=(b"\n", b":", TC), spm=scheme)
+        with Server(binary, path) as s:
+            asked(s, f"SPM, {scheme}: a function that must be called", "so", [made('né"w', '{"a": 1}')], "tool_calls", tool_choice=named)
+            tail = [ID[TC], *D.SPM[str(path)].encode('\n{"name": "né\\"w", "arguments":', begins=False)]
+            check(s.ids()[-len(tail):] == tail and (D.SPM[str(path)].raw[tail[1]] == b" ") == (scheme is True), f"SPM, {scheme}: the prompt opens the call", (s.ids()[-len(tail):], tail))
+    write(path, llama(D.LLAMA31), [b"a"], starts=(b"\n\n", b":"), context=8192, names_of=NAMES, spm=True)
+    with Server(binary, path) as s:
+        s.chat([user("a")], max_tokens=1, tools=[NOW], tool_choice={"type": "function", "function": {"name": "now"}})
+        voc = D.SPM[str(path)]
+        tail = [ID[b"<|end_header_id|>"], *voc.encode("\n\n"), *voc.ids(voc.queued(characters(b'{"name": "now", "parameters":')))]
+        check(s.ids()[-len(tail):] == tail, "SPM: the prompt opens a call of Llama's", (s.ids()[-len(tail):], tail))
+    for scheme in (True, "first"):      # and Mistral's, whose name stands between two marks
+        write(path, TOOLED["Mistral, A"].template, [b"{}"], end=b"</s>", spm=scheme)
+        with Server(binary, path) as s:
+            s.chat([user("a")], max_tokens=1, tools=[NOW], tool_choice={"type": "function", "function": {"name": "now"}})
+            tail = [ID[b"[TOOL_CALLS]"], *D.SPM[str(path)].encode("now", begins=False), ID[b"[ARGS]"]]
+            check(s.ids()[-len(tail):] == tail, f"SPM, {scheme}: the prompt opens a call of Mistral's", (s.ids()[-len(tail):], tail))
     write(path, plain_one, [now.encode(), ETC], starts=(TC, b"\n"))
     with Server(binary, path) as s:
         asked(s, "a call that must be made", "", [made("now", "{}")], "tool_calls", tool_choice="required")

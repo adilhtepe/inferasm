@@ -593,7 +593,7 @@ mt_forced:
     shl rdi, 2
     add rdi, [rip+ids]
     mov ecx, 1400                   # (DH_ROOM of zztool.s)
-    call tok_encode
+    call tok_behind
     add rax, [rip+n_ids]
     mov rcx, [rip+ids]
     mov [rcx+rax*4], ebx

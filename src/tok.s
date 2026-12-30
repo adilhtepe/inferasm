@@ -22,7 +22,7 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 
 .bss
 .balign 64
-.globl tok_n
+.globl tok_n, tok_tab, voc_map      # zzspm.s
 .lcomm tok_n, 8                     # vocabulary size
 .lcomm tok_tab, 8                   # per token: pointer (8), length (8)
 .lcomm mrg_tab, 8                   # per merge: pointer to left + right bytes (8), lengths (4, 4)
@@ -36,7 +36,7 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 .lcomm sym_new, MAX_SYM+1           # BPE: the symbol was made by the pass that just ran
 
 .text
-.globl find_kv, tok_init, tok_find, tok_piece, tok_encode
+.globl find_kv, tok_bpe_init, tok_find, tok_piece, tok_bpe    # (tok_init, tok_encode: zzspm.s)
 .globl cls_at, pretok_len           # ztok.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, r9.
@@ -132,7 +132,7 @@ unmap:
 # or merges, an empty array of them, more than the tables hold, or no token for one of the
 # 256 bytes (tok_ready in ztok.s).
 # Clobbers all caller-saved registers.
-tok_init:
+tok_bpe_init:
     push rbx
     push rbp
     push r12
@@ -851,7 +851,7 @@ bpe_piece:
 # Encode plain text (no special tokens are recognized in it).
 # rsi = text, rdx = length, rdi = destination (u32 ids), rcx = room (ids).
 # Returns rax = number of ids written.  Clobbers all caller-saved registers.
-tok_encode:
+tok_bpe:
     push rbx
     push r12
     push r13

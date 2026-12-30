@@ -69,8 +69,8 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
 1. `gguf.s` maps the two split files and fills a table of tensors and metadata. Nothing
    is read yet.
 2. `tok.s` builds the tokenizer from the vocabulary and merge tables in the file. Each
-   byte that a character of Unicode can have must be a token, so that nothing of a text is lost. A file that names
-   another kind of tokenizer is refused (`hp_tok` in `zhparam.s`).
+   byte that a character of Unicode can have must be a token, so that nothing of a text is lost. A file with the
+   tokenizer SPM gets its tables from [`zzspm.s`](../src/zzspm.s) ([D140](decisions.md#d140)); one that names another kind is refused (`hp_tok` in `zhparam.s`).
 3. `model.s` first has the numbers the engine is built for compared with the metadata of
    the file (`hp_check` in `zhparam.s`: 38 keys, among them the architecture, the widths,
    the counts of heads, experts and blocks, the constants of rope and of the n-gram
@@ -433,6 +433,17 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `refact` (Granite 3) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
 | `granite-docling` (Granite 4.2) | no | merged like any other | all of them, with a blank before them: the expression of GPT-2 |
 | `tekken` (Mistral since Nemo; `pixtral` is the same) | no | taken whole | 1; a word ends before a capital letter that follows a small one, as in llama.cpp's expression ([D136](decisions.md#d136)) |
+
+The files with `llama` in `tokenizer.ggml.model` have no kind of BPE but the tokenizer that llama.cpp calls SPM
+([D140](decisions.md#d140), [`src/zzspm.s`](../src/zzspm.s)): Mistral 7B, Mixtral, Mistral Small 22B, TinyLlama, Yi, EuroLLM and many more. It has no
+expression that cuts a text into words, no list of merges and no table of letters for bytes. Blanks are the character
+U+2581, one more goes before the text, and of all pairs of neighbours that are a token together the one with the highest score is
+merged first, again and again; what is no token in the end is written as its bytes. `zzspm.s` keeps the tokens as raw bytes in the tables of `tok.s`, so
+everything that reads a token or looks one up is as before. A token takes a byte of the text at the least, on which all callers build that give room for tokens;
+a file whose vocabulary has no blank is refused for that. The merges wait in a queue, the best score in front, and the symbols are linked, so the time grows with
+the length of a text and hardly with what is in it.
+A blank before the text stands also behind every special token of a prompt, so three calls say where a text stands: `tok_run` for the texts between the marks of a prompt,
+`tok_behind` for what the server puts behind it (the begin of a call that must be made), `tok_on` for a text that goes on. A decision looks for the letter with a blank before it (`sp_answer`).
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a

@@ -300,7 +300,7 @@ for key in ["general.note_ff9v7y", B[:-1], B + "s", B + ".x", B + "\0", B + "\0x
 # A file without them goes on (all the cases of TOK above).
 M, Q = "tokenizer.ggml.model", "tokenizer.ggml.pre"
 EMPTY = kv("tokenizer.ggml.tokens", ARR, strarr([]))
-for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
+for key, built, others in [(M, "gpt2", ["llama2", "bert", "gpt", "gpt2x", ""]),
                            (Q, "qwen4", ["qwen3", "qwen36", "default", "qwen", "qwen4x", "qwen2x", "Qwen2", "llama-bp", "llama-bpe2", ""])]:
     for other in others:
         case(f"another {key}: {other!r}", TOK, gguf([kv(key, STR, s(other)), EMPTY]), has(key, other, built))
@@ -316,8 +316,11 @@ for key, built, others in [(M, "gpt2", ["llama", "bert", "gpt", "gpt2x", ""]),
 case("the tokenizer qwen2", TOK, gguf([kv(Q, STR, s("qwen2")), EMPTY]), "tokens of the model file is empty")
 case("the tokenizer qwen2 with the model's kind", TOK, gguf([kv(M, STR, s("gpt2")), kv(Q, STR, s("qwen2")), EMPTY]),
      "tokens of the model file is empty")
-case("the tokenizer qwen2 of another kind of model", TOK, gguf([kv(M, STR, s("llama")), kv(Q, STR, s("qwen2")), EMPTY]),
-     has(M, "llama", "gpt2"))
+case("the tokenizer qwen2 of another kind of model", TOK, gguf([kv(M, STR, s("bert")), kv(Q, STR, s("qwen2")), EMPTY]),
+     has(M, "bert", "gpt2"))
+# "llama" is another tokenizer since D140, whatever the second key says: it needs lists of its own (T-SPM has the rest).
+for more in ([], [kv(Q, STR, s("qwen2"))]):
+    case(f"the tokenizer llama, {len(more)} more", TOK, gguf([kv(M, STR, s("llama")), *more, EMPTY]), "needs tokenizer.ggml.tokens, .scores and .token_type")
 case("the tokenizer llama-bpe", TOK, gguf([kv(Q, STR, s("llama-bpe")), EMPTY]), "tokens of the model file is empty")
 case("the tokenizer llama-bpe and then another", TOK, gguf([kv(Q, STR, s("llama-bpe")), kv(Q, STR, s("other")), EMPTY]),
      "tokens of the model file is empty")

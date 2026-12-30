@@ -460,6 +460,7 @@ sy_show:
     inc qword ptr [rip+rb_p]
 2:  imul rax, rbx, SO_SIZE
     mov rax, [rbp+rax+SY_OPT+SO_TOK]
+    call sp_answer
     call rb_u64
     inc rbx
     jmp 1b
@@ -848,7 +849,7 @@ sy_opts:
     mov edx, 1
     lea rdi, [rbp+SY_TMP]
     mov ecx, 2
-    call tok_encode
+    call tok_on
     cmp rax, 1
     jne .Lso_bad
     mov eax, [rbp+SY_TMP]
@@ -1094,6 +1095,7 @@ sy_answer:
     xor ebx, ebx                    # the logits, the largest and where it is first
     lea r12, [rbp+SY_OPT]
 1:  mov eax, [r12+SO_TOK]
+    call sp_answer                  # (zzspm.s: with a blank before it, after some prompts)
     vcvtss2sd xmm0, xmm0, dword ptr [r13+rax*4]
     vmovsd [r12+SO_LOGIT], xmm0
     vmovq rax, xmm0

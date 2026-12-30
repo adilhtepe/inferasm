@@ -30,7 +30,7 @@ e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\
 
 .bss
 .balign 64
-.globl tok_n
+.globl tok_n, tok_tab, voc_map      // zzspm.s
 .globl tk_kind                      // dense.s
 .lcomm tk_kind, 8                   // the tokenizer of the file, TK_*
 .lcomm tok_n, 8                     // vocabulary size
@@ -48,7 +48,8 @@ e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\
 .lcomm sym_len, 8                   // its bytes
 
 .text
-.globl find_kv, tok_init, tok_find, tok_piece, tok_encode
+.globl find_kv, tok_bpe_init, tok_find, tok_piece, tok_bpe     // (tok_init, tok_encode: zzspm.s)
+.globl tok_ready                    // zzspm.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, t0, t1.
 find_kv:
@@ -141,7 +142,7 @@ unmap:
 # tables hold, or no token for one of the 256 bytes (tok_ready).
 # Clobbers all caller-saved registers.
 # The frame: 0 the end of the byte pool, 8 and 16 what src/ pushes while it reads a merge.
-tok_init:
+tok_bpe_init:
     sub sp, sp, #96
     stp x30, rbx, [sp, #32]
     stp rbp, r12, [sp, #48]
@@ -1225,7 +1226,7 @@ bpe_piece:
 # Encode plain text (no special tokens are recognized in it).
 # rsi = text, rdx = length, rdi = destination (u32 ids), rcx = room (ids).
 # Returns rax = number of ids written.  Clobbers all caller-saved registers.
-tok_encode:
+tok_bpe:
     sub sp, sp, #48
     stp x30, rbx, [sp]
     stp r12, r13, [sp, #16]

@@ -718,7 +718,7 @@ mt_forced:
     ldr t0, [t1, :lo12:ids]
     add rdi, rdi, t0
     mov ecx, #1400                  // (DH_ROOM of zztool.s)
-    bl tok_encode
+    bl tok_behind
     adrp t1, n_ids
     ldr t0, [t1, :lo12:n_ids]
     add rax, rax, t0

@@ -7,7 +7,7 @@ merges, special tokens. The tokens `gen` prints must be the most likely ones by 
 written in NumPy in T-DENSE, one after the other, for the tokens `tokenize` gives for the
 text (T-TOKFILE compares those with a tokenizer in Python), with the token before every
 text where the file has one: its key says so, and without that key the tokenizer
-"llama-bpe" does. Behind an end token nothing more comes: one the file names by its number
+"llama-bpe" does, and "tekken" and SPM. Behind an end token nothing more comes: one the file names by its number
 or one with a name that llama.cpp knows. The text behind the numbers is that of the
 tokens, without the end token and without numbers the tokenizer has no token for. All of
 it is the same with every number of tokens per batch, of threads, every level of kernels
@@ -31,6 +31,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
 from embed_check import BOOL, SLOW            # (and its form of dc.value, for a bool and texts)
+from spm_check import BYTE, CONTROL, NORMAL, Vocabulary
 from tokfile_check import mapped
 
 ROWS = 420                              # more than there are tokens
@@ -68,6 +69,18 @@ def model(arch, pre, names=NAMES, keys=None, **more):
     return m
 
 
+def spm(m, *drop):
+    """The model with the tokenizer SPM (T-SPM): the same texts of tokens, and one with a blank."""
+    m.names[298], m.names[299] = b" ", b" the"
+    voc = Vocabulary([(b"<0x%02X>" % b, BYTE, 0.0) for b in range(256)] + [(t.replace(b" ", "\u2581".encode()), CONTROL if n in NAMES else NORMAL, -float(n))
+                                                                          for n, t in enumerate(m.names[256:], 256)])
+    for k in ("pre", "merges", "token_type", *drop):
+        m.keys.pop("tokenizer.ggml." + k, None)
+    m.keys |= voc.keys()
+    m.spm = voc
+    return m
+
+
 def run(binary, words, env=None):
     return subprocess.run([binary, *map(str, words)], capture_output=True, env=env, timeout=600 * SLOW, stdin=subprocess.DEVNULL)
 
@@ -101,6 +114,9 @@ def main():
         "llama, tekken, no key": (model("llama", "tekken", freqs=True), 301),
         "mistral3": (model("mistral3", "tekken", keys={"add_bos_token": (BOOL, True)}, KL=32, own_output=False, base=1e6,
                            yarn={**dc.PUBLISHED, "original_context_length": 6}), 301),
+        "llama, SPM, no key": (spm(model("llama", "")), 301),
+        "llama, SPM, no names": (spm(model("llama", ""), "bos_token_id"), 1),     # (1 and 2 are the tokens before and behind a text then)
+        "mistral3, SPM, not before": (spm(model("mistral3", "", keys={"add_bos_token": (BOOL, False)}, KL=32, own_output=False, base=1e6)), None),
         "qwen2, before": (model("qwen2", "qwen2", keys={"add_bos_token": (BOOL, True), "bos_token_id": (dc.I32, 7)}, bias="qkv", D=96, FF=288, H=2,
                                 KV=1, kinds={"": "q50", "down": "q51"}, own_output=False), 7),
     }
@@ -115,11 +131,13 @@ def main():
                 ids = ([] if before is None else [before]) + [int(x) for x in r.stdout.split()]
                 check(r.returncode == 0 and len(ids) > (before is not None), f"{what}: tokenize", r.stderr[-200:])
                 if n == 0:
-                    check((259 in ids) == (m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"),
+                    check(hasattr(m, "spm") or (259 in ids) == (m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"),
                           f"{what}: 123 is one token with llama-bpe alone", ids)
+                if hasattr(m, "spm"):
+                    check(ids[before is not None:] == m.spm.encode(text), f"{what}: the tokens of the definition of SPM", ids)
                 new = greedy(m, ids, NEW)
                 tokens += len(new)
-                want = expected(m, new, set(NAMES) - {301})
+                want = expected(m, new, set(NAMES) - {301} | ({2} if hasattr(m, "spm") else set()))
                 for binary in binaries:
                     for level, env in dc.levels(binary):
                         for batch, threads in ((None, 1), (1, 4), (3, 2), (128, 4)):
@@ -148,6 +166,25 @@ def main():
             for binary in binaries:
                 r = run(binary, ["gen", NEW, "a", path])
                 check(r.returncode == 0 and r.stdout == want, f"{what}, {os.path.basename(binary)}", (r.returncode, r.stderr, r.stdout, want))
+
+        # The end of a text of the tokenizer SPM where the file names none: 2.  All rows of the output matrix but its and that of 97 are 0,
+        # and which of the two is greater is a matter of their signs, so one of the two models ends at once.
+        # And where it names another one, 2 is a token as any.
+        ended = []
+        for sign, named in ((1, None), (-1, None), (1, 5), (-1, 5)):
+            m = spm(model("llama", "", names={301: NAMES[301]}, keys={"eos_token_id": (dc.U32, named)} if named else {}))
+            out = m.tensors["output.weight"]
+            rows = np.zeros(tuple(reversed(out[1])), np.float32)
+            rows[2], rows[97] = sign, -sign
+            m.tensors["output.weight"] = (rows, out[1])
+            m.write(path)
+            new = greedy(m, [301, *m.spm.encode(b"a")], 1)[0]
+            assert new in (2, 97)
+            ended.append(new)
+            for binary in binaries:
+                r = run(binary, ["gen", 1, "a", path])
+                check(r.returncode == 0 and r.stdout == (b"97 \na\n" if new == 97 else b"2 \n\x02\n" if named else b"2 \n\n"), f"SPM, the end that {'a' if named else 'no'} key names, {os.path.basename(binary)}", (r.returncode, r.stderr, r.stdout, new))
+        assert sorted(ended) == [2, 2, 97, 97]
 
         # A key of the token before a text that is no bool counts as none: llama-bpe has the token.
         m = model("llama", "llama-bpe", keys={"add_bos_token": (dc.STR, "")})

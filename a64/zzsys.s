@@ -638,6 +638,7 @@ sy_show:
     mul rax, rbx, t0
     add t0, rbp, rax
     ldr rax, [t0, #(SY_OPT+SO_TOK)]
+    bl sp_answer
     bl rb_u64
     add rbx, rbx, #1
     b 1b
@@ -1084,7 +1085,7 @@ sy_opts:
     mov edx, #1
     add rdi, rbp, #SY_TMP
     mov ecx, #2
-    bl tok_encode
+    bl tok_on
     cmp rax, #1
     b.ne .Lso_bad
     ldr eax, [rbp, #SY_TMP]
@@ -1455,6 +1456,7 @@ sy_answer:
     mov ebx, #0                     // the logits, the largest and where it is first
     add r12, rbp, #SY_OPT
 1:  ldr eax, [r12, #SO_TOK]
+    bl sp_answer                    // (zzspm.s: with a blank before it, after some prompts)
     ldr s31, [r13, rax, lsl #2]
     fcvt d0, s31
     str d0, [r12, #SO_LOGIT]

@@ -52,8 +52,10 @@ def uniform(shape, seed):
     return ((integers(n, seed) >> np.uint64(12)).astype(np.float64) / 2.0 ** 52 * 2 - 1).reshape(shape)
 
 
-def tensor(kind, dims, seed, scale=None, offset=0.0):
-    """A tensor of dims (elements of a row first): its ggml type, its bytes, its values."""
+def tensor(kind, dims, seed=0, scale=None, offset=0.0):
+    """A tensor of dims (elements of a row first): its ggml type, its bytes, its values.  kind: also the values themselves."""
+    if isinstance(kind, np.ndarray):
+        return 0, kind.astype("<f4").tobytes(), kind
     rows = int(np.prod(dims[1:]))
     if kind in FLOATS:
         scale = 1.7 / np.sqrt(dims[0]) if scale is None else scale
@@ -194,7 +196,7 @@ class Model:
         data, self.w = bytearray(), {}
         for seed, (name, spec) in enumerate(self.tensors.items()):
             ggml, raw, x = tensor(spec[0], spec[1], 1000 * seed + 17 + self.seed, *spec[2:])
-            self.w[name] = (x.astype(np.float64), spec[0])
+            self.w[name] = (x.astype(np.float64), "f32" if isinstance(spec[0], np.ndarray) else spec[0])
             if name not in names:
                 continue
             header += string(name) + struct.pack("<I", len(spec[1])) + struct.pack(f"<{len(spec[1])}Q", *spec[1])

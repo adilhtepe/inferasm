@@ -6198,3 +6198,53 @@ Then the metadata, the vocabulary and the template of six published files (Minis
 
 **Not done.** No file was run with its own weights: the smallest is 2 GB and the test server had no room for it. The part of these models that reads pictures is a file of its own and is not read. Not in the table are 14 templates, most of them of models that others made of these.
 `Devstral-2-123B` is a file of the architecture `llama` with the keys of YaRN, and stays refused. Its `yarn_log_multiplier` is 1, but llama.cpp reads that key for other architectures only, so its scores there are about twice those of the definition. Which of the two the model was made for has to be known before a file of 70 GB is taken. The speed was not timed.
+
+
+<a id="d140"></a>**D140 - The tokenizer SPM: the files of Mistral 7B, Mixtral, TinyLlama and Yi (2026-12-30, on request: go on with the open topics).**
+A GGUF file says in `tokenizer.ggml.model` how its texts become tokens. The program read `gpt2`, byte-level BPE. The other large kind is `llama`, which llama.cpp calls SPM after SentencePiece: Mistral 7B, Mixtral, Mistral Small 22B, TinyLlama, Yi, EuroLLM and many more. Their architecture was computed since [D106](#d106) and [D119](#d119), but only `fwd` took them, with ids given by hand.
+
+*The definition,* read from llama.cpp's source:
+
+| | BPE | SPM |
+|---|---|---|
+| What cuts the text | an expression, one for each family | nothing |
+| Blanks | a letter that stands for the byte | U+2581, and one more before the text (`add_space_prefix`, true if the file does not say) |
+| What is merged first | the pair that is first in a list of merges | the pair whose token has the highest score, the leftmost of equal ones |
+| What is no token | cannot be | its bytes, each a token of its own, `<0x41>` |
+| The token before a text | as the file says | the same, and there is one if the file does not say: token 1 if it does not say which, and 2 ends a text |
+
+*What was built.*
+
+- **The tables** ([`src/zzspm.s`](../src/zzspm.s)) are those of `tok.s`, with every token as the bytes it stands for. So all that reads a token or looks one up, the server, the grammar of the tools, stop strings, is as it was. `tok.s` lies before the kernels and has the length it had: two of its labels have another name.
+- **The merging** has a queue, a heap of numbers of 64 bits: the place of the score among all scores of the file in the upper half and the symbol in the lower, so that the least number is the merge that comes next, the leftmost of equal ones. The symbols are linked. The first form of this step went over the text once for every score there is, as `tok.s` does with BPE. That is as fast for prose and ten times slower for a long text without a blank (below).
+- **A token has a byte of the text at the least.** All that gives room for tokens counts on it. It holds as long as a blank is a token, and a file without that one is refused; none of those looked at is so.
+- **A text is worked in pieces** that begin at a blank behind another character, when no token of the file has a blank in its middle. No merge goes over such a place.
+- **Where a text stands.** The blank before a text stands behind every special token too, or at the begin of the prompt alone (`prepend_scheme` = `first`). Four callers had to say which it is: the texts of a prompt between its marks, the begin of a call that must be made, a text that goes on, and a decision, which looks for the token of `A` with a blank before it.
+
+*Where it parts from llama.cpp, on purpose.* The name of a special token in a text is text, as with the other tokenizers of this program. llama.cpp makes the token of it where the file calls it one a user defined, and where merges lead to it. For the files looked at, that is names of marks, and in one (ALIA-40b) 31 runs of blanks: a text with such a run has other tokens here.
+
+**Compared with llama.cpp:** its tokenizer and the definition in Python gave the same tokens for 51 texts with the vocabularies of eleven published files (names of special tokens left out), and the program those of the definition for 342 texts with each of the eleven, 0 different.
+
+**The time.** 130,000 characters take 0.01 to 0.07 s as prose, and 0.05 to 0.3 s as random letters without a blank, with these vocabularies. A server has to read a whole request before it can say that it is too long, and answers nobody else meanwhile. With words of the vocabulary and no blank between them it took, on the server while other work used it:
+
+| Bytes | in passes | with the queue |
+|---|---|---|
+| 131,072 | 3.4 s | 0.2 s |
+| 1,048,576 | 29 s | 1.9 s |
+| 4,000,000 | 103 s | 8.7 s |
+
+**Checked.** On the development server every check that needs no model file, among them T-SPM (2,835 comparisons on eleven vocabularies), T-DNGEN 260, T-EMBED 271, T-DNCHAT 7,994, T-DNTOOL 21,341, T-DNDECIDE 4,553 and T-GGUF 259 files; the macOS build under its stand-in too. On the ARM machine, two Neoverse-N1 cores, the port built there passed T-SPM, T-TOKFILE, T-DNGEN, T-DNCHAT, T-DNTOOL and T-DNDECIDE with the same numbers. The other checks of the port were not run again.
+
+93 faults were put into the code one by one. The checks saw 85. Of the other eight, seven change nothing that a result can show: a guard that another one repeats, room given more generously than needed, work done twice. One is reached only by a prompt that begins with a text and no token before it, which no template known here writes.
+
+**Review.** Two fresh reviewers, one for the tokenizer and one for its callers, and for each another who tried to refute what they found. None of the seven findings was refuted, and all are closed:
+
+- *The passes* made a server deaf for up to 103 s (above): a queue.
+- *A file that names no token before a text* was refused; llama.cpp takes token 1, and 2 for the end. Both reviewers found it. All eleven files name them.
+- *A vocabulary without U+2581* gave the token of the byte 0x20, where llama.cpp gives the three bytes of the character. It is refused now: three tokens for one byte of the text would not fit the room that callers give.
+- *A begin token that only the template writes,* in a file that says `add_bos_token` = false, was taken for the begin of the prompt with the scheme `first`. No file looked at is so.
+- *Tests:* the one form with `first` had a template that writes the blanks itself, so a server that ignored the scheme passed. Three more rules could be broken unseen. There are forms and cases for each now, and embeddings with this tokenizer are tested too.
+
+A third reviewer read the queue, which was written after the first two, and compared it with an implementation of their own: about 45,000 texts on random vocabularies, 27,000 more in one process, all texts of two letters up to nine characters, and seven of 300,000 to 1,000,001 bytes, 0 different. Four comments and a count were wrong.
+
+**Not done.** The chat server knows the templates of hardly any of these files: of 497 repositories read, one. Most of their templates only join texts, each in a way of its own, and need a form that says how; that is the next step. So these files give text with `gen` now and are refused by `serve`. No file was run with its own weights: the smallest that are useful have 600 MB and the test server has no room for them. The speed of the models was not timed; the tokenizer has no part in it.

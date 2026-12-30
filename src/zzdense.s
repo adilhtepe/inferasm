@@ -88,7 +88,7 @@ gn_end:     .skip DN_NEND*4         # and which (u32)
 .globl dn_gt, dn_st, dn_t, dn_lcur                 # zzdnmul.s
 .globl dn_x, dn_g, dn_u, dn_o, dn_fl, dn_ku, dn_softmax, dn_out, dd_ffn     # zzdnmoe.s
 .globl dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_last, dn_init, dn_whole     # zzchat.s
-.globl dn_first, dn_tokid, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
+.globl dn_first, dn_tokid, dn_adds_bos, dn_ends, gn_end, gn_nend, em_on, em_name, em_j1, em_j2, em_je1, em_je2, dm_kbos, dm_keos
 
 # \reg = the vector of token r12 in \base.
 .macro TOK reg, base
@@ -2193,8 +2193,8 @@ dn_lscale:
     jmp 2b
 9:  ret
 
-# Does the file put a token before every text?  Its key says so; without one a "llama-bpe"
-# file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
+# Does the file put a token before every text?  Its key says so; without one a "llama-bpe",
+# a "tekken" and an SPM file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
 # Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dn_adds_bos:
     lea rsi, [rip+dm_kabos]
@@ -2211,16 +2211,21 @@ dn_adds_bos:
 1:  xor eax, eax
     cmp qword ptr [rip+tk_kind], TK_LLAMA
     je 2f
+    cmp qword ptr [rip+tk_kind], TK_SPM
+    je 2f
     cmp qword ptr [rip+tk_kind], TK_TEKKEN
 2:  sete al
     ret
 
 # rsi = a key of the metadata -> rax = the id it holds, a u32 or an i32, or -1 without one
-# or for one the tokenizer does not have.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# or for one the tokenizer does not have.  With the tokenizer SPM the token before a text is 1 and the one
+# behind it 2 where the file names none (as in llama.cpp; `embed` asks for the key itself, em_end).  Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dn_tokid:
+    push rsi
     call find_kv
+    pop rsi
     test rax, rax
-    jz 1f
+    jz 3f
     mov ecx, [rax+K_TYPE]
     sub ecx, 4
     cmp ecx, 1
@@ -2231,6 +2236,16 @@ dn_tokid:
     jb 2f
 1:  mov rax, -1
 2:  ret
+3:  cmp qword ptr [rip+tk_kind], TK_SPM
+    jne 1b
+    mov ecx, [rsi+15]               # (behind "tokenizer.ggml.")
+    mov eax, 1
+    cmp ecx, 0x5f736f62             # "bos_"
+    je 4f
+    inc eax
+    cmp ecx, 0x5f736f65             # "eos_"
+    jne 1b
+4:  ret                             # (a vocabulary of the kind has the tokens of the bytes, so these two are there)
 
 # The token before every text -> rax, -1 = none.  Stops the program when the file says
 # there is one and names none.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
