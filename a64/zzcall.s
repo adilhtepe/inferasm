@@ -19,6 +19,7 @@
 # "function" may stand before the name (TS_VPOS 3, and then TS_NL 1).
 # Mistral's (forms 7 to 9, zzmtool.s) have states of their own before and between the objects.  Nemo's calls stand in an array
 # and have an "id" behind the arguments (TS_VPOS 4, and 5 when it is there); in the others the arguments are the only object.
+# The calls of the forms 10 and 11 are XML with what is asked of these (zzxcall.s): states of their own from the mark to the end.
 #
 # jt_begin    dh_begin        what the table of tg_build does not say, or no grammar
 # jt_tok, jt_take, jt_first   dnc_tgt, dnc_take, dnc_first     in the place of tg_*, which they
@@ -30,6 +31,7 @@
 
 .section zcode,"ax",@progbits
 .globl jt_zero, jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
+.globl jt_inner, jt_kind, jt_there, jt_left, jt_par_scan // zzmtool.s, zzxcall.s
 .weak gn_end, gn_nend               // (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:
@@ -44,11 +46,13 @@ jt_kt:
     .asciz "type\""
 jt_kf:
     .asciz "function\""
+jt_j:
+    .ascii "{\"\":"
 jt_kadd:
     .asciz "additionalProperties"
 jt_m1:
     .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty, "
-    .ascii "or, with Mistral's templates, one with a [ or a blank at an end: "
+    .ascii "or, with Mistral's templates, one with a [ or a blank at an end, or with MiMo's one with a >: "
     .ascii "the calls of this answer are not held to the list\n"
 .equ JT_M1, .-jt_m1
 
@@ -245,6 +249,9 @@ jt_once:
     mov rax, r13
     bl jt_plain
     b.ne 9f
+    mov rax, r13
+    bl xc_named
+    b.ne 9f
     mov r15, rbp
 2:  cmp r15, r14
     b.hs 4f
@@ -300,9 +307,14 @@ jt_once:
 
 # May the function rbp get other keys than the parameters it names?  -> rax = the types their values
 # may have (as ty_of_schema gives them), 0: no.  As llama.cpp:
-# when "additionalProperties" says so, or when there are "parameters", not {}, without it and "properties".  Clobbers r15, too.
+# when "additionalProperties" says so, or when there are "parameters", not {}, without it and "properties".  (In XML none, as in gen.s.)
+# Clobbers r15, too.
 jt_more:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs 8f
     mov rsi, rbp
     LA rdi, k_parameters
     bl js_get
@@ -350,7 +362,7 @@ jt_zero:
     REP_STOSQ
     ret
 
-# The prompt has opened a call, behind tg_forced.  Clobbers nothing.
+# The prompt has opened a call, behind tg_forced.  Clobbers rax.
 jt_open:
     PUSH x30
     adrp t1, tg_on
@@ -493,8 +505,10 @@ jt_feed:
     b.ne 2f
     ldr t0, [r8]
     cmp t0, #13
+    b.eq 13f
+    bl xc_shut
     b.ne 8f
-    mov t0, #9
+13: mov t0, #9
     str t0, [r8]
     POP x30
     b tg_feed
@@ -517,7 +531,14 @@ jt_feed:
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #8
     b.lo 22f
-    adrp t1, mt_marks+6*8
+    adrp t1, dh_form                // and two of MiniCPM5's
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.lo 20f
+    bl xc_mark
+    b.eq 23f
+    b 22f
+20: adrp t1, mt_marks+6*8
     ldr t0, [t1, :lo12:mt_marks+6*8]
     cmp rax, t0
     b.eq 21f
@@ -678,6 +699,11 @@ jt_one:
     PUSH x30
     uxtb r11d, eax
     ldr rcx, [r8]
+    cmp rcx, #20
+    b.lo 199f
+    POP x30
+    b xc_one
+199:
     cmp rcx, #15
     b.lo 199f
     POP x30
@@ -825,37 +851,7 @@ jt_one:
     b.hi .Lt_good
 .Lt_type:
                                     // a value of the arguments begins: its type
-    mov edx, #0
-    mov ecx, #2
-    uxtb t0w, r11d
-    cmp t0w, #'{'
-    csel edx, ecx, edx, eq
-    mov ecx, #4
-    uxtb t0w, r11d
-    cmp t0w, #'['
-    csel edx, ecx, edx, eq
-    mov ecx, #8
-    uxtb t0w, r11d
-    cmp t0w, #'-'
-    csel edx, ecx, edx, eq
-    sub eax, r11d, #48
-    cmp eax, #9
-    csel edx, ecx, edx, ls
-    mov ecx, #16
-    uxtb t0w, r11d
-    cmp t0w, #'t'
-    csel edx, ecx, edx, eq
-    uxtb t0w, r11d
-    cmp t0w, #'f'
-    csel edx, ecx, edx, eq
-    mov ecx, #32
-    uxtb t0w, r11d
-    cmp t0w, #'n'
-    csel edx, ecx, edx, eq
-    mov ecx, #64
-    uxtb t0w, r11d
-    cmp t0w, #'"'
-    csel edx, ecx, edx, eq
+    bl jt_kind
     ldr t0, [r8, #TS_MASK]
     tst rdx, t0
     b.eq .Lt_bad
@@ -866,11 +862,7 @@ jt_one:
     cmp r12, #2
     b.hi .Lt_good
     b.lo 1f
-    bl tg_tool_ent                  // the arguments: every required one is there
-    ldr rcx, [rax, #16]
-    ldr rdx, [r8, #TS_SEEN]
-    and rdx, rdx, rcx
-    cmp rdx, rcx
+    bl jt_there                     // the arguments: every required one is there
     b.ne .Lt_bad
     mov t0, #2
     str t0, [r8, #TS_VPOS]
@@ -1055,6 +1047,71 @@ jt_one:
     mov t0, #5
     str t0, [r8, #TS_VPOS]
     b .Lt_good
+
+# The type of the JSON value that begins with the byte r11 -> edx = its bit, as schema_type has them, or 0.  Clobbers rax, rcx.
+jt_kind:
+    mov edx, #0
+    mov ecx, #2
+    uxtb t0w, r11d
+    cmp t0w, #'{'
+    csel edx, ecx, edx, eq
+    mov ecx, #4
+    uxtb t0w, r11d
+    cmp t0w, #'['
+    csel edx, ecx, edx, eq
+    mov ecx, #8
+    uxtb t0w, r11d
+    cmp t0w, #'-'
+    csel edx, ecx, edx, eq
+    sub eax, r11d, #48
+    cmp eax, #9
+    csel edx, ecx, edx, ls
+    mov ecx, #16
+    uxtb t0w, r11d
+    cmp t0w, #'t'
+    csel edx, ecx, edx, eq
+    uxtb t0w, r11d
+    cmp t0w, #'f'
+    csel edx, ecx, edx, eq
+    mov ecx, #32
+    uxtb t0w, r11d
+    cmp t0w, #'n'
+    csel edx, ecx, edx, eq
+    mov ecx, #64
+    uxtb t0w, r11d
+    cmp t0w, #'"'
+    csel edx, ecx, edx, eq
+    ret
+
+# Is every required parameter there?  -> ZF set: yes.  Clobbers rax, rcx, rdx.
+jt_there:
+    PUSH x30
+    bl tg_tool_ent
+    ldr rcx, [rax, #16]
+    ldr rdx, [r8, #TS_SEEN]
+    and rdx, rdx, rcx
+    cmp rdx, rcx
+    POP x30
+    ret
+
+# The reader of JSON of the reader r8, as if it stood behind the key of an object.  Clobbers rax, rcx, rdx, rdi.
+jt_inner:
+    PUSH x30
+    PUSH rbx
+    add r8, r8, #TS_JS
+    bl jt_zero
+    mov ebx, #0
+1:  LA rax, jt_j
+    ldrb t0w, [rax, rbx]
+    bfi rax, t0, #0, #8
+    bl jc_step
+    add ebx, ebx, #1
+    cmp ebx, #4
+    b.lo 1b
+    sub r8, r8, #TS_JS
+    POP rbx
+    POP x30
+    ret
 
 # May the arguments have one more key?  -> ZF set: no.  Clobbers rax, rcx, rdx.
 jt_left:

@@ -1,7 +1,7 @@
 # AArch64.  Written by tools/a64/port.py from src/zzmtool.s: a change belongs there, or
 # in tools/a64/hand/ (docs/arm64.md).  The registers have the names of a64/defs.inc.
 #
-# The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s.  A call has a mark before it and none behind it:
+# The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s (what comes here with 10 or 11 goes on to zzxcall.s).  A call has a mark before it and none behind it:
 # 7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>
 # 8  Small 3.2 [TOOL_CALLS]NAME[CALL_ID]ID[ARGS]{...} for each, then </s>
 # 9  the others    [TOOL_CALLS]NAME[ARGS]{...}        for each, then </s>
@@ -115,8 +115,6 @@ mt_f_args:
     .asciz "\", \"arguments\":"     // (as dh_behind)
 mt_f_id:
     .asciz "\"id\":\""
-mt_j:
-    .ascii "{\"\":"
 
 # ecx = the row of a template of Mistral's: the form of its tools.  Keeps rcx; clobbers rax.
 .balign 4
@@ -668,6 +666,10 @@ mt_id:
 mt_forced:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs xc_forced
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #7
     b.ne 1f
     LA rsi, mt_f_name
@@ -739,6 +741,10 @@ mt_forced:
 mt_named:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs xc_named
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #8
     b.lo 1f
     ldr edi, [rax]
@@ -767,8 +773,12 @@ mt_named:
 1:  cmp eax, eax
     ret
 
-# The reader at r8 is behind the mark that opens a call.  Clobbers nothing.
+# The reader at r8 is behind the mark that opens a call.  Clobbers rax.
 mt_state:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs xc_state
     mov t0, #18
     str t0, [r8]
     adrp t1, dh_form
@@ -848,21 +858,7 @@ mt_one:
     mov t0, #1
     str t0, [r8, #TS_VPOS]
     str xzr, [r8, #TS_NL]
-    PUSH r9
-    PUSH rbx
-    add r8, r8, #TS_JS
-    bl jt_zero
-    mov ebx, #0
-31: LA rax, mt_j
-    ldrb t0w, [rax, rbx]
-    bfi rax, t0, #0, #8
-    bl jc_step
-    add ebx, ebx, #1
-    cmp ebx, #4
-    b.lo 31b
-    sub r8, r8, #TS_JS
-    POP rbx
-    POP r9
+    bl jt_inner
     cmp xzr, xzr
     POP x30
     ret
@@ -950,6 +946,13 @@ mt_letter:
 # other; what is left of it is text -> rax = 0, and cap .. cap_p = that.  A call that is cut or broken is text with its mark.
 mt_find:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.lo 199f
+    POP x30
+    b xc_find
+199:
     adrp t0, cap
     ldr rsi, [t0, :lo12:cap]
     adrp t1, dh_form
@@ -1205,6 +1208,13 @@ mt_idhead:
     POP x30
     b cpy_cstr
 199:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.lo 199f
+    POP x30
+    b cpy_cstr
+199:
     bl cpy_cstr
     sub rdi, rdi, #5                // (without call_)
     POP x30
@@ -1216,6 +1226,10 @@ mt_idnum:
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #7
     b.lo fmt_u64
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs fmt_u64
     adrp t1, mt_idn
     ldr t0, [t1, :lo12:mt_idn]
     cbnz t0, 2f

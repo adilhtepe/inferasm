@@ -149,7 +149,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzrows` and the table `zztpl.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows` and the table `zztpl.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)

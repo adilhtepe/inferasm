@@ -52,6 +52,7 @@
 .equ PLW_CUT, 1                     # before the first call stands a line feed if the answer has a text without its reasoning,
 .equ PLW_SENT, 2                    # or one as it came (neither: as it is written)
 .equ PLW_AHEAD, 4                   # the tools stand before the system text
+.equ PLW_UNOPENED, 8                # what a tool gave opens no turn when it is the first message
 .equ PLW_FORM, 8                    # from this bit on dh_form
 .equ PLF_SYSTEM, 1                  # the text of a role is trimmed
 .equ PLF_USER, 2
@@ -99,6 +100,7 @@ pl_way:     .skip 8                 # the flags of its tools
 pl_both:    .skip PL_BLOCK*2        # the same five for a prompt with reasoning, and for one without
 pl_all:     .skip 8                 # sv_most as the start left it
 pl_join:    .skip 8                 # the first of the system texts that the next message has to begin with, or 0
+pl_begun:   .skip 8                 # the first message
 pl_tail:    .skip 8                 # the system text for the last question, or 0
 pl_asked:   .skip 8                 # the last question, or the last message without one,
 pl_last:    .skip 8                 # and that (pl_scan)
@@ -174,6 +176,7 @@ pl_known:
     mov eax, [rax+PLT_TEXTS*4]
     shr eax, PLW_FORM
     mov [rip+dh_form], rax          # (dh_start takes it away when the vocabulary has not the marks of a call)
+    mov qword ptr [rip+dh_json], 1  # (in Qwen3.5's form the published ones write true, not True)
 # The token before every text, if the tokenizer or the template (pl_own) puts one there: one, also where both do
 # -> dnc_bos.  Clobbers all caller-saved registers.
 pl_first:
@@ -891,6 +894,7 @@ pl_prompt:
     xor eax, eax
     mov [rip+pl_join], rax
     mov [rip+pl_tail], rax
+    mov [rip+pl_begun], rbx
     call pl_pick
     call pl_skip
     call pl_scan
@@ -985,8 +989,14 @@ pl_prompt:
     jmp 10f
 7:  call pl_close                   # what tools gave: this message and those behind it
     mov eax, PL_GAVE
+    test dword ptr [rip+pl_way], PLW_UNOPENED
+    jz 20f
+    cmp rbx, [rip+pl_begun]
+    jne 20f
+    call pl_unopened
+    jmp 22f
 20: call pl_put
-    call dc_content
+22: call dc_content
     call pl_next
     test rbx, rbx
     jz 21f
@@ -1058,6 +1068,31 @@ pl_turn:
     lea rsi, [rip+pl_nl2]
     call pb_cstr
     jmp dc_ready
+
+# What PL_GAVE and PL_GAVE_NEXT both end with: the first without the begin of its turn.  Clobbers rax, rcx, rsi, rdi.
+pl_unopened:
+    call pb_guard
+    mov rsi, [rip+pl_s+PL_GAVE*16]
+    add rsi, [rip+pl_s+PL_GAVE*16+8]        # rsi, rdi = the ends of the two
+    mov rdi, [rip+pl_s+PL_GAVE_NEXT*16]
+    add rdi, [rip+pl_s+PL_GAVE_NEXT*16+8]
+    xor ecx, ecx                    # rcx = bytes they share
+1:  cmp rcx, [rip+pl_s+PL_GAVE*16+8]
+    jae 2f
+    cmp rcx, [rip+pl_s+PL_GAVE_NEXT*16+8]
+    jae 2f
+    dec rsi
+    dec rdi
+    inc rcx
+    mov al, [rsi]
+    cmp al, [rdi]
+    je 1b
+    inc rsi
+    dec rcx
+2:  mov rdi, r15
+    rep movsb
+    mov r15, rdi
+    ret
 
 pl_close:
     mov rax, r13

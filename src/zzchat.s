@@ -157,7 +157,7 @@ dnc_part:   .skip 8                 # where the answer is: SP_*
 dnc_nheld:  .skip 8                 # bytes of it that may be the beginning of a mark,
 dnc_held:   .skip 32                # and these
 dh_form:    .skip 8                 # tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
-                                    # 4 Granite 4.2's, 5 Qwen3-Coder's, 6 Llama 3's, 7 to 9 Mistral's, 0 none
+                                    # 4 Granite 4.2's, 5 Qwen3-Coder's, 6 Llama 3's, 7 to 9 Mistral's, 10 MiMo's, 11 MiniCPM5's, 0 none
 dh_way:     .skip 8                 # Qwen3-Coder's: what of a schema is shown, and how (zzcoder.s)
 dh_help:    .skip 8                 # 1: DCB_HELP
 dh_twice:   .skip 8                 # 1: DTB_TWICE
@@ -169,7 +169,7 @@ dh_one:     .skip 8                 # 1: one call at most
 dh_json:    .skip 8                 # 1: DTB_JSON
 dh_some:    .skip 8                 # the answer in work has a text before its calls
 dh_first:   .skip 8                 # the message whose turn no template opens when a tool gave it, or 0
-dh_t:       .skip 7*16              # the fixed texts: address and length
+dh_t:       .skip 10*16             # the fixed texts: address and length
 l3_on:      .skip 8                 # Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
 l3_held:    .skip 8                 # 1: the call in work began with a brace, not with the mark
 mi_bits:    .skip 8                 # Mistral's (zzmist.s): the row of the template,
@@ -416,7 +416,11 @@ dc_start:
     jne 2f                          # at most four of the prompt for each that is counted there
     shr rax, 2
     cmovz rax, rcx
-2:  mov [rip+sv_most], rax
+2:  cmp qword ptr [rip+dh_form], 11 # (MiniCPM5's calls have repr(), too)
+    jne 3f
+    shr rax, 2
+    cmovz rax, rcx
+3:  mov [rip+sv_most], rax
     call dn_whole
     call dn_init
     call dn_ends

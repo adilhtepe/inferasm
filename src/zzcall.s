@@ -16,6 +16,7 @@
 # "function" may stand before the name (TS_VPOS 3, and then TS_NL 1).
 # Mistral's (forms 7 to 9, zzmtool.s) have states of their own before and between the objects.  Nemo's calls stand in an array
 # and have an "id" behind the arguments (TS_VPOS 4, and 5 when it is there); in the others the arguments are the only object.
+# The calls of the forms 10 and 11 are XML with what is asked of these (zzxcall.s): states of their own from the mark to the end.
 #
 #   jt_begin    dh_begin        what the table of tg_build does not say, or no grammar
 #   jt_tok, jt_take, jt_first   dnc_tgt, dnc_take, dnc_first     in the place of tg_*, which they
@@ -28,6 +29,7 @@
 .section zcode,"ax",@progbits
 .balign 32
 .globl jt_zero, jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
+.globl jt_inner, jt_kind, jt_there, jt_left, jt_par_scan      # zzmtool.s, zzxcall.s
 .weak gn_end, gn_nend                           # (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:      .asciz "name\""
@@ -36,9 +38,10 @@ jt_k3:      .asciz "parameters\""
 jt_ki:      .asciz "id\""
 jt_kt:      .asciz "type\""
 jt_kf:      .asciz "function\""
+jt_j:       .ascii "{\"\":"
 jt_kadd:    .asciz "additionalProperties"
 jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty, "
-            .ascii "or, with Mistral's templates, one with a [ or a blank at an end: "
+            .ascii "or, with Mistral's templates, one with a [ or a blank at an end, or with MiMo's one with a >: "
             .ascii "the calls of this answer are not held to the list\n"
 .equ JT_M1, .-jt_m1
 .balign 16
@@ -205,6 +208,9 @@ jt_once:
     mov rax, r13
     call jt_plain
     jne 9f
+    mov rax, r13
+    call xc_named
+    jne 9f
     mov r15, rbp
 2:  cmp r15, r14
     jae 4f
@@ -248,8 +254,11 @@ jt_once:
 
 # May the function rbp get other keys than the parameters it names?  -> rax = the types their values
 # may have (as ty_of_schema gives them), 0: no.  As llama.cpp:
-# when "additionalProperties" says so, or when there are "parameters", not {}, without it and "properties".  Clobbers r15, too.
+# when "additionalProperties" says so, or when there are "parameters", not {}, without it and "properties".  (In XML none, as in gen.s.)
+# Clobbers r15, too.
 jt_more:
+    cmp qword ptr [rip+dh_form], 10
+    jae 8f
     mov rsi, rbp
     lea rdi, [rip+k_parameters]
     call js_get
@@ -292,7 +301,7 @@ jt_zero:
     rep stosq
     ret
 
-# The prompt has opened a call, behind tg_forced.  Clobbers nothing.
+# The prompt has opened a call, behind tg_forced.  Clobbers rax.
 jt_open:
     cmp qword ptr [rip+tg_on], 0
     je 9f
@@ -384,8 +393,10 @@ jt_feed:
 1:  cmp edi, [rip+id_etc]
     jne 2f
     cmp qword ptr [r8+TS_ST], JT_TAIL
+    je 13f
+    call xc_shut
     jne 8f
-    mov qword ptr [r8+TS_ST], TG_ETC
+13: mov qword ptr [r8+TS_ST], TG_ETC
     jmp tg_feed
 2:  cmp qword ptr [r8+TS_ST], JT_OPEN
     jb tg_feed
@@ -396,7 +407,12 @@ jt_feed:
     je 8f
     cmp qword ptr [rip+dh_form], 8  # two of Mistral's marks stand in a call, and are read as their letters
     jb 22f
-    cmp rax, [rip+mt_marks+6*8]
+    cmp qword ptr [rip+dh_form], 10 # and two of MiniCPM5's
+    jb 20f
+    call xc_mark
+    je 23f
+    jmp 22f
+20: cmp rax, [rip+mt_marks+6*8]
     je 21f
     cmp rax, [rip+mt_marks+7*8]
     jne 22f
@@ -506,6 +522,8 @@ jt_byte:
 jt_one:
     movzx r11d, al
     mov rcx, [r8+TS_ST]
+    cmp rcx, XC_WORD
+    jae xc_one
     cmp rcx, JT_NAME
     jae mt_one
     cmp rcx, JT_IN
@@ -626,30 +644,7 @@ jt_one:
 1:  cmp r12, 2
     ja .Lt_good
 .Lt_type:                           # a value of the arguments begins: its type
-    xor edx, edx
-    mov ecx, 2
-    cmp r11b, '{'
-    cmove edx, ecx
-    mov ecx, 4
-    cmp r11b, '['
-    cmove edx, ecx
-    mov ecx, 8
-    cmp r11b, '-'
-    cmove edx, ecx
-    lea eax, [r11-'0']
-    cmp eax, 9
-    cmovbe edx, ecx
-    mov ecx, 16
-    cmp r11b, 't'
-    cmove edx, ecx
-    cmp r11b, 'f'
-    cmove edx, ecx
-    mov ecx, 32
-    cmp r11b, 'n'
-    cmove edx, ecx
-    mov ecx, 64
-    cmp r11b, '"'
-    cmove edx, ecx
+    call jt_kind
     test rdx, [r8+TS_MASK]
     jz .Lt_bad
     jmp .Lt_good
@@ -658,11 +653,7 @@ jt_one:
     cmp r12, 2
     ja .Lt_good
     jb 1f
-    call tg_tool_ent                # the arguments: every required one is there
-    mov rcx, [rax+16]
-    mov rdx, [r8+TS_SEEN]
-    and rdx, rcx
-    cmp rdx, rcx
+    call jt_there                   # the arguments: every required one is there
     jne .Lt_bad
     mov qword ptr [r8+TS_VPOS], 2
     cmp qword ptr [rip+dh_form], 8  # there no object stands around them: the call has ended
@@ -800,6 +791,59 @@ jt_one:
     jne .Lt_bad
     mov qword ptr [r8+TS_VPOS], 5
     jmp .Lt_good
+
+# The type of the JSON value that begins with the byte r11 -> edx = its bit, as schema_type has them, or 0.  Clobbers rax, rcx.
+jt_kind:
+    xor edx, edx
+    mov ecx, 2
+    cmp r11b, '{'
+    cmove edx, ecx
+    mov ecx, 4
+    cmp r11b, '['
+    cmove edx, ecx
+    mov ecx, 8
+    cmp r11b, '-'
+    cmove edx, ecx
+    lea eax, [r11-'0']
+    cmp eax, 9
+    cmovbe edx, ecx
+    mov ecx, 16
+    cmp r11b, 't'
+    cmove edx, ecx
+    cmp r11b, 'f'
+    cmove edx, ecx
+    mov ecx, 32
+    cmp r11b, 'n'
+    cmove edx, ecx
+    mov ecx, 64
+    cmp r11b, '"'
+    cmove edx, ecx
+    ret
+
+# Is every required parameter there?  -> ZF set: yes.  Clobbers rax, rcx, rdx.
+jt_there:
+    call tg_tool_ent
+    mov rcx, [rax+16]
+    mov rdx, [r8+TS_SEEN]
+    and rdx, rcx
+    cmp rdx, rcx
+    ret
+
+# The reader of JSON of the reader r8, as if it stood behind the key of an object.  Clobbers rax, rcx, rdx, rdi.
+jt_inner:
+    push rbx
+    add r8, TS_JS
+    call jt_zero
+    xor ebx, ebx
+1:  lea rax, [rip+jt_j]
+    mov al, [rax+rbx]
+    call jc_step
+    inc ebx
+    cmp ebx, 4
+    jb 1b
+    sub r8, TS_JS
+    pop rbx
+    ret
 
 # May the arguments have one more key?  -> ZF set: no.  Clobbers rax, rcx, rdx.
 jt_left:

@@ -19,8 +19,10 @@ sym_rank_p: .skip 8                 # sym_new of tok.s, or for a long piece the 
 sym_new_p:  .skip 8                 # tok_long
 sym_map:    .skip 8                 # the memory of tok_long, 0 = none
 sym_len:    .skip 8                 # its bytes
-.globl tk_kind
+.globl tk_kind, tk_types, tk_ntypes
 tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, zhparam.s)
+tk_types:   .skip 8                 # the kinds of the tokens in the file, i32 (tk_marks, zhparam.s)
+tk_ntypes:  .skip 8                 # and their number; 0 with "qwen4" and where the file has none
 
 .text
     NAMED e_tokn0, "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
@@ -44,6 +46,8 @@ tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, z
 # "qwen35" has the expression of "qwen4" and merges every piece, as "qwen2" does.
 # "tekken", of Mistral's files since Nemo, takes a whole piece as "qwen4" does and has an
 # expression of its own, in which a capital letter behind a small one begins a piece (tk_tek).
+# "minicpm5", of the MiniCPM5 files, is "llama-bpe" with the text cut before and behind every
+# three digits first: whitespace before a digit is whitespace at an end.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
 tk_cls:
@@ -56,17 +60,30 @@ tk_cls:
 1:  ret
 
 # In bpe_piece (tok.s), in the place of its first call of tok_find (is the whole piece a
-# token?), with its input and output: -> rax = -1 where such a piece is merged too.
+# token?), with its input and output: -> rax = -1 where such a piece is merged too.  A mark
+# (a control token, or one that the makers of the file added) is none: MiniCPM5's "<function"
+# is one piece, and in a text it stands for its letters.
 tk_whole:
     test qword ptr [rip+tk_kind], ~TK_LLAMA     # ("qwen4" is 0)
-    jz tok_find
+    jz 1f
     cmp qword ptr [rip+tk_kind], TK_TEKKEN
-    je tok_find
-    mov rax, -1
+    je 1f
+    cmp qword ptr [rip+tk_kind], TK_MINI
+    jne 3f
+1:  call tok_find
+    cmp rax, [rip+tk_ntypes]
+    jae 2f                          # (-1 too)
+    mov rcx, [rip+tk_types]
+    mov ecx, [rcx+rax*4]
+    sub ecx, 3                      # 3 control, 4 added
+    cmp ecx, 1
+    jbe 3f
+2:  ret
+3:  mov rax, -1
     ret
 
 # In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:
-# with "llama-bpe" and "smaug-bpe" a piece that begins with a digit gets up to two more.
+# with "llama-bpe", "smaug-bpe" and "minicpm5" a piece that begins with a digit gets up to two more.
 # (No other piece has a digit in it, so only the first character has to be looked at.)
 tk_len:
     cmp qword ptr [rip+tk_kind], TK_REFACT
@@ -75,12 +92,14 @@ tk_len:
     je tk_gpt2
     cmp qword ptr [rip+tk_kind], TK_TEKKEN
     je tk_tek
+    cmp qword ptr [rip+tk_kind], TK_MINI
+    je 5f
     call pretok_len
     cmp qword ptr [rip+tk_kind], TK_LLAMA
     jb 3f
     cmp qword ptr [rip+tk_kind], TK_SMAUG
     ja 3f
-    push rbx
+4:  push rbx
     push rax
     mov r8, r12
     call cls_at
@@ -99,6 +118,21 @@ tk_len:
     sub rax, r12
 2:  pop rbx
 3:  ret
+5:  mov r8, r12                     # whitespace, without a line feed, before a digit: all of it
+6:  call tk_cls
+    test dl, 16                     # CL_NL
+    jnz 8f
+    test dl, 8                      # CL_SP
+    jz 7f
+    add r8, rcx
+    jmp 6b
+7:  test dl, 4
+    jz 8f
+    mov rax, r8
+    sub rax, r12
+    jnz 3b
+8:  call pretok_len
+    jmp 4b
 
 # The length of a piece for "granite-docling" and "refact", with the input and output of
 # pretok_len: the expression of GPT-2,

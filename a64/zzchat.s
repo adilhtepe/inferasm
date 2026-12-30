@@ -193,7 +193,7 @@ dnc_held:
     .skip 32                        // and these
 dh_form:
     .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
-# 4 Granite 4.2's, 5 Qwen3-Coder's, 6 Llama 3's, 7 to 9 Mistral's, 0 none
+# 4 Granite 4.2's, 5 Qwen3-Coder's, 6 Llama 3's, 7 to 9 Mistral's, 10 MiMo's, 11 MiniCPM5's, 0 none
 dh_way:
     .skip 8                         // Qwen3-Coder's: what of a schema is shown, and how (zzcoder.s)
 dh_help:
@@ -217,7 +217,7 @@ dh_some:
 dh_first:
     .skip 8                         // the message whose turn no template opens when a tool gave it, or 0
 dh_t:
-    .skip 7*16                      // the fixed texts: address and length
+    .skip 10*16                     // the fixed texts: address and length
 l3_on:
     .skip 8                         // Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
 l3_held:
@@ -591,7 +591,14 @@ dc_start:
     lsr rax, rax, #2
     cmp rax, #0
     csel rax, rcx, rax, eq
-2:  adrp t0, sv_most
+2:  adrp t1, dh_form                // (MiniCPM5's calls have repr(), too)
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #11
+    b.ne 3f
+    lsr rax, rax, #2
+    cmp rax, #0
+    csel rax, rcx, rax, eq
+3:  adrp t0, sv_most
     str rax, [t0, :lo12:sv_most]
     bl dn_whole
     bl dn_init

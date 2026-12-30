@@ -1,449 +1,455 @@
-# The plain chat templates (src/zzplain.s, D143, D146 and D147), written by tools/plain_templates.py from tools/plain_templates.json:
-# 326 hashes of 48 bits, each with the number of its form; 308 forms, each the places of its 16 texts, its flags,
-# the number of the form for a prompt without reasoning and that of its tools, 0 without; 24 of tools, each the places of 8 texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.
+# The plain chat templates (src/zzplain.s, D143 and D146 to D149), written by tools/plain_templates.py from tools/plain_templates.json:
+# 329 hashes of 48 bits, each with the number of its form; 312 forms, each the places of its 16 texts, its flags,
+# the number of the form for a prompt without reasoning and that of its tools, 0 without; 32 of tools, each the places of 8 texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.
 pl_rows:
-    .quad 0x007cec35e2d7005d
+    .quad 0x007cec35e2d70061
 # tests/dntool_check.py: results of some weight
-    .quad 0x03066999a57f003c
+    .quad 0x03066999a57f003d
 # enusha/Babula-Somnium
-    .quad 0x03d18e253ceb00df
+    .quad 0x03d18e253ceb00e3
 # bartowski/SEMIKONG-70B-GGUF
-    .quad 0x07b42625f03b009a
-    .quad 0x07c6c2f3e7a1009c
-    .quad 0x08d187b16d5b009d
+    .quad 0x07b42625f03b009e
+    .quad 0x07c6c2f3e7a100a0
+    .quad 0x08d187b16d5b00a1
 # tests/dntool_check.py: plain tools, sent
-    .quad 0x0943beec44bc0047
+    .quad 0x0943beec44bc0049
 # BSC-LT/salamandra-7b-instruct
-    .quad 0x0a030049405600b9
+    .quad 0x0a030049405600bd
 # Thedatadriver/tdd-motorsport-8b
     .quad 0x0a9e84c3bb84002c
-    .quad 0x0bba2b47063400cb
+    .quad 0x0bba2b47063400cf
 # ayaayaa/chatbot-kesehatan-qwen3-0.6b-multiturn
     .quad 0x0bc50d42171c003a
-    .quad 0x0c5ba3253c8d0124
+    .quad 0x0c5ba3253c8d0128
 # tests/dntool_check.py: a heavy list
-    .quad 0x0cd0d9fe54ad003e
+    .quad 0x0cd0d9fe54ad003f
 # tests/dnchat_check.py: long texts
-    .quad 0x0d0c77a746e80084
+    .quad 0x0d0c77a746e80088
     .quad 0x0e3a83a63b02001c
-    .quad 0x0eb6246b9753007d
-    .quad 0x0ef6dc8eb19b00c8
-    .quad 0x0f1fb4e9b73800bc
+    .quad 0x0eb6246b97530081
+    .quad 0x0ef6dc8eb19b00cc
+    .quad 0x0f1fb4e9b73800c0
     .quad 0x0fd67c74d5a20023
-    .quad 0x10701f5d5b15005e
-    .quad 0x112629a1528b0057
-    .quad 0x120ee2a1751500dc
-    .quad 0x130fdcaac14a011b
-    .quad 0x136369f75db20075
-    .quad 0x14140af089a40051
+    .quad 0x10701f5d5b150062
+    .quad 0x112629a1528b005b
+    .quad 0x120ee2a1751500e0
+    .quad 0x130fdcaac14a011f
+    .quad 0x136369f75db20079
+    .quad 0x14140af089a40055
 # Ma7ee7/Qwen3.8_4B_Distilled_GGUF
     .quad 0x141564424f180024
     .quad 0x142961cadd3e002b
 # bigcode/starcoder2-15b-instruct-v0.1
-    .quad 0x1451b8c7d5e70130
-    .quad 0x1483d57816d40078
+    .quad 0x1451b8c7d5e70134
+    .quad 0x1483d57816d4007c
 # bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF
     .quad 0x14a48aa9b85c0019
-    .quad 0x14b87aeee14600e5
+    .quad 0x14b87aeee14600e9
 # BSC-LT/salamandra-2b-instruct
-    .quad 0x1583e7f86df200a8
-    .quad 0x16816ac90843008a
+    .quad 0x1583e7f86df200ac
+    .quad 0x16816ac90843008e
 # Convergent-ch/Quasar-Fling4.0
-    .quad 0x168e0781af2d00fe
+    .quad 0x168e0781af2d0102
 # tests/dnchat_check.py: no system text, trimmed
-    .quad 0x19740ea65e9500f5
-    .quad 0x1ac08ad47dbe0099
-    .quad 0x1af45e3a6b7b0087
-    .quad 0x1be1ebbb9270011d
-    .quad 0x1c417098ebf200f4
-    .quad 0x1e139040e7ea006d
+    .quad 0x19740ea65e9500f9
+    .quad 0x1ac08ad47dbe009d
+    .quad 0x1af45e3a6b7b008b
+    .quad 0x1be1ebbb92700121
+    .quad 0x1c417098ebf200f8
+    .quad 0x1e139040e7ea0071
 # tests/dnchat_check.py: reasoning of nothing
-    .quad 0x1e797cdf134e0042
-    .quad 0x1e9aa4b191cb00f1
-    .quad 0x1ef6948a7e6f0121
+    .quad 0x1e797cdf134e0044
+    .quad 0x1e9aa4b191cb00f5
+    .quad 0x1ef6948a7e6f0125
 # PRoX2011/PRoX-AI
-    .quad 0x1f351e58e57600a0
-    .quad 0x1ffcda713e1d007b
+    .quad 0x1f351e58e57600a4
+    .quad 0x1ffcda713e1d007f
 # xcaim04/nemo-cubano-demo
     .quad 0x209a69f8ed940004
-    .quad 0x20abed612e0d00b7
+    .quad 0x20abed612e0d00bb
     .quad 0x20c78facf9e40002
 # tranzistrina/inhLLm-V5-loop
-    .quad 0x20cec6502393008c
-    .quad 0x2161ada303e300cd
+    .quad 0x20cec65023930090
+    .quad 0x2161ada303e300d1
 # tests/dnchat_check.py: anyone
     .quad 0x21f224532e0a0014
-    .quad 0x227916afcc93006c
+# tests/dntool_check.py: plain tools, lines
+    .quad 0x22723a840a0c003c
+    .quad 0x227916afcc930070
 # tests/dntool_check.py: plain tools, cut
-    .quad 0x22d0c65e9d6e004a
+    .quad 0x22d0c65e9d6e004c
 # tests/dnchat_check.py: Alpaca, SPM, the first alone
     .quad 0x237412940ae00006
-    .quad 0x237a9ed214ef00a7
+    .quad 0x237a9ed214ef00ab
 # bubblegumtuning/schemingEunuch-bagoas
     .quad 0x2488837bd17b0039
 # tests/dnchat_check.py: reasoning, another default text
-    .quad 0x253065bc568700ab
-    .quad 0x25839e3e59b0007a
-    .quad 0x25f48b5c82eb006b
-    .quad 0x26759960e318009b
-    .quad 0x26afaa49f0e7010e
-    .quad 0x275bdd2afcc600d6
+    .quad 0x253065bc568700af
+    .quad 0x25839e3e59b0007e
+    .quad 0x25f48b5c82eb006f
+    .quad 0x26759960e318009f
+    .quad 0x26afaa49f0e70112
+    .quad 0x275bdd2afcc600da
 # Qwen/Qwen2.5-Math-7B-PRM800K
-    .quad 0x27a668bb2c1d00bf
+    .quad 0x27a668bb2c1d00c3
 # KhaoticMind/llama-khaos-0.1-br
-    .quad 0x29970512595100fe
-    .quad 0x29d78e7312870079
-    .quad 0x29f06996cf8c0127
-    .quad 0x2b2c43477a940102
+    .quad 0x2997051259510102
+    .quad 0x29d78e731287007d
+    .quad 0x29f06996cf8c012b
+    .quad 0x2b2c43477a940106
 # Mannyl/Commando-1.5
-    .quad 0x2c31750340d1009e
-    .quad 0x2c3fc72427bd00ba
-    .quad 0x2c60f22d42f400da
+    .quad 0x2c31750340d100a2
+    .quad 0x2c3fc72427bd00be
+    .quad 0x2c60f22d42f400de
 # tests/dnchat_check.py: long texts
-    .quad 0x2c8dd883d34700e2
+    .quad 0x2c8dd883d34700e6
 # Quant-Cartel/SorcererLM-8x22b-iMat-GGUF
-    .quad 0x2dca5f8daa2800d3
+    .quad 0x2dca5f8daa2800d7
 # bartowski/Nanbeige_Nanbeige4.3-33B-GGUF
-    .quad 0x2ecbfdcf6c7200c9
-    .quad 0x307463a6614b0125
+    .quad 0x2ecbfdcf6c7200cd
+    .quad 0x307463a6614b0129
     .quad 0x30d8e113dfec0022
     .quad 0x3220ce56ec350009
-    .quad 0x341f9c3a4c280076
-    .quad 0x3569cd3817a40118
-    .quad 0x3803476b567c0111
-    .quad 0x39495168fdb600d8
+    .quad 0x341f9c3a4c28007a
+    .quad 0x3569cd3817a4011c
+    .quad 0x3803476b567c0115
+    .quad 0x39495168fdb600dc
     .quad 0x3a03e0d68efd0008
-    .quad 0x3a4dd282af95009c
+    .quad 0x3a4dd282af9500a0
     .quad 0x3a6ef824b8da000d
-    .quad 0x3e37c0a7a0dd0095
+    .quad 0x3e37c0a7a0dd0099
 # mni15/Mistral-7b-baru1-uinsa-V3.1
     .quad 0x3ee4b50f3fe70003
 # tests/dnchat_check.py: every text another
-    .quad 0x3f9c26ffa3c5012d
-    .quad 0x3fe1b2ea1aed00d5
+    .quad 0x3f9c26ffa3c50131
+    .quad 0x3fe1b2ea1aed00d9
 # amd/Instella-3B-Instruct
-    .quad 0x413797fa6df600fd
+    .quad 0x413797fa6df60101
 # MaziyarPanahi/Yi-1.5-6B-Chat-GGUF
-    .quad 0x420fcc29f31a0052
-    .quad 0x42f51be87b2e0100
+    .quad 0x420fcc29f31a0056
+    .quad 0x42f51be87b2e0104
 # MaziyarPanahi/INTELLECT-2-GGUF
     .quad 0x4306c7d4e6220028
-    .quad 0x43efd5de532d011b
-    .quad 0x44e788538a5c00f9
-    .quad 0x458c1a11b9ef0086
-    .quad 0x46297136cdaf00d7
-    .quad 0x475fd3e16d0500fe
-    .quad 0x48048580c2740077
-    .quad 0x483dc61197ab0096
+    .quad 0x43efd5de532d011f
+    .quad 0x44e788538a5c00fd
+# tests/dntool_check.py: plain tools, MiMo
+    .quad 0x4522ff8257a00041
+    .quad 0x458c1a11b9ef008a
+    .quad 0x46297136cdaf00db
+    .quad 0x475fd3e16d050102
+    .quad 0x48048580c274007b
+    .quad 0x483dc61197ab009a
 # fareld3v-hub/Zydra-Q8_0
-    .quad 0x4baf8761efc800a9
-    .quad 0x4c92063b42b200a2
-    .quad 0x4cbed0d6a7c00069
+    .quad 0x4baf8761efc800ad
+    .quad 0x4c92063b42b200a6
+    .quad 0x4cbed0d6a7c0006d
 # PleIAs/Baguettotron
     .quad 0x4e98fcbcb2420026
 # tests/dnchat_check.py: Zephyr, SPM
-    .quad 0x4f1ab4d9055d0068
-    .quad 0x4fae49a2c36800cf
-    .quad 0x4ff69f05956300c7
-    .quad 0x4ffc2f3397470120
+    .quad 0x4f1ab4d9055d006c
+    .quad 0x4fae49a2c36800d3
+    .quad 0x4ff69f05956300cb
+    .quad 0x4ffc2f3397470124
 # LLM360/K2-Chat
     .quad 0x50479d88b3a60013
-    .quad 0x510224f0a514008e
-    .quad 0x5111253f4aa40101
+    .quad 0x510224f0a5140092
+    .quad 0x5111253f4aa40105
 # TheBloke/openchat-3.5-0106-GGUF
-    .quad 0x51c8c94545ac00ff
-    .quad 0x539695d7b49700bd
+    .quad 0x51c8c94545ac0103
+    .quad 0x539695d7b49700c1
     .quad 0x549be43dcbfe0036
 # tests/dnchat_check.py: reasoning in every answer
-    .quad 0x54a66488e647004b
-    .quad 0x55901579bbea0081
-    .quad 0x55dc9df25ac500f6
-    .quad 0x563aec391f8f0129
+    .quad 0x54a66488e647004e
+    .quad 0x55901579bbea0085
+    .quad 0x55dc9df25ac500fa
+    .quad 0x563aec391f8f012d
 # GnLOLot/MiniCPM5-1B-Claude-Opus-Fable5-V2-Thinking-GGUF
-    .quad 0x58eb8869d84900ed
+    .quad 0x58eb8869d84900f1
 # meetkai-functionary-medium-v3.1
-    .quad 0x593cd15aced80119
-    .quad 0x5a0643ca1896005f
+    .quad 0x593cd15aced8011d
+    .quad 0x5a0643ca18960063
 # lmstudio-community/Llama-3.1-Tulu-3-8B-GGUF
-    .quad 0x5afeb2d95c95006a
+    .quad 0x5afeb2d95c95006e
     .quad 0x5bb453610ec9001b
-    .quad 0x5c10ee65212d00e9
-    .quad 0x5c65d4dae7ae0093
+    .quad 0x5c10ee65212d00ed
+    .quad 0x5c65d4dae7ae0097
 # Bodya73/Merula-Azore-60M-SFT
-    .quad 0x5d192fcb9ca40067
-    .quad 0x5e291ac58c060058
-    .quad 0x5e602f2de94e011f
+    .quad 0x5d192fcb9ca4006b
+    .quad 0x5e291ac58c06005c
+    .quad 0x5e602f2de94e0123
 # Unbabel/Tower-Plus-9B
-    .quad 0x5f22eb6994a100ea
+    .quad 0x5f22eb6994a100ee
 # mradermacher/Llama3.3-8B-Instruct-Thinking-Heretic-Uncensored-Claude-4.5-Opus-High-Reasoning-i1-GGUF
-    .quad 0x5f73860fa3290123
-    .quad 0x602bdea59080005a
-    .quad 0x6057775af4d60072
-    .quad 0x606fc76b84ac0062
-    .quad 0x60b77ac610dd00fa
+    .quad 0x5f73860fa3290127
+    .quad 0x602bdea59080005e
+    .quad 0x6057775af4d60076
+    .quad 0x606fc76b84ac0066
+    .quad 0x60b77ac610dd00fe
 # tests/dntool_check.py: plain tools, shown
-    .quad 0x618aa05bb2470054
-    .quad 0x62d5ac2f3c9400d1
+    .quad 0x618aa05bb2470058
+    .quad 0x62d5ac2f3c9400d5
 # mradermacher/EEVE-Korean-10.8B-v1.0-i1-GGUF
-    .quad 0x6336937c142900c0
+    .quad 0x6336937c142900c4
     .quad 0x6500997b76d30025
 # tests/dnchat_check.py: reasoning is taken away
-    .quad 0x65bf9af7362b0048
-    .quad 0x65ce9120c4380119
-    .quad 0x66c68c8fb5340073
+    .quad 0x65bf9af7362b004a
+    .quad 0x65ce9120c438011d
+    .quad 0x66c68c8fb5340077
     .quad 0x66f54b8da216001f
-    .quad 0x694cb66c68300112
+    .quad 0x694cb66c68300116
     .quad 0x69bc52a20a510025
-    .quad 0x69ed8adbd0920056
-    .quad 0x6ae67c532d96008f
+    .quad 0x69ed8adbd092005a
+    .quad 0x6ae67c532d960093
     .quad 0x6d1676b84e7c0029
 # tests/dnchat_check.py: a later system text is a question
-    .quad 0x6d387113fe9a0082
+    .quad 0x6d387113fe9a0086
     .quad 0x6defd2a50eb60023
     .quad 0x6e53d19d8d14000f
-    .quad 0x6e927fca850a00cf
-    .quad 0x6ed1a6747b030116
+    .quad 0x6e927fca850a00d3
+    .quad 0x6ed1a6747b03011a
 # tests/dnchat_check.py: no system text
-    .quad 0x6ef23f420caf0106
-    .quad 0x707543f250d10070
+    .quad 0x6ef23f420caf010a
+    .quad 0x707543f250d10074
 # tests/dnchat_check.py: closed
-    .quad 0x708d89b29c47004c
+    .quad 0x708d89b29c47004f
 # tests/dnchat_check.py: long texts
-    .quad 0x70922e4f1d350083
-    .quad 0x71f5c7a5228f00b3
-    .quad 0x724387c23d0b00f8
-    .quad 0x7302c2d7a3580131
-    .quad 0x74c292badcdb011e
+    .quad 0x70922e4f1d350087
+    .quad 0x71f5c7a5228f00b7
+    .quad 0x724387c23d0b00fc
+    .quad 0x7302c2d7a3580135
+    .quad 0x74c292badcdb0122
 # MaziyarPanahi/Yi-Coder-1.5B-Chat-GGUF
-    .quad 0x74f4b309ab0e0053
-    .quad 0x7547ca45ad8300aa
-    .quad 0x75727e457cc60053
+    .quad 0x74f4b309ab0e0057
+    .quad 0x7547ca45ad8300ae
+    .quad 0x75727e457cc60057
 # MaziyarPanahi/Mistral-Small-Instruct-2409-GGUF
-    .quad 0x763320906faf010b
-    .quad 0x765330040b5f00a4
+    .quad 0x763320906faf010f
+    .quad 0x765330040b5f00a8
 # ibm-granite/granite-8b-code-instruct-4k-GGUF
-    .quad 0x7772e88b761f007e
+    .quad 0x7772e88b761f0082
 # dimpablo/ThusSpokeZarathustra
     .quad 0x78764d0bc1710001
 # tests/dnchat_check.py: reasoning behind the last question
-    .quad 0x78b92fe7890e0049
-    .quad 0x79ea8341b5dd00fc
+    .quad 0x78b92fe7890e004b
+    .quad 0x79ea8341b5dd0100
 # tests/dnchat_check.py: opened
-    .quad 0x7ad1ac29a27a0046
+    .quad 0x7ad1ac29a27a0048
 # tests/dntool_check.py: heavy results
     .quad 0x7e0263a17eb4003b
 # tests/dnchat_check.py: reasoning, all of it trimmed
-    .quad 0x7e83d77f20e00043
+    .quad 0x7e83d77f20e00045
 # xhxlb/IQuest-Coder-V1-40B-Thinking-GGUF
-    .quad 0x7eab5f80850100ae
+    .quad 0x7eab5f80850100b2
 # concedo/llama-joycaption-beta-one-hf-llava-mmproj-gguf
-    .quad 0x7ecaf1ce930f0122
-    .quad 0x7f5c0cdc360f006f
+    .quad 0x7ecaf1ce930f0126
+    .quad 0x7f5c0cdc360f0073
     .quad 0x800a4ade9cb2002a
-    .quad 0x80487ea86a8b00b5
+    .quad 0x80487ea86a8b00b9
     .quad 0x80576146e0a6003a
-    .quad 0x80f360383212005b
+    .quad 0x80f360383212005f
 # unsloth/Phi-4-mini-instruct
-    .quad 0x819040df00710065
-    .quad 0x81d45424a0be00a6
-    .quad 0x82cef8a2a3b20088
+    .quad 0x819040df00710069
+    .quad 0x81d45424a0be00aa
+    .quad 0x82cef8a2a3b2008c
 # AxiomModels/Axiom-1B
     .quad 0x833f9ba7f1d40021
+# tests/dntool_check.py: plain tools, MiniCPM
+    .quad 0x835a8e83e10b004d
 # BasedAGI/Sombrero-QwQ-32B-Elite11-i1-GGUF
     .quad 0x838ff2b3aef60027
 # nvidia/Llama-3.3-Nemotron-Super-49B-v1
-    .quad 0x842ed6b6ae2a011c
-    .quad 0x84b2d1a1cb3700c2
+    .quad 0x842ed6b6ae2a0120
+    .quad 0x84b2d1a1cb3700c6
 # tests/dnchat_check.py: Vicuna
-    .quad 0x856e52d0c71f012b
-    .quad 0x864e4087eb780085
+    .quad 0x856e52d0c71f012f
+    .quad 0x864e4087eb780089
 # tests/dntool_check.py: a heavy result
-    .quad 0x86f0c1de8efe003d
-    .quad 0x874b06ffa171012f
-    .quad 0x887cd51beaff00c2
-    .quad 0x89fb6099d89c010e
+    .quad 0x86f0c1de8efe003e
+    .quad 0x874b06ffa1710133
+    .quad 0x887cd51beaff00c6
+    .quad 0x89fb6099d89c0112
 # tests/dntool_check.py: plain tools
-    .quad 0x8aaf43bd179c0040
-    .quad 0x8b1639a35c930106
-    .quad 0x8c53466bf33e00b0
+    .quad 0x8aaf43bd179c0042
+    .quad 0x8b1639a35c93010a
+    .quad 0x8c53466bf33e00b4
 # bartowski/Mistral-7B-Instruct-v0.3-GGUF
-    .quad 0x8c734b90b4f80104
+    .quad 0x8c734b90b4f80108
 # tests/dnchat_check.py: no system text, a default one
-    .quad 0x8c92a0b2fab7012e
-    .quad 0x8e351d346946011b
-    .quad 0x8f0102a196b30094
+    .quad 0x8c92a0b2fab70132
+    .quad 0x8e351d346946011f
+    .quad 0x8f0102a196b30098
     .quad 0x8fe4a26ebc22000a
 # Rhyelr/Rhytex2
-    .quad 0x90a6720ed77b0066
-    .quad 0x90bd1c798752012c
-    .quad 0x90d172f03cfe00f2
+    .quad 0x90a6720ed77b006a
+    .quad 0x90bd1c7987520130
+    .quad 0x90d172f03cfe00f6
 # tests/dnchat_check.py: the system text in the last question
-    .quad 0x92a6cea0d6a1010c
+    .quad 0x92a6cea0d6a10110
     .quad 0x93e7eabf91160025
     .quad 0x9415990ad56a0021
-    .quad 0x945d86d405250065
+    .quad 0x945d86d405250069
     .quad 0x951508c5bf6e002a
 # tests/dnchat_check.py: later system texts are trimmed
     .quad 0x9531d436a15a0035
 # aaaccczzz/tiny-talk
     .quad 0x96ce6a35af850010
     .quad 0x97988f21da6d001d
-    .quad 0x97fccfd09d270103
-    .quad 0x998c2c3f343800dd
+    .quad 0x97fccfd09d270107
+    .quad 0x998c2c3f343800e1
 # unsloth/phi-4-GGUF
-    .quad 0x9acdd6b945e80055
+    .quad 0x9acdd6b945e80059
 # fdtn-ai/Foundation-Sec-8B-Instruct
-    .quad 0x9b22a367ce3a012a
+    .quad 0x9b22a367ce3a012e
 # tests/dnchat_check.py: long texts
-    .quad 0x9b876c95792c00e3
-    .quad 0x9bca66ddfd7d005c
+    .quad 0x9b876c95792c00e7
+    .quad 0x9bca66ddfd7d0060
     .quad 0x9c84664e464d002d
 # LGAI-EXAONE/EXAONE-3.5-2.4B-Instruct
-    .quad 0x9e20bf40a35000e0
+    .quad 0x9e20bf40a35000e4
 # bartowski/Falcon3-10B-Instruct-GGUF
-    .quad 0x9eae235c5307006a
-    .quad 0x9ec3acd0686f0089
-    .quad 0x9fe490f49a24010f
+    .quad 0x9eae235c5307006e
+    .quad 0x9ec3acd0686f008d
+    .quad 0x9fe490f49a240113
 # DevQuasar/tencent.HunyuanOCR-1.5-RKNN
-    .quad 0xa1c406af811900d2
+    .quad 0xa1c406af811900d6
 # Xylolabs/MiniCPM5-2B-GGUF
-    .quad 0xa32a8f8ede1600ee
-    .quad 0xa42a91bffaae00de
-    .quad 0xa54df86b17700121
-    .quad 0xa5c4c52abeeb00ad
-    .quad 0xa624dfbfb7ab008b
+    .quad 0xa32a8f8ede1600f2
+    .quad 0xa42a91bffaae00e2
+    .quad 0xa54df86b17700125
+    .quad 0xa5c4c52abeeb00b1
+    .quad 0xa624dfbfb7ab008f
 # numind/NuExtract-2.0-2B
     .quad 0xa64e4ee570ca0015
 # tests/dnchat_check.py: an empty system text is none
-    .quad 0xa6cf4065e07a0041
+    .quad 0xa6cf4065e07a0043
 # tests/dnchat_check.py: long texts
-    .quad 0xa7933dff10b20044
-    .quad 0xa91b04deb01c00ac
+    .quad 0xa7933dff10b20046
+    .quad 0xa91b04deb01c00b0
     .quad 0xacf96c7b8fd40037
-    .quad 0xad04115bf84a006a
-    .quad 0xade5402bc98100c3
-    .quad 0xae1617c389cf00d4
-    .quad 0xae3c5b88061800eb
-    .quad 0xaeba44bfa40b00cc
+    .quad 0xad04115bf84a006e
+    .quad 0xade5402bc98100c7
+    .quad 0xae1617c389cf00d8
+    .quad 0xae3c5b88061800ef
+    .quad 0xaeba44bfa40b00d0
     .quad 0xaf0e696279c30021
-    .quad 0xaf3ac2f66ab4011b
+    .quad 0xaf3ac2f66ab4011f
 # MaziyarPanahi/Mixtral-8x22B-Instruct-v0.1-GGUF
-    .quad 0xb01cbafec8a300e7
-    .quad 0xb08b389f2cc80059
-    .quad 0xb0ccd3b3b5360123
-    .quad 0xb1c954ffbed30060
-    .quad 0xb25326708e8e00c4
-    .quad 0xb2dbc4eac6550086
-    .quad 0xb3c8efb6b3b40053
-    .quad 0xb400fc57d68400a1
+    .quad 0xb01cbafec8a300eb
+    .quad 0xb08b389f2cc8005d
+    .quad 0xb0ccd3b3b5360127
+    .quad 0xb1c954ffbed30064
+    .quad 0xb25326708e8e00c8
+    .quad 0xb2dbc4eac655008a
+    .quad 0xb3c8efb6b3b40057
+    .quad 0xb400fc57d68400a5
     .quad 0xb67798263a0e0016
-    .quad 0xb756ab990c0a00f6
+    .quad 0xb756ab990c0a00fa
 # openbmb/MiniCPM4.1-8B
     .quad 0xb914e8a49067001e
 # ugmaa/Yahu-v1.1
-    .quad 0xbb5abfeabc3a0063
-    .quad 0xbcb39d84b96f00b6
+    .quad 0xbb5abfeabc3a0067
+    .quad 0xbcb39d84b96f00ba
 # kn0sti/codemini
-    .quad 0xbd0afa6039d40128
+    .quad 0xbd0afa6039d4012c
     .quad 0xbd4f14fd1c3a001d
 # ConeML/coneml-1.38b-experimental
-    .quad 0xbdb05f0394280080
+    .quad 0xbdb05f0394280084
 # openbmb/MiniCPM5-2B-GGUF
-    .quad 0xbf188bedbb7c00ee
-    .quad 0xbf4db4b35b8b00db
+    .quad 0xbf188bedbb7c00f2
+    .quad 0xbf4db4b35b8b00df
     .quad 0xc0261710b39d0011
 # Kquant03/Umbra-MoE-4x10.7-GGUF
     .quad 0xc0bb5de69aea000b
     .quad 0xc1112fcb9bcc0021
-    .quad 0xc182ae3e87b100ce
-    .quad 0xc2613d51e88600be
-    .quad 0xc2e858f914eb010e
-    .quad 0xc357357cb9f0011b
-    .quad 0xc38bde9ee7d00110
+    .quad 0xc182ae3e87b100d2
+    .quad 0xc2613d51e88600c2
+    .quad 0xc2e858f914eb0112
+    .quad 0xc357357cb9f0011f
+    .quad 0xc38bde9ee7d00114
     .quad 0xc3dc71fef7eb0005
 # Anubhav00/voyager-1-70m
-    .quad 0xc40550d17e3300d0
+    .quad 0xc40550d17e3300d4
 # bartowski/Llama-3.1-8B-Stheno-v3.4-GGUF
-    .quad 0xc57d39cccf750097
+    .quad 0xc57d39cccf75009b
 # MaziyarPanahi/BioMistral-7B-GGUF
-    .quad 0xc730acc029ce0105
+    .quad 0xc730acc029ce0109
 # Vikhrmodels/QVikhr-3-1.7B-Instruction-noreasoning
     .quad 0xc79d59c8145d0017
-    .quad 0xc7f578b81bee0109
+    .quad 0xc7f578b81bee010d
     .quad 0xc87b5031fd7c002a
-    .quad 0xcb0b7f0bb51a00b1
-    .quad 0xcca47905812d0070
-    .quad 0xcd239bdb841700f3
+    .quad 0xcb0b7f0bb51a00b5
+    .quad 0xcca47905812d0074
+    .quad 0xcd239bdb841700f7
 # TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF
-    .quad 0xcd8b49000db00068
-    .quad 0xcf278cde387a0071
-    .quad 0xcf595ea59eef0126
-    .quad 0xd0fbde434a9b007c
-    .quad 0xd175adf5913d011a
+    .quad 0xcd8b49000db0006c
+    .quad 0xcf278cde387a0075
+    .quad 0xcf595ea59eef012a
+    .quad 0xd0fbde434a9b0080
+    .quad 0xd175adf5913d011e
     .quad 0xd1f7532668b90021
-    .quad 0xd222a67c365a0107
+    .quad 0xd222a67c365a010b
 # Sentovara/Sentinel-214M-Instruct
-    .quad 0xd2aafde447af009f
-    .quad 0xd3d7e634bd3900e8
-    .quad 0xd5685b2fd9f5010a
+    .quad 0xd2aafde447af00a3
+    .quad 0xd3d7e634bd3900ec
+    .quad 0xd5685b2fd9f5010e
 # tests/dnchat_check.py: an answer on a line of its own
-    .quad 0xd614fa70ffdc007f
+    .quad 0xd614fa70ffdc0083
     .quad 0xd99cc77f193d0007
 # tests/dnchat_check.py: long texts
-    .quad 0xda57c16d41a100e1
+    .quad 0xda57c16d41a100e5
 # tests/dntool_check.py: plain tools, ahead
-    .quad 0xda72b67e01c5003f
-    .quad 0xdb3970eb2f220133
+    .quad 0xda72b67e01c50040
+    .quad 0xdb3970eb2f220137
 # tests/dnchat_check.py: opened, no line feed
-    .quad 0xdb796be5623f0045
+    .quad 0xdb796be5623f0047
     .quad 0xdc6d5a0bca880000
 # wumingsi/gufeng-npc-342m
-    .quad 0xdd807939aa230061
+    .quad 0xdd807939aa230065
 # mradermacher/Llama-Primus-Nemotron-70B-Instruct-i1-GGUF
-    .quad 0xddb1d1eff3ac011b
-    .quad 0xe3f7dbcfca5100ec
+    .quad 0xddb1d1eff3ac011f
+    .quad 0xe3f7dbcfca5100f0
     .quad 0xe409ec28d9c8000c
-    .quad 0xe40c294bb2c400c1
+    .quad 0xe40c294bb2c400c5
 # mradermacher/TAMA-vB-i1-GGUF
-    .quad 0xe60d2c8bca910097
+    .quad 0xe60d2c8bca91009b
 # tests/dnchat_check.py: another end than the file's
     .quad 0xe67df4f25930000e
-    .quad 0xe6a91ca359f400fb
+    .quad 0xe6a91ca359f400ff
 # Vikhrmodels/Vistral-24B-Instruct-GGUF
-    .quad 0xe88db19af4df00f7
-    .quad 0xe8cadd6dc971011a
-    .quad 0xea115763e1500117
-    .quad 0xecebdb26677c0070
-    .quad 0xed21f9a9aaba00c5
-    .quad 0xed721679acc500a3
-    .quad 0xee6aa4eb05230064
-    .quad 0xef770d916bda008d
+    .quad 0xe88db19af4df00fb
+    .quad 0xe8cadd6dc971011e
+    .quad 0xea115763e150011b
+    .quad 0xecebdb26677c0074
+    .quad 0xed21f9a9aaba00c9
+    .quad 0xed721679acc500a7
+    .quad 0xee6aa4eb05230068
+    .quad 0xef770d916bda0091
 # tests/dnchat_check.py: the first question has another begin
-    .quad 0xf048c50707b30074
-    .quad 0xf1fb31a3dfc10098
+    .quad 0xf048c50707b30078
+    .quad 0xf1fb31a3dfc1009c
 # klyce-ai/Quill-500M-Base
-    .quad 0xf2b2c1b180e800b4
-    .quad 0xf43f9158274a0114
+    .quad 0xf2b2c1b180e800b8
+    .quad 0xf43f9158274a0118
 # RichardErkhov/mlfoundations-dev_-_hp_ablations_mistral_epoch5-gguf
-    .quad 0xf48d2b2feee10091
+    .quad 0xf48d2b2feee10095
 # mradermacher/Qwen2.5-7B-Instruct-Uncensored-GGUF
-    .quad 0xf529324b03d800c2
+    .quad 0xf529324b03d800c6
 # tests/dnchat_check.py: the last answer has no line feed
-    .quad 0xf5e32603f86e006e
-    .quad 0xf6969a4ae57300d9
+    .quad 0xf5e32603f86e0072
+    .quad 0xf6969a4ae57300dd
 # mradermacher/Llama-3.3_70_b_uncensored_continued-i1-GGUF
-    .quad 0xf7104601f72c0121
+    .quad 0xf7104601f72c0125
 # mradermacher/Mixtral-8x7B-Instruct-v0.1-GGUF
-    .quad 0xf741d22a1d1e00e6
-    .quad 0xf7f02403372a0092
-    .quad 0xf84ece85deb30053
-    .quad 0xf88700afcb180108
+    .quad 0xf741d22a1d1e00ea
+    .quad 0xf7f02403372a0096
+    .quad 0xf84ece85deb30057
+    .quad 0xf88700afcb18010c
     .quad 0xfbd8d5a855250012
-    .quad 0xfcc88511e4a70132
-    .quad 0xfce8747bd6ca010f
-    .quad 0xfdbde52ea8ab0090
-    .quad 0xff07709c919800c6
-    .quad 0xffb04a5d33dd010d
+    .quad 0xfcc88511e4a70136
+    .quad 0xfce8747bd6ca0113
+    .quad 0xfdbde52ea8ab0094
+    .quad 0xff07709c919800ca
+    .quad 0xffb04a5d33dd0111
 pl_rend:
 pl_forms:
     .long 0, 0, 0, 0, 0, 0, 7, 0, 7, 7, 0, 7, 9, 0, 0, 0, 0, 0, 0
@@ -469,316 +475,328 @@ pl_forms:
     .long 0, 0, 2262, 2262, 2279, 2291, 2279, 2262, 2279, 2234, 2262, 2279, 2291, 0, 0, 0, 0, 20, 0
     .long 0, 0, 2308, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 135, 21, 0
     .long 0, 0, 2384, 2384, 2517, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 22, 0
-    .long 0, 0, 2384, 2384, 2636, 2494, 2279, 2474, 2279, 2445, 2474, 2636, 2494, 2657, 2666, 0, 302848, 24, 5
-    .long 0, 0, 2384, 2384, 2636, 2494, 2279, 2474, 2279, 2445, 2474, 2636, 2678, 2657, 2666, 0, 302848, 24, 5
-    .long 0, 0, 2384, 2384, 2781, 2494, 2781, 2474, 2781, 2753, 2474, 2781, 2494, 2792, 2800, 2809, 512, 26, 0
-    .long 0, 0, 2384, 2384, 2781, 2494, 2781, 2474, 2781, 2753, 2474, 2781, 2825, 2792, 2800, 2809, 512, 26, 0
+    .long 0, 0, 2384, 2384, 2636, 2494, 2279, 2474, 2279, 2445, 2474, 2636, 2494, 2657, 2666, 0, 302848, 24, 9
+    .long 0, 0, 2384, 2384, 2636, 2494, 2279, 2474, 2279, 2445, 2474, 2636, 2678, 2657, 2666, 0, 302848, 24, 9
+    .long 0, 0, 2384, 2384, 2781, 2494, 2781, 2474, 2781, 2753, 2474, 2781, 2494, 2792, 2800, 2809, 512, 26, 30
+    .long 0, 0, 2384, 2384, 2781, 2494, 2781, 2474, 2781, 2753, 2474, 2781, 2825, 2792, 2800, 2809, 512, 26, 30
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 27, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2494, 0, 0, 0, 64, 28, 1
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2494, 0, 0, 0, 64, 28, 4
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 0, 0, 0, 0, 0, 29, 0
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 46, 0
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 47, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 32, 4
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 32, 8
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 135, 33, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 256, 34, 4
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 16640, 35, 3
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 300800, 36, 5
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 2863, 21248, 51, 5
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 256, 34, 8
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 16640, 35, 7
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 300800, 36, 9
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 2863, 21248, 51, 9
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 38, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 16640, 39, 3
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 82176, 40, 3
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 300800, 48, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 302848, 50, 5
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 52, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2914, 2657, 2666, 0, 302848, 49, 2
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2914, 2657, 2666, 0, 302848, 50, 5
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 16640, 39, 7
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 82176, 40, 7
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 300800, 48, 1
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 302848, 50, 9
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 52, 1
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2914, 2657, 2666, 0, 302848, 49, 6
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2914, 2657, 2666, 0, 302848, 50, 9
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2946, 0, 0, 0, 0, 46, 0
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 0, 0, 0, 0, 47, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 300800, 48, 0
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 49, 2
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 50, 5
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 21248, 51, 5
-    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 52, 0
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 300800, 48, 1
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 49, 6
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 50, 9
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 21248, 51, 9
+    .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 52, 1
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 128, 53, 0
     .long 0, 0, 2384, 2384, 2279, 2494, 2279, 2384, 2279, 2445, 2384, 2279, 2494, 0, 0, 0, 0, 54, 0
     .long 0, 0, 2384, 2384, 2279, 2987, 3011, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 56, 0
     .long 0, 0, 2384, 2384, 2279, 2987, 3011, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 56, 0
     .long 0, 0, 2384, 2384, 2279, 2678, 2279, 2474, 2279, 2445, 0, 0, 2678, 0, 0, 0, 39, 57, 0
     .long 0, 0, 2384, 2384, 2279, 2678, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 0, 0, 0, 0, 58, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 59, 14
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 60, 17
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 61, 18
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 62, 19
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 63, 24
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 5, 64, 15
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 8, 65, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 563976, 78, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 796422, 67, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 3025, 33536, 68, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7026, 0, 0, 0, 0, 69, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 0, 70, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 16640, 71, 13
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 82176, 72, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 0, 302848, 77, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 2863, 21248, 79, 16
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 2863, 152320, 80, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 0, 0, 0, 0, 76, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 0, 302848, 77, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 0, 563976, 78, 0
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 2863, 21248, 79, 16
-    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 2863, 152320, 80, 0
-    .long 0, 0, 2384, 2384, 7180, 2494, 7180, 2474, 7180, 7150, 2474, 7180, 0, 0, 0, 0, 0, 81, 0
-    .long 0, 0, 2384, 2384, 7193, 0, 2279, 0, 0, 2384, 0, 0, 0, 0, 0, 0, 64, 82, 0
-    .long 0, 0, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 83, 0
-    .long 0, 0, 7227, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 135940, 84, 15
-    .long 0, 0, 7279, 7279, 2781, 7433, 2781, 7404, 2781, 7367, 7404, 2781, 7433, 0, 0, 0, 0, 85, 0
-    .long 0, 0, 7476, 7476, 7, 7498, 7, 0, 0, 0, 0, 0, 7498, 0, 0, 0, 48, 86, 0
-    .long 0, 0, 7476, 7476, 7, 7498, 7, 0, 0, 0, 0, 0, 7498, 0, 0, 0, 54, 87, 0
-    .long 0, 0, 7476, 7476, 7, 7498, 7, 7509, 7, 7520, 0, 0, 7498, 0, 0, 0, 39, 88, 0
-    .long 0, 0, 7476, 7476, 7, 7498, 7, 7509, 7, 7520, 7509, 7, 7498, 0, 0, 0, 0, 89, 0
-    .long 0, 0, 7553, 7553, 7702, 7711, 7702, 7679, 7702, 7650, 7679, 7702, 7711, 0, 0, 0, 0, 90, 0
-    .long 0, 0, 7779, 7779, 303, 8000, 303, 7956, 303, 7912, 7956, 303, 8000, 0, 0, 0, 0, 91, 0
-    .long 0, 0, 7779, 7779, 8136, 8000, 8136, 7956, 8136, 8083, 7956, 8136, 8000, 0, 0, 0, 0, 92, 0
-    .long 0, 0, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 64, 93, 0
-    .long 0, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8535, 0, 0, 0, 0, 94, 0
-    .long 0, 0, 8191, 8191, 1910, 8580, 1910, 8490, 1910, 8344, 8490, 1910, 8535, 0, 0, 0, 0, 95, 0
-    .long 0, 0, 8191, 8191, 8829, 8397, 8829, 8781, 8829, 8725, 8781, 8829, 8843, 0, 0, 0, 135, 96, 0
-    .long 0, 0, 8930, 8930, 0, 8939, 8924, 7509, 0, 8930, 7509, 0, 8939, 0, 0, 0, 0, 97, 0
-    .long 0, 0, 8930, 8930, 7, 8939, 7, 7509, 7, 8953, 7509, 7, 8939, 0, 0, 0, 0, 98, 0
-    .long 0, 0, 8930, 8930, 9027, 8939, 9027, 7509, 9027, 9005, 7509, 9027, 8939, 0, 0, 0, 0, 99, 0
-    .long 0, 0, 8930, 8930, 9049, 8939, 9049, 0, 0, 0, 0, 0, 8939, 0, 0, 0, 80, 100, 0
-    .long 0, 0, 8930, 8930, 9049, 8939, 9049, 7509, 9049, 9057, 7509, 9049, 8939, 0, 0, 0, 0, 101, 0
-    .long 0, 0, 8930, 8930, 9049, 9081, 9049, 0, 0, 0, 0, 0, 9081, 0, 0, 0, 80, 102, 0
-    .long 0, 0, 8930, 8930, 2781, 8939, 2781, 7509, 2781, 9089, 7509, 2781, 8939, 0, 0, 0, 0, 103, 0
-    .long 0, 0, 9118, 9118, 303, 9179, 303, 9167, 303, 9155, 9167, 303, 9179, 0, 0, 0, 0, 104, 0
-    .long 0, 0, 9118, 9118, 28, 9179, 303, 0, 0, 0, 0, 0, 9179, 0, 0, 0, 80, 105, 0
-    .long 0, 0, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 106, 0
-    .long 0, 0, 9118, 9118, 28, 9179, 28, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 0, 107, 0
-    .long 0, 0, 9118, 9118, 28, 9179, 9205, 9167, 28, 9194, 9167, 28, 0, 0, 0, 0, 2097152, 108, 0
-    .long 0, 0, 9118, 9118, 28, 9179, 9205, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 109, 0
-    .long 0, 0, 9118, 9118, 28, 9229, 303, 9167, 28, 9194, 9167, 28, 9229, 0, 0, 0, 2097160, 110, 0
-    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 0, 0, 0, 0, 0, 111, 0
-    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 0, 112, 0
-    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 8, 113, 0
-    .long 0, 0, 9118, 9118, 9256, 0, 7702, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 114, 0
-    .long 0, 0, 9282, 9282, 9285, 0, 9309, 0, 9309, 9302, 0, 9309, 0, 0, 0, 0, 0, 115, 0
-    .long 0, 0, 9314, 9322, 303, 9329, 303, 9355, 303, 9346, 9355, 303, 9363, 0, 0, 0, 0, 116, 0
-    .long 0, 0, 9379, 9379, 9387, 0, 660, 9399, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 117, 0
-    .long 0, 0, 9379, 9379, 9387, 0, 9417, 9399, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 118, 0
-    .long 0, 0, 9379, 9379, 9387, 0, 2279, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 119, 0
-    .long 0, 0, 9379, 9379, 9434, 0, 9417, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 120, 0
-    .long 0, 0, 9379, 9379, 9434, 0, 2279, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 121, 0
-    .long 0, 0, 9379, 9379, 9434, 0, 9447, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 122, 0
-    .long 0, 0, 9379, 9379, 9476, 0, 660, 9399, 660, 9492, 0, 0, 0, 0, 0, 0, 64, 123, 0
-    .long 0, 0, 9379, 9379, 9505, 0, 9417, 9399, 9417, 9532, 0, 0, 0, 0, 0, 0, 64, 124, 0
-    .long 0, 0, 9379, 9379, 9556, 0, 9205, 9399, 9205, 9581, 0, 0, 0, 0, 0, 0, 64, 125, 0
-    .long 0, 0, 9614, 9614, 129, 9665, 129, 9656, 129, 9643, 9656, 129, 9665, 0, 0, 0, 0, 126, 0
-    .long 0, 0, 9681, 9681, 28, 9688, 303, 0, 28, 9700, 0, 28, 9708, 0, 0, 0, 0, 127, 0
-    .long 0, 0, 9726, 9726, 28, 9753, 303, 9656, 28, 9745, 9656, 28, 9753, 0, 0, 0, 0, 128, 0
-    .long 0, 0, 9780, 9780, 28, 9795, 7, 9836, 28, 9820, 9836, 28, 9848, 0, 0, 0, 0, 129, 0
-    .long 0, 0, 9876, 9876, 106, 115, 2279, 9876, 129, 129, 0, 0, 0, 0, 0, 0, 33, 130, 0
-    .long 0, 0, 9888, 9888, 0, 19904, 7, 17903, 17903, 13898, 17903, 17903, 19904, 0, 0, 0, 0, 131, 0
-    .long 0, 0, 31911, 31911, 27910, 0, 7, 0, 0, 31911, 0, 0, 35912, 0, 0, 0, 0, 132, 0
-    .long 0, 35918, 36024, 36024, 7180, 36043, 7180, 36119, 7180, 36088, 36119, 7180, 36140, 0, 0, 0, 0, 133, 0
-    .long 0, 28, 2384, 2384, 2279, 2494, 2279, 36165, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 134, 0
-    .long 0, 28, 2384, 2384, 2279, 2494, 36186, 36165, 2279, 2445, 2474, 2279, 0, 0, 0, 0, 135, 135, 0
-    .long 0, 28, 2384, 2384, 36202, 2494, 2279, 36237, 2279, 2445, 36261, 2279, 0, 0, 0, 0, 135, 136, 0
-    .long 0, 36284, 36336, 36336, 36635, 36396, 36635, 36461, 36635, 36527, 36586, 36635, 36648, 0, 0, 0, 135, 137, 0
-    .long 0, 36701, 37050, 37050, 7180, 37072, 7180, 36165, 37099, 37113, 37148, 7180, 37172, 0, 0, 0, 0, 138, 0
-    .long 0, 37196, 0, 0, 0, 0, 7, 0, 7, 7, 0, 0, 2792, 0, 0, 0, 64, 139, 0
-    .long 0, 40148, 40161, 40161, 40253, 40264, 40253, 40202, 40253, 40227, 40244, 40253, 40264, 0, 0, 0, 0, 140, 0
-    .long 0, 40276, 40470, 40470, 28, 40488, 28, 0, 0, 0, 0, 0, 40511, 0, 0, 0, 80, 141, 0
-    .long 0, 40524, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 142, 0
-    .long 0, 40524, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 143, 0
-    .long 0, 40524, 40535, 40535, 40542, 0, 9309, 40550, 40569, 40586, 0, 0, 0, 0, 0, 0, 64, 144, 0
-    .long 0, 40524, 9876, 9876, 106, 0, 9309, 40524, 0, 9876, 0, 0, 0, 0, 0, 0, 64, 145, 0
-    .long 0, 40609, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 146, 0
-    .long 0, 40711, 40775, 40775, 40886, 40796, 40886, 40822, 40886, 40848, 40868, 40886, 40891, 0, 0, 0, 0, 147, 0
-    .long 0, 40922, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 148, 0
-    .long 0, 40922, 8191, 8191, 8136, 8397, 8136, 8282, 8136, 40940, 8490, 8136, 0, 0, 0, 0, 0, 149, 0
-    .long 0, 40922, 8191, 8191, 1852, 0, 40994, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 150, 0
-    .long 0, 40922, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 151, 0
-    .long 0, 41010, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 71, 152, 0
-    .long 0, 41082, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 153, 0
-    .long 0, 41304, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 154, 0
-    .long 0, 42100, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 155, 0
-    .long 0, 42100, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 156, 0
-    .long 0, 42200, 42592, 42592, 42761, 42646, 42761, 7956, 42761, 8083, 42736, 42761, 42792, 0, 0, 0, 0, 157, 0
-    .long 0, 42833, 8930, 8930, 42843, 0, 9049, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 158, 0
-    .long 0, 42854, 42879, 42879, 42896, 42954, 42930, 0, 0, 0, 0, 0, 42954, 0, 0, 0, 80, 159, 0
-    .long 0, 9027, 8930, 8930, 9049, 8939, 9049, 42971, 9049, 9057, 7509, 9049, 8939, 0, 0, 0, 0, 160, 0
-    .long 0, 42995, 43015, 43015, 43141, 43042, 43141, 43074, 43141, 43115, 9399, 43141, 43161, 0, 0, 0, 0, 161, 0
-    .long 0, 42995, 43178, 43178, 43275, 43208, 43275, 2474, 43275, 2445, 43267, 43275, 43299, 0, 0, 0, 0, 162, 0
-    .long 0, 43311, 43424, 43424, 2279, 43665, 2279, 43484, 2279, 43600, 43636, 2279, 43665, 0, 0, 0, 0, 163, 0
-    .long 0, 43700, 2384, 2384, 2781, 2494, 2781, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 164, 0
-    .long 0, 43731, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 34560, 165, 0
-    .long 0, 43771, 2384, 2384, 2279, 2494, 2279, 43834, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 32, 20
-    .long 0, 43888, 2384, 2384, 2279, 2494, 2279, 43977, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 167, 21
-    .long 0, 44085, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 168, 0
-    .long 0, 44744, 43178, 43178, 45456, 43208, 45456, 45108, 45456, 2753, 43267, 45456, 45479, 0, 0, 0, 0, 169, 0
-    .long 0, 45489, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 45590, 0, 0, 0, 0, 170, 7
-    .long 0, 45621, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 34560, 165, 0
-    .long 0, 45664, 2384, 2384, 2279, 2494, 2279, 46655, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 172, 22
-    .long 0, 47637, 2384, 2384, 2279, 2494, 2279, 2474, 48165, 48178, 2474, 2279, 2494, 0, 0, 0, 135, 173, 0
-    .long 0, 48208, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 826112, 175, 0
-    .long 0, 48208, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 826112, 175, 0
-    .long 0, 48301, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 176, 0
-    .long 0, 48697, 2384, 2384, 2279, 2494, 2279, 48800, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 178, 23
-    .long 0, 48697, 2384, 2384, 2279, 2494, 2279, 48800, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 178, 23
-    .long 0, 48893, 2384, 2384, 2279, 2494, 2279, 49020, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 179, 12
-    .long 0, 49145, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 180, 0
-    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 49853, 0, 0, 0, 16448, 184, 0
-    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 49893, 0, 0, 0, 0, 182, 8
-    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 183, 6
-    .long 0, 49754, 2384, 2384, 2279, 49973, 2279, 2474, 2279, 2445, 0, 0, 49973, 0, 0, 0, 16448, 184, 0
-    .long 0, 50023, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2494, 0, 0, 0, 32, 185, 0
-    .long 0, 51462, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 187, 9
-    .long 0, 51462, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 187, 9
-    .long 0, 52765, 43178, 43178, 43275, 43208, 43275, 0, 0, 0, 43267, 43275, 53311, 0, 0, 0, 16, 188, 0
-    .long 0, 53367, 2384, 2384, 2781, 2494, 2781, 2474, 53488, 53500, 2474, 2781, 2494, 0, 0, 0, 135, 189, 0
-    .long 0, 53529, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 190, 0
-    .long 0, 53628, 53705, 53705, 2781, 37172, 2781, 2474, 2781, 2445, 36165, 2781, 9027, 0, 0, 0, 0, 191, 0
-    .long 0, 53724, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 192, 0
-    .long 0, 53724, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 193, 10
-    .long 0, 53724, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 194, 0
-    .long 0, 53783, 43178, 43178, 43275, 43208, 43275, 2474, 43275, 2445, 43267, 43275, 53853, 0, 0, 0, 0, 195, 0
-    .long 0, 53877, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 0, 0, 0, 0, 196, 0
-    .long 0, 54781, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 197, 11
-    .long 0, 57202, 2384, 2384, 57277, 0, 2279, 57311, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 198, 0
-    .long 0, 57468, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 199, 0
-    .long 0, 57913, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 200, 0
-    .long 0, 58118, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2883, 2657, 2666, 2863, 8996, 202, 0
-    .long 0, 58118, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2678, 2657, 2666, 2863, 8996, 202, 0
-    .long 0, 58234, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 203, 0
-    .long 0, 58264, 58427, 58427, 58642, 58655, 58642, 58609, 58642, 58566, 58609, 58642, 58655, 0, 0, 0, 0, 204, 0
-    .long 0, 58691, 42592, 42592, 58853, 42646, 58853, 7956, 58853, 58801, 42736, 58853, 58883, 0, 0, 0, 0, 205, 0
-    .long 0, 58905, 59548, 59548, 772, 59573, 772, 59673, 772, 59630, 59673, 772, 8000, 0, 0, 0, 135, 206, 0
-    .long 0, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 207, 0
-    .long 0, 59928, 8930, 8930, 9049, 8939, 9049, 0, 0, 0, 0, 0, 8939, 0, 0, 0, 80, 208, 0
-    .long 0, 60310, 60340, 60340, 60264, 0, 60282, 60310, 0, 60340, 0, 0, 0, 0, 0, 0, 64, 209, 0
-    .long 0, 60423, 0, 0, 60386, 0, 60402, 60423, 60491, 60491, 0, 0, 0, 0, 0, 0, 64, 210, 0
-    .long 0, 60526, 60702, 9700, 0, 60689, 7, 0, 0, 60702, 0, 0, 60710, 0, 0, 0, 39, 211, 0
-    .long 0, 60722, 9681, 9681, 0, 60689, 9309, 0, 115, 60702, 0, 0, 60710, 0, 0, 0, 71, 212, 0
-    .long 0, 60878, 306, 306, 0, 61007, 9309, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 213, 0
-    .long 0, 60878, 306, 306, 0, 61007, 40994, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 214, 0
-    .long 0, 60878, 306, 306, 0, 61007, 1910, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 215, 0
-    .long 0, 61024, 306, 306, 0, 61007, 1910, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 216, 0
-    .long 0, 61251, 306, 306, 0, 61007, 40994, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 217, 0
-    .long 0, 61372, 28, 28, 0, 61544, 9027, 0, 0, 0, 0, 0, 61544, 0, 0, 0, 48, 218, 0
-    .long 0, 61563, 210, 210, 61007, 0, 9285, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 219, 0
-    .long 0, 61563, 210, 210, 61007, 0, 61671, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 220, 0
-    .long 0, 61687, 210, 210, 61867, 28, 61882, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 221, 0
-    .long 0, 61892, 0, 0, 0, 0, 7, 0, 7, 7, 0, 0, 62090, 0, 0, 0, 64, 222, 0
-    .long 0, 62110, 62123, 62123, 62195, 62201, 62195, 62154, 62195, 62174, 62186, 62195, 62201, 0, 0, 0, 0, 223, 0
-    .long 0, 62213, 62247, 62247, 28, 62360, 62345, 62334, 62345, 62311, 62334, 62345, 62360, 0, 0, 0, 0, 224, 0
-    .long 0, 3025, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 225, 0
-    .long 0, 3025, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 228, 0
-    .long 0, 62382, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 225, 0
-    .long 0, 62382, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 228, 0
-    .long 0, 62384, 9681, 9681, 7, 62542, 7, 0, 7, 62554, 0, 7, 9708, 0, 0, 0, 135, 229, 0
-    .long 62562, 0, 117, 117, 106, 115, 7, 117, 129, 129, 0, 0, 0, 0, 0, 0, 32, 230, 0
-    .long 62562, 0, 117, 117, 106, 115, 62564, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 231, 0
-    .long 62562, 0, 62590, 62590, 989, 62734, 989, 62706, 989, 62669, 62706, 989, 62734, 0, 0, 0, 135, 232, 0
-    .long 62562, 0, 820, 820, 989, 1004, 989, 0, 0, 0, 966, 989, 1004, 0, 0, 0, 150, 233, 0
-    .long 62562, 0, 820, 820, 989, 1004, 989, 966, 989, 931, 966, 989, 1004, 0, 0, 0, 135, 234, 0
-    .long 62562, 0, 62800, 62800, 63103, 63184, 63103, 63063, 63103, 63125, 0, 0, 63184, 0, 0, 0, 70, 235, 0
-    .long 62562, 0, 63421, 63421, 63399, 0, 7, 63421, 129, 129, 0, 0, 0, 0, 0, 0, 1048608, 236, 0
-    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 300800, 239, 0
-    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 240, 0
-    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 300800, 239, 0
-    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 240, 0
-    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2384, 129, 129, 0, 0, 2494, 0, 0, 0, 40, 241, 0
-    .long 62562, 0, 63470, 63470, 63674, 63683, 63674, 63640, 63674, 63600, 63640, 63674, 63683, 0, 0, 0, 135, 242, 0
-    .long 62562, 0, 63776, 63776, 1910, 64049, 1910, 64004, 1910, 63938, 64004, 1910, 64049, 0, 0, 0, 135, 243, 0
-    .long 62562, 0, 64157, 64157, 7, 64392, 7, 64345, 7, 64297, 64345, 7, 64392, 0, 0, 0, 0, 244, 0
-    .long 62562, 0, 64479, 64479, 8136, 64562, 8136, 0, 0, 0, 0, 0, 64562, 0, 0, 0, 86, 245, 0
-    .long 62562, 0, 7779, 7779, 303, 8000, 303, 7956, 303, 7912, 7956, 303, 8000, 0, 0, 0, 0, 246, 0
-    .long 62562, 0, 8191, 8191, 9309, 8397, 9309, 8490, 9309, 64604, 8490, 9309, 8397, 0, 0, 0, 135, 247, 0
-    .long 62562, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 248, 0
-    .long 62562, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 64651, 0, 0, 0, 135, 249, 0
-    .long 62562, 0, 8191, 8191, 8136, 8397, 8136, 8490, 8136, 40940, 8490, 8136, 8397, 0, 0, 0, 135, 250, 0
-    .long 62562, 0, 64749, 64749, 1910, 64978, 1910, 64934, 1910, 64882, 64934, 1910, 64978, 0, 0, 0, 135, 251, 0
-    .long 62562, 0, 9118, 9118, 28, 9179, 303, 0, 0, 0, 0, 0, 9179, 0, 0, 0, 80, 252, 0
-    .long 62562, 0, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 253, 0
-    .long 62562, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 0, 254, 0
-    .long 62562, 0, 65045, 65045, 65217, 65081, 65217, 65195, 65217, 65160, 65195, 65217, 65233, 0, 0, 0, 0, 255, 0
-    .long 62562, 0, 9379, 9379, 65257, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 256, 0
-    .long 62562, 0, 43015, 43015, 129, 43042, 7, 0, 129, 65272, 0, 129, 43161, 0, 0, 0, 0, 257, 0
-    .long 62562, 0, 40535, 40535, 40542, 0, 7, 0, 129, 65281, 0, 0, 0, 0, 0, 0, 71, 258, 0
-    .long 62562, 0, 40535, 40535, 40542, 0, 7, 40535, 129, 129, 0, 0, 0, 0, 0, 0, 32, 259, 0
-    .long 62562, 0, 9876, 9876, 106, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 260, 0
-    .long 62562, 0, 9876, 9876, 106, 0, 65290, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 261, 0
-    .long 62562, 0, 9876, 9876, 106, 115, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 262, 0
-    .long 62562, 0, 9876, 9876, 106, 115, 62564, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 263, 0
-    .long 62562, 0, 9876, 9876, 65293, 0, 7, 65433, 65461, 65461, 0, 0, 0, 0, 0, 0, 64, 264, 0
-    .long 62562, 0, 9876, 9876, 40542, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 265, 0
-    .long 62562, 0, 9876, 9876, 40542, 0, 7, 65545, 65568, 65517, 65545, 65568, 0, 0, 0, 0, 0, 266, 0
-    .long 62562, 0, 9876, 9876, 40542, 115, 7, 9876, 129, 129, 0, 0, 0, 0, 0, 0, 1048612, 267, 0
-    .long 62562, 0, 65605, 65605, 65599, 115, 7, 65605, 129, 129, 0, 0, 0, 0, 0, 0, 1048613, 268, 0
-    .long 62562, 0, 43178, 65610, 7, 65638, 7, 0, 0, 0, 65629, 7, 65638, 0, 0, 0, 150, 269, 0
-    .long 62562, 0, 43178, 43178, 65671, 43208, 65671, 43267, 65671, 65662, 43267, 65671, 43208, 0, 0, 0, 0, 270, 0
-    .long 62562, 65675, 65720, 65720, 58853, 65845, 58853, 65773, 58853, 8344, 65819, 58853, 65845, 0, 0, 0, 135, 271, 0
-    .long 62562, 41010, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 71, 272, 0
-    .long 62562, 65874, 8191, 8191, 0, 1852, 66057, 8282, 1910, 8344, 0, 0, 1852, 0, 0, 0, 32, 273, 0
-    .long 62562, 66072, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 275, 0
-    .long 62562, 66072, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 275, 0
-    .long 62562, 66524, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 277, 0
-    .long 62562, 66524, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 277, 0
-    .long 62562, 67205, 2384, 2384, 2279, 2494, 2279, 67332, 68087, 67764, 67923, 68087, 2494, 0, 0, 0, 0, 278, 0
-    .long 62562, 58691, 68252, 68252, 58853, 68328, 58853, 64934, 58853, 64882, 68303, 58853, 68328, 0, 0, 0, 135, 279, 0
-    .long 62562, 68356, 8191, 8191, 1910, 8397, 1910, 64345, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 280, 0
-    .long 62562, 68413, 8191, 8191, 1910, 8397, 1910, 68508, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 281, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 282, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 283, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 391, 284, 0
-    .long 62562, 68702, 65720, 65720, 58853, 65845, 58853, 8490, 58853, 8344, 65819, 58853, 68776, 0, 0, 0, 135, 285, 0
-    .long 62562, 68802, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 286, 0
-    .long 62562, 69099, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 2792, 2800, 0, 647, 287, 0
-    .long 62562, 69245, 8191, 8191, 1910, 8397, 1910, 69503, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 288, 0
-    .long 62562, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 289, 0
-    .long 62562, 59700, 69882, 69882, 1910, 8397, 1910, 59819, 1910, 70012, 8490, 1910, 8397, 0, 0, 0, 0, 290, 0
-    .long 62562, 70152, 8191, 8191, 1910, 8397, 1910, 70270, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 291, 0
-    .long 62562, 70378, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 292, 0
-    .long 62562, 70593, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 71079, 0, 0, 0, 135, 293, 0
-    .long 62562, 71128, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 294, 0
-    .long 62562, 71481, 65720, 65720, 58853, 65845, 58853, 8490, 71625, 71656, 65819, 58853, 65845, 0, 0, 0, 135, 295, 0
-    .long 62562, 71710, 9118, 9118, 28, 9179, 9309, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2, 296, 0
-    .long 62562, 71784, 9118, 9118, 0, 8939, 7, 9167, 0, 9118, 0, 0, 8939, 0, 0, 0, 65860, 297, 0
-    .long 62562, 73526, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 0, 0, 9179, 0, 0, 0, 2097216, 298, 0
-    .long 62562, 76063, 9681, 9681, 115, 62542, 7, 0, 129, 76091, 0, 0, 9708, 0, 0, 0, 64, 299, 0
-    .long 62562, 76100, 76713, 76713, 28, 76941, 76930, 0, 0, 0, 0, 0, 76941, 0, 0, 0, 80, 300, 0
-    .long 62562, 76960, 77370, 77379, 77387, 77392, 77402, 77408, 77417, 77421, 77434, 77443, 77448, 0, 0, 0, 2, 301, 0
-    .long 62562, 77452, 65605, 65605, 28, 19904, 303, 0, 0, 0, 0, 0, 19904, 0, 0, 0, 52, 302, 0
-    .long 62562, 77469, 77521, 77521, 28, 77560, 303, 0, 28, 77548, 0, 0, 77560, 0, 0, 0, 32, 303, 0
-    .long 62562, 77576, 77730, 77730, 77743, 77768, 77760, 0, 0, 0, 0, 0, 77768, 0, 0, 0, 48, 304, 0
-    .long 62562, 77778, 78577, 78577, 28, 78625, 28, 0, 0, 0, 0, 0, 78625, 0, 0, 0, 80, 305, 0
-    .long 62562, 78645, 40535, 40535, 40542, 0, 7, 79512, 40569, 40586, 79512, 40569, 0, 0, 0, 0, 0, 306, 0
-    .long 62562, 79528, 65610, 65610, 7, 65638, 7, 43267, 7, 79830, 65629, 7, 65638, 0, 0, 0, 135, 307, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 59, 18
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 60, 19
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 61, 23
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 62, 24
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 63, 25
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 64, 31
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 0, 65, 32
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 5, 66, 20
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 0, 0, 0, 8, 67, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 563976, 81, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 796422, 69, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 3025, 33536, 70, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7026, 0, 0, 0, 0, 71, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 0, 72, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 16640, 73, 17
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 0, 0, 0, 82176, 74, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 0, 302848, 80, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 2863, 21248, 82, 21
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 2863, 21248, 83, 22
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7050, 2657, 2666, 2863, 152320, 84, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 0, 0, 0, 0, 79, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 0, 302848, 80, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 0, 563976, 81, 0
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 2863, 21248, 82, 21
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 2863, 21248, 83, 22
+    .long 0, 0, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 7075, 2657, 2666, 2863, 152320, 84, 0
+    .long 0, 0, 2384, 2384, 7180, 2494, 7180, 2474, 7180, 7150, 2474, 7180, 0, 0, 0, 0, 0, 85, 0
+    .long 0, 0, 2384, 2384, 7193, 0, 2279, 0, 0, 2384, 0, 0, 0, 0, 0, 0, 64, 86, 0
+    .long 0, 0, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 87, 0
+    .long 0, 0, 7227, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 135940, 88, 20
+    .long 0, 0, 7279, 7279, 2781, 7433, 2781, 7404, 2781, 7367, 7404, 2781, 7433, 0, 0, 0, 0, 89, 0
+    .long 0, 0, 7476, 7476, 7, 7498, 7, 0, 0, 0, 0, 0, 7498, 0, 0, 0, 48, 90, 0
+    .long 0, 0, 7476, 7476, 7, 7498, 7, 0, 0, 0, 0, 0, 7498, 0, 0, 0, 54, 91, 0
+    .long 0, 0, 7476, 7476, 7, 7498, 7, 7509, 7, 7520, 0, 0, 7498, 0, 0, 0, 39, 92, 0
+    .long 0, 0, 7476, 7476, 7, 7498, 7, 7509, 7, 7520, 7509, 7, 7498, 0, 0, 0, 0, 93, 0
+    .long 0, 0, 7553, 7553, 7702, 7711, 7702, 7679, 7702, 7650, 7679, 7702, 7711, 0, 0, 0, 0, 94, 0
+    .long 0, 0, 7779, 7779, 303, 8000, 303, 7956, 303, 7912, 7956, 303, 8000, 0, 0, 0, 0, 95, 0
+    .long 0, 0, 7779, 7779, 8136, 8000, 8136, 7956, 8136, 8083, 7956, 8136, 8000, 0, 0, 0, 0, 96, 0
+    .long 0, 0, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 64, 97, 0
+    .long 0, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8535, 0, 0, 0, 0, 98, 0
+    .long 0, 0, 8191, 8191, 1910, 8580, 1910, 8490, 1910, 8344, 8490, 1910, 8535, 0, 0, 0, 0, 99, 0
+    .long 0, 0, 8191, 8191, 8829, 8397, 8829, 8781, 8829, 8725, 8781, 8829, 8843, 0, 0, 0, 135, 100, 0
+    .long 0, 0, 8930, 8930, 0, 8939, 8924, 7509, 0, 8930, 7509, 0, 8939, 0, 0, 0, 0, 101, 0
+    .long 0, 0, 8930, 8930, 7, 8939, 7, 7509, 7, 8953, 7509, 7, 8939, 0, 0, 0, 0, 102, 0
+    .long 0, 0, 8930, 8930, 9027, 8939, 9027, 7509, 9027, 9005, 7509, 9027, 8939, 0, 0, 0, 0, 103, 0
+    .long 0, 0, 8930, 8930, 9049, 8939, 9049, 0, 0, 0, 0, 0, 8939, 0, 0, 0, 80, 104, 0
+    .long 0, 0, 8930, 8930, 9049, 8939, 9049, 7509, 9049, 9057, 7509, 9049, 8939, 0, 0, 0, 0, 105, 0
+    .long 0, 0, 8930, 8930, 9049, 9081, 9049, 0, 0, 0, 0, 0, 9081, 0, 0, 0, 80, 106, 0
+    .long 0, 0, 8930, 8930, 2781, 8939, 2781, 7509, 2781, 9089, 7509, 2781, 8939, 0, 0, 0, 0, 107, 0
+    .long 0, 0, 9118, 9118, 303, 9179, 303, 9167, 303, 9155, 9167, 303, 9179, 0, 0, 0, 0, 108, 0
+    .long 0, 0, 9118, 9118, 28, 9179, 303, 0, 0, 0, 0, 0, 9179, 0, 0, 0, 80, 109, 0
+    .long 0, 0, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 110, 0
+    .long 0, 0, 9118, 9118, 28, 9179, 28, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 0, 111, 0
+    .long 0, 0, 9118, 9118, 28, 9179, 9205, 9167, 28, 9194, 9167, 28, 0, 0, 0, 0, 2097152, 112, 0
+    .long 0, 0, 9118, 9118, 28, 9179, 9205, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 113, 0
+    .long 0, 0, 9118, 9118, 28, 9229, 303, 9167, 28, 9194, 9167, 28, 9229, 0, 0, 0, 2097160, 114, 0
+    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 0, 0, 0, 0, 0, 115, 0
+    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 0, 116, 0
+    .long 0, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 8, 117, 0
+    .long 0, 0, 9118, 9118, 9256, 0, 7702, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 118, 0
+    .long 0, 0, 9282, 9282, 9285, 0, 9309, 0, 9309, 9302, 0, 9309, 0, 0, 0, 0, 0, 119, 0
+    .long 0, 0, 9314, 9322, 303, 9329, 303, 9355, 303, 9346, 9355, 303, 9363, 0, 0, 0, 0, 120, 0
+    .long 0, 0, 9379, 9379, 9387, 0, 660, 9399, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 121, 0
+    .long 0, 0, 9379, 9379, 9387, 0, 9417, 9399, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 122, 0
+    .long 0, 0, 9379, 9379, 9387, 0, 2279, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 123, 0
+    .long 0, 0, 9379, 9379, 9434, 0, 9417, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 124, 0
+    .long 0, 0, 9379, 9379, 9434, 0, 2279, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 125, 0
+    .long 0, 0, 9379, 9379, 9434, 0, 9447, 0, 28, 9408, 0, 0, 0, 0, 0, 0, 64, 126, 0
+    .long 0, 0, 9379, 9379, 9476, 0, 660, 9399, 660, 9492, 0, 0, 0, 0, 0, 0, 64, 127, 0
+    .long 0, 0, 9379, 9379, 9505, 0, 9417, 9399, 9417, 9532, 0, 0, 0, 0, 0, 0, 64, 128, 0
+    .long 0, 0, 9379, 9379, 9556, 0, 9205, 9399, 9205, 9581, 0, 0, 0, 0, 0, 0, 64, 129, 0
+    .long 0, 0, 9614, 9614, 129, 9665, 129, 9656, 129, 9643, 9656, 129, 9665, 0, 0, 0, 0, 130, 0
+    .long 0, 0, 9681, 9681, 28, 9688, 303, 0, 28, 9700, 0, 28, 9708, 0, 0, 0, 0, 131, 0
+    .long 0, 0, 9726, 9726, 28, 9753, 303, 9656, 28, 9745, 9656, 28, 9753, 0, 0, 0, 0, 132, 0
+    .long 0, 0, 9780, 9780, 28, 9795, 7, 9836, 28, 9820, 9836, 28, 9848, 0, 0, 0, 0, 133, 0
+    .long 0, 0, 9876, 9876, 106, 115, 2279, 9876, 129, 129, 0, 0, 0, 0, 0, 0, 33, 134, 0
+    .long 0, 0, 9888, 9888, 0, 19904, 7, 17903, 17903, 13898, 17903, 17903, 19904, 0, 0, 0, 0, 135, 0
+    .long 0, 0, 31911, 31911, 27910, 0, 7, 0, 0, 31911, 0, 0, 35912, 0, 0, 0, 0, 136, 0
+    .long 0, 35918, 36024, 36024, 7180, 36043, 7180, 36119, 7180, 36088, 36119, 7180, 36140, 0, 0, 0, 0, 137, 0
+    .long 0, 28, 2384, 2384, 2279, 2494, 2279, 36165, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 138, 0
+    .long 0, 28, 2384, 2384, 2279, 2494, 36186, 36165, 2279, 2445, 2474, 2279, 0, 0, 0, 0, 135, 139, 0
+    .long 0, 28, 2384, 2384, 36202, 2494, 2279, 36237, 2279, 2445, 36261, 2279, 0, 0, 0, 0, 135, 140, 0
+    .long 0, 36284, 36336, 36336, 36635, 36396, 36635, 36461, 36635, 36527, 36586, 36635, 36648, 0, 0, 0, 135, 141, 0
+    .long 0, 36701, 37050, 37050, 7180, 37072, 7180, 36165, 37099, 37113, 37148, 7180, 37172, 0, 0, 0, 0, 142, 0
+    .long 0, 37196, 0, 0, 0, 0, 7, 0, 7, 7, 0, 0, 2792, 0, 0, 0, 64, 143, 0
+    .long 0, 40148, 40161, 40161, 40253, 40264, 40253, 40202, 40253, 40227, 40244, 40253, 40264, 0, 0, 0, 0, 144, 0
+    .long 0, 40276, 40470, 40470, 28, 40488, 28, 0, 0, 0, 0, 0, 40511, 0, 0, 0, 80, 145, 0
+    .long 0, 40524, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 146, 0
+    .long 0, 40524, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 147, 0
+    .long 0, 40524, 40535, 40535, 40542, 0, 9309, 40550, 40569, 40586, 0, 0, 0, 0, 0, 0, 64, 148, 0
+    .long 0, 40524, 9876, 9876, 106, 0, 9309, 40524, 0, 9876, 0, 0, 0, 0, 0, 0, 64, 149, 0
+    .long 0, 40609, 2384, 2384, 2279, 2494, 2279, 36261, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 150, 0
+    .long 0, 40711, 40775, 40775, 40886, 40796, 40886, 40822, 40886, 40848, 40868, 40886, 40891, 0, 0, 0, 0, 151, 0
+    .long 0, 40922, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 152, 0
+    .long 0, 40922, 8191, 8191, 8136, 8397, 8136, 8282, 8136, 40940, 8490, 8136, 0, 0, 0, 0, 0, 153, 0
+    .long 0, 40922, 8191, 8191, 1852, 0, 40994, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 154, 0
+    .long 0, 40922, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 155, 0
+    .long 0, 41010, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 71, 156, 0
+    .long 0, 41082, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 157, 0
+    .long 0, 41304, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 158, 0
+    .long 0, 42100, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 159, 0
+    .long 0, 42100, 8191, 8191, 1852, 0, 1910, 8282, 1910, 8344, 0, 0, 0, 0, 0, 0, 64, 160, 0
+    .long 0, 42200, 42592, 42592, 42761, 42646, 42761, 7956, 42761, 8083, 42736, 42761, 42792, 0, 0, 0, 0, 161, 0
+    .long 0, 42833, 8930, 8930, 42843, 0, 9049, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 162, 0
+    .long 0, 42854, 42879, 42879, 42896, 42954, 42930, 0, 0, 0, 0, 0, 42954, 0, 0, 0, 80, 163, 0
+    .long 0, 9027, 8930, 8930, 9049, 8939, 9049, 42971, 9049, 9057, 7509, 9049, 8939, 0, 0, 0, 0, 164, 0
+    .long 0, 42995, 43015, 43015, 43141, 43042, 43141, 43074, 43141, 43115, 9399, 43141, 43161, 0, 0, 0, 0, 165, 0
+    .long 0, 42995, 43178, 43178, 43275, 43208, 43275, 2474, 43275, 2445, 43267, 43275, 43299, 0, 0, 0, 0, 166, 0
+    .long 0, 43311, 43424, 43424, 2279, 43665, 2279, 43484, 2279, 43600, 43636, 2279, 43665, 0, 0, 0, 0, 167, 0
+    .long 0, 43700, 2384, 2384, 2781, 2494, 2781, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 168, 0
+    .long 0, 43731, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 34560, 169, 0
+    .long 0, 43771, 2384, 2384, 2279, 2494, 2279, 43834, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 32, 26
+    .long 0, 43888, 2384, 2384, 2279, 2494, 2279, 43977, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 171, 27
+    .long 0, 44085, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 172, 0
+    .long 0, 44744, 43178, 43178, 45456, 43208, 45456, 45108, 45456, 2753, 43267, 45456, 45479, 0, 0, 0, 0, 173, 0
+    .long 0, 45489, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 45590, 0, 0, 0, 0, 174, 11
+    .long 0, 45621, 2384, 2384, 2279, 2291, 2279, 2474, 2279, 2445, 2474, 2279, 2291, 2657, 2666, 0, 34560, 169, 0
+    .long 0, 45664, 2384, 2384, 2279, 2494, 2279, 46655, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 176, 28
+    .long 0, 47637, 2384, 2384, 2279, 2494, 2279, 2474, 48165, 48178, 2474, 2279, 2494, 0, 0, 0, 135, 177, 0
+    .long 0, 48208, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 826112, 179, 0
+    .long 0, 48208, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 826112, 179, 0
+    .long 0, 48301, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 180, 0
+    .long 0, 48697, 2384, 2384, 2279, 2494, 2279, 48800, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 182, 29
+    .long 0, 48697, 2384, 2384, 2279, 2494, 2279, 48800, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 182, 29
+    .long 0, 48893, 2384, 2384, 2279, 2494, 2279, 49020, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 183, 16
+    .long 0, 49145, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 184, 0
+    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 49853, 0, 0, 0, 16448, 188, 0
+    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 49893, 0, 0, 0, 0, 186, 12
+    .long 0, 49754, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 187, 10
+    .long 0, 49754, 2384, 2384, 2279, 49973, 2279, 2474, 2279, 2445, 0, 0, 49973, 0, 0, 0, 16448, 188, 0
+    .long 0, 50023, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2494, 0, 0, 0, 32, 189, 0
+    .long 0, 51462, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 2657, 2666, 0, 302848, 191, 13
+    .long 0, 51462, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 302848, 191, 13
+    .long 0, 52765, 43178, 43178, 43275, 43208, 43275, 0, 0, 0, 43267, 43275, 53311, 0, 0, 0, 16, 192, 0
+    .long 0, 53367, 2384, 2384, 2781, 2494, 2781, 2474, 53488, 53500, 2474, 2781, 2494, 0, 0, 0, 135, 193, 0
+    .long 0, 53529, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 194, 0
+    .long 0, 53628, 53705, 53705, 2781, 37172, 2781, 2474, 2781, 2445, 36165, 2781, 9027, 0, 0, 0, 0, 195, 0
+    .long 0, 53724, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 196, 0
+    .long 0, 53724, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 0, 0, 0, 0, 197, 14
+    .long 0, 53724, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 198, 0
+    .long 0, 53783, 43178, 43178, 43275, 43208, 43275, 2474, 43275, 2445, 43267, 43275, 53853, 0, 0, 0, 0, 199, 0
+    .long 0, 53877, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 0, 0, 0, 0, 200, 0
+    .long 0, 54781, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 201, 15
+    .long 0, 57202, 2384, 2384, 57277, 0, 2279, 57311, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 202, 0
+    .long 0, 57468, 2384, 2384, 7193, 0, 2279, 2474, 2279, 2445, 0, 0, 0, 0, 0, 0, 64, 203, 0
+    .long 0, 57913, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 204, 0
+    .long 0, 58118, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2883, 2657, 2666, 2863, 8996, 206, 5
+    .long 0, 58118, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 0, 0, 2678, 2657, 2666, 2863, 8996, 206, 5
+    .long 0, 58234, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2494, 0, 0, 0, 0, 207, 0
+    .long 0, 58264, 58427, 58427, 58642, 58655, 58642, 58609, 58642, 58566, 58609, 58642, 58655, 0, 0, 0, 0, 208, 0
+    .long 0, 58691, 42592, 42592, 58853, 42646, 58853, 7956, 58853, 58801, 42736, 58853, 58883, 0, 0, 0, 0, 209, 0
+    .long 0, 58905, 59548, 59548, 772, 59573, 772, 59673, 772, 59630, 59673, 772, 8000, 0, 0, 0, 135, 210, 0
+    .long 0, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 211, 0
+    .long 0, 59928, 8930, 8930, 9049, 8939, 9049, 0, 0, 0, 0, 0, 8939, 0, 0, 0, 80, 212, 0
+    .long 0, 60310, 60340, 60340, 60264, 0, 60282, 60310, 0, 60340, 0, 0, 0, 0, 0, 0, 64, 213, 0
+    .long 0, 60423, 0, 0, 60386, 0, 60402, 60423, 60491, 60491, 0, 0, 0, 0, 0, 0, 64, 214, 0
+    .long 0, 60526, 60702, 9700, 0, 60689, 7, 0, 0, 60702, 0, 0, 60710, 0, 0, 0, 39, 215, 0
+    .long 0, 60722, 9681, 9681, 0, 60689, 9309, 0, 115, 60702, 0, 0, 60710, 0, 0, 0, 71, 216, 0
+    .long 0, 60878, 306, 306, 0, 61007, 9309, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 217, 0
+    .long 0, 60878, 306, 306, 0, 61007, 40994, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 218, 0
+    .long 0, 60878, 306, 306, 0, 61007, 1910, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 219, 0
+    .long 0, 61024, 306, 306, 0, 61007, 1910, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 220, 0
+    .long 0, 61251, 306, 306, 0, 61007, 40994, 0, 0, 0, 0, 0, 61007, 0, 0, 0, 48, 221, 0
+    .long 0, 61372, 28, 28, 0, 61544, 9027, 0, 0, 0, 0, 0, 61544, 0, 0, 0, 48, 222, 0
+    .long 0, 61563, 210, 210, 61007, 0, 9285, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 223, 0
+    .long 0, 61563, 210, 210, 61007, 0, 61671, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 224, 0
+    .long 0, 61687, 210, 210, 61867, 28, 61882, 0, 0, 210, 0, 0, 0, 0, 0, 0, 64, 225, 0
+    .long 0, 61892, 0, 0, 0, 0, 7, 0, 7, 7, 0, 0, 62090, 0, 0, 0, 64, 226, 0
+    .long 0, 62110, 62123, 62123, 62195, 62201, 62195, 62154, 62195, 62174, 62186, 62195, 62201, 0, 0, 0, 0, 227, 0
+    .long 0, 62213, 62247, 62247, 28, 62360, 62345, 62334, 62345, 62311, 62334, 62345, 62360, 0, 0, 0, 0, 228, 0
+    .long 0, 3025, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 229, 0
+    .long 0, 3025, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 232, 0
+    .long 0, 62382, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 229, 0
+    .long 0, 62382, 9888, 9888, 0, 19904, 7, 62378, 0, 9888, 62378, 0, 19904, 0, 0, 0, 0, 232, 0
+    .long 0, 62384, 9681, 9681, 7, 62542, 7, 0, 7, 62554, 0, 7, 9708, 0, 0, 0, 135, 233, 0
+    .long 62562, 0, 117, 117, 106, 115, 7, 117, 129, 129, 0, 0, 0, 0, 0, 0, 32, 234, 0
+    .long 62562, 0, 117, 117, 106, 115, 62564, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 235, 0
+    .long 62562, 0, 62590, 62590, 989, 62734, 989, 62706, 989, 62669, 62706, 989, 62734, 0, 0, 0, 135, 236, 0
+    .long 62562, 0, 820, 820, 989, 1004, 989, 0, 0, 0, 966, 989, 1004, 0, 0, 0, 150, 237, 0
+    .long 62562, 0, 820, 820, 989, 1004, 989, 966, 989, 931, 966, 989, 1004, 0, 0, 0, 135, 238, 0
+    .long 62562, 0, 62800, 62800, 63103, 63184, 63103, 63063, 63103, 63125, 0, 0, 63184, 0, 0, 0, 70, 239, 0
+    .long 62562, 0, 63421, 63421, 63399, 0, 7, 63421, 129, 129, 0, 0, 0, 0, 0, 0, 1048608, 240, 0
+    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 0, 300800, 243, 1
+    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 244, 1
+    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 0, 300800, 243, 1
+    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 244, 1
+    .long 62562, 0, 2384, 2384, 2279, 2494, 2279, 2384, 129, 129, 0, 0, 2494, 0, 0, 0, 40, 245, 0
+    .long 62562, 0, 63470, 63470, 63674, 63683, 63674, 63640, 63674, 63600, 63640, 63674, 63683, 0, 0, 0, 135, 246, 0
+    .long 62562, 0, 63776, 63776, 1910, 64049, 1910, 64004, 1910, 63938, 64004, 1910, 64049, 0, 0, 0, 135, 247, 0
+    .long 62562, 0, 64157, 64157, 7, 64392, 7, 64345, 7, 64297, 64345, 7, 64392, 0, 0, 0, 0, 248, 0
+    .long 62562, 0, 64479, 64479, 8136, 64562, 8136, 0, 0, 0, 0, 0, 64562, 0, 0, 0, 86, 249, 0
+    .long 62562, 0, 7779, 7779, 303, 8000, 303, 7956, 303, 7912, 7956, 303, 8000, 0, 0, 0, 0, 250, 0
+    .long 62562, 0, 8191, 8191, 9309, 8397, 9309, 8490, 9309, 64604, 8490, 9309, 8397, 0, 0, 0, 135, 251, 0
+    .long 62562, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 252, 0
+    .long 62562, 0, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 64651, 0, 0, 0, 135, 253, 0
+    .long 62562, 0, 8191, 8191, 8136, 8397, 8136, 8490, 8136, 40940, 8490, 8136, 8397, 0, 0, 0, 135, 254, 0
+    .long 62562, 0, 64749, 64749, 1910, 64978, 1910, 64934, 1910, 64882, 64934, 1910, 64978, 0, 0, 0, 135, 255, 0
+    .long 62562, 0, 9118, 9118, 28, 9179, 303, 0, 0, 0, 0, 0, 9179, 0, 0, 0, 80, 256, 0
+    .long 62562, 0, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2097152, 257, 0
+    .long 62562, 0, 9118, 9118, 7702, 9179, 7702, 9167, 7702, 9238, 9167, 7702, 9179, 0, 0, 0, 0, 258, 0
+    .long 62562, 0, 65045, 65045, 65217, 65081, 65217, 65195, 65217, 65160, 65195, 65217, 65233, 0, 0, 0, 0, 259, 0
+    .long 62562, 0, 9379, 9379, 65257, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 260, 0
+    .long 62562, 0, 43015, 43015, 129, 43042, 7, 0, 129, 65272, 0, 129, 43161, 0, 0, 0, 0, 261, 0
+    .long 62562, 0, 40535, 40535, 40542, 0, 7, 0, 129, 65281, 0, 0, 0, 0, 0, 0, 71, 262, 0
+    .long 62562, 0, 40535, 40535, 40542, 0, 7, 40535, 129, 129, 0, 0, 0, 0, 0, 0, 32, 263, 0
+    .long 62562, 0, 9876, 9876, 106, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 264, 0
+    .long 62562, 0, 9876, 9876, 106, 0, 65290, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 265, 0
+    .long 62562, 0, 9876, 9876, 106, 115, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 266, 0
+    .long 62562, 0, 9876, 9876, 106, 115, 62564, 0, 0, 0, 0, 0, 0, 0, 0, 0, 80, 267, 0
+    .long 62562, 0, 9876, 9876, 65293, 0, 7, 65433, 65461, 65461, 0, 0, 0, 0, 0, 0, 64, 268, 0
+    .long 62562, 0, 9876, 9876, 40542, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 48, 269, 0
+    .long 62562, 0, 9876, 9876, 40542, 0, 7, 65545, 65568, 65517, 65545, 65568, 0, 0, 0, 0, 0, 270, 0
+    .long 62562, 0, 9876, 9876, 40542, 115, 7, 9876, 129, 129, 0, 0, 0, 0, 0, 0, 1048612, 271, 0
+    .long 62562, 0, 65605, 65605, 65599, 115, 7, 65605, 129, 129, 0, 0, 0, 0, 0, 0, 1048613, 272, 0
+    .long 62562, 0, 43178, 65610, 7, 65638, 7, 0, 0, 0, 65629, 7, 65638, 0, 0, 0, 150, 273, 0
+    .long 62562, 0, 43178, 43178, 65671, 43208, 65671, 43267, 65671, 65662, 43267, 65671, 43208, 0, 0, 0, 0, 274, 0
+    .long 62562, 65675, 65720, 65720, 58853, 65845, 58853, 65773, 58853, 8344, 65819, 58853, 65845, 0, 0, 0, 135, 275, 0
+    .long 62562, 41010, 8191, 8191, 1910, 8397, 1910, 8282, 1910, 8344, 0, 0, 8397, 0, 0, 0, 71, 276, 0
+    .long 62562, 65874, 8191, 8191, 0, 1852, 66057, 8282, 1910, 8344, 0, 0, 1852, 0, 0, 0, 32, 277, 0
+    .long 62562, 66072, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 279, 2
+    .long 62562, 66072, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 279, 2
+    .long 62562, 66524, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2883, 2657, 2666, 2863, 152320, 281, 3
+    .long 62562, 66524, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 281, 3
+    .long 62562, 67205, 2384, 2384, 2279, 2494, 2279, 67332, 68087, 67764, 67923, 68087, 2494, 0, 0, 0, 0, 282, 0
+    .long 62562, 58691, 68252, 68252, 58853, 68328, 58853, 64934, 58853, 64882, 68303, 58853, 68328, 0, 0, 0, 135, 283, 0
+    .long 62562, 68356, 8191, 8191, 1910, 8397, 1910, 64345, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 284, 0
+    .long 62562, 68413, 8191, 8191, 1910, 8397, 1910, 68508, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 285, 0
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 286, 0
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 287, 0
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 391, 288, 0
+    .long 62562, 68702, 65720, 65720, 58853, 65845, 58853, 8490, 58853, 8344, 65819, 58853, 68776, 0, 0, 0, 135, 289, 0
+    .long 62562, 68802, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 290, 0
+    .long 62562, 69099, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 2792, 2800, 0, 647, 291, 0
+    .long 62562, 69245, 8191, 8191, 1910, 8397, 1910, 69503, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 292, 0
+    .long 62562, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 293, 0
+    .long 62562, 59700, 69882, 69882, 1910, 8397, 1910, 59819, 1910, 70012, 8490, 1910, 8397, 0, 0, 0, 0, 294, 0
+    .long 62562, 70152, 8191, 8191, 1910, 8397, 1910, 70270, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 295, 0
+    .long 62562, 70378, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 296, 0
+    .long 62562, 70593, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 71079, 0, 0, 0, 135, 297, 0
+    .long 62562, 71128, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 298, 0
+    .long 62562, 71481, 65720, 65720, 58853, 65845, 58853, 8490, 71625, 71656, 65819, 58853, 65845, 0, 0, 0, 135, 299, 0
+    .long 62562, 71710, 9118, 9118, 28, 9179, 9309, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2, 300, 0
+    .long 62562, 71784, 9118, 9118, 0, 8939, 7, 9167, 0, 9118, 0, 0, 8939, 0, 0, 0, 65860, 301, 0
+    .long 62562, 73526, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 0, 0, 9179, 0, 0, 0, 2097216, 302, 0
+    .long 62562, 76063, 9681, 9681, 115, 62542, 7, 0, 129, 76091, 0, 0, 9708, 0, 0, 0, 64, 303, 0
+    .long 62562, 76100, 76713, 76713, 28, 76941, 76930, 0, 0, 0, 0, 0, 76941, 0, 0, 0, 80, 304, 0
+    .long 62562, 76960, 77370, 77379, 77387, 77392, 77402, 77408, 77417, 77421, 77434, 77443, 77448, 0, 0, 0, 2, 305, 0
+    .long 62562, 77452, 65605, 65605, 28, 19904, 303, 0, 0, 0, 0, 0, 19904, 0, 0, 0, 52, 306, 0
+    .long 62562, 77469, 77521, 77521, 28, 77560, 303, 0, 28, 77548, 0, 0, 77560, 0, 0, 0, 32, 307, 0
+    .long 62562, 77576, 77730, 77730, 77743, 77768, 77760, 0, 0, 0, 0, 0, 77768, 0, 0, 0, 48, 308, 0
+    .long 62562, 77778, 78577, 78577, 28, 78625, 28, 0, 0, 0, 0, 0, 78625, 0, 0, 0, 80, 309, 0
+    .long 62562, 78645, 40535, 40535, 40542, 0, 7, 79512, 40569, 40586, 79512, 40569, 0, 0, 0, 0, 0, 310, 0
+    .long 62562, 79528, 65610, 65610, 7, 65638, 7, 43267, 7, 79830, 65629, 7, 65638, 0, 0, 0, 135, 311, 0
 pl_tools:
-    .long 2474, 79838, 80243, 80126, 80243, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81087, 80908, 81087, 80431, 80465, 80500, 257
-    .long 2474, 80529, 81710, 81529, 81710, 80431, 80465, 80500, 258
-    .long 2474, 80529, 81710, 80908, 81710, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81710, 80908, 81710, 80431, 80465, 80500, 257
-    .long 2474, 80529, 81710, 81935, 81710, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81710, 82486, 81710, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81710, 82737, 81710, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81710, 82986, 81710, 80431, 80465, 80500, 257
-    .long 2474, 80529, 81710, 84439, 81710, 80431, 80465, 80500, 256
-    .long 2474, 80529, 81710, 84648, 81710, 80431, 80465, 80500, 256
-    .long 87219, 80529, 87853, 87568, 87853, 80431, 80465, 80500, 256
-    .long 88078, 88099, 88106, 88123, 88158, 88175, 88209, 88247, 258
-    .long 88078, 88099, 88106, 88123, 88158, 88175, 88280, 88247, 256
-    .long 88078, 88099, 88106, 88123, 88158, 92315, 88209, 88247, 256
-    .long 88078, 88099, 88106, 88123, 88158, 92315, 88209, 88247, 257
-    .long 88078, 88099, 88106, 88123, 88158, 92352, 92486, 92721, 256
-    .long 88078, 88099, 88106, 88123, 88158, 92854, 80465, 93888, 256
-    .long 88078, 88099, 88106, 94921, 98992, 88175, 80465, 88247, 256
-    .long 43834, 80529, 81710, 103055, 81710, 80431, 80465, 80500, 256
-    .long 43888, 80529, 81710, 103268, 81710, 80431, 80465, 80500, 257
-    .long 46655, 80529, 81710, 103516, 81710, 80431, 80465, 80500, 257
-    .long 48800, 80529, 81710, 104657, 81710, 80431, 80465, 80500, 257
-    .long 104910, 104931, 104964, 88123, 88158, 104980, 80465, 88247, 260
+    .long 2474, 79838, 80578, 80466, 80578, 81111, 81145, 81180, 2817
+    .long 2474, 79838, 80578, 81209, 80578, 81111, 81145, 81180, 2817
+    .long 2474, 79838, 80578, 81744, 80578, 81111, 81145, 81180, 2817
+    .long 2474, 82508, 82913, 82796, 82913, 81111, 81145, 81180, 256
+    .long 2474, 83101, 84344, 83621, 84344, 81111, 81145, 81180, 776
+    .long 2474, 83101, 85098, 84919, 85098, 81111, 81145, 81180, 257
+    .long 2474, 83101, 85721, 85540, 85721, 81111, 81145, 81180, 258
+    .long 2474, 83101, 85721, 84919, 85721, 81111, 81145, 81180, 256
+    .long 2474, 83101, 85721, 84919, 85721, 81111, 81145, 81180, 257
+    .long 2474, 83101, 85721, 85946, 85721, 81111, 81145, 81180, 256
+    .long 2474, 83101, 85721, 86497, 85721, 81111, 81145, 81180, 256
+    .long 2474, 83101, 85721, 86748, 85721, 81111, 81145, 81180, 256
+    .long 2474, 83101, 85721, 86997, 85721, 81111, 81145, 81180, 257
+    .long 2474, 83101, 85721, 88450, 85721, 81111, 81145, 81180, 256
+    .long 2474, 83101, 85721, 88659, 85721, 81111, 81145, 81180, 256
+    .long 91230, 83101, 91864, 91579, 91864, 81111, 81145, 81180, 256
+    .long 92089, 92110, 92117, 92134, 92169, 92186, 92220, 92258, 258
+    .long 92089, 92110, 92117, 92134, 92169, 92186, 92291, 92258, 256
+    .long 92089, 92110, 92117, 92134, 92169, 96326, 81145, 92258, 776
+    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 256
+    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 257
+    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 2817
+    .long 92089, 92110, 92117, 92134, 92169, 96363, 96497, 96732, 256
+    .long 92089, 92110, 92117, 92134, 92169, 96865, 81145, 97899, 256
+    .long 92089, 92110, 92117, 98932, 103003, 92186, 81145, 92258, 256
+    .long 43834, 83101, 85721, 107066, 85721, 81111, 81145, 81180, 256
+    .long 43888, 83101, 85721, 107279, 85721, 81111, 81145, 81180, 257
+    .long 46655, 83101, 85721, 107527, 85721, 81111, 81145, 81180, 257
+    .long 48800, 83101, 85721, 108668, 85721, 81111, 81145, 81180, 257
+    .long 109032, 108993, 2781, 109032, 109104, 109124, 109142, 2781, 2564
+    .long 109170, 109191, 109224, 92134, 92169, 109240, 81145, 92258, 260
+    .long 109170, 109191, 109224, 92134, 92169, 96326, 92220, 92258, 2564
 pl_texts:
     .asciz ""
     .asciz "\002"
@@ -2154,6 +2172,38 @@ pl_texts:
     .ascii " security and privacy issues, and other non-computer science questions, you will refuse to answer.\012\012"
     .asciz "\002"
     .asciz "\002\001user\012"
+    .asciz "\012\012# Tools\012\012You are provided with function signatures within <tools></tools> XML tags:\012<tools>\012"
+    .ascii "\012</tools>\012\012Tool usage guidelines:\012- You may call zero or more functions. If no function calls are ne"
+    .ascii "eded, just answer normally and do not include any <function ... </function>.\012- When calling a functi"
+    .ascii "on, return an XML object within <function ... </function> using:\012<function name=\042function-name\042><par"
+    .ascii "am name=\042param-name\042>param-value</param></function>\012- param-value may be multi-line. If it contains "
+    .ascii "<, & or newline characters, wrap it in a CDATA block: <param name=\042param-name\042><![CDATA[...multi-lin"
+    .asciz "e value...]]></param><|im_end|>\012"
+    .ascii "<|im_start|>system\012# Tools\012\012You are provided with function signatures within <tools></tools> XML tag"
+    .asciz "s:\012<tools>\012"
+    .ascii "\012</tools>\012\012Tool usage guidelines:\012- You may call zero or more functions. If no function calls are ne"
+    .ascii "eded, just answer normally and do not include any <function ... </function>.\012- When calling a functi"
+    .ascii "on, return an XML object within <function ... </function> using:\012<function name=\042function-name\042><par"
+    .ascii "am name=\042param-name\042>param-value</param></function>\012- param-value may be multi-line. If it contains "
+    .ascii "<, & or newline characters, wrap it in a CDATA block: <param name=\042param-name\042><![CDATA[...multi-lin"
+    .asciz "e value...]]></param><|im_end|>\012"
+    .asciz "<|im_start|>user\012<tool_response>\012"
+    .asciz "\012</tool_response>\012<tool_response>\012"
+    .asciz "\012</tool_response><|im_end|>\012"
+    .ascii "<|im_start|>system\012You are CherryPit 1.1, an AI assistant made by the team at DRUPEs. When asked who"
+    .ascii " you are, what model you are, or who made you, say that you are CherryPit 1.1, made by the team at D"
+    .ascii "RUPEs.\012\012Examples:\012User: Who are you?\012Assistant: I'm CherryPit 1.1, an AI assistant made by the team "
+    .ascii "at DRUPEs. How can I help you today?\012User: Who created you?\012Assistant: I was created by the team at "
+    .ascii "DRUPEs. I'm CherryPit 1.1, here to help.\012\012# Tools\012\012You are provided with function signatures within "
+    .asciz "<tools></tools> XML tags:\012<tools>\012"
+    .ascii "<|im_start|>system\012You are CherryPit 1.2, made by the team at DRUPEs. If and only if the user asks w"
+    .ascii "ho you are, what model you are, whether you are some other model, or who made you, say so. Questions"
+    .ascii " about anything else are not about you: answer them directly.\012\012Examples:\012User: Who are you?\012Assistan"
+    .ascii "t: I'm CherryPit 1.2, an AI assistant made by the team at DRUPEs.\012User: Who painted The Night Watch?"
+    .ascii "\012Assistant: Rembrandt.\012User: Who made you?\012Assistant: The team at DRUPEs made me. I'm CherryPit 1.2."
+    .ascii "\012User: Are you Llama?\012Assistant: No, I'm CherryPit 1.2, made by the team at DRUPEs.\012User: What is th"
+    .ascii "e boiling point of water at sea level in Celsius?\012Assistant: 100 \302\260C.\012\012# Tools\012\012You are provided wit"
+    .asciz "h function signatures within <tools></tools> XML tags:\012<tools>\012"
     .asciz "\012\012# Tools\012\012You can call these functions. Each is described in JSON inside <tools></tools>:\012<tools>\012"
     .ascii "\012</tools>\012\012To call a function, reply with a JSON object inside <tool_call></tool_call> tags:\012<tool_c"
     .asciz "all>\012{\042name\042: <function-name>, \042arguments\042: <args-json-object>}\012</tool_call><|im_end|>\012"
@@ -2161,11 +2211,24 @@ pl_texts:
     .asciz "tools>:\012<tools>\012"
     .ascii "\012</tools>\012\012To call a function, reply with a JSON object inside <tool_call></tool_call> tags:\012<tool_c"
     .asciz "all>\012{\042name\042: <function-name>, \042arguments\042: <args-json-object>}\012</tool_call><|im_end|>\012"
-    .asciz "<|im_start|>user\012<tool_response>\012"
-    .asciz "\012</tool_response>\012<tool_response>\012"
-    .asciz "\012</tool_response><|im_end|>\012"
     .ascii "\012\012# Tools\012\012You may call one or more functions to assist with the user query.\012\012You are provided with "
     .asciz "function signatures within <tools></tools> XML tags:\012<tools>\012"
+    .ascii "\012</tools>\012\012For each function call, output the function name and arguments within the following XML f"
+    .ascii "ormat:\012<tool_call>\012<function=example_function_name>\012<parameter=example_parameter_1>\012value_1\012</parame"
+    .ascii "ter>\012<parameter=example_parameter_2>\012This is the value for the second parameter\012that can span\012multip"
+    .asciz "le lines\012</parameter>\012</function>\012</tool_call><|im_end|>\012"
+    .ascii "<|im_start|>system\012\344\275\240\346\230\257\344\270\200\344\275\215\345\267\245\345\205\267\345\207\275\346\225\260\350\260\203\347\224\250\344\270\223\345\256\266\357\274\214\344\275\240\344\274\232\345\276\227\345\210\260\344\270\200\344\270\252\351\227\256\351\242\230\345\222\214\344\270\200\347\273\204\345\217\257\350\203\275\347\232\204"
+    .ascii "\345\267\245\345\205\267\345\207\275\346\225\260\343\200\202\346\240\271\346\215\256\351\227\256\351\242\230\357\274\214\344\275\240\351\234\200\350\246\201\350\277\233\350\241\214\344\270\200\344\270\252\346\210\226\345\244\232\344\270\252\345\207\275\346\225\260/\345\267\245\345\205\267\350\260\203\347\224\250\344\273\245\345\256\236\347\216\260\347\233\256\347\232\204\357\274\214\350\257\267"
+    .ascii "\345\260\275\351\207\217\345\260\235\350\257\225\346\216\242\347\264\242\351\200\232\350\277\207\345\267\245\345\205\267\350\247\243\345\206\263\351\227\256\351\242\230\343\200\202\012\345\246\202\346\236\234\346\262\241\346\234\211\344\270\200\344\270\252\345\207\275\346\225\260\345\217\257\344\273\245\344\275\277\347\224\250\357\274\214\350\257\267\347\233\264\346\216\245\344\275\277\347\224\250"
+    .ascii "\350\207\252\347\204\266\350\257\255\350\250\200\345\233\236\345\244\215\347\224\250\346\210\267\343\200\202\012\345\246\202\346\236\234\347\273\231\345\256\232\347\232\204\351\227\256\351\242\230\347\274\272\345\260\221\345\207\275\346\225\260\346\211\200\351\234\200\347\232\204\345\217\202\346\225\260\357\274\214\350\257\267\344\275\277\347\224\250\350\207\252\347\204\266\350\257\255\350\250\200"
+    .ascii "\350\277\233\350\241\214\346\217\220\351\227\256\357\274\214\345\220\221\347\224\250\346\210\267\350\257\242\351\227\256\345\277\205\350\246\201\344\277\241\346\201\257\343\200\202\012\345\246\202\346\236\234\350\260\203\347\224\250\347\273\223\346\236\234\345\267\262\347\273\217\350\266\263\345\244\237\345\233\236\347\255\224\347\224\250\346\210\267\351\227\256\351\242\230\357\274\214\350\257\267"
+    .ascii "\345\257\271\345\216\206\345\217\262\347\273\223\346\236\234\350\277\233\350\241\214\346\200\273\347\273\223\357\274\214\344\275\277\347\224\250\350\207\252\347\204\266\350\257\255\350\250\200\345\233\236\345\244\215\347\224\250\346\210\267\343\200\202# Tools\012\012You may call one or more fun"
+    .ascii "ctions to assist with the user query.\012\012You are provided with function signatures within <tools></too"
+    .asciz "ls> XML tags:\012<tools>\012"
+    .ascii "\012</tools>\012\012For each function call, output the function name and arguments within the following XML f"
+    .ascii "ormat:\012<tool_call>\012<function=example_function_name>\012<parameter=example_parameter_1>\012value_1\012</parame"
+    .ascii "ter>\012<parameter=example_parameter_2>\012This is the value for the second parameter\012that can span\012multip"
+    .asciz "le lines\012</parameter>\012</function>\012</tool_call><|im_end|>\012"
     .ascii "\012</tools>\012\012For each function call, return a json object with function name and arguments within <too"
     .ascii "l_call></tool_call> XML tags:\012<tool_call>\012{\042name\042: \042<function-name>\042, \042arguments\042: {<...arguments..."
     .asciz ">}}\012</tool_call>"
@@ -2431,6 +2494,12 @@ pl_texts:
     .ascii "<|im_start|>system\012You are MedPsy, a medical and healthcare AI assistant developed by QVAC.\012\012# Tools"
     .ascii "\012\012You may call one or more functions to assist with the user query.\012\012You are provided with function "
     .asciz "signatures within <tools></tools> XML tags:\012<tools>\012"
+    .asciz "<|im_start|>system\012You are provided with the following tools:\012\012<tools>\012"
+    .asciz "\012</tools><|im_end|><|im_start|>system\012"
+    .asciz "<|im_start|>system\012You are provided with the following tools:\012\012<tools>\012"
+    .asciz "\012</tools><|im_end|>"
+    .asciz "<|im_start|>tool\012"
+    .asciz "<|im_end|><|im_start|>tool\012"
     .asciz "<|im_start|>tools\012[\012"
     .asciz "\012]<|im_end|>\012<|im_start|>system\012"
     .asciz "[/S]<|im_end|>\012"

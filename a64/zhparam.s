@@ -188,9 +188,13 @@ hp_pres:
     .ascii "qwen35"
     .byte 15, TK_GPT2               // (Granite 4.2) the expression of GPT-2
     .ascii "granite-docling"
+    .byte 8, TK_MINI                // (MiniCPM5)
+    .ascii "minicpm5"
     .byte 0
 hp_kpre:
     .asciz "tokenizer.ggml.pre"
+hp_ktypes:
+    .asciz "tokenizer.ggml.token_type"
 
 .globl hp_check, hp_tok
 
@@ -240,6 +244,7 @@ hp_tok:
     ldrb eax, [rdi, #1]
     LA t0, tk_kind
     str rax, [t0]
+    bl tk_marks
     LA rsi, hp_ttab2
     b 4f
 2:  add rdi, rdi, rdx
@@ -250,6 +255,29 @@ hp_tok:
     POP rsi
     POP x30
     b find_kv
+
+# Where the file says of what kind its tokens are, for tk_whole (ztok.s).  Clobbers what
+# find_kv does.
+tk_marks:
+    PUSH x30
+    LA rsi, hp_ktypes
+    bl find_kv
+    cbz rax, 1f
+    ldr t0w, [rax, #K_TYPE]         // an array of i32
+    cmp t0w, #9
+    b.ne 1f
+    ldr rax, [rax, #K_VAL]
+    ldr t0w, [rax]
+    cmp t0w, #5
+    b.ne 1f
+    ldr rcx, [rax, #4]
+    LA t0, tk_ntypes
+    str rcx, [t0]
+    add rax, rax, #12
+    LA t0, tk_types
+    str rax, [t0]
+1:  POP x30
+    ret
 
 # rsi = hp_tab or hp_ttab.  Takes the metadata table of the loaded files (kvs, n_kvs of
 # gguf.s): compares the value of every key in it that is in the table with the engine's

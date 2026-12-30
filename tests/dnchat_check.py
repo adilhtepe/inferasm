@@ -1459,7 +1459,9 @@ def in_queue(binary, folder, name, template, long, good, wrong):
     path = folder / name
     template(path) if callable(template) else listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
     with Server(binary, path) as s:
-        ask = lambda **body: s.open("POST", "/v1/chat/completions", {"messages": q, "temperature": 0, "stream": True, "max_tokens": 4, **body})
+        def ask(**body):                    # (DEL is sent as it is: its escape counts for more than the byte, and what grows would seem large from the begin)
+            raw = json.dumps({"messages": q, "temperature": 0, "stream": True, "max_tokens": 4, **body})
+            return s.open("POST", "/v1/chat/completions", raw.replace("\\\\u007f", "\x7f").replace("\\u007f", "\x7f").encode())
         enough = threading.Event()
 
         def reads(c):                       # a server whose client does not read waits for it

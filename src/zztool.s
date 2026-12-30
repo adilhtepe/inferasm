@@ -16,7 +16,8 @@
 #   dh_again    take_token      (chat.s) a call that is opened inside another
 #   dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 #   dh_expect   chat_complete   (chat.s) no drafts here
-# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s.
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s; since D149 MiMo's and
+# MiniCPM5's: zzxcall.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -34,6 +35,9 @@
 .equ DH_ENDC, 4
 .equ DH_RES, 5                      # and around what a tool gave
 .equ DH_ENDR, 6
+.equ DH_PAR, 7                      # a parameter of a call that is no JSON: before its name, behind it, and behind the value
+.equ DH_KEYED, 8
+.equ DH_ENDP, 9
 .equ DH_NAME, 200                   # bytes of a name as sent that can be forced (as in force_tool)
 .equ DH_ROOM, 1400                  # tokens of the beginning of a forced call at most
 
@@ -77,16 +81,20 @@ dh_x35:     .asciz "<tool_call>\n<function="
             .asciz "</function>\n</tool_call>"
             .asciz "\n<tool_response>\n"
             .asciz "\n</tool_response>"
+            .asciz "<parameter="
+            .asciz ">\n"
+            .asciz "\n</parameter>\n"
             .byte 0
 dh_x42:     .asciz "<tool_call>\n<function="
             .asciz ">\n"
             .asciz "</function>\n</tool_call>"
             .asciz "<tool_response>\n"
             .asciz "\n</tool_response>\n"
+            .asciz "<parameter="
+            .asciz ">\n"
+            .asciz "\n</parameter>\n"
             .byte 0
-dh_p1:      .asciz "<parameter="
-dh_p2:      .asciz ">\n"
-dh_p3:      .asciz "\n</parameter>\n"
+dh_behindx: .asciz ">\n"
 dh_true:    .asciz "True"
 dh_false:   .asciz "False"
 dh_null:    .asciz "None"
@@ -121,6 +129,9 @@ dh_start:
     je 9f
     cmp qword ptr [rip+dh_form], 6
     je l3_start
+    cmp qword ptr [rip+dh_form], 10
+    jae xc_start
+    cmp qword ptr [rip+dh_form], 6
     ja mt_start
     mov eax, [rip+dh_tc]
     call dh_mark
@@ -458,7 +469,7 @@ dh_bared:
     jmp pb_cstr
 
 # The calls of the answer rbx, behind its text; dh_some = 1: a line feed stands before the
-# first too, and with Qwen3.5's and Qwen3-Coder's form two; r12 = the text with the latter.  Clobbers all caller-saved registers.
+# first too, and with Qwen3.5's and Qwen3-Coder's form two (with MiMo's none stands before any); r12 = the text with the latter.  Clobbers all caller-saved registers.
 dh_calls:
     cmp qword ptr [rip+dh_form], 0
     je 9f
@@ -477,7 +488,9 @@ dh_calls:
     je 1f
     lea rsi, [rip+dh_nl]
     call pb_cstr
-1:  cmp qword ptr [rip+dh_some], 0
+1:  cmp qword ptr [rip+dh_form], 10
+    je 2f
+    cmp qword ptr [rip+dh_some], 0
     je 2f
     lea rsi, [rip+dh_nl]
     call pb_cstr
@@ -518,6 +531,8 @@ dh_calls:
 # A string that holds none is written as it is, and nothing is {}.  Clobbers all caller-saved
 # registers.
 dh_args:
+    cmp qword ptr [rip+dh_form], 10
+    jae dh_params
     cmp qword ptr [rip+dh_form], 6
     jae 1f
     cmp qword ptr [rip+dh_form], 3
@@ -586,19 +601,19 @@ dh_params:
 2:  mov rbx, rax                    # rbx = a key, r12 = its value
     test rax, rax
     jz 8f
-    lea rsi, [rip+dh_p1]
-    call pb_cstr
+    mov eax, DH_PAR
+    call dh_put
     mov rsi, rbx
     call pb_str
-    lea rsi, [rip+dh_p2]
-    call pb_cstr
+    mov eax, DH_KEYED
+    call dh_put
     mov rsi, rbx
     call js_obj_val
     mov r12, rax
     mov rsi, rax
     call dh_value
-    lea rsi, [rip+dh_p3]
-    call pb_cstr
+    mov eax, DH_ENDP
+    call dh_put
     mov rsi, r12
     call js_obj_next
     jmp 2b
@@ -612,6 +627,8 @@ dh_params:
 dh_value:
     cmp qword ptr [rip+dh_form], 5
     je dq_value
+    cmp qword ptr [rip+dh_form], 11
+    je xc_value
     mov al, [rsi]
     cmp al, '"'
     je pb_str
@@ -805,7 +822,7 @@ dh_force:
     mov byte ptr [rbx], 0
     mov rsi, [rip+tmp]
     call dh_copy
-    lea rsi, [rip+dh_p2]
+    lea rsi, [rip+dh_behindx]
     call dh_copy
     push rdi
     mov edi, 2

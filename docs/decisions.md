@@ -6542,3 +6542,46 @@ assumes chunks of one size, which does not fit with half the threads: left, it i
 
 **Not done.** The build as committed has not run with the model: the numbers are those of a trial build that had the same two changes in `src/blas.s` itself. Prompts were not measured with it, and the experts' product of a
 prompt batch, which has fewer than 16 activations a segment, is now guided too. It is not in the service. T-SPEC, T-AGAIN and the timing of prompts on that machine come before that.
+
+<a id="d149"></a>**D149 - Tools whose calls are XML of their own: MiMo, MiniCPM5 and Nanbeige (2026-12-31, on request: go on with the open topics).**
+[D147](#d147) left the second group of its table for a step by itself: templates with more downloads than all others without tools together, whose calls are XML, but not that of Qwen3.5. jinja2 shows what each writes for a call:
+
+| | Templates | Downloads | A call |
+|---|---:|---:|---|
+| MiMo-V2.6-Distill-Qwen-9B | 1 | 2.4 million | `<tool_call><function=NAME><parameter=KEY>VALUE</parameter></function></tool_call>`, with nothing between two parts |
+| MiniCPM5 | 7 | 1.7 million | `<function name="NAME"><param name="KEY">VALUE</param></function>` |
+| Nanbeige4.3-33B | 1 | 0.26 million | Qwen3.5's, each part on a line of its own |
+
+Three of IQuest-Coder's and two more fit none of these and stay without tools (0.15 million).
+
+*The choice.* One reader for the first two, in a file of its own (`src/zzxcall.s`), where what a form writes is a list of twelve texts and everything else is shared. Its grammar is not that of Qwen3.5's XML: there a line feed stands around every value, so a value cannot hold what ends it, and the required parameters come first. Here a line feed beside a value belongs to it, and the order is the model's. So it is the grammar of the calls in JSON ([D131](#d131)) with other states: the table of the tools, what was given already, and the reader of a JSON value are the ones that were there. Nanbeige's calls are those of Qwen3.5 and needed no code but for one thing: a result that is the first message opens no turn.
+
+*What was built.*
+
+- **Two forms of a call**, 10 and 11 of `dh_form`, and the form in the flags of a row of tools, so that a plain template names it. In MiniCPM5's vocabulary `<function`, `</function>`, `<param` and `</param>` are tokens. The first two open and close a call as `<tool_call>` does elsewhere, and the inner two are read as their letters, so a vocabulary without them works too.
+- **The grammar.** The name is one of the list, a parameter is one of that tool and comes once, in any order, what is required is there before the end, and a value is any text where the schema allows a string and otherwise JSON of a type it allows. White space may stand between two parts, 32 bytes at most.
+- **The values.** MiniCPM5's template puts a text with `<`, `&` or a line feed in `<![CDATA[` and `]]>` and writes any other value as Python does; both are read back. An object or an array may have `</param>` inside one of its strings, so where the schema allows no text the value ends where its JSON does. A value with a byte 0 in it is a text.
+- **The finder** knows four ways to write a call and takes the one that the template's answer shows. The fixed parts of the calls of the forms before (Qwen3.5's, Granite 4.2's) are texts of the same table now, in the place of three constants.
+- **The tokenizer `minicpm5`.** The review found that the files of MiniCPM5 did not load at all: they name a tokenizer that the engine did not have. It is `llama-bpe` with one difference, that the text is cut before and behind every three digits first, so white space before a number is one piece. On the vocabulary of a published file 6,353 texts gave the 845,024 tokens that llama.cpp gives.
+- **A mark is no piece of a text.** The tokenizers that take a whole piece as one token (`llama-bpe`, `tekken`, and this one) took a control token too, if its name happened to be one piece. `<function` and `/think` are such in MiniCPM5's vocabulary, so a client's text could have opened a call in the prompt. Tokens of the kinds 3 and 4 are left out there now, and their names are merged from their bytes. llama.cpp makes the mark of eight texts that were tried; that difference is meant.
+- **The table**: nine templates more have tools, 4.4 million downloads. Of the 329 plain templates in the table 48 have them now, in 32 forms, and with those of the other forms the server knows 191 templates with tools.
+
+*Two words that stay text.* MiniCPM5's templates look for `<tool_def_sep>` in the system text and put the tools in its place, and for `<tool_sep>` in an answer that has calls, whose text they end there. No client of a chat server is known to send either. Here they are letters, the tools stand behind the system text, and the finder leaves the two out of its trials. A third difference is smaller: in a list or an object of an earlier call Python's `str()` writes the number of a character that Unicode has not assigned, and here it stands as it is. [docs/usage.md](usage.md#with-another-model) says so.
+
+*Checks.* Every published template of the table was compared with jinja2 (`tools/plain_templates.py check`), with the tools where it has them: 286 templates, 41,132 prompts, none different. T-DNTOOL (39,193 comparisons) has three plain templates more, one for each way of a call, and runs MiMo's and MiniCPM5's calls through a reader and a second grammar of the test. All 41 checks of `make check-nomodel` passed on the server, on this change together with [D148](#d148). The AArch64 port is written from the same source and T-PORT holds it to that; its checks were **not run** for this change, since the machine for them was in use. The tokenizer of the port is written by hand (`a64/tok.s`): a reviewer assembled it and read it beside the x86 routines, instruction by instruction, and found no difference. It has not run.
+
+The first runs found two faults. The reader cut an object at a `</parameter>` inside one of its strings, which the grammar lets through. And the finder took a template that leaves an `&` unmarked for MiniCPM5's, since no conversation had one alone; it tries every sign alone in a value now.
+
+92 wrong versions of the assembly were built, one fault each, in two rounds. The first round left ten unseen, and the second, with the corrections of the review, one of these and five more. Two were of code that did nothing and is gone, and one takes a way that is only shorter. The others were gaps of the tests, each closed by a case: every sign alone in a value, white space before a function of MiMo's, `<![CDATA[` in one of its values, a text that begins as an object which would end behind it, a parameter with a name of 6,000 bytes, a line feed and a blank before a number. One gap was older: the test of the queue wrote the byte 7F as an escape, for which the server counts more than for the byte, so the lower bound for prompts that grow by `repr()` was never what refused them, here and with Qwen3-Coder's templates ([D132](#d132)). It sends the byte itself now and sees both.
+
+**Review.** Two fresh reviewers for the change and one more for its corrections, each with programs of its own beside llama.cpp and jinja2: about 6,000 prompts and calls, 1,944 texts for the tokenizer, 826 with fewer kinds than tokens, none different but where this record says so. What they found, each closed:
+
+- *The files of MiniCPM5 did not load*, for want of their tokenizer, and *a client's text could give a mark*. Both are above. The comparison of the published templates had not shown either, since it used the test's own vocabulary; it knows the marks now.
+- *A byte 0* in what the model wrote ended the search for the end of a call too early.
+- *The second grammar of the test guessed* where a JSON value ends. It reads strictly now, in both directions: what may still become a call, and what may not.
+- *Kinds for fewer tokens than the file has* were not tested: a planted read behind the end passed. A file of that kind is in T-TOKFILE now, with something behind the end that would make marks, and the fault gives 704 failures.
+- *A sentence said too much.* With `qwen4` a piece is still taken whole, and where the merges of a file make the text of a mark, the mark comes out. None of the 510 marks of MiniCPM5's vocabulary is made so.
+
+In that vocabulary `/think` and `/no_think` are marks, too, so they are letters where a client types them.
+
+**Not done.** Llama 3's templates with the tools in the question, Mistral Small 2409, IQuest-Coder's. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.

@@ -19,7 +19,8 @@
 # dh_again    take_token      (chat.s) a call that is opened inside another
 # dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 # dh_expect   chat_complete   (chat.s) no drafts here
-# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s.
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s; since D149 MiMo's and
+# MiniCPM5's: zzxcall.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -37,6 +38,9 @@
 .equ DH_ENDC, 4
 .equ DH_RES, 5                      // and around what a tool gave
 .equ DH_ENDR, 6
+.equ DH_PAR, 7                      // a parameter of a call that is no JSON: before its name, behind it, and behind the value
+.equ DH_KEYED, 8
+.equ DH_ENDP, 9
 .equ DH_NAME, 200                   // bytes of a name as sent that can be forced (as in force_tool)
 .equ DH_ROOM, 1400                  // tokens of the beginning of a forced call at most
 
@@ -89,6 +93,9 @@ dh_x35:
     .asciz "</function>\n</tool_call>"
     .asciz "\n<tool_response>\n"
     .asciz "\n</tool_response>"
+    .asciz "<parameter="
+    .asciz ">\n"
+    .asciz "\n</parameter>\n"
     .byte 0
 dh_x42:
     .asciz "<tool_call>\n<function="
@@ -96,13 +103,12 @@ dh_x42:
     .asciz "</function>\n</tool_call>"
     .asciz "<tool_response>\n"
     .asciz "\n</tool_response>\n"
-    .byte 0
-dh_p1:
     .asciz "<parameter="
-dh_p2:
     .asciz ">\n"
-dh_p3:
     .asciz "\n</parameter>\n"
+    .byte 0
+dh_behindx:
+    .asciz ">\n"
 dh_true:
     .asciz "True"
 dh_false:
@@ -170,6 +176,16 @@ dh_start:
     POP x30
     b l3_start
 199:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.lo 199f
+    POP x30
+    b xc_start
+199:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
     b.ls 199f
     POP x30
     b mt_start
@@ -614,7 +630,7 @@ dh_bared:
     b pb_cstr
 
 # The calls of the answer rbx, behind its text; dh_some = 1: a line feed stands before the
-# first too, and with Qwen3.5's and Qwen3-Coder's form two; r12 = the text with the latter.  Clobbers all caller-saved registers.
+# first too, and with Qwen3.5's and Qwen3-Coder's form two (with MiMo's none stands before any); r12 = the text with the latter.  Clobbers all caller-saved registers.
 dh_calls:
     PUSH x30
     adrp t1, dh_form
@@ -640,7 +656,11 @@ dh_calls:
     cbz t0, 1f
     LA rsi, dh_nl
     bl pb_cstr
-1:  adrp t1, dh_some
+1:  adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.eq 2f
+    adrp t1, dh_some
     ldr t0, [t1, :lo12:dh_some]
     cbz t0, 2f
     LA rsi, dh_nl
@@ -685,6 +705,10 @@ dh_calls:
 # registers.
 dh_args:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.hs dh_params
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #6
@@ -773,19 +797,19 @@ dh_params:
     bl js_obj_first
 2:  mov rbx, rax                    // rbx = a key, r12 = its value
     cbz rax, 8f
-    LA rsi, dh_p1
-    bl pb_cstr
+    mov eax, #DH_PAR
+    bl dh_put
     mov rsi, rbx
     bl pb_str
-    LA rsi, dh_p2
-    bl pb_cstr
+    mov eax, #DH_KEYED
+    bl dh_put
     mov rsi, rbx
     bl js_obj_val
     mov r12, rax
     mov rsi, rax
     bl dh_value
-    LA rsi, dh_p3
-    bl pb_cstr
+    mov eax, #DH_ENDP
+    bl dh_put
     mov rsi, r12
     bl js_obj_next
     b 2b
@@ -802,6 +826,10 @@ dh_value:
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #5
     b.eq dq_value
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #11
+    b.eq xc_value
     ldrb t0w, [rsi]
     bfi rax, t0, #0, #8
     uxtb t0w, eax
@@ -1036,7 +1064,7 @@ dh_force:
     adrp t0, tmp
     ldr rsi, [t0, :lo12:tmp]
     bl dh_copy
-    LA rsi, dh_p2
+    LA rsi, dh_behindx
     bl dh_copy
     PUSH rdi
     mov edi, #2

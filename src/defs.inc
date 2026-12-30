@@ -106,6 +106,7 @@
 .equ TK_QWEN35, 5        # "qwen35"
 .equ TK_GPT2, 6          # "granite-docling"
 .equ TK_TEKKEN, 7        # "tekken"
+.equ TK_MINI, 9          # "minicpm5"
 .equ TK_SPM, 8           # "llama" in tokenizer.ggml.model (zzspm.s)
 .equ MAX_KVS, 1024
 
@@ -237,6 +238,15 @@
 .equ JT_ID, 17                      # the id
 .equ JT_ARR, 18                     # Nemo's: before the bracket that opens the array,
 .equ JT_NEXT, 19                    # and behind one of its calls
+                                    # Those of the calls of MiMo and MiniCPM5 (zzxcall.s):
+.equ XC_WORD, 20                    # a fixed text, then the state TS_LN
+.equ XC_LEAD, 21                    # white space, then a fixed text
+.equ XC_NAME, 22                    # the name of the tool
+.equ XC_ARGS, 23                    # white space, then a parameter or the end of the function
+.equ XC_TAG, 24                     # which of the two, behind '<'
+.equ XC_KEY, 25                     # the name of a parameter
+.equ XC_VSTR, 26                    # a value that is text, to the text TS_NBUF
+.equ XC_JSON, 27                    # a value that is JSON
 .equ JT_ANY, 24                     # in the entry of a tool: the types of what other keys give, 0: none may come
 
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.

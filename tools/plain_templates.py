@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143, D146 and D147): the table src/zzplain.inc.
+"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143 and D146 to D149): the table src/zzplain.inc.
 
     python3 tools/plain_templates.py table FILE...          add those of the files to tools/plain_templates.json, and write the table
     python3 tools/plain_templates.py table                  write the table again from tools/plain_templates.json
@@ -16,9 +16,10 @@ in it say (`faithful`).  That is no proof: a template that puts together what it
 The two forms are those for enable_thinking true and false.  A request that does not say gets that without reasoning, as from every
 other form of the server: of the 26 published templates with two, only 1 writes the same prompt when nobody says anything.
 
-Some templates have a place for tools.  Where the list is a JSON object a line and a call is written as Qwen3's are, their form has
+Some templates have a place for tools.  Where the list is a JSON object a line and a call is written in one of the four ways of CALLS, their form has
 eight texts more (OFFER, below), found and tried in the same way with the conversations of tests/dntool_check.py (`offer`, `faithful_tools`);
-with any other list or call the template is plain without tools.
+with any other list or call the template is plain without tools.  Two words of MiniCPM5's templates are let off (PLACES): in a system text one stands
+where the tools go, and in the text of an answer another ends it.  Neither is looked for here: they are text, and the tools stand behind it.
 
 A template that never reads a system text gets it as llama.cpp gives it: at the beginning of the first other message, with a line
 feed behind it.  One that reads it and does not write it has a use of its own for it, and is not plain.  Which prompts are let off: a system text alone, and with such a template more than one at the beginning.
@@ -29,6 +30,7 @@ import concurrent.futures
 import datetime
 import itertools
 import json
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -58,14 +60,15 @@ TRIM_SYSTEM, TRIM_USER, TRIM_ANSWER, NONE, JOIN, AS_USER, DROP, TRIM_LATER = (1 
 # begin, SHOWN: one with reasoning.  UNCUT: neither SPLIT nor FEEDS is for the last message.  LEFT: a text with one of the marks left in it,
 # and without reasoning, is written as it is.  WRAPPED: what a tool gave is no question.  FOUND: reasoning of nothing is some.
 SPLIT, FIELD, BEHIND, LAST, INNER, BARE, FEEDS, SHOWN, UNCUT, LEFT, WRAPPED, FOUND = (1 << n for n in range(8, 20))
-# The texts of a template's tools (D147), when its calls are those of Qwen2.5 and Qwen3 (HERMES).
+# The texts of a template's tools (D147).
 OFFER = ("head", "list", "tail",        # before the first system text, between that and the tools, and behind them
          "bare", "bared",               # around the tools without one
          "gave", "gave_next", "gave_end")       # before what the first tool gave, between two, and behind the last
 # Its flags.  A line feed stands before the first call if the answer has a text: as it is written, or CUT: that without the reasoning
-# before </think>, or SENT: as it came.  AHEAD: the tools stand before the system text.  The number of zztool.s for its calls is above them.
-CUT, SENT, AHEAD, HERMES = 1, 2, 4, 1 << 8
-HERMES_CALL = '<tool_call>\n{"name": "', '", "arguments": ', "}\n</tool_call>"
+# before </think>, or SENT: as it came.  AHEAD: the tools stand before the system text.  UNOPENED: what a
+# tool gave opens no turn when it is the first message: before it stands what the texts before the first and between two both end with.  The number of zztool.s for its calls is above them.
+CUT, SENT, AHEAD, UNOPENED, FORM = 1, 2, 4, 8, 1 << 8
+PLACES = "<tool_def_sep>", "<tool_sep>"     # two words that a template may look for in a text and the server does not
 TAIL, TIGHT = 1 << 20, 1 << 21          # TAIL: the system text stands in the last question, when that is the last message; TIGHT: an answer that is the last message has no line feed behind it
 MARKS = "<think>", "</think>"
 BOS, EOS = "\1", "\2"
@@ -78,6 +81,27 @@ ASKED = {}, {"enable_thinking": False}, {"enable_thinking": True}, {"thinking": 
 def user(t): return {"role": "user", "content": t}
 def system(t): return {"role": "system", "content": t}
 def said(t): return {"role": "assistant", "content": t}
+
+
+def told(x):
+    return x if isinstance(x, str) else json.dumps(x, ensure_ascii=False)
+
+
+def strung(x):
+    return f"<![CDATA[{x}]]>" if isinstance(x, str) and set(x) & set("<&\n") else str(x)
+
+
+# What a call is, by the number of zztool.s: before the first behind a text, and between two; the call itself, of a name and arguments.
+CALLS = {1: ("\n", "\n", lambda name, given: f'<tool_call>\n{{"name": "{name}", "arguments": {json.dumps(given, ensure_ascii=False)}}}\n</tool_call>'),
+         3: ("\n\n", "\n", lambda name, given: f"<tool_call>\n<function={name}>\n" + "".join(f"<parameter={k}>\n{told(v)}\n</parameter>\n" for k, v in given.items()) + "</function>\n</tool_call>"),
+         10: ("", "", lambda name, given: f"<tool_call><function={name}>" + "".join(f"<parameter={k}>{told(v)}</parameter>" for k, v in given.items()) + "</function></tool_call>"),
+         11: ("\n", "\n", lambda name, given: f'<function name="{name}">' + "".join(f'<param name="{k}">{strung(v)}</param>' for k, v in given.items()) + "</function>")}
+
+
+def called(form_, calls, some):
+    """The calls of an answer, some: behind a text."""
+    first, between_, write = CALLS[form_]
+    return first * bool(some and calls) + between_.join(write(c["function"]["name"], c["function"]["arguments"]) for c in calls)
 
 
 def talks():
@@ -278,16 +302,17 @@ def offer(source, on, form_):
         out = t.render([system(s), user(q)], tools=kit) or ""
         ahead = AHEAD * (out.find(first) < out.find(s))
         head, list_, tail, _ = (x for n, x in enumerate(cut(out, *((first, last, s, q) if ahead else (s, first, last, q)))) if n != (1 if ahead else 2))
-        _, _, *said_ = cut(t.render([user(q), {**said(a), "tool_calls": calls}, gave(g, 1), gave(h, 2), user(r)], tools=kit) or "", q, a, "Qcall1Q", '{"k": 1}', "Qcall2Q", '{"k": 2}', g, h, r)
+        out = t.render([user(q), {**said(a), "tool_calls": calls}, gave(g, 1), gave(h, 2), user(r)], tools=kit) or ""
+        own = next((n for n in CALLS if a + called(n, calls, True) + f["answer_end"] in out), None)
+        if own is None:
+            return None
+        behind, gave_next, gave_end, _ = cut(out.partition(a + called(own, calls, True) + f["answer_end"])[2], g, h, r)
     except ValueError:
         return None
-    before, args, between_, args2, behind, gave_next, gave_end, end = said_
-    own = "\n" + HERMES_CALL[0], HERMES_CALL[1], HERMES_CALL[2] + "\n" + HERMES_CALL[0], HERMES_CALL[1]
-    if sep != "\n" or (before, args, between_, args2) != own or not all(x.startswith(f["before"]) for x in (bare, head)) \
-            or not all(x.endswith(f["user"]) for x in (bared, tail, gave_end)) or not behind.startswith(HERMES_CALL[2] + f["answer_end"]):
+    if sep != "\n" or not all(x.startswith(f["before"]) for x in (bare, head)) or not all(x.endswith(f["user"]) for x in (bared, tail, gave_end)):
         return None
     texts_ = dict(zip(OFFER, (head[len(f["before"]):], list_, less(tail, f["user"]) if f["user"] else tail, bare[len(f["before"]):], less(bared, f["user"]) if f["user"] else bared,
-                              behind[len(HERMES_CALL[2] + f["answer_end"]):], gave_next, less(gave_end, f["user"]) if f["user"] else gave_end)))
+                              behind, gave_next, less(gave_end, f["user"]) if f["user"] else gave_end)))
     if any(len(x.encode()) > MOST or set(x) & {"\0", "\r"} for x in texts_.values()):
         return None
     from dntool_check import FREE, NOW as SOON, ODD_TOOL, WEATHER
@@ -296,8 +321,8 @@ def offer(source, on, form_):
     if len(want) < len(tool_talks()) * len(kits) * 3 // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
             or any(t.render(m, tools=k, **ask) != w for ask in ASKED if "reasoning_effort" in ask for m, k, w in want):
         return None
-    for some in 0, CUT, SENT:
-        both = texts_, some | ahead | HERMES
+    for some in (x | n for n in (0, UNOPENED) for x in (0, CUT, SENT)):
+        both = texts_, some | ahead | own * FORM
         if all(w == written(m, f, flags, k, both) for m, k, w in want) and faithful_tools(t, f, flags, both, calls):
             return tuple(texts_[k] for k in OFFER), both[1]
     return None
@@ -306,7 +331,7 @@ def offer(source, on, form_):
 def faithful_tools(t, f, flags, both, calls):
     """The same of what a tool, a call and what it gave say, of how long that is, and of how many there are."""
     numbers = numbers_in(t)
-    words, tries = [*literals(t), *MARKS, BOS, EOS, "", " ", "\n", "7", "None", "<tool_response>\nx\n</tool_response>"], []
+    words, tries = [*(w for w in literals(t) if w not in PLACES), *MARKS, BOS, EOS, "", " ", "\n", "7", "None", "<tool_response>\nx\n</tool_response>"], []
     for w in words:
         kit = [{"type": "function", "function": {"name": f"f{w}", "description": w, "parameters": {"type": "object", "properties": {w: {"type": "string", "description": f"a{w}b"}}}}},
                {"type": "function", "function": {"name": "g", "description": "", "parameters": {"type": "object", "properties": {}, "required": []}}}]
@@ -319,6 +344,7 @@ def faithful_tools(t, f, flags, both, calls):
                     talk = [user("a"), {**said(text), **more, "tool_calls": it}, {"role": "tool", "tool_call_id": w, "content": w}, *behind]
                     tries += [(talk, kit), ([system(w), *talk], kit), ([system("s"), *talk], None)]
         tries += [([system(w), user(w), system(w), user("b")], kit), ([user(w), said(w), user("b")], kit)]
+    tries += [([user("a"), {**said(""), "tool_calls": [{"id": "c", "type": "function", "function": {"name": "f", "arguments": {"x": f"a{c}b", "y": [c], c: 1}}}]}], kit) for c in map(chr, [*range(1, 128), 0x85, 0xa0, 0xad, 0x2028, 0xfeff])]      # every sign alone in a value
     turns = user("b"), said("b"), system("b"), {**said(""), "tool_calls": calls[:1]}, {"role": "tool", "tool_call_id": "c1", "content": "1"}
     tries += [([*first, *x], k) for n in (1, 2, 3, 4) for x in itertools.product(turns, repeat=n) for first in ([], [system("s")]) for k in (kit, None)]      # every order of them
     for part, most in ("s", 1 << 17), ("s ", 1 << 14), ("s\n", 1 << 14):
@@ -495,17 +521,19 @@ def written(messages, f, flags, tools=None, both=(None, 0)):
             own = say(tail, TRIM_SYSTEM) + f["system_user"] if tail is not None and ends and n == len(ms) - 1 else ""
             out += begins + own + say(text, TRIM_USER) + f["user_end"]
         elif role == "tool":
+            before = offer_["gave"]
+            if way & UNOPENED and messages[0]["role"] == "tool" and not n:
+                before = os.path.commonprefix([before[::-1], offer_["gave_next"][::-1]])[::-1]
             again = n and ms[n - 1]["role"] == "tool"
-            out += ("" if again else close + offer_["gave"]) + text + offer_["gave_next" if ms[n + 1:] and ms[n + 1]["role"] == "tool" else "gave_end"]
+            out += ("" if again else close + before) + text + offer_["gave_next" if ms[n + 1:] and ms[n + 1]["role"] == "tool" else "gave_end"]
         elif role == "system":
             out += close + f["later"] + say(text, TRIM_LATER) + f["later_end"]
         else:
             before, bare, own = answer(m, f, flags, n > asked, ends and n == len(ms) - 1)
             some = bare if way & CUT else text if way & SENT else own
             own = before + own
-            for c in m.get("tool_calls") or ():
-                own += "\n" * bool(some) + HERMES_CALL[0] + c["function"]["name"] + HERMES_CALL[1] + json.dumps(c["function"]["arguments"], ensure_ascii=False) + HERMES_CALL[2]
-                some = True
+            if m.get("tool_calls"):
+                own += called(way // FORM, m["tool_calls"], some)
             out += close + own + f["answer_end"]
         begins, close = f["user"], ""
     if flags & TIGHT and ends and ms and ms[-1]["role"] == "assistant":
@@ -602,7 +630,7 @@ def assemble(known):
     for s in pool:
         at[s] = n
         n += len(s.encode()) + 1
-    out = [f"# The plain chat templates (src/zzplain.s, D143, D146 and D147), written by tools/plain_templates.py from tools/plain_templates.json:",
+    out = [f"# The plain chat templates (src/zzplain.s, D143 and D146 to D149), written by tools/plain_templates.py from tools/plain_templates.json:",
            f"# {len(known)} hashes of 48 bits, each with the number of its form; {len(pairs)} forms, each the places of its {len(STRINGS)} texts, its flags,",
            f"# the number of the form for a prompt without reasoning and that of its tools, 0 without; {len(tools) - 1} of tools, each the places of {len(OFFER)} texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.", "pl_rows:"]
     for k, (f, n, name) in sorted(known.items()):       # (a sign in the middle of a line begins no comment on AArch64)
@@ -630,6 +658,9 @@ def compare(job):
     import dnchat_check as D
     sides = [Template(source, bos=ct.BOS_TEXT, eos="</s>", on=on) for on in (True, False)]
     m = D.model("llama", source, b"</s>", pre="llama-bpe", bos=False, context=8192)
+    if any(x[2] and x[2][1] // FORM == 11 for x in both):       # (the program wants the marks of these calls in the vocabulary)
+        from dntool_check import CPM_NAMES, rich
+        m = rich(m, CPM_NAMES)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
         m.write(file)

@@ -31,8 +31,10 @@ e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\
 .bss
 .balign 64
 .globl tok_n, tok_tab, voc_map      // zzspm.s
-.globl tk_kind                      // dense.s
+.globl tk_kind, tk_types, tk_ntypes // dense.s, zhparam.s
 .lcomm tk_kind, 8                   // the tokenizer of the file, TK_*
+.lcomm tk_types, 8                  // the kinds of the tokens in the file, i32 (tk_marks, zhparam.s)
+.lcomm tk_ntypes, 8                 // and their number; 0 with "qwen4" and where the file has none
 .lcomm tok_n, 8                     // vocabulary size
 .lcomm tok_tab, 8                   // per token: pointer (8), length (8)
 .lcomm mrg_tab, 8                   // per merge: pointer to left + right bytes (8), lengths (4, 4)
@@ -633,8 +635,9 @@ cls_at:
 // splits as "llama-bpe" does and merges a piece that is a token; so does "refact", which has
 // an expression of its own (tk_gpt2), and "granite-docling" is "refact" without its cuts at
 // every digit.  "qwen35" has the expression of "qwen4" and merges every piece.  "tekken" takes
-// a whole piece as "qwen4" does and has an expression of its own (tk_tek).  tok_init sets
-// tk_kind from tokenizer.ggml.pre.
+// a whole piece as "qwen4" does and has an expression of its own (tk_tek).  "minicpm5" is
+// "llama-bpe" with the text cut before and behind every three digits first: whitespace before
+// a digit is whitespace at an end.  tok_init sets tk_kind from tokenizer.ggml.pre.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
     str x30, [sp, #-16]!
@@ -648,18 +651,35 @@ tk_cls:
 1:  ldr x30, [sp], #16
     ret
 // tk_whole: the first tok_find of bpe_piece (is the whole piece a token?), with its input
-// and output: -> rax = -1 where such a piece is merged too.
+// and output: -> rax = -1 where such a piece is merged too.  A mark (a control token, or one
+// that the makers of the file added) is none: in a text it stands for its letters.
 tk_whole:
     LA t0, tk_kind
     ldr t0, [t0]
     tst t0, #~TK_LLAMA              // ("qwen4" is 0)
-    b.eq tok_find
+    b.eq 1f
     cmp t0, #TK_TEKKEN
-    b.eq tok_find
-    mov rax, #-1
+    b.eq 1f
+    cmp t0, #TK_MINI
+    b.ne 3f
+1:  str x30, [sp, #-16]!
+    bl tok_find
+    ldr x30, [sp], #16
+    LA t0, tk_ntypes
+    ldr t0, [t0]
+    cmp rax, t0
+    b.hs 2f                         // (-1 too)
+    LA t0, tk_types
+    ldr t0, [t0]
+    ldr ecx, [t0, rax, lsl #2]
+    sub ecx, ecx, #3                // 3 control, 4 added
+    cmp ecx, #1
+    b.ls 3f
+2:  ret
+3:  mov rax, #-1
     ret
-// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe" and
-// "smaug-bpe" a piece that begins with a digit gets up to two more.  (No other piece has a
+// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe", "smaug-bpe"
+// and "minicpm5" a piece that begins with a digit gets up to two more.  (No other piece has a
 // digit in it, so only the first character has to be looked at.)
 tk_len:
     LA t0, tk_kind
@@ -671,6 +691,8 @@ tk_len:
     cmp t0, #TK_TEKKEN
     b.eq tk_tek
     stp x30, rbx, [sp, #-32]!
+    cmp t0, #TK_MINI
+    b.eq 5f
     bl pretok_len
     LA t0, tk_kind
     ldr t0, [t0]
@@ -678,7 +700,7 @@ tk_len:
     b.lo 3f
     cmp t0, #TK_SMAUG
     b.hi 3f
-    str rax, [sp, #16]
+4:  str rax, [sp, #16]
     mov r8, r12
     bl cls_at
     ldr rax, [sp, #16]
@@ -695,6 +717,20 @@ tk_len:
 2:  sub rax, r8, r12
 3:  ldp x30, rbx, [sp], #32
     ret
+5:  mov r8, r12                     // whitespace, without a line feed, before a digit: all of it
+6:  bl tk_cls
+    tst edx, #CL_NL
+    b.ne 8f
+    tst edx, #CL_SP
+    b.eq 7f
+    add r8, r8, rcx
+    b 6b
+7:  tst edx, #CL_N
+    b.eq 8f
+    subs rax, r8, r12
+    b.ne 3b
+8:  bl pretok_len
+    b 4b
 
 // The length of a piece for "granite-docling" and "refact", with the input and output of
 // pretok_len: the expression of GPT-2,

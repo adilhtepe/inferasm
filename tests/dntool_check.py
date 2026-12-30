@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137, D147): the form of
+"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137, D147, D149): the form of
 Qwen2.5 and Qwen3, Granite 4's, Llama 3.1's and 3.2's (src/zzllama.s), the three of Mistral's (src/zzmtool.s), and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
-Qwen3-Coder's (src/zzcoder.s); and plain templates (src/zzplain.s) whose calls are Qwen3's.
+Qwen3-Coder's (src/zzcoder.s); and plain templates (src/zzplain.s) whose calls are Qwen3's, Qwen3.5's,
+MiMo's or MiniCPM5's (src/zzxcall.s).
 
     python3 tests/dntool_check.py ./inferasm
 
@@ -117,6 +118,7 @@ TALKS = {
     "it begins with what a tool gave": [tool("x"), user("a")],
     "nothing but tools": [said("", tool_calls=[call("now", "{}")]), tool("1"), tool("2")],
     "every kind of value": [user("a"), said("x", tool_calls=[call("f", {"a": True, "b": False, "c": None, "d": -7, "e": [], "f": {}, "g": "", "h": " \n<x> ", "i": [True, None, "ş", {"k": False}], "ğ \"k\"": {"l": [1, 2]}})]), tool("1"), user("b")],
+    "each sign in a value of its own": [user("a"), said("", tool_calls=[call("f", {"a": "a<b", "b": "a&b", "c": "a\nb", "d": "<", "e": "&b", "f": "\n", "g": "a>'b\" ]]"})]), tool("1"), user("b")],
     "white space around everything": [user("a"), said(" \n x\n ", reasoning_content=" \n r ", tool_calls=[call("now", "{}"), call("now", "{}")]), tool(" \n1\t"), tool("\n"), user(" b\n")],
     "marks of the reasoning in the text of a call": [user("a"), said("x<think>y", tool_calls=[call("now", "{}")]), tool("1"), said("x</think>y</think> z", tool_calls=[call("now", "{}")]), tool("2"), user("b"),
                                                      said(" <think>y", tool_calls=[call("now", "{}")]), tool("3"), said("x</think>", tool_calls=[call("now", "{}")]), tool("4")],
@@ -166,6 +168,14 @@ GAVE = r"""{%- if message.role == "tool" %}{%- if loop.first or messages[loop.in
 {{- '\n<tool_response>\n' + message.content + '\n</tool_response>' }}{%- if loop.last or messages[loop.index0 + 1].role != "tool" %}{{- 'END' }}{%- endif %}"""
 CALLS = r"""{%- for c in message.tool_calls or [] %}{%- if not loop.first or content %}{{- '\n' }}{%- endif %}
 {{- '<tool_call>\n{"name": "' + c.function.name + '", "arguments": ' + (c.function.arguments | tojson) + '}\n</tool_call>' }}{%- endfor %}"""
+EACH = "{%- for k, v in c.function.arguments|items %}{{- 'BEFORE' + k + 'BEHIND' + VALUE + 'END' }}{%- endfor %}"
+JSON_VALUE = "(v if v is string else v | tojson)"
+MIMO_CALLS = ("{%- for c in message.tool_calls or [] %}{{- '<tool_call><function=' + c.function.name + '>' }}"
+              + EACH.replace("BEFORE", "<parameter=").replace("BEHIND", ">").replace("VALUE", JSON_VALUE).replace("END", "</parameter>") + "{{- '</function></tool_call>' }}{%- endfor %}")
+CPM_CALLS = ("{%- for c in message.tool_calls or [] %}{%- if not loop.first or content %}{{- '\\n' }}{%- endif %}{{- '<function name=\"' + c.function.name + '\">' }}"
+             + EACH.replace("BEFORE", '<param name="').replace("BEHIND", '">').replace("VALUE", "('<![CDATA[' + v + ']]>' if v is string and ('<' in v or '&' in v or '\\n' in v) else v | string)").replace("END", "</param>") + "{{- '</function>' }}{%- endfor %}")
+LINE_CALLS = ("{%- for c in message.tool_calls or [] %}{%- if not loop.first or content %}{{- '\\n' if not loop.first else '\\n\\n' }}{%- endif %}{{- '<tool_call>\\n<function=' + c.function.name + '>\\n' }}"
+              + EACH.replace("BEFORE", "<parameter=").replace("BEHIND", ">\\n").replace("VALUE", JSON_VALUE).replace("END", "\\n</parameter>\\n") + "{{- '</function>\\n</tool_call>' }}{%- endfor %}")
 CHAT_GAVE = GAVE.replace("BEGIN", "<|im_start|>user").replace("END", r"<|im_end|>\n")
 DEFAULT = "You are a small model with tools."
 
@@ -257,10 +267,10 @@ TOKENS = [*D.TOKENS[:298], b"<tool_response>", b"</tool_response>", *MARKS]
 KINDS = np.array([1] * 298 + [4] * 2 + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7), dtype=np.int32)
 
 
-def rich(m):
-    """The marks of the tools are tokens of the kind 4 (defined by the user), as in the real files."""
-    m.names = TOKENS
-    m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in TOKENS[:298]] + TOKENS[298:])
+def rich(m, names_of={}):
+    """The marks of the tools are tokens of the kind 4 (defined by the user), as in the real files; names_of: other names of marks."""
+    m.names = [names_of.get(t, t) for t in TOKENS]
+    m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in TOKENS[:298]] + m.names[298:])
     m.keys["tokenizer.ggml.token_type"] = (dc.ARR, KINDS)
     return m
 
@@ -358,13 +368,24 @@ PLAIN = {
         "{%- set shown = content if not why and ('<think>' in content or '</think>' in content) else content|trim %}{{ '<|im_start|>bot\\n' + ('<think>\\n' + why.strip('\\n') + '\\n</think>\\n\\n' if why else '') + shown }}").replace(
         "{{ '<|im_start|>' + message.role + '\\n' + message.content", "{{ '<|im_start|>' + message.role + '\\n' + ('First: ' if loop.first and not tools else '') + message.content"),
 }
+PLAIN |= {          # the other calls (D149): MiMo's, MiniCPM5's, whose template ends the text of a call at a word, and Qwen3.5's, where what a tool gave first opens no turn
+    "plain tools, MiMo": with_tools(ahead=True, call=MIMO_CALLS, gave="[G]", next_="[N]"),
+    "plain tools, MiniCPM": with_tools(think="'<think>\\n' + why.strip('\\n') + '\\n</think>\\n\\n' + content.lstrip('\\n')", begin="<think>\\n", closed="<think>\\n\\n</think>\\n\\n", cut=True, gave="[G]", next_="[N]", call=CPM_CALLS).replace(
+        "{{ '<|im_start|>bot", "{%- if message.tool_calls and '<tool_sep>' in content %}{%- set content = content.split('<tool_sep>')[0] %}{%- endif %}{{ '<|im_start|>bot", 1),
+    "plain tools, lines": changed(with_tools(gave="[G]", call=LINE_CALLS), ("loop.first or messages[loop.index0 - 1].role != \"tool\"", "not loop.first and messages[loop.index0 - 1].role != \"tool\"")),
+}
+# What the model says for a call of now, by the form, and how a prompt opens one: (the mark, the text, the mark), what stands behind the mark for a named function.
+FN, EFN, PARAM, EPARAM = b"[TOOL_CALLS]", b"[TOOL_RESULTS]", b"[CALL_ID]", b"[ARGS]"       # four marks that ChatML has none of get MiniCPM5's names
+CPM_NAMES = {FN: b"<function", EFN: b"</function>", PARAM: b"<param", EPARAM: b"</param>"}
+SAYS = {"plain tools, MiMo": ("<tool_call>", "<function=now></function>", "</tool_call>", "<function=now>"), "plain tools, MiniCPM": ("<function", ' name="now">', "</function>", ' name="now">'),
+        "plain tools, lines": ("<tool_call>", "\n<function=now>\n</function>\n", "</tool_call>", "\n<function=now>\n")}
 HEAVY = {"heavy results": with_tools(next_="y" * 4000), "a heavy list": with_tools(bared="z" * 4050).replace("The tools: [B]", "b" * 4050), "a heavy result": with_tools(gave="g" * 1000, end_="e" * 1000),
          "results of some weight": with_tools(gave="g" * 100, next_="y" * 200, end_="e" * 100)}       # (for `waits`)
 
 
 TOOLED = {
     **mistrals(),
-    **{name: rich(model("qwen3", t, b"<|im_end|>", KL=32, qknorm=True, bos=False)) for name, t in PLAIN.items()},
+    **{name: rich(model("qwen3", t, b"<|im_end|>", pre="minicpm5" if name == "plain tools, MiniCPM" else "qwen2", KL=32, qknorm=True, bos=False, context=4096), CPM_NAMES if name == "plain tools, MiniCPM" else {}) for name, t in PLAIN.items()},
     "Qwen2.5": model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False),
     "Qwen2.5, SPM": D.spm(model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)),
     "Qwen2.5, doubled braces": model("qwen2", hermes(behind=BEHIND.replace("{", "{{").replace("}", "}}")), b"<|im_end|>", bias="qkv", bos=False),
@@ -477,7 +498,7 @@ def prompts(binary, folder, form):
             for talk, messages in (nine(TALKS | TURNS) | LONG_ID if form in MISTRAL else TALKS).items():
                 if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6):
                     continue            # (the template refuses it; below)
-                for think in (True, False) if form.startswith("Qwen3") or form in ("Granite 4.2", "plain tools, cut", "plain tools, shown") else (None,):
+                for think in (True, False) if form.startswith("Qwen3") or form in ("Granite 4.2", "plain tools, cut", "plain tools, shown", "plain tools, MiniCPM") else (None,):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
                     status, r = s.chat(messages, max_tokens=1, **({"tools": tools} if tools else {}), **({} if think is None else {"enable_thinking": think}))
                     n += 1
@@ -528,20 +549,23 @@ def prompts(binary, folder, form):
         kind = {"type": "function", "function": {"name": "f"}}
         speaker = "<|im_start|>bot" if form in PLAIN else "assistant"
         asks = [text(q, tools=[WEATHER], response_format={"type": "json_object"}, **more) for more in ({}, {"tool_choice": "required"}, {"tool_choice": kind})]
-        check(all(x == asks[0] and (x == one if form in MISTRAL else x.startswith(one[:one.rindex(speaker)]) and "<tool_call>" not in x[x.rindex(speaker):]) for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
+        check(all(x == asks[0] and (x == one if form in MISTRAL else x.startswith(one[:one.rindex(speaker)]) and SAYS.get(form, ["<tool_call>"])[0] not in x[x.rindex(speaker):]) for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
         check(text(q, tools=[WEATHER], tool_choice="auto") == one and text(q, tools=[WEATHER], tool_choice="none") == text(q) == text(q, tools=[]), f"{form}: tool_choice auto and none")
-        for arguments, wanted in (("", ""), (None, ""), ("  ", ""), ("{}", ""), ("x y", ""), ("[1,2]", ""), ('{"a":', ""), ('{"a":1}\0 b', ""), ('"x"', ""), (' {"a":1e3,"b": "\\u0130\\n" } ', "<parameter=a>\n1e3\n</parameter>\n<parameter=b>\nİ\n\n</parameter>\n"),
-                                  ({"a": [1, 2.0]}, "<parameter=a>\n[1, 2.0]\n</parameter>\n")) if form in XML else ():
+        around = {"plain tools, MiMo": ("<tool_call><function=f>", "<parameter=%s>%s</parameter>", "</function></tool_call>", ""), "plain tools, MiniCPM": ('<function name="f">', '<param name="%s">%s</param>', "</function>", "\n")}.get(
+            form, ("<tool_call>\n<function=f>\n", "<parameter=%s>\n%s\n</parameter>\n", "</function>\n</tool_call>", "\n"))
+        in_xml = form in XML or form in SAYS
+        for arguments, wanted in (("", ()), (None, ()), ("  ", ()), ("{}", ()), ("x y", ()), ("[1,2]", ()), ('{"a":', ()), ('{"a":1}\0 b', ()), ('"x"', ()), (' {"a":1e3,"b": "\\u0130\\n" } ', (("a", "1e3"), ("b", "<![CDATA[İ\n]]>" if "MiniCPM" in form else "İ\n"))),
+                                  ({"a": [1, 2.0]}, (("a", "[1, 2.0]"),))) if in_xml else ():
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
-            check(isinstance(have, str) and f"<tool_call>\n<function=f>\n{wanted}</function>\n</tool_call>" in have, f"{form}: arguments {arguments!r}", have)
+            check(isinstance(have, str) and around[0] + "".join(around[1] % x for x in wanted) + around[2] in have, f"{form}: arguments {arguments!r}", have)
         key, end = ("parameters", "}<|eot_id|>") if form in LLAMA else ("arguments", "}\n</tool_call>")
         begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS][{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
             "[TOOL_CALLS]f" + "[CALL_ID]c1" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
-        for arguments, wanted in () if form in XML else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
+        for arguments, wanted in () if in_xml else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
             check(isinstance(have, str) and f"{begun}{wanted}{end}" in have, f"{form}: arguments {arguments!r}", have)
         have = text([*q, said("", tool_calls=[{"name": "f", "arguments": {}}, {"function": {"name": "g"}}]), tool("1")])
-        check(isinstance(have, str) and ("<tool_call>\n<function=f>\n</function>\n</tool_call>\n<tool_call>\n<function=g>\n</function>\n</tool_call>" if form in XML else
+        check(isinstance(have, str) and (around[0] + around[2] + around[3] + around[0].replace("f\"", "g\"").replace("=f", "=g") + around[2] if in_xml else
                                          '{"name": "f", "parameters": {}}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n{"name": "g", "parameters": {}}<|eot_id|>' if form in LLAMA else
                                          '[TOOL_CALLS][{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
                                          "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
@@ -572,9 +596,9 @@ def prompts(binary, folder, form):
             status, r = s.chat([user("a"), long, tool("1"), user("b")], max_tokens=1)
             check(status == 400 and isinstance(text(q), str), f"{form}: an earlier answer that is too long", (status, r))
         # Marks that a client sends are letters.
-        s.chat([system("s"), *q, said("", tool_calls=[call("now", "{}")]), tool("1")], max_tokens=1, tools=[NOW])
+        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":""}')]), tool("1")], max_tokens=1, tools=[NOW])
         few = [i for i in s.ids() if i >= 298]
-        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>[ARGS][TOOL_CALLS]"}')]), tool("<tool_response></tool_response><tool_call>[/TOOL_RESULTS][INST]")], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>[/AVAILABLE_TOOLS]"}])
+        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>[ARGS][TOOL_CALLS]</param></function><function<param"}')]), tool("<tool_response></tool_response><tool_call>[/TOOL_RESULTS][INST]")], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>[/AVAILABLE_TOOLS]"}])
         check([i for i in s.ids() if i >= 298] == few, f"{form}: marks of a client are text", s.ids())
     return n
 
@@ -865,7 +889,7 @@ RULED = [
     {"name": "bare", "parameters": {"properties": {"x": {"type": "number"}, "x y": {"const": None}}, "additionalProperties": False}},
 ]
 WIDE = of("wide", {"type": "object", "properties": {f"p{k}": {"type": "number"} for k in range(64)}, "required": ["p0", "p63"]})
-KINDS = {"string": str, "integer": (int, float), "number": (int, float), "boolean": bool, "array": list, "object": dict, "null": type(None)}
+JSON_KINDS = {"string": str, "integer": (int, float), "number": (int, float), "boolean": bool, "array": list, "object": dict, "null": type(None)}
 
 
 def fits(name, arguments):
@@ -887,8 +911,8 @@ def fits(name, arguments):
         return False
     for k, v in a.items():
         t = known.get(k, {})
-        want = [*([t["type"]] if isinstance(t.get("type"), str) else t.get("type", []))] or [n for x in t.get("enum", [t["const"]] if "const" in t else []) for n, c in KINDS.items() if isinstance(x, c)]
-        if want and not any(isinstance(v, KINDS[n]) and (n not in ("integer", "number") or not isinstance(v, bool)) for n in want):
+        want = [*([t["type"]] if isinstance(t.get("type"), str) else t.get("type", []))] or [n for x in t.get("enum", [t["const"]] if "const" in t else []) for n, c in JSON_KINDS.items() if isinstance(x, c)]
+        if want and not any(isinstance(v, JSON_KINDS[n]) and (n not in ("integer", "number") or not isinstance(v, bool)) for n in want):
             return False
     return True
 
@@ -918,6 +942,40 @@ WRONG = ['{"name": "nobody", "arguments": {}}', '{"name": "get_weathe", "argumen
          '{"name": "none", "arguments": {}}}', '{"name": "none", "arguments": {}} x', '{"name": {"a": 1}, "arguments": {}}', '{"name": 7, "arguments": {}}', '{"name": "get_weather", "arguments": {"city": "a", "days": 1, "z": 1}}', "[]", '{"nam": "none", "arguments": {}}', '{"name": "get", "arguments": {"ab": true}}', '{"name": "get", "arguments": {"ab": true, "ğ": [], "ab": true}}', '{"name": "get", "arguments": {"ab": null, "ğ": []}}',
          '{"name": "get", "arguments": {"abc": {}, "ab": true, "ğ": []}}', '{"name": "bare", "arguments": {"x": "1"}}', '{"name": "bare", "arguments": {"x y": 1}}', '{"name": "wide", "arguments": {"p0": 1}}', '{"name": "wide", "arguments": {"p0": 1, "p63": 1, "p64": 1}}',
          '{"name": "get", "arguments": {"ab": true, "ğ": [], "\\u0061b": 1}}', '{"name": "get", "arguments": {"\\u0061b": 1, "ab": true, "ğ": []}}', '{"name": "any", "arguments": {"a": 01}}', '{"name": "any", "arguments": {"a": tru}}', '{"name": "any", "arguments": {"a": "\\x"}}']
+
+
+def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool_call>", begins=None):
+    """Nearly any token, as the sampler takes them: whatever comes out fits, with the short cuts of the sampler and without."""
+    q, kit = [user("go")], {"tools": RULED}
+    names, ids, m = spoken(template, texts, context=4096)
+    then = np.zeros((512, 512), np.float32)
+    then[len(names):, :] = -30
+    for t, w in weights:
+        then[ID[t] if t in MARKS else t[0], :] = w
+    then[ids, :] = 3
+    then /= np.sqrt(512)                # (the norm before it makes a one of a row this large)
+    m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
+    m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [names_of.get(t, t) for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])
+    m.keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * D.FIRST + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7) + [1] * (len(names) - len(D.TOKENS)), dtype=np.int32))
+    m.write(path)
+    said_so = []
+    for options in ((), ("-G",)):
+        seen, texts = {}, []
+        with Server(binary, path, *options) as s:
+            for seed in range(60):
+                more = {} if seed % 3 else {"tool_choice": "required"} if seed % 2 else {"tool_choice": {"type": "function", "function": {"name": ("get", "bare", "none", "any")[seed % 4]}}}
+                status, r = s.chat(q, max_tokens=400, seed=seed, temperature=1.0, top_k=(0, 40)[seed % 2], top_p=1.0, min_p=0.0, **more, **kit)
+                c = r["choices"][0]
+                calls = [x["function"] for x in c["message"].get("tool_calls", [])]
+                texts.append((c["message"]["content"], calls))
+                for x in calls:
+                    seen[x["name"]] = seen.get(x["name"], 0) + 1
+                    check(fits(x["name"], x["arguments"]), f"{form}: a call of seed {seed} {options}", x)
+                cut = c["finish_reason"] == "length" or r["usage"]["completion_tokens"] == 400   # (a call that was cut behind a whole one is text)
+                check(status == 200 and (cut or mark not in (c["message"]["content"] or "")) and ("\0" not in (c["message"]["content"] or "") if begins is None else mark not in (c["message"]["content"] or "") or begins(c["message"]["content"].split(mark, 1)[1])) and (not more or calls or cut), f"{form}: what seed {seed} says {options}", (c["finish_reason"], r["usage"], r))
+        check(len(seen) == len(RULED) and sum(seen.values()) >= 60, f"{form}: the seeds make calls", seen)
+        said_so.append(texts)
+    check(said_so[0] == said_so[1], f"{form}: the short cuts change nothing", [k for k, (a, b) in enumerate(zip(*said_so)) if a != b])
 
 
 def held(binary, folder, form):
@@ -955,36 +1013,8 @@ def held(binary, folder, form):
                 check(status == 200 and all(fits(x["name"], x["arguments"]) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]),
                       f"{form}: a call that is not allowed: {text!r}", r)
                 check("\0" not in (c["message"]["content"] or "") + "".join(x["name"] + json.dumps(json.loads(x["arguments"]), ensure_ascii=False).replace("\\u0000", "\0") for x in calls), f"{form}: {text!r}: some token may always come", r)
-    # Nearly any token, as the sampler takes them: whatever comes out fits, with the short cuts of the sampler and without.
-    names, ids, m = spoken(template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b'arguments', b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()], context=4096)
-    then = np.zeros((512, 512), np.float32)
-    then[len(names):, :] = -30
-    for t, w in ((b'"', 5), (b"}", 4), (b",", 2), (b":", 2), (TC, 5), (ETC, 9), (b"<|im_end|>", 2)):
-        then[ID[t] if t in MARKS else t[0], :] = w
-    then[ids, :] = 3
-    then /= np.sqrt(512)                # (the norm before it makes a one of a row this large)
-    m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
-    m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + D.TOKENS[D.FIRST:] + [D.mapped(t) for t in names[len(D.TOKENS):]])
-    m.keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * D.FIRST + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7) + [1] * (len(names) - len(D.TOKENS)), dtype=np.int32))
-    m.write(path)
-    said_so = []
-    for options in ((), ("-G",)):
-        seen, texts = {}, []
-        with Server(binary, path, *options) as s:
-            for seed in range(60):
-                more = {} if seed % 3 else {"tool_choice": "required"} if seed % 2 else {"tool_choice": {"type": "function", "function": {"name": ("get", "bare", "none", "any")[seed % 4]}}}
-                status, r = s.chat(q, max_tokens=400, seed=seed, temperature=1.0, top_k=(0, 40)[seed % 2], top_p=1.0, min_p=0.0, **more, **kit)
-                c = r["choices"][0]
-                calls = [x["function"] for x in c["message"].get("tool_calls", [])]
-                texts.append((c["message"]["content"], calls))
-                for x in calls:
-                    seen[x["name"]] = seen.get(x["name"], 0) + 1
-                    check(fits(x["name"], x["arguments"]), f"{form}: a call of seed {seed} {options}", x)
-                cut = c["finish_reason"] == "length" or r["usage"]["completion_tokens"] == 400   # (a call that was cut behind a whole one is text)
-                check(status == 200 and (cut or "<tool_call>" not in (c["message"]["content"] or "")) and "\0" not in (c["message"]["content"] or "") and (not more or calls or cut), f"{form}: what seed {seed} says {options}", (c["finish_reason"], r["usage"], r))
-        check(len(seen) == len(RULED) and sum(seen.values()) >= 60, f"{form}: the seeds make calls", seen)
-        said_so.append(texts)
-    check(said_so[0] == said_so[1], f"{form}: the short cuts change nothing", [k for k, (a, b) in enumerate(zip(*said_so)) if a != b])
+    seeds(binary, path, form, template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b'arguments', b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()],
+          ((b'"', 5), (b"}", 4), (b",", 2), (b":", 2), (TC, 5), (ETC, 9), (b"<|im_end|>", 2)))
     # A named function: the prompt opens the call, and what follows is held to that tool.
     named = {"tool_choice": {"type": "function", "function": {"name": "get"}}}
     write(path, template, [b' {"', b'ab": tr', b'ue, "', "ğ".encode(), b'": [] }', b"}", b"\n", ETC], (*here, b":"), context=4096)
@@ -1422,6 +1452,291 @@ def written(binary, folder, form):
             check(b"does not fit" in s.said(), f"{form}: the server says that the list does not fit", s.said()[-300:])
 
 
+def tight(form, name, *parameters, between=""):
+    """The text of a call of MiMo's or MiniCPM5's between its marks."""
+    if form == "plain tools, MiMo":
+        return f"{between}<function={name}>{between}" + "".join(f"<parameter={k}>{v}</parameter>{between}" for k, v in parameters) + f"</function>{between}"
+    return f' name="{name}">{between}' + "".join(f'<param name="{k}">{v}</param>{between}' for k, v in parameters)
+
+
+NUMBER = r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?"
+NUMBER_BEGINS = r"-?(?:(?:0|[1-9][0-9]*)(?:\.(?:[0-9]+(?:[eE][+-]?[0-9]*)?)?|[eE][+-]?[0-9]*)?)?"
+
+
+def json_end(text, at):
+    """Where the JSON value that begins at this place ends.  Ends: the text ends before it does, or it could go on; ValueError: it is none."""
+    def gap(at):
+        n = len(text) - at - len(text[at:].lstrip(" \t\r\n"))
+        if n > 32:
+            raise ValueError
+        if at + n == len(text):
+            raise Ends
+        return at + n
+    c = text[at]
+    if c == '"':
+        behind = re.compile(r'"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*').match(text, at).end()
+        if text[behind:behind + 1] == '"':
+            return behind + 1
+        raise Ends if re.fullmatch(r"(?:\\(?:u[0-9a-fA-F]{0,3})?)?", text[behind:]) else ValueError
+    if c in "[{":
+        at, shut = gap(at + 1), "]" if c == "[" else "}"
+        while text[at] != shut or c == ",":
+            if shut == "}":
+                if text[at] != '"':
+                    raise ValueError
+                at = gap(json_end(text, at))
+                if text[at] != ":":
+                    raise ValueError
+                at = gap(at + 1)
+            at = gap(json_end(text, at))
+            c = text[at]
+            if c == ",":
+                at = gap(at + 1)
+            elif c != shut:
+                raise ValueError
+        return at + 1
+    for word in ("true", "false", "null"):
+        if text.startswith(word, at):
+            return at + len(word)
+        if word.startswith(text[at:]):
+            raise Ends
+    if re.fullmatch(NUMBER_BEGINS, text[at:]):
+        raise Ends
+    m = re.compile(NUMBER).match(text, at)
+    if not m:
+        raise ValueError
+    return m.end()
+
+
+def tight_begins(form, text, tools):
+    """Is this what may stand behind the mark of a call: one that the tools allow (without the mark at its end), or the beginning of one?"""
+    at, cpm = 0, form == "plain tools, MiniCPM"
+    def one_of(*words):
+        nonlocal at
+        for w in words:
+            if text.startswith(w, at):
+                at += len(w)
+                return w
+        if any(w.startswith(text[at:]) for w in words):
+            raise Ends
+        return None
+
+    def blank():
+        nonlocal at
+        n = len(text) - at - len(text[at:].lstrip(" \t\r\n"))
+        at += n
+        if n > 32:
+            raise ValueError
+        if at == len(text):
+            raise Ends
+    ways = {f["name"]: (f.get("parameters") or {}) for f in (t.get("function", t) for t in tools)}
+    end, endp = ('">', "</param>") if cpm else (">", "</parameter>")
+    try:
+        if not cpm:
+            blank()
+        if not one_of(' name="' if cpm else "<function="):
+            return False
+        name = one_of(*(n + end for n in ways))
+        if not name:
+            return False
+        about, given = ways[name.removesuffix(end)], set()
+        while True:
+            blank()
+            kinds = about.get("properties", {})
+            k = one_of(*([] if set(kinds) <= given else ['<param name="' if cpm else "<parameter="]), *([] if cpm or set(about.get("required", [])) - given else ["</function>"]))
+            if k == "</function>":
+                blank()
+                return False                # (not even a blank more)
+            k = k and one_of(*(x + end for x in kinds if x not in given))
+            if not k:
+                return False
+            k = k.removesuffix(end)
+            given.add(k)
+            t = kinds[k]
+            want = [*([t["type"]] if isinstance(t.get("type"), str) else t.get("type", []))] or [n for x in t.get("enum", [t["const"]] if "const" in t else []) for n, c in JSON_KINDS.items() if isinstance(x, c)]
+            if not want or "string" in want:
+                marked = cpm and one_of("<![CDATA[")
+                stop = "]]>" * bool(marked) + endp
+                if text.find(stop, at) < 0:
+                    return True
+                at = text.find(stop, at) + len(stop)
+                continue
+            blank()
+            if text[at] not in "".join({"integer": "-0123456789", "number": "-0123456789", "boolean": "tf", "array": "[", "object": "{", "null": "n"}[x] for x in want):
+                return False
+            at = json_end(text, at)
+            blank()
+            if not one_of(endp):
+                return False
+    except Ends:
+        return True
+    except ValueError:
+        return False
+
+
+def tight_held(binary, folder, form):
+    """MiMo's and MiniCPM5's calls (src/zzxcall.s): what the client gets, and that the grammar holds them."""
+    path, dice, cpm = folder / "tight.gguf", random.Random(148), form == "plain tools, MiniCPM"
+    q, template = [user("go")], TOOLED[form].template
+    first, last = (FN, EFN) if cpm else (TC, ETC)
+    names_of = CPM_NAMES if cpm else {}
+    opens, closes = (names_of.get(x, x).decode() for x in (first, last))
+    more = {"starts": (b"\n", b"\n\n"), "names_of": names_of, "context": 4096}
+    one = lambda name, *parameters, **x: tight(form, name, *parameters, **x)
+    text = lambda t: json.dumps(t, ensure_ascii=False)
+
+    def cut(raw, at, marks=True):
+        """The tokens of a call, cut at these places; marks: the first "<param" and the first "</param>" are tokens of their own (each mark may come once)."""
+        out, places = [], {0, *at, len(raw)}
+        if marks and cpm:
+            for mark, word in (PARAM, b"<param"), (EPARAM, b"</param>"):
+                k = raw.find(word)
+                if k >= 0:
+                    places = {x for x in places if not k < x < k + len(word)} | {k, k + len(word)}
+        places = sorted(places)
+        for a, b in zip(places, places[1:]):
+            x = raw[a:b]
+            mark = {b"<param": PARAM, b"</param>": EPARAM}.get(x) if cpm else None
+            out += [x] if mark is None else [mark] if marks and mark not in out else [x[:3], x[3:]]
+        return out
+
+    def words(t):
+        return [c.encode() for c in re.findall(r"\w+|\W", t)]
+    odd = " İzmir <&> \"x\" it's\n</para\\ 🌊\n"
+    right = [
+        ("get_weather", (("city", "Ankara"), ("days", "3")), '{"city":"Ankara","days":3}'),
+        ("get_weather", (("days", "-3.5e+2"), ("city", "")), '{"days":-3.5e+2,"city":""}'),
+        ("get_weather", (("city", "12"),), '{"city":"12"}'),
+        ("get_weather", (("city", odd),), '{"city":' + text(odd) + "}"),
+        ("get_weather", (("city", "a</parameter</param]]"), ("days", "0")), '{"city":"a</parameter</param]]","days":0}'),
+        ("get", (("ab", "true"), ("ğ", '[1, {"ab": "</param></parameter>\\n"}, []]'), ("a", "null"), ("abc", "x"), ("o", '{"ab": {"x": "}<"}}'), ("n", "[]")), '{"ab":true,"ğ":[1, {"ab": "</param></parameter>\\n"}, []],"a":null,"abc":"x","o":{"ab": {"x": "}<"}},"n":[]}'),
+        ("get", (("n", "so"), ("abc", "1"), ("ğ", "[]"), ("ab", "false"), ("a", "nul")), '{"n":"so","abc":1,"ğ":[],"ab":false,"a":"nul"}'),
+        *(("get", (("ab", "true"), ("ğ", "[]"), ("n", t)), '{"ab":true,"ğ":[],"n":' + text(t) + "}") for t in ("12\0x", "12\0", "{}\0", '"a"\0"', "\0")),       # (JSON up to a byte 0 is none)
+        *(("get", (("ab", "true"), ("ğ", "[]"), ("a", "q"), ("n", t)), '{"ab":true,"ğ":[],"a":"q","n":' + text(t) + "}") for t in ('\0 name="', "\0<function=")),        # (what stands in the table behind the end of a text)
+        ("get", (("ab", "true"), ("ğ", "[]"), ("n", '{"a":"'), ("a", 'x"}')), '{"ab":true,"ğ":[],"n":' + text('{"a":"') + ',"a":' + text('x"}') + "}"),        # (where a text may stand the first end counts, though an object would end behind it)
+        ("none", (), "{}"), ("any", (), "{}"), ("bare", (), "{}"), ("bare", (("x y", "null"), ("x", "0")), '{"x y":null,"x":0}'),
+        ("wide", tuple((f"p{k}", k) for k in (63, 5, 0)), '{"p63":63,"p5":5,"p0":0}'), ("wide", tuple((f"p{k}", k) for k in range(64)), "{" + ",".join(f'"p{k}":{k}' for k in range(64)) + "}"),
+    ]
+    if not cpm:         # (MiniCPM5's mark is a text like any other)
+        right += [("get_weather", (("city", t), ("days", "1")), '{"city":' + text(t) + ',"days":1}') for t in ("<![CDATA[x", "<![CDATA[x]]>")]
+    if cpm:
+        marked = "a<b&c\n", "", "a]", "]]>", "a]]>b", "</param>", "x]]></param", "<![CDATA[x", '"'
+        right += [("get_weather", (("city", f"<![CDATA[{t}]]>"), ("days", "1")), '{"city":' + text(t) + ',"days":1}') for t in marked]
+        right += [("get_weather", (("city", t), ("days", "1")), '{"city":' + text(t) + ',"days":1}') for t in ("<![CDATAx", "<![CDATA", " <![CDATA[a]]>", "<")]
+        right += [("get", (("ab", "true"), ("ğ", "[]"), ("a", "<![CDATA[x</param>y]]>"), ("n", "<![CDATA[</param>z]]>")), '{"ab":true,"ğ":[],"a":"x</param>y","n":"</param>z"}')]
+        right += [("get", (("ab", "true"), ("ğ", "[]"), ("n", "<![CDATA[1]]>")), '{"ab":true,"ğ":[],"n":"1"}')]       # (what is marked is a text)
+    for name, parameters, wanted in right:
+        raw = one(name, *parameters)
+        for n in range(len(raw)):
+            check(tight_begins(form, raw[:n], [WIDE] if name == "wide" else RULED), f"the test itself: {raw[:n]!r}")
+    with ThreadPoolExecutor(4) as pool:
+        def try_one(k, name, parameters, wanted):
+            here = folder / f"tight{k}.gguf"
+            json.loads(wanted)
+            check(fits(name, wanted), f"the test itself: {name} {wanted}")
+            for between in ("", "\n", " \r\n\t") if k % 3 == 0 else ("",):
+                raw = one(name, *parameters, between=between).encode()
+                for at in ([], range(1, len(raw)) if len(raw) < 90 else range(1, 80), sorted(dice.sample(range(1, len(raw)), 3)), [raw.find(b">") + 1]):
+                    for marks in (True, False)[:1 + cpm]:
+                        write(here, template, [first, *cut(raw, at, marks), last], **more)
+                        with Server(binary, here) as s:
+                            asked(s, q, f"{form}: {raw.decode()!r}, cut at {list(at)[:9]}, marks {marks}", "", [made(name, wanted)], "tool_calls", tools=[NOW, WIDE] if name == "wide" else RULED)
+        for done in [pool.submit(try_one, k, *x) for k, x in enumerate(right)]:
+            done.result()
+    # White space between two parts: 32 bytes at most; around a value that is no text it goes to the client as it is.
+    for blanks, may in ((" " * 32, True), ("\r\n" * 16, True), (" " * 33, False)):
+        for raw in (one("get_weather", ("city", "a"), ("days", f"{blanks}5{blanks}")), one("get_weather", ("city", "a"), ("days", "5"), between=blanks)):
+            write(path, template, [first, *cut(raw.encode(), [m.end() for m in re.finditer(r"\w+|\s{1,7}|\W", raw)]), last], **more)
+            with Server(binary, path) as s:
+                r = s.chat(q, max_tokens=400, tools=RULED)[1]["choices"][0]
+                calls = [json.loads(x["function"]["arguments"]) for x in r["message"].get("tool_calls", [])]
+                check((calls == [{"city": "a", "days": 5}]) == may and (calls or tight_begins(form, r["message"]["content"].removeprefix(opens), RULED)), f"{form}: {len(blanks)} blanks: {raw!r}", r)
+    # What the grammar does not let through comes out as a call that fits, or not at all, and some token may always come.
+    ok = ("ab", "true"), ("ğ", "[]")
+    wrong = [one("nobody"), one("get_weathe"), one("get_weather"), one("get_weather", ("days", "1")), one("get_weather", ("city", "a"), ("city", "b")), one("get_weather", ("city", "a"), ("town", "b")), one("get_weather", ("city", "a"), ("day", "1")),
+             one("get_weather", ("city", "a"), ("days", "x")), one("get_weather", ("city", "a"), ("days", '"1"')), one("get_weather", ("city", "a"), ("days", "1,2")), one("get_weather", ("city", "a"), ("days", "1}")), one("get_weather", ("city", "a"), ("days", "")), one("get_weather", ("city", "a"), ("days", "-")),
+             one("get_weather", ("city", "a"), ("days", "01")), one("none", ("a", "1")), one("any", ("a", "1")), one("get", *ok[:1]), one("get", *ok, ok[0]), one("get", ("ab", "null"), ok[1]), one("get", ("ab", "tru"), ok[1]), one("get", ok[0], ("ğ", "[")), one("get", ok[0], ("ğ", "[1,]")), one("get", ok[0], ("ğ", "{}")), one("get", *ok, ("zz", "1")), one("get", *ok, ("", "1")),
+             one("bare", ("x", "true")), one("bare", ("x y", "1")), one("none") + "x", one("none") + "<", one("none") + one("none"), "x", '\n{"name": "none", "arguments": {}}\n', one("get_weather", ("city", "a")).replace("<param", "<x"), one("get_weather", ("city", "a")).replace("param", "Param"), one("none").replace("none", ' none'), one("wide", ("p0", "1")), one("wide", ("p0", "1"), ("p63", "1"), ("p64", "1"))]
+    begun = {one("get_weather"), one("get_weather", ("days", "1")), one("get", *ok[:1]), one("wide", ("p0", "1"))} if cpm else set()       # (where the end is a mark, these are the beginning of a call)
+    for raw in wrong:
+        check(tight_begins(form, raw, [WIDE] if "wide" in raw else RULED) == (raw in begun), f"the test itself: {raw!r} is no beginning")
+        write(path, template, [first, *cut(raw.encode(), [m.end() for m in re.finditer(r"\w+|\W", raw)]), last, b"more"], **more)
+        with Server(binary, path) as s:
+            for body in ({"tools": [NOW, WIDE] if "wide" in raw else RULED}, {"parallel_tool_calls": False}):
+                status, r = s.chat(q, max_tokens=300, **{"tools": RULED, **body})
+                c = r["choices"][0]
+                calls = [x["function"] for x in c["message"].get("tool_calls", [])]
+                check(status == 200 and all(fits(x["name"], x["arguments"]) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]), f"{form}: a call that is not allowed: {raw!r}", r)
+                check(calls or c["message"]["content"].startswith(opens) and tight_begins(form, c["message"]["content"].removeprefix(opens), body.get("tools", RULED)), f"{form}: {raw!r}: what was cut is the beginning of a call", r)
+    seeds(binary, path, form, template, [*((b'<param name="', b"</par", b"am>", b'">', b"<![CDATA[", b"]]>", b' name="') if cpm else (b"</parameter>", b"<parameter=", b"</function>", b"<function=")), b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", "ğ".encode()],
+          ((b">", 4), (b"<", 4), (b"/", 4), (b'"', 2), (b"]", 2), (first, 5), (last, 9), (b"<|im_end|>", 2), *(((PARAM, 5), (EPARAM, 6)) if cpm else ((b"p", 2),))), names_of, opens, lambda t: tight_begins(form, t, RULED))
+    # Cut by max_tokens: a call that is whole but for its mark is one with MiMo's, whose text says that it ends.
+    raw = one("get_weather", ("city", "a"), ("days", "5")).encode()
+    parts = [first, *cut(raw, range(1, len(raw))), last]
+    letters = lambda some: b"".join(names_of.get(x, x) for x in some).decode()
+    write(path, template, parts, **more)
+    with Server(binary, path) as s:
+        for most in range(1, len(parts) + 1):
+            whole = most >= len(parts) - (not cpm)
+            asked(s, q, f"{form}: {most} tokens of a call", "" if whole else letters(parts[:most]), [made("get_weather", '{"city":"a","days":5}')] if whole else [], "tool_calls" if whole else "length", max_tokens=most, tools=RULED)
+    # Several calls, one alone, and a text before them.
+    now, made_now = one("now").encode(), made("now", "{}")
+    kit = {"tools": KITS["two tools"]}
+    write(path, template, [first, now, last, b"\n"], again=True, **more)
+    with Server(binary, path) as s:
+        for most, n in ((3, 1), (4, 1), (7, 2), (11, 3), (40, 10)):
+            asked(s, q, f"{form}: {n} calls", "", [made_now] * n, "tool_calls", max_tokens=most, **kit)
+            asked(s, q, f"{form}: {n} calls, with the sampler", "", [made_now] * n, "tool_calls", max_tokens=most, temperature=0.01, top_k=40, **kit)
+            asked(s, q, f"{form}: one call of {n}", "", [made_now], "tool_calls", max_tokens=most, parallel_tool_calls=False, **kit)
+        asked(s, q, f"{form}: a call that is cut behind another", opens, [made_now], "tool_calls", max_tokens=5, **kit)
+    write(path, template, [b"Let me", b" look.\n", first, now, last, b"\n"], **more)
+    with Server(binary, path) as s:
+        whole = f"Let me look.\n{opens}{now.decode()}{closes}\n"
+        r = s.chat(q)[1]["choices"][0]
+        check(r["message"] == {"role": "assistant", "content": whole} and r["finish_reason"] == "stop", f"{form}: without tools the marks are text", r)
+        asked(s, q, f"{form}: a text before a call", "Let me look.\n", [made_now], "tool_calls", **kit)
+        asked(s, q, f"{form}: a stop string before a call", "Let me", [], "stop", stop=[" look"], **kit)
+        asked(s, q, f"{form}: a stop string is not looked for in a call", "Let me look.\n", [made_now], "tool_calls", stop=["now"], **kit)
+        r = s.chat(q, **kit, tool_choice="none")[1]["choices"][0]
+        check(opens not in r["message"]["content"] and "tool_calls" not in r["message"], f"{form}: tool_choice none: no call is opened", r)
+    # A named function: the prompt opens the call.
+    named = {"tool_choice": {"type": "function", "function": {"name": "get"}}}
+    behind = one("get", *ok).split(">", 1)[1].encode()
+    write(path, template, [*cut(behind, range(4, len(behind), 5)), last], **more | {"starts": (b">",)})
+    with Server(binary, path) as s:
+        asked(s, q, f"{form}: a function that must be called", "", [made("get", '{"ab":true,"ğ":[]}')], "tool_calls", **named, tools=RULED)
+    # Marks are none in a call, but for the two inside MiniCPM5's, which are letters in a text, too.
+    for mark in (b"<think>", b"<|start_header_id|>", b"<|im_end|>", *([] if cpm else [b"[CALL_ID]"])):
+        write(path, template, [first, one("get_weather", ("city", "")).split("</")[0].encode(), mark, b"after"][:3 if mark == b"<|im_end|>" else 4], **more, kinds={b"<|im_end|>": 1} if mark == b"<|im_end|>" else {})
+        with Server(binary, path) as s:
+            r = s.chat(q, max_tokens=12, tools=RULED)[1]["choices"][0]
+            check(r["finish_reason"] == "length" and mark.decode() not in json.dumps(r) and "after" not in json.dumps(r), f"{form}: no mark in a call: {mark}", r)
+    if cpm:
+        for t, tokens in (("how <param to", [b"how ", PARAM, b" to", b"</par", b"am>"]), ("<![CDATA[x</param>y]]>", [b"<![CDATA[x", EPARAM, b"y]]>", b"</par", b"am>"])):
+            write(path, template, [first, b' name="get_weather"><par', b'am name="city">', *tokens, last], **more)
+            with Server(binary, path) as s:
+                asked(s, q, f"{form}: a mark in a text: {t}", "", [made("get_weather", '{"city":' + text(t.removeprefix("<![CDATA[").removesuffix("]]>")) + "}")], "tool_calls", tools=RULED)
+        write(path, template, [first, *cut(raw, [], False), last], **more | {"names_of": {FN: b"<function", EFN: b"</function>"}})       # (a vocabulary without the two)
+        with Server(binary, path) as s:
+            asked(s, q, f"{form}: a vocabulary without the marks of a parameter", "", [made("get_weather", '{"city":"a","days":5}')], "tool_calls", tools=RULED)
+    # A name that ends before its end, and a list that does not fit: the server says so, and the calls are read as they come.
+    many, held_to = [function("much", **{f"p{i}": {"type": "string"} for i in range(70)})], b"are not held to the list"
+    lists = [(many, b"does not fit"), ([of("x"), of("a>b" if not cpm else 'a"b')], held_to), ([of("f", {"type": "object", "properties": {"a>b" if not cpm else 'a"b': {}}})], held_to)]
+    for tools, message in lists:
+        for raw, wanted in ((one("nobody", ("a", "x"), ("n", "1"), ("a b", ""), between="\n"), made("nobody", '{"a":"x","n":1,"a b":""}')), (one("f"), made("f", "{}")), (one(""), None), (one("f") + "x", None), (one("f")[:-3] if not cpm else one("f")[:-1], None), (one("f", ("a", "1")).replace("</param", "</Param"), None),
+                            (one("f", ("a", "1")).replace("param", "Param"), None), ("", None), ("x", None), (one("f", ("a" * 6000, "1")), made("f", json.dumps({"a" * 6000: 1}, separators=(",", ":"))))):
+            write(path, template, [first, *([raw.encode()] if raw else []), last], **more)
+            with Server(binary, path) as s:
+                asked(s, q, f"{form}: a list that holds nothing: {raw[:90]!r}", "" if wanted else f"{opens}{raw}{closes}", [wanted] if wanted else [], "tool_calls" if wanted else "stop", tools=tools)
+                check(message in s.said(), f"{form}: the server says that the calls are not held", s.said()[-300:])
+    write(path, template, [first, one("f").encode()], **more)       # (the mark at the end is missing)
+    with Server(binary, path) as s:
+        asked(s, q, f"{form}: an answer that ends inside a call", f"{opens}{one('f')}" if cpm else "", [] if cpm else [made("f", "{}")], "stop" if cpm else "tool_calls", tools=many)
+    if cpm:             # in the queue: Python's repr() makes four bytes of one, also in a call of before
+        grown = [user("a"), said("", tool_calls=[call("now", {"a": ["\x7f" * 9900]})]), tool("1"), user("go")]
+        D.in_queue(binary, folder, "queue5.gguf", lambda path: write(path, template, [b"a"], (b"\n", b"\n\n"), again=True, context=40960, names_of=names_of), 3, [{"tools": [WEATHER, NOW]}], {"a call that grows": {"messages": grown}})
+
+
 CALL_MARK, ARGS, CALL_ID = b"[TOOL_CALLS]", b"[ARGS]", b"[CALL_ID]"
 NAMED = {CALL_ID: b"<|unused_5|>", ARGS: b"<|unused_6|>"}        # these marks are text
 
@@ -1702,7 +2017,9 @@ def kept(binary, folder):
     """The next request with the call and what the tool gave goes on where the answer ended."""
     path = folder / "kept.gguf"
     for form, template in {"Qwen2.5": hermes(), **PLAIN}.items():
-        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], (b"\n", b"\n\n"))
+        mark, text, _, _ = SAYS.get(form, ("", '\n{"name": "now", "arguments": {}}\n', "", ""))
+        first, last = (FN, EFN) if mark == "<function" else (TC, ETC)
+        write(path, template, [first, text.encode(), last], (b"\n", b"\n\n"), names_of=CPM_NAMES if first == FN else {})
         with Server(binary, path) as s:
             q, kit = [user("go " * 50)], {"tools": KITS["two tools"]}
             r = s.chat(q, **kit)[1]
@@ -1738,19 +2055,22 @@ def plain_calls(binary, folder):
     path, now = folder / "plain.gguf", made("now", "{}")
     q, kit = [user("go")], {"tools": KITS["two tools"]}
     for form, template in PLAIN.items():
-        here = {"starts": (b"\n", b"\n\n"), "context": 4096}
-        opened = form in ("plain tools, cut", "plain tools, sent")
-        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+        mark, text, end, named = SAYS.get(form, ("<tool_call>", '\n{"name": "now", "arguments": {}}\n', "</tool_call>", '\n{"name": "now", "arguments":'))
+        first, last = (FN, EFN) if mark == "<function" else (TC, ETC)
+        it = [first, text.encode(), last]
+        here = {"starts": (b"\n", b"\n\n"), "context": 4096, "names_of": CPM_NAMES if first == FN else {}}
+        opened = form in ("plain tools, cut", "plain tools, sent", "plain tools, MiniCPM")
+        write(path, template, it, **here)
         shut = "<think>\n\n</think>\n\n" * opened
-        for more, begin in (({"enable_thinking": False}, shut if form != "plain tools, sent" else "<think>\n"), ({"tool_choice": "required"}, shut + "<tool_call>"),
-                            ({"tool_choice": {"type": "function", "function": {"name": "now"}}}, shut + '<tool_call>\n{"name": "now", "arguments":')):
-            if begin.endswith(":"):         # (the model says what is behind it)
-                write(path, template, [b" {}", b"}\n", ETC], (b":",), context=4096)
+        for more, begin in (({"enable_thinking": False}, shut if form != "plain tools, sent" else "<think>\n"), ({"tool_choice": "required"}, shut + mark),
+                            ({"tool_choice": {"type": "function", "function": {"name": "now"}}}, shut + mark + named)):
+            if begin.endswith(named):       # (the model says what is behind it)
+                write(path, template, [b" {}", b"}\n", ETC] if form not in SAYS else [x for x in (text.removeprefix(named).encode(), last) if x], **here | {"starts": (named[-1:].encode(),)})
             with Server(binary, path) as s:
                 asked(s, q, f"{form}: a call, {more}", "", [now], "tool_calls", **more, **kit)
-                text = D.text_of(TOOLED[form], [i for i in s.ids() if i < len(TOKENS)]).decode()
-                check(text.endswith("<|im_start|>bot\n" + begin), f"{form}: where the answer begins, {more}", text[-160:])
-        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+                asks = D.text_of(TOOLED[form], [i for i in s.ids() if i < len(TOKENS)]).decode()
+                check(asks.endswith("<|im_start|>bot\n" + begin), f"{form}: where the answer begins, {more}", asks[-160:])
+        write(path, template, it, **here)
         with Server(binary, path) as s:
             r = s.chat(q, response_format={"type": "json_object"}, max_tokens=9, **kit)
             check(r[0] == 200 and not r[1]["choices"][0]["message"].get("tool_calls"), f"{form}: a JSON answer has no call", r)
@@ -1762,13 +2082,23 @@ def plain_calls(binary, folder):
             s.chat(q, max_tokens=1)
             ids.append((s.ask("POST", "/v1/systemone", state)[0], s.ids()))
             check(ids[0][0] == 200 and all(x == ids[0] for x in ids), f"{form}: a decision behind a request with tools", ids)
-        for tokens in ([b"hm", b"</think>", b"So.", TC], [b"hm", b"</think>", TC]) if opened else ([b"<think>", b"hm", b"</think>", TC],):
-            write(path, template, [*tokens, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+        for tokens in ([b"hm", b"</think>", b"So."], [b"hm", b"</think>"]) if opened else ([b"<think>", b"hm", b"</think>"],):
+            write(path, template, [*tokens, *it], **here)
             with Server(binary, path) as s:
                 asked(s, q, f"{form}: reasoning and a call, {tokens}", "So." if b"So." in tokens else "", [now], "tool_calls", "hm", enable_thinking=True, **kit)
     write(path, PLAIN["plain tools"], [b"So."], names_of={TC: b"<|unused_1|>"})
     with Server(binary, path) as s:
         check(s.chat(q)[0] == 200 and s.chat(q, **kit)[0] == 400, "a plain template and a vocabulary without the marks of a call", s.chat(q, **kit))
+    # Two words that MiniCPM5's templates look for are text here (docs/usage.md).
+    s_ = [system("s<tool_def_sep>t"), user("a"), said("x<tool_sep>y", tool_calls=[call("now", "{}")]), tool("1")]
+    TOOLED["plain tools, MiniCPM"].write(path)
+    with Server(binary, path) as s:
+        have = D.text_of(TOOLED["plain tools, MiniCPM"], s.ids()).decode() if s.chat(s_, max_tokens=1, **kit)[0] == 200 else ""
+        check("\n(s<tool_def_sep>t)\n" in have and 'x<tool_sep>y\n<function name="now"></function>' in have, "the two words of MiniCPM5's templates are text", have)
+    for without in FN, EFN:
+        write(path, PLAIN["plain tools, MiniCPM"], [b"So."], names_of={k: v for k, v in CPM_NAMES.items() if k != without})
+        with Server(binary, path) as s:
+            check(s.chat(q)[0] == 200 and s.chat(q, **kit)[0] == 400, f"MiniCPM5's template and a vocabulary without one of its marks: {without}", s.chat(q, **kit))
     chain = {b"\n": b"a", b"a": b"b", b"b": b"a"}
     asks = {"heavy results": ([], {"messages": [user("a"), *[tool("")] * 12, user("b")]}), "a heavy list": ([], {"messages": [user("x" * 24400)], "tools": KITS["one tool"]}), "a heavy result": ([], {"messages": [user("a"), said("b")] + [tool(""), user("")] * 16}),
             "results of some weight": ([{"messages": [user("x" * 2800)]}], {"messages": [user("a"), *[tool("")] * 250]})}      # (no result has all three of its texts, so a question has more room)
@@ -1779,16 +2109,17 @@ def plain_calls(binary, folder):
 
 
 def plain_table(binary, folder):
-    """What tools/plain_templates.py finds in templates with tools: the four forms here, and in others that are plain but for them, nothing."""
+    """What tools/plain_templates.py finds in templates with tools: the forms here, and in others that are plain but for them, nothing."""
     import plain_templates as pt
     known = pt.load()
-    used, texts = set(), []
+    used, forms, texts = set(), set(), []
     for name, t in (PLAIN | HEAVY).items():
         have = pt.form(t)
         check(have and have[0][2] and have == known[pt.key(t.encode())][0], f"{name}: the table is of now")
-        used.add(have[0][2][1] & 7)
+        used.add(have[0][2][1] & 15)
+        forms.add(have[0][2][1] // pt.FORM)
         texts.append(have[0][2][0])
-    check(used == {0, pt.CUT, pt.SENT, pt.AHEAD}, "every flag of the tools is one of these forms'", used)
+    check(used == {0, pt.CUT, pt.SENT, pt.AHEAD, pt.UNOPENED} and forms == set(pt.CALLS), "every flag of the tools and every form of a call is one of these forms'", (used, forms))
     check(len(set(texts[0])) == len(pt.OFFER) and len(set(texts[3])) == len(pt.OFFER), "no two texts are alike", texts)
     odd = CALLS.replace("(c.function.arguments | tojson)", "ARGS")
     for what, t in {
@@ -1808,6 +2139,17 @@ def plain_table(binary, folder):
             "a system text in the last question": changed(with_tools(), ("{%- elif messages[0].role == 'system' %}", "{%- elif false %}"), ("'\\n' + message.content + '<|im_end|>", "'\\n' + (messages[0].content + '\\n\\n' if loop.last and message.role == 'user' and not tools and messages[0].role == 'system' else '') + message.content + '<|im_end|>")),
             "a list that depends on the reasoning": with_tools(closed="").replace("The tools: [B]", "The tools: [B]' + ('T' if enable_thinking is defined and enable_thinking else '') + '", 1),
             "a word in a tool": with_tools(first="{%- if tools and 'secret' in tools[0].function.description|default('') %}{{ 'S' }}{%- endif %}"),
+            "the first result of all opens no turn, nor one behind a system text": changed(PLAIN["plain tools, lines"], ("not loop.first and messages[loop.index0 - 1].role != \"tool\"", "not loop.first and messages[loop.index0 - 1].role not in [\"tool\", \"system\"]")),
+            "MiMo's calls on lines of their own": with_tools(call=MIMO_CALLS.replace("{{- '<tool_call>", "{%- if not loop.first %}{{- '\\n' }}{%- endif %}{{- '<tool_call>")),
+            "MiMo's calls with a line feed behind a value": with_tools(call=MIMO_CALLS.replace("'</parameter>'", "'\\n</parameter>'")),
+            "MiMo's calls with values as Python has them": with_tools(call=MIMO_CALLS.replace("v | tojson", "v | string")),
+            "MiniCPM5's calls with JSON values": with_tools(call=CPM_CALLS.replace("v | string", "(v if v is string else v | tojson)")),
+            "MiniCPM5's calls with an & as it is": with_tools(call=CPM_CALLS.replace("or '&' in v ", "")),
+            "MiniCPM5's calls with a < as it is": with_tools(call=CPM_CALLS.replace("'<' in v or ", "")),
+            "MiniCPM5's calls with a line feed as it is": with_tools(call=CPM_CALLS.replace(" or '\\n' in v", "")),
+            "MiniCPM5's calls with every text marked": with_tools(call=CPM_CALLS.replace("if v is string and ('<' in v or '&' in v or '\\n' in v)", "if v is string")),
+            "Qwen3.5's calls with one line feed before them": with_tools(call=LINE_CALLS.replace("else '\\n\\n'", "else '\\n'")),
+            "parameters in another order": with_tools(call=LINE_CALLS.replace("c.function.arguments|items", "c.function.arguments|dictsort")),
             "calls with the id": with_tools(call=CALLS.replace("{\"name\"", "{\"id\": 1, \"name\"")),
             "calls with parameters": with_tools(call=CALLS.replace('"arguments"', '"parameters"')),
             "calls without a line feed at their end": with_tools(call=CALLS.replace("}\\n</tool_call>", "}</tool_call>")),
@@ -1833,7 +2175,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), (plain_table, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), *((tight_held, binary, folder, form) for form in ("plain tools, MiMo", "plain tools, MiniCPM")), (plain_table, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

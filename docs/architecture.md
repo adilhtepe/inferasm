@@ -436,10 +436,13 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
 | `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
 | `qwen35` (Qwen3.5) | yes | merged like any other | 1 |
+| `minicpm5` (MiniCPM5) | no | taken whole | up to 3, and the text is cut before and behind every three digits first, so white space before a number is one piece ([D149](decisions.md#d149)) |
 | `smaug-bpe` (SmolLM3), `dbrx` (Granite 4) | no | merged like any other | up to 3 |
 | `refact` (Granite 3) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
 | `granite-docling` (Granite 4.2) | no | merged like any other | all of them, with a blank before them: the expression of GPT-2 |
 | `tekken` (Mistral since Nemo; `pixtral` is the same) | no | taken whole | 1; a word ends before a capital letter that follows a small one, as in llama.cpp's expression ([D136](decisions.md#d136)) |
+
+But with `qwen4`, a piece that is the text of a mark (`tokenizer.ggml.token_type` 3 or 4) is not taken whole: it is merged from its bytes, so that a client's text gives no mark, unless the merges of the file make one ([D149](decisions.md#d149)).
 
 The files with `llama` in `tokenizer.ggml.model` have no kind of BPE but the tokenizer that llama.cpp calls SPM
 ([D140](decisions.md#d140), [`src/zzspm.s`](../src/zzspm.s)): Mistral 7B, Mixtral, Mistral Small 22B, TinyLlama, Yi, EuroLLM and many more. It has no
@@ -497,7 +500,7 @@ templates in 292 forms. [`tools/plain_templates.py`](../tools/plain_templates.py
 form then writes the prompts of all conversations of T-DNCHAT, on three days, and those with every literal of the template in the messages, with many messages and with long ones. At the start `pl_tokens` turns the marks in the texts into tokens, takes
 the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a request that surely fits the context, by what the texts of either form add to each message (a stream that waits for its turn gets the head of its answer early only below that). `pl_ready`, for every form, looks whether the text of the answer begins with a blank that is not
 of it: SPM puts one behind a mark, and Vicuna's template between `ASSISTANT:` and the text. `stop_first` leaves it out, so that the next request, where the template puts it there again, goes on behind the kept tokens.
-A form may name a row of tools ([D147](decisions.md#d147)): eight more texts, those around the list with a system text and without one, and around what the tools gave, and three flags for where the list stands and for the line feed before a call. `pl_list` and `pl_calls` write the two through `dh_tool` and `dh_calls` below; from there on such a template is one of those with calls in JSON.
+A form may name a row of tools ([D147](decisions.md#d147)): eight more texts, those around the list with a system text and without one, and around what the tools gave, and four flags, for where the list stands, for the line feed before a call, and for a result that is the first message. `pl_list` and `pl_calls` write the two through `dh_tool` and `dh_calls` below. The flags also hold the number of the form of a call (`dh_form`), and from there on such a template is one of those with that form: Qwen3's JSON, Qwen3.5's XML, or one of the two of [`src/zzxcall.s`](../src/zzxcall.s) ([D149](decisions.md#d149)), MiMo's and MiniCPM5's. What these write is in one list of twelve texts each; their grammar is that of `zzcall.s` with states of its own behind the mark that opens a call, and it uses the table of the tools and the reader of JSON values there. A parameter may be given in any order, and `jt_par_scan` passes over one that was. A mark inside a call (`<param` and `</param>` are tokens) is read as its letters.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand

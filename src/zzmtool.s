@@ -1,4 +1,4 @@
-# The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s.  A call has a mark before it and none behind it:
+# The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s (what comes here with 10 or 11 goes on to zzxcall.s).  A call has a mark before it and none behind it:
 #   7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>
 #   8  Small 3.2 [TOOL_CALLS]NAME[CALL_ID]ID[ARGS]{...} for each, then </s>
 #   9  the others    [TOOL_CALLS]NAME[ARGS]{...}        for each, then </s>
@@ -87,7 +87,6 @@ mt_r_id:    .asciz ", \"call_id\": \""
 mt_f_name:  .asciz "[{\"name\": \""
 mt_f_args:  .asciz "\", \"arguments\":"     # (as dh_behind)
 mt_f_id:    .asciz "\"id\":\""
-mt_j:       .ascii "{\"\":"
 .balign 16
 
 # ecx = the row of a template of Mistral's: the form of its tools.  Keeps rcx; clobbers rax.
@@ -556,6 +555,8 @@ mt_id:
 # In dh_force, for a named function: rbx = the end of its name in tmp, rdi = cap, and rbx of the caller on the stack.  The
 # prompt goes on with the name up to its arguments, or its id, which the model writes; as in dh_force the text is in cap, too.
 mt_forced:
+    cmp qword ptr [rip+dh_form], 10
+    jae xc_forced
     cmp qword ptr [rip+dh_form], 7
     jne 1f
     lea rsi, [rip+mt_f_name]
@@ -607,6 +608,8 @@ mt_forced:
 # In the forms 8 and 9 the name of a tool stands as it is, up to a mark: with a bracket in it another tool could not be told from it,
 # and a blank at an end is not read.  Is that of the entry rax, which is not empty, without them?  -> ZF set: yes.  Clobbers rax, rcx, rdi.
 mt_named:
+    cmp qword ptr [rip+dh_form], 10
+    jae xc_named
     cmp qword ptr [rip+dh_form], 8
     jb 1f
     mov edi, [rax]
@@ -628,8 +631,10 @@ mt_named:
 1:  cmp eax, eax
     ret
 
-# The reader at r8 is behind the mark that opens a call.  Clobbers nothing.
+# The reader at r8 is behind the mark that opens a call.  Clobbers rax.
 mt_state:
+    cmp qword ptr [rip+dh_form], 10
+    jae xc_state
     mov qword ptr [r8+TS_ST], JT_ARR
     cmp qword ptr [rip+dh_form], 7
     je 1f
@@ -691,20 +696,7 @@ mt_one:
     mov qword ptr [r8+TS_ST], JT_IN # the arguments: as behind "arguments": in an object that is never closed
     mov qword ptr [r8+TS_VPOS], 1
     mov qword ptr [r8+TS_NL], 0
-    push r9
-    push rbx
-    add r8, TS_JS
-    call jt_zero
-    xor ebx, ebx
-31: lea rax, [rip+mt_j]
-    mov al, [rax+rbx]
-    call jc_step
-    inc ebx
-    cmp ebx, 4
-    jb 31b
-    sub r8, TS_JS
-    pop rbx
-    pop r9
+    call jt_inner
     clc
     ret
 4:  mov eax, 1                      # ---- JT_ID: nine letters or digits, then [ARGS]
@@ -772,6 +764,8 @@ mt_letter:
 # In dh_find, in tool_finish: the text cap .. cap_p behind [TOOL_CALLS].  What calls stand in it are made here, one after the
 # other; what is left of it is text -> rax = 0, and cap .. cap_p = that.  A call that is cut or broken is text with its mark.
 mt_find:
+    cmp qword ptr [rip+dh_form], 10
+    jae xc_find
     mov rsi, [rip+cap]
     cmp qword ptr [rip+dh_form], 7
     jne 5f
@@ -974,6 +968,8 @@ mt_emit:
 mt_idhead:
     cmp qword ptr [rip+dh_form], 7
     jb cpy_cstr
+    cmp qword ptr [rip+dh_form], 10
+    jae cpy_cstr
     call cpy_cstr
     sub rdi, 5                      # (without call_)
     ret
@@ -982,6 +978,8 @@ mt_idhead:
 mt_idnum:
     cmp qword ptr [rip+dh_form], 7
     jb fmt_u64
+    cmp qword ptr [rip+dh_form], 10
+    jae fmt_u64
     cmp qword ptr [rip+mt_idn], 0
     jne 2f
     mov ecx, 10

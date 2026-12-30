@@ -20,7 +20,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl dq_list, dq_value, dq_first, dq_trim, dq_sys, dq_help
+.globl dq_repr, dq_list, dq_value, dq_first, dq_trim, dq_sys, dq_help
 .equ DH_HEAD, 0                     # (as in zztool.s)
 .equ DH_TAIL, 1
 
