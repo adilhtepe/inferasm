@@ -473,7 +473,9 @@ In the order they were made, each kept only after the same checks passed:
     pairs with the build of step 55 and the service stopped
     ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)): 235, 235
     and 235 tokens a second by the same sum where it gives 180, 183 and 182. Installed in the service
-    on 2026-12-30, which gives the same 235. The text is the same, token for token.
+    on 2026-12-30, which gives the same 235 for the same order. The text is the same, token for token.
+    The service's own requests of that afternoon were of another kind: 14 short answers of 5 and 6
+    tokens, 11 of them alone behind a long one, at 34.9 tokens a second, and 45 longer ones at 54.9.
 
 ## What did not help
 

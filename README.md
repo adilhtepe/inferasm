@@ -300,7 +300,7 @@ the exceptions, which it does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was written, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second ([D125](docs/decisions.md#d125)); a long text at 34 to 52 |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 35, a long text at 34 to 55 |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 

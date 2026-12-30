@@ -5795,7 +5795,9 @@ leaves between two such batches; and a bound in T-STUB was looser than it had to
 filled behind each of these batches cannot be seen with the stub; T-PART and T-SPEC compare it with the model.
 
 **Installed** in the service on 2026-12-30 at 12:08:49, on the owner's word, as published (`2ebc0744db9b2f05`). The order of the 199 answers
-sent to the service itself: 234.6 tokens a second by the sum of its lines, the answers those of the runs above.
+sent to the service itself: 234.6 tokens a second by the sum of its lines, the answers those of the runs above. The service's own
+requests from then to 17:18 held none of that kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at 54.9
+([the record](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)).
 
 <a id="d126"></a>**D126 - Granite 4.2 (2026-12-29, on request: go on with the open topics).**
 What [D124](#d124) left open: the files of Granite 4.2 were the most downloaded whose template the server did not know.

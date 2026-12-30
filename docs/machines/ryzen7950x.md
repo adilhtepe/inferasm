@@ -468,6 +468,21 @@ tokens at 54.0. No request came in the first five minutes after. So the order of
 144 at the longest, a prompt 625 ms in the middle; for the client 0.66 s in the middle for the whole request, 0.84 for nine in ten.
 The answers are those of the runs above.
 
+What the service's own requests got (12:16 to 17:18, read from its log at 17:18, the machine idle at a load average of 0.4 to 1): no
+answer of 8 or 9 tokens, the kind the order above consists of, came in these five hours.
+
+| The service's own answers | Number | Tokens | ms | Tokens a second |
+|---|---|---|---|---|
+| Short (5 and 6 tokens) | 14 | 83 | 2,375 | 34.9 |
+| Longer (121 to 1,593 tokens) | 45 | 22,967 | 418,458 | 54.9 |
+
+Eleven of the 14 short ones came alone behind a long answer: 166 to 258 ms, 167 in the middle, 4 of 12 guesses right in nine of them. The
+build of D116 gave 21 answers of 5 and 6 tokens in that place: 16 took 124 to 297 ms, 172.5 in the middle, with 4 of 12 or 5 of 13 guesses
+right most often, and five were held up for 0.8 to 3.7 s. What makes the other kind fast is an answer of its own kind right before it: with D116
+those of 5 and 6 tokens in a longer run came most often in 21 to 51 ms with every guess right. With D125 only three had one before them, 171, 171 and 80 ms; in the first two only 4 of 12 guesses were right, which none
+of the 12 second ones in the log of D116 shows. Three are too few to say whether the build does it, and the cause was not looked for.
+Neither row is a comparison of builds: the requests are not the same.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

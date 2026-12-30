@@ -301,7 +301,7 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | Makine | Durum |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazıldı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
-| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun metin 34 ile 52 |
+| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 35, uzun metin 34 ile 55 |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 

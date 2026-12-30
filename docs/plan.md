@@ -47,7 +47,9 @@ of the server's lines, no answer left out, that build writes the order at 106 to
 [D122](decisions.md#d122) one pass brings either of the service's two answers, and the order is written at 179 to
 182 (three pairs of four; 118.5 in the one other work held up). With
 [D125](decisions.md#d125) the prompt's batches leave room for the answer and its closing token needs no position:
-235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same.
+235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same for the same order. Its own requests of that afternoon were
+few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at 54.9
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)).
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
