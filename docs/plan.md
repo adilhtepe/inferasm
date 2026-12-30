@@ -573,9 +573,10 @@ To be measured:
 - [D141](decisions.md#d141) with `-c 8` in the service of the Ryzen 9 7950X: the speed of its own requests,
   read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
-  ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): the draft block of
-  [D85](decisions.md#d85), whose file is not there; and why the products of a pass read
-  58 GB/s where single matrices are read at 68 to 72 (first `WARM_MAX`, 1 MB, never varied there).
+  ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
+  58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`).
+- The draft block of [D85](decisions.md#d85) writes them 9% faster there, the text the same. It is not in the
+  service; T-SPEC and T-AGAIN have not run with it on that machine.
 
 Defects:
 

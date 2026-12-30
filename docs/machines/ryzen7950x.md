@@ -561,12 +561,32 @@ output matrices one after the other (`bench-mv`) are read at 68 to 72 GB/s, as f
 So the engine's products are slower than the same matrices alone, and the reason is not known: small matrices, the start and the end of about 490 products a token and what the
 idle threads fetch ahead (`WARM_MAX`, 1 MB, chosen on the first server and never varied here) are what to look at. If all products ran at 70 GB/s a pass would be about a sixth
 shorter. That is a bound, not a plan. The time outside the products, 9%, comes on top. The other
-way is more right drafts a round. The draft block trained for Turkish ([D85](../decisions.md#d85)), 7 to 8% faster on Turkish on the first server, was not tried here: its file is not on this machine.
+way is more right drafts a round. The draft block trained for Turkish ([D85](../decisions.md#d85)) brings them; it and `WARM_MAX` were tried later that evening, below.
 
 **In the service** since 21:17:26, on the owner's word, with `-c 8`: the program that was checked, byte for byte; healthy within 30 s. The program
 before is kept at `~/inferasm-hedef/inferasm-d125-live`, the start script before at `~/inferasm-hedef/build/baslat-before-c8.sh`. In the runs of the order the server had up to 15.7 GB of memory of its own with 8 places and
 up to 11.6 with 4; the container's limit is 32 GB. A kept conversation of 48,000 tokens holds 2.2 GB ([usage.md](../usage.md#limits)), so eight
 of more than about 45,000 tokens each would come to that limit, where four did not; the longest prompt of the afternoon had 8,567. Its own requests with this build are not measured yet.
+
+### Later that evening: the trained draft block, and what idle threads fetch
+
+With the owner's word the service was stopped once more, from 22:42:48 to 22:58:09, and the file of [D85](../decisions.md#d85)'s draft block was copied here from the development server
+(915,170,592 bytes, sha256 `d273568f...`; `~/inferasm-hedef/build/mtp-tr-code-1218-q8_0.gguf`).
+
+*The block.* Fourteen requests of 1,333 to 2,360 tokens, invented: the six above and eight more that ask for Turkish prose. 280 tokens each, temperature 0, the build of D141,
+`-t 16 -s gain -c 8`, a server of its own for each run, in the order of the columns:
+
+| | The model's own block | D85's, `-M` | D85's, `-M` | The model's own |
+|---|---|---|---|---|
+| Tokens a second, 3,920 tokens | 33.3 | 35.7 | 36.6 | 33.0 |
+| Drafts right | 2,183 of 3,694 | 2,408 of 3,795 | 2,408 of 3,795 | 2,183 of 3,694 |
+| Prompts, 11,555 tokens, s | 41.5 | 41.4 | 40.9 | 41.3 |
+
+9% faster by the sum of both runs, and each of the 14 answers is faster in both. The texts are the same in all four runs. **Not in the service.** T-SPEC and T-AGAIN were not run with this block here.
+
+*What idle threads fetch.* `WARM_MAX` at 1 KB, 256 KB, 512 KB, 1 MB (as it is) and 2 MB, five builds in three rounds of changing order, `gen` with one of the prompts above: 100 tokens without drafts
+take 33,551 to 34,091 million cycles and 160 with drafts 19,454 to 19,798, and the builds differ by less than their own runs do. It stays. So fetching ahead gains nothing here, and small matrices are not
+slow either: those of 2.2 MB are read at 86 GB/s one after the other (`bench-mv`; part of them from the cache), where the largest one gives 69. Why the products are slower in a pass is still not known.
 
 ## Checks
 
