@@ -478,7 +478,8 @@ In the order they were made, each kept only after the same checks passed:
     tokens, 11 of them alone behind a long one, at 34.9 tokens a second, and 45 longer ones at 54.9.
     With [D141](decisions.md#d141), which guesses and keeps by what a prompt begins with, that order (invented texts)
     gives the short ones at 61 to 63 where the build before gives 35, and with `-c 8` such a request takes
-    1.3 s where it took 5.1; the longer ones are unchanged
+    1.3 s where it took 5.1; the longer ones are unchanged. Those come 9% faster with the draft block of
+    [D85](decisions.md#d85) (36.2 tokens a second against 33.2, fourteen Turkish requests, the text the same)
     ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
 57. **Threads that leave a crowded cpu** ([D144](decisions.md#d144)). This one is for a machine
     with other work on it. Every thread was bound to one cpu, thread 0 of every inferasm to

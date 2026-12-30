@@ -582,7 +582,11 @@ With the owner's word the service was stopped once more, from 22:42:48 to 22:58:
 | Drafts right | 2,183 of 3,694 | 2,408 of 3,795 | 2,408 of 3,795 | 2,183 of 3,694 |
 | Prompts, 11,555 tokens, s | 41.5 | 41.4 | 40.9 | 41.3 |
 
-9% faster by the sum of both runs, and each of the 14 answers is faster in both. The texts are the same in all four runs. **Not in the service.** T-SPEC and T-AGAIN were not run with this block here.
+9% faster by the sum of both runs, and each of the 14 answers is faster in both. The texts are the same in all four runs.
+
+**In the service** since 23:30:36 the same evening, on the owner's word, after T-AGAIN (16) and T-SPEC (95) had passed with this block (the service was stopped for them from 23:16:15 to 23:30:16):
+the program and the options as before, and `-M` with the file, which lies beside the program (its sha256 compared after the copy). Healthy within 31 s; the engine says that the block's file brings the
+table of `-s gain`. The start script before is kept at `~/inferasm-hedef/build/baslat-before-d85.sh`; `TASLAK= sh baslat.sh` starts the service with the model's own block. The speed of its own requests with it is not measured yet.
 
 *What idle threads fetch.* `WARM_MAX` at 1 KB, 256 KB, 512 KB, 1 MB (as it is) and 2 MB, five builds in three rounds of changing order, `gen` with one of the prompts above: 100 tokens without drafts
 take 33,551 to 34,091 million cycles and 160 with drafts 19,454 to 19,798, and the builds differ by less than their own runs do. It stays. So fetching ahead gains nothing here, and small matrices are not
@@ -642,3 +646,4 @@ stood still for the service in these runs; it had no request while they ran.
 On 2026-12-30, with the service stopped, the build of [D141](../decisions.md#d141) (`ad8e403c74d7722f`): T-AGAIN (16), T-DECIDE (35), T-PART (18), T-SPEC (95),
 T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed with every build here among them. With the `main` of that evening
 (`02c35d862b8c0d17`) T-AGAIN alone was run, and passes. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, T-BATCH, T-ISA.
+The same build with the draft block of [D85](../decisions.md#d85) as the file of `-M`: T-AGAIN (16) and T-SPEC (95) pass; T-SRV was not run with it.

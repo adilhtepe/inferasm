@@ -52,7 +52,8 @@ few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at
 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). What held those up is
 corrected with [D141](decisions.md#d141): the same order with invented texts gives such answers at 61 to 63 where it gave 35,
 and with `-c 8` a short request takes 1.3 s in the middle where it took 5.1. The service runs that build with `-c 8` since
-2026-12-30, 21:17. Longer answers are what they were, and no option makes them faster by more than 2% without loss
+2026-12-30, 21:17. Longer answers are what they were with it, and no option makes them faster by more than 2% without loss; the draft block
+of [D85](decisions.md#d85) does, by 9% on fourteen Turkish requests with the same text, and is in the service since 23:30 that day
 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
 
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
@@ -570,13 +571,11 @@ takes the machine while it runs
 
 To be measured:
 
-- [D141](decisions.md#d141) with `-c 8` in the service of the Ryzen 9 7950X: the speed of its own requests,
+- [D141](decisions.md#d141) with `-c 8` and the draft block of [D85](decisions.md#d85) in the service of the Ryzen 9 7950X: the speed of its own requests,
   read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
   58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`).
-- The draft block of [D85](decisions.md#d85) writes them 9% faster there, the text the same. It is not in the
-  service; T-SPEC and T-AGAIN have not run with it on that machine.
 
 Defects:
 
