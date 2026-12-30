@@ -574,8 +574,8 @@ To be measured:
   read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): the draft block of
-  [D85](decisions.md#d85), whose file is not there; and the pauses between two products, in which the memory
-  gives 58 GB/s where single products get 68 to 72.
+  [D85](decisions.md#d85), whose file is not there; and why the products of a pass read
+  58 GB/s where single matrices are read at 68 to 72 (first `WARM_MAX`, 1 MB, never varied there).
 
 Defects:
 

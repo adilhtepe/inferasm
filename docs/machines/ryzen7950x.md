@@ -558,7 +558,9 @@ fewer bits cost in the answers was not looked at here ([D14](../decisions.md#d14
 
 Where the time goes (`gen 120`, 16 threads, no drafts): a token reads 3.74 GB of weights, 2.09 of them in Q8_0, at 58 GB/s; the products take 91% of the time. The same Q8_0 and
 output matrices one after the other (`bench-mv`) are read at 68 to 72 GB/s, as fast as this memory was found to give (69 to 71). The modules are two of DDR5-6000 and run at that speed.
-What is lost lies between the products, about 490 a token, then: if all of them ran at 70 GB/s a pass would be about a sixth shorter. That is a bound, not a plan. The other
+So the engine's products are slower than the same matrices alone, and the reason is not known: small matrices, the start and the end of about 490 products a token and what the
+idle threads fetch ahead (`WARM_MAX`, 1 MB, chosen on the first server and never varied here) are what to look at. If all products ran at 70 GB/s a pass would be about a sixth
+shorter. That is a bound, not a plan. The time outside the products, 9%, comes on top. The other
 way is more right drafts a round. The draft block trained for Turkish ([D85](../decisions.md#d85)), 7 to 8% faster on Turkish on the first server, was not tried here: its file is not on this machine.
 
 **In the service** since 21:17:26, on the owner's word, with `-c 8`: the program that was checked, byte for byte; healthy within 30 s. The program
