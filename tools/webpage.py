@@ -232,7 +232,7 @@ T = {
         "two_h": "Two forward passes",
         "two_p": "Qwen4-35B-A3B has a pass written for it alone. Every other model runs in a second one that reads its sizes from the "
                  "file, so the two do not offer the same.",
-        "two": ("", "Qwen4-35B-A3B", "Every other model"),
+        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Every other model"),
         "twos": [("Context", "262,144 tokens", "That of the file, at most 32,768 tokens"),
                  ("Chat requests", "Two at a time, more in a queue", "One at a time, more in a queue"),
                  ("Speculative decoding, LoRA adapters", "Yes", "No"),
@@ -248,7 +248,7 @@ T = {
         "small": ("Tokens per second, prompt / answer", "llama.cpp server", "inferasm"),
         "small_note": "Both servers with the same file, 24 threads, one slot and temperature 0, a prompt of 983 or 987 tokens and an answer "
                       "of 96, the median of three requests, 2026-12-28. <a href=\"%sdocs/performance.md#other-models\">More of them</a>." % BLOB,
-        "big_h": "Qwen4-35B-A3B",
+        "big_h": "<span class=\"name\">Qwen4-35B-A3B</span>",
         "big_p": "The engine generated text 1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on "
                  "2026-12-07, with the same quality of text, and it has become faster since.",
         "key": ("llama.cpp server", "inferasm"), "chart_label": "Generation speed in tokens per second, llama.cpp and inferasm",
@@ -391,7 +391,7 @@ T = {
         "two_h": "İki ileri geçiş",
         "two_p": "Qwen4-35B-A3B'nin yalnız onun için yazılmış bir geçişi vardır. Öteki bütün modeller, boyutlarını dosyadan okuyan "
                  "ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz.",
-        "two": ("", "Qwen4-35B-A3B", "Öteki bütün modeller"),
+        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Öteki bütün modeller"),
         "twos": [("Bağlam", "262.144 token", "Dosyanınki, en çok 32.768 token"),
                  ("Sohbet istekleri", "Aynı anda iki, fazlası kuyrukta", "Aynı anda bir, fazlası kuyrukta"),
                  ("Spekülatif üretim, LoRA uyarlayıcıları", "Var", "Yok"),
@@ -408,7 +408,7 @@ T = {
         "small_note": "İki sunucu da aynı dosyayla, 24 iş parçacığı, tek yuva ve sıcaklık 0 ile; 983 ya da 987 token'lık bir istem ve 96 "
                       "token'lık bir yanıt, üç isteğin ortancası, 2026-12-28. "
                       "<a href=\"%sdocs/performance.md#other-models\" hreflang=\"en\">Daha fazlası</a>." % BLOB,
-        "big_h": "Qwen4-35B-A3B",
+        "big_h": "<span class=\"name\">Qwen4-35B-A3B</span>",
         "big_p": "Motor, 2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; "
                  "metnin kalitesi aynıydı. O günden beri daha da hızlandı.",
         "key": ("llama.cpp sunucusu", "inferasm"), "chart_label": "Saniyede token olarak üretim hızı, llama.cpp ve inferasm",
@@ -645,7 +645,7 @@ def page(t):
 {grid(t['two'], t['twos'])}
 </div>
 </section>
-<section id="results">
+<section id="results" style="padding-top:0">
 <div class="wrap">
 <h2>{t['res_h']}</h2>
 <p class="intro">{t['res_intro']}</p>
