@@ -156,6 +156,9 @@ section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
         border-top: var(--px) solid var(--ink); }
 .docs li { padding: 0.9rem 0; border-bottom: 2px solid var(--ink); }
 .docs a { font: 500 1.2rem var(--display); text-decoration: none; display: block; }
+/* The display face joins f and i to one sign that reads as A ("finds" as "Ands"). The rule stands
+   after the ones above because their font shorthand resets it. */
+h1, h2, h3, .terms dt, .table thead th, .docs a { font-variant-ligatures: no-common-ligatures; }
 .docs a:hover { text-decoration: underline; text-decoration-color: var(--ink); }
 .docs span { font-size: 0.95rem; }
 
