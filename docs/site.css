@@ -144,6 +144,7 @@ section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
 /* tables */
 .table { width: 100%; border-collapse: collapse; margin: 1.25rem 0; font-size: 0.98rem; }
 .table th, .table td { text-align: left; vertical-align: top; padding: 0.7rem 1rem 0.7rem 0; border-bottom: 1px solid var(--rule); }
+.table thead td { border-bottom: var(--px) solid var(--ink); }
 .table thead th { font: 500 1.05rem var(--display); border-bottom: var(--px) solid var(--ink); }
 .table td:first-child { width: 42%; }
 .scroll { overflow-x: auto; }

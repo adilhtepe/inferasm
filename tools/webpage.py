@@ -7,8 +7,8 @@ main.  The page asks Google Fonts for its three typefaces.
 Run from the repository root:  python3 tools/webpage.py
 
 The page has no numbers of its own.  Read from README.md and README.tr.md, and compared
-between the two: the size of the program, the number of its lines, the table of speeds and
-the passes a second of the engine and of the memory.  The other figures and dates of the
+between the two: the size of the program, the number of its lines, the two tables of speeds,
+the table of models and the passes a second of the engine and of the memory.  The other figures and dates of the
 page are listed in NEED with the words of the README around them, and the commands and the
 output of `env` are those of README.md and docs/usage.md: when a README no longer has one
 of them the script stops, so run it again after a README has changed.  What it cannot
@@ -83,6 +83,34 @@ for a, b in zip(ROWS["en"], ROWS["tr"]):
     if [span(c) for c in a[1:]] != [span(c) for c in b[1:]]:
         stop("the two READMEs give other numbers for %r" % a[0])
 
+
+
+def cells(lang, head, columns):
+    """The rows of the table of a README that begins with the line head."""
+    if README[lang].count(head) != 1:
+        stop("the README (%s) no longer has the table %r" % (lang, head))
+    rows = []
+    for line in README[lang][README[lang].index(head):].split("\n")[2:]:
+        if not line.startswith("|"):
+            break
+        rows.append([c.strip() for c in line.strip().strip("|").split("|")])
+    if not rows or any(len(r) != columns for r in rows):
+        stop("the table %r of the README (%s) has no rows, or one that is not of %d cells" % (head, lang, columns))
+    return rows
+
+
+SMALL = {"en": cells("en", "| Tokens per second, prompt / answer | llama.cpp server | inferasm |", 3),
+         "tr": cells("tr", "| Saniyede token, istem / yanıt | llama.cpp sunucusu | inferasm |", 3)}
+if [[c.replace(",", ".") for c in r] for r in SMALL["tr"]] != [[c.replace(",", ".") for c in r] for r in SMALL["en"]]:
+    stop("the two READMEs give other speeds of the small models")
+MODELS = {"en": cells("en", "| Models | Architecture | Compared with llama.cpp |", 3),
+          "tr": cells("tr", "| Modeller | Mimari | llama.cpp ile karşılaştırılan |", 3)}
+if [r[1] for r in MODELS["en"]] != [r[1] for r in MODELS["tr"]]:
+    stop("the two READMEs give other architectures in the table of models")
+ARCHS = len({a for r in MODELS["en"] for a in re.findall(r"`(\w+)`", r[1])})
+if ARCHS != 11:
+    stop("the table of models names %d architectures; the READMEs and the page say eleven" % ARCHS)
+
 SIZE = found("en", r"one\s+static binary of (\d+) KB")
 if SIZE != found("tr", r"(\d+) KB'lık tek bir statik program"):
     stop("the two READMEs give other sizes of the program")
@@ -97,28 +125,32 @@ if (BOUND, MADE) != (found("tr", r"saniyede (\d+) geçişe yeterdi"), found("tr"
 # breaks of the README count as blanks).
 NEED = {
     "en": ["two-socket Xeon server from 2013", "1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on 2026-12-07",
+           "eleven architectures", "above 9 billion parameters only Qwen4-35B-A3B has been run", "517 published chat templates", "That of the file, at most 32,768 tokens", "Two at a time, more in a queue",
+           "a prompt of 983 or 987 tokens and an answer of 96, the median of three requests (2026-12-28",
            "ran on 2026-12-07; the inferasm columns are the server's own timers of 2026-12-14",
            "Back to back on 2026-12-07 inferasm made 44.6, 26.3 and 22.1 tokens per second",
            "(`-M`)", "(`-F`)", "(`-P`)", "Without them the drafts are right less often, and new text can wait for the disk",
            "`-s auto`** lets the drafting thresholds follow the text",
-           "2 x Xeon E5-2697 v2 (24 cores, AVX without AVX2) with 128 GB of DDR3-1600, 24 threads, temperature 0",
+           "2 x Xeon E5-2697 v2 (24 cores, AVX without AVX2) with 128 GB of DDR3-1600", "24 threads, temperature 0",
            "reads 2.9 GB of weights, and the memory of this server delivers 91.5 GB/s",
            "On a text of 2,600 tokens", "(95.6% and 96.9% against 95.5% and 98.0%, in two parts of the text)",
-           "a context of 262,144 tokens", "The context ends at 262,144 tokens", "Two requests at a time", "up to eight at once",
+           "a context of 262,144 tokens", "The context ends at 262,144 tokens with Qwen4-35B-A3B and at 32,768 at most with the others", "two requests at a time", "up to eight at once",
            "Qwen3-Embedding-0.6B", "35 billion parameters", "`Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL`, 36 GB together",
            "floats are 8 wide, integers 16 bytes wide", "an L2 cache of 512 sets", "Kernels of 256 bits", "Kernels of 512 bits",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
+           "On bir mimariyi", "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı", "yayımlanmış 517 sohbet şablonunu", "Dosyanınki, en çok 32.768 token", "Aynı anda iki, fazlası kuyrukta",
+           "983 ya da 987 token'lık bir istem ve 96 token'lık bir yanıt, üç isteğin ortancası (2026-12-28",
            "2026-12-07'de koştu; inferasm sütunları sunucunun kendi sayaçlarından, 2026-12-14 tarihlidir",
            "2026-12-07'de art arda ölçüldüğünde inferasm ilk üç istekte saniyede 44,6, 26,3 ve 22,1 token üretti",
            "(`-M`)", "(`-F`)", "(`-P`)", "Bunlar olmadan taslaklar daha az tutar ve yeni metin diski bekleyebilir",
            "`-s auto`**, taslak eşiklerinin metne göre değişmesini sağlar",
-           "2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2 yok), 128 GB DDR3-1600, 24 iş parçacığı, sıcaklık 0",
+           "2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2 yok), 128 GB DDR3-1600", "24 iş parçacığı, sıcaklık 0",
            "2,9 GB ağırlık okur, bu sunucunun belleği ise 91,5 GB/s verir",
            "2.600 token'lık bir metinde", "(metnin iki parçasında %95,6 ve %96,9; llama.cpp'nin kendisiyle %95,5 ve %98,0)",
-           "262.144 token'lık bağlam", "Bağlam 262.144 token'da biter", "Aynı anda iki istek", "aynı anda en çok sekiz tane",
+           "262.144 token'lık bağlam", "Bağlam Qwen4-35B-A3B ile 262.144 token'da, ötekilerle en çok 32.768'de biter", "aynı anda iki istek", "aynı anda en çok sekiz tane",
            "Qwen3-Embedding-0.6B", "35 milyar parametreli", "ikisi birlikte 36 GB",
            "ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir", "L2 önbelleği 512 kümeli", "256 bitlik rutinler", "512 bitlik rutinler",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
@@ -147,7 +179,7 @@ build:     0123456789abcdef"""
 usage = read("docs/usage.md")
 if "On a laptop with a Core Ultra 5\n225H:\n\n" + "\n".join("    " + line for line in ENV.split("\n")) not in usage:
     stop("docs/usage.md no longer has the output of `env` on the laptop that the page shows")
-SERVE = "./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf"
+SERVE = "./inferasm serve 8189 /path/to/Qwen3-0.6B-Q8_0.gguf"
 ASK = """curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/json' -d '{
   "messages": [{"role": "user", "content": "Explain what a cache line is in two sentences."}],
   "max_tokens": 120
@@ -166,37 +198,56 @@ T = {
     "en": {
         "lang": "en", "root": "", "img": "img/", "other": "tr/", "other_name": "Türkçe", "other_lang": "tr", "url": SITE,
         "title": "inferasm: a language model server in x86-64 assembly",
-        "desc": "A language model server written entirely in x86-64 assembly: no libraries, no libc, one static binary. "
-                "It runs Qwen4-35B-A3B on the processor alone, behind an OpenAI-compatible API.",
+        "desc": "A server for open language models, written entirely in x86-64 assembly: no libraries, no libc, one static binary. "
+                "It runs Llama, Qwen, Mistral, Granite and more from GGUF files on the processor alone, behind an OpenAI-compatible API.",
         "skip": "Skip to the content", "nav_label": "On this page",
-        "nav": [("results", "Results"), ("start", "Quick start"), ("how", "How it works"), ("machines", "Machines"), ("docs", "Documents")],
+        "nav": [("models", "Models"), ("results", "Results"), ("start", "Quick start"), ("how", "How it works"), ("machines", "Machines"), ("docs", "Documents")],
         "logo_alt": "inferasm",
         "h1": "A language model server written entirely in <span class=\"nb\">x86-64</span> assembly",
-        "lead": "No libraries, no libc, one static binary of %s KB. inferasm runs Qwen4-35B-A3B, a mixture-of-experts model "
-                "with 35 billion parameters, on the processor alone, and serves it through an OpenAI-compatible API." % SIZE,
+        "lead": "No libraries, no libc, one static binary of %s KB. inferasm runs open language, decision and embedding models from "
+                "GGUF files on the processor alone, and serves them through an OpenAI-compatible API." % SIZE,
         "fine": "%s lines of GNU assembler that talk to Linux through system calls only." % LINES["en"],
         "btn_code": "Read the code on GitHub", "btn_start": "Quick start",
         "what_h": "What it serves",
         "terms": [
+            ("Many models", "Eleven architectures: Llama, Qwen, Mistral, SmolLM3, Granite and the distillations of DeepSeek-R1, with experts "
+                            "and without, up to Qwen4-35B-A3B with 35 billion parameters."),
             ("Chat", "<code>/v1/chat/completions</code> with streaming, tool calls, JSON answers, reasoning on request and the usual "
-                     "sampling parameters. Two requests at a time, more in a queue, a context of 262,144 tokens."),
-            ("Speculative decoding", "With the model's own draft block and with copies from the context. The text is exactly that of "
-                                     "plain decoding."),
-            ("Kept conversations", "A request that continues an earlier conversation pays only for its new tokens; with <code>-k</code> "
-                                   "in a file, also after a restart of the server."),
+                     "sampling parameters. The server knows 517 published chat templates."),
             ("Decisions", "A text, a question and its options in; a probability for every option out, from one reading of the prompt "
-                          "and without generating text; with the language model or a small one."),
+                          "and without generating text."),
             ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B: whole or shortened vectors, of texts or token ids."),
-            ("Other models", "Small models of the families <code>llama</code>, <code>qwen2</code> and <code>qwen3</code>: in the chat server, "
-                             "without tools, when it knows their chat template, and as text on the command line."),
-            ("LoRA adapters", "In GGUF form, up to eight at once."),
+            ("Kept conversations", "A request that continues an earlier conversation pays only for its new tokens."),
             ("One build", "For every x86-64 Linux machine with AVX and F16C. The program finds the processor, the cores and the memory "
-                          "when it starts, and takes the kernels that fit, up to AVX-512."),
+                          "when it starts, and takes the kernels that fit, up to AVX-512. A port runs on 64-bit ARM."),
         ],
-        "res_h": "Measured on a server from 2013",
-        "res_intro": "inferasm was written for a two-socket Xeon server. There it generated text 1.4 to 2 times as fast as llama.cpp "
-                     "with the same model file, measured back to back on 2026-12-07, with the same quality of text, and it has become "
-                     "faster since.",
+        "mod_h": "Which models it runs",
+        "mod_p": "What decides is the architecture a GGUF file names. The last column names the files that were compared with llama.cpp.",
+        "mod": ("Models", "Architecture", "Compared with llama.cpp"),
+        "mod_note": "Where no file is named, the pass was checked on small models with random weights, and the tokenizer and the chat "
+                    "template on those of published files. <a href=\"%sdocs/usage.md#with-another-model\">Every form, the tokenizers and the "
+                    "limits</a>." % BLOB,
+        "two_h": "Two forward passes",
+        "two_p": "Qwen4-35B-A3B has a pass written for it alone. Every other model runs in a second one that reads its sizes from the "
+                 "file, so the two do not offer the same.",
+        "two": ("", "Qwen4-35B-A3B", "Every other model"),
+        "twos": [("Context", "262,144 tokens", "That of the file, at most 32,768 tokens"),
+                 ("Chat requests", "Two at a time, more in a queue", "One at a time, more in a queue"),
+                 ("Speculative decoding, LoRA adapters", "Yes", "No"),
+                 ("Kept conversations", "In memory, and with <code>-k</code> in a file", "In memory"),
+                 ("Tools", "Yes", "With the templates that have a form for them which the server knows"),
+                 ("Decisions", "Yes", "Yes"),
+                 ("Embeddings", "No", "With a model trained for them")],
+        "res_h": "Measured beside llama.cpp",
+        "res_intro": "Speed depends on the model and the machine. These comparisons are from the first server, two Xeon processors from "
+                     "2013 with AVX and without AVX2.",
+        "small_h": "Small models",
+        "small": ("Tokens per second, prompt / answer", "llama.cpp server", "inferasm"),
+        "small_note": "Both servers with the same file, 24 threads, one slot and temperature 0, a prompt of 983 or 987 tokens and an answer "
+                      "of 96, the median of three requests, 2026-12-28. <a href=\"%sdocs/performance.md#other-models\">More of them</a>." % BLOB,
+        "big_h": "Qwen4-35B-A3B",
+        "big_p": "The engine generated text 1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on "
+                 "2026-12-07, with the same quality of text, and it has become faster since.",
         "key": ("llama.cpp server", "inferasm"), "chart_label": "Generation speed in tokens per second, llama.cpp and inferasm",
         "auto": "with <code>-s auto</code>: %s",
         "res_note1": "Generation in tokens per second (the last row: prompt processing), through the HTTP endpoint at temperature 0, "
@@ -213,20 +264,19 @@ T = {
                "with llama.cpp on the most likely token about as often as llama.cpp agrees with itself (95.6% and 96.9% against "
                "95.5% and 98.0%, in two parts of the text).",
         "c_h": "The limit is the memory bus",
-        "c_p": "One pass of the model reads 2.9 GB of weights, and the memory of this server delivers 91.5 GB/s. That allows %s "
+        "c_p": "One pass of Qwen4-35B-A3B reads 2.9 GB of weights, and the memory of this server delivers 91.5 GB/s. That allows %s "
                "passes a second if the arithmetic cost nothing; the engine makes %s." % (BOUND, MADE),
         "meter": "%s of the %s passes a second that the memory allows" % (MADE, BOUND),
         "c_p2": "Every token beyond one a pass is a draft that was right. <a href=\"%sdocs/performance.md\">Where the time goes, "
                 "what made it faster and what did not</a>." % BLOB,
         "start_h": "Quick start",
         "start_need": "You need Linux on x86-64 with AVX and F16C, GNU binutils (<code>as</code>, <code>ld</code>, <code>size</code>), "
-                      "<code>make</code> and <code>awk</code>, and the model as GGUF files of the architecture <code>qwen4exp</code>. "
-                      "The engine was built and measured with the two splits of "
-                      "<code>Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL</code>, 36 GB together.",
+                      "<code>make</code> and <code>awk</code>, and a model as a GGUF file of one of the <a href=\"#models\">architectures "
+                      "above</a>. A small one, such as Qwen3 0.6B, is enough to try it.",
         "steps": ["Build it.", "See what it finds on your machine, and what it takes from that.",
-                  "Start the server. A split model is given as all of its files, in order.", "Ask it something."],
+                  "Start the server with a model. A split one is given as all of its files, in order.", "Ask it something."],
         "start_note": "The server listens on 127.0.0.1 only. Options stand before the command, as in "
-                      "<code>./inferasm -s auto -P serve ...</code>; <a href=\"%sdocs/usage.md\">docs/usage.md</a> has all of them, "
+                      "<code>./inferasm -t 8 serve ...</code>; <a href=\"%sdocs/usage.md\">docs/usage.md</a> has all of them, "
                       "with the entry for an agent framework." % BLOB,
         "copy": "Copy", "copied": "Copied",
         "dec_h": "Decisions",
@@ -238,17 +288,18 @@ T = {
         "works": [
             ("overview.svg", "From a chat request to the two processor sockets", "One program from the socket to the memory bus",
              "<code>http.s</code> reads the request, <code>json.s</code> parses it, <code>chat.s</code> renders the chat template and "
-             "handles tools and sampling, <code>gen.s</code> drives speculative decoding, <code>model.s</code> is the forward pass, "
-             "<code>qdot.s</code> and <code>blas.s</code> are the kernels, <code>thread.s</code> is the thread pool, and "
-             "<code>fiber.s</code> runs two requests at a time.", "docs/architecture.md", "The whole way of a request"),
-            ("numa.svg", "How a matrix is placed and read on the two sockets", "Written for one processor",
-             "The Xeon E5-2697 v2 has AVX and F16C but no AVX2: floats are 8 wide, integers 16 bytes wide, there is no fused "
+             "handles tools and sampling, <code>zzdense.s</code> or, for Qwen4-35B-A3B, <code>model.s</code> is the forward pass, "
+             "<code>qdot.s</code> and <code>blas.s</code> are the kernels, and <code>thread.s</code> is the thread pool. The figure shows "
+             "a request to Qwen4-35B-A3B on the first server.", "docs/architecture.md", "The whole way of a request"),
+            ("numa.svg", "How a matrix is placed and read on the two sockets", "Fitted to the processor",
+             "The first one, the Xeon E5-2697 v2, has AVX and F16C but no AVX2: floats are 8 wide, integers 16 bytes wide, there is no fused "
              "multiply-add and no gather. It has two sockets with their own memory channels, an L2 cache of 512 sets, a prefetcher "
-             "that stops at every page and another that couples cache lines in pairs. Each of these facts shaped a part of the engine.",
+             "that stops at every page and another that couples cache lines in pairs. Each of these facts shaped a part of the engine. "
+             "Newer processors get wider kernels.",
              "docs/hardware.md", "The processor, fact by fact"),
             ("speculative.svg", "Speculative decoding", "Several tokens for one read of the weights",
-             "Since the memory bus is the limit, the way to more tokens per second is more tokens per pass. After every pass the "
-             "draft head proposes the next tokens. The following pass verifies them together with the real token, and every correct "
+             "Since the memory bus is the limit, the way to more tokens per second is more tokens per pass. With Qwen4-35B-A3B the "
+             "draft head proposes the next tokens after every pass. The following pass verifies them together with the real token, and every correct "
              "draft is a token that cost no read of its own. The model's own choice decides at every position.",
              "docs/architecture.md#speculative-decoding", "How drafts are made and checked"),
         ],
@@ -259,11 +310,11 @@ T = {
         "finds": [("AVX", "The kernels the engine was written with, on private forms of the weights"),
                   ("AVX2, or AVX2 with AVX-VNNI", "Kernels of 256 bits on the weights in the order of the file"),
                   ("AVX-512 with VNNI", "Kernels of 512 bits")],
-        "bits": "On this model every choice of kernels computes the same products, bit for bit (test T-ISA; "
-                "<a href=\"%sdocs/usage.md#the-machine\">the exceptions, which it does not meet, and what was not compared</a>)." % BLOB,
+        "bits": "With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA; "
+                "<a href=\"%sdocs/usage.md#the-machine\">the exceptions, which that model does not meet, and what was not compared</a>)." % BLOB,
         "mach": ("Machine", "State"),
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, 128 GB on two nodes", "docs/machines/dl360p.md",
-                   "The engine was written, tuned and measured here, and runs as a service"),
+                   "The engine was begun, tuned and measured here, and runs as a service"),
                   ("A shared server: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
                    "The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2"),
                   ("A laptop: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "Runs with AVX-VNNI"),
@@ -276,65 +327,85 @@ T = {
         "test_h": "Checked against references",
         "test_p": "Every kernel and every layer was compared with an independent reference before other code was built on it: "
                   "gguf-py for the file format and the dequantizers, NumPy for the products and functions, llama.cpp for the "
-                  "tokenizer, for the intermediate vectors of all 40 blocks and for the logits.",
+                  "tokenizer, for the intermediate vectors of all 40 blocks of Qwen4-35B-A3B and for the logits.",
         "test_p2": "This runs the checks that need no model. <a href=\"%sdocs/testing.md\">Every test with what it proves</a>." % BLOB,
         "lim_h": "Before you use it",
-        "lims": ["One model a process, two chat requests at a time, on the loopback interface, without authentication of its own.",
-                 "The context ends at 262,144 tokens.",
+        "lims": ["One model a process, on the loopback interface, without authentication of its own.",
+                 "A file with an architecture or a chat template the program does not know is refused when it starts.",
                  "Not implemented: <code>n</code>, <code>logprobs</code>, images. A JSON schema makes the answer a JSON object, but "
                  "the schema is not enforced.",
-                 "The server generates text with Qwen4-35B-A3B only."],
+                 "Above 9 billion parameters only Qwen4-35B-A3B has been run."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">All limits</a>." % BLOB,
         "docs_h": "Read further", "docs_note": "",
         "docs": [("docs/usage.md", "Using it", "Commands, options, routes, limits"),
                  ("docs/architecture.md", "Architecture", "How a request becomes tokens"),
-                 ("docs/model.md", "The model", "What it computes, block by block, in plain words"),
-                 ("docs/hardware.md", "The hardware", "The target processor and what was taken into account for it"),
+                 ("docs/model.md", "The large model", "What Qwen4-35B-A3B computes, block by block"),
+                 ("docs/hardware.md", "The hardware", "The first processor, and what the program chooses on another"),
                  ("docs/performance.md", "Performance", "Where the time goes, what made it faster, what did not"),
                  ("docs/testing.md", "Testing", "How correctness is established against llama.cpp"),
                  ("docs/decisions.md", "Decisions", "Every decision with its reason and its measurement"),
-                 ("SPEC.md", "The specification", "The exact forward pass, section by section")],
+                 ("SPEC.md", "The specification", "The exact forward pass of Qwen4-35B-A3B")],
         "foot1": "inferasm was written with <a href=\"https://claude.com/claude-code\">Claude Code</a>, working with its author, from "
                  "2026-12-07 on. Thanks to the <a href=\"https://github.com/ggml-org/llama.cpp\">llama.cpp</a> project, whose code "
                  "is the reference this engine was checked against, and whose GGUF format it reads.",
-        "foot2": "<a href=\"%sLICENSE\">MIT license</a>, copyright 2026 Adil Hüsrev Tepe. The model file the engine reads is not part "
-                 "of the repository and has its own terms. <a href=\"%s\">github.com/adilhtepe/inferasm</a>" % (BLOB, REPO),
+        "foot2": "<a href=\"%sLICENSE\">MIT license</a>, copyright 2026 Adil Hüsrev Tepe. The model files the engine reads are not part "
+                 "of the repository and have their own terms. <a href=\"%s\">github.com/adilhtepe/inferasm</a>" % (BLOB, REPO),
     },
     "tr": {
         "lang": "tr", "root": "../", "img": "../img/tr/", "other": "../", "other_name": "English", "other_lang": "en", "url": SITE + "tr/",
         "title": "inferasm: x86-64 assembly ile yazılmış bir dil modeli sunucusu",
-        "desc": "Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok, tek bir statik program. "
-                "Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.",
+        "desc": "Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok, libc yok, tek bir statik program. "
+                "Llama, Qwen, Mistral, Granite ve başkalarını GGUF dosyalarından yalnız işlemcide çalıştırır, OpenAI uyumlu bir API ile sunar.",
         "skip": "İçeriğe geç", "nav_label": "Bu sayfada",
-        "nav": [("results", "Sonuçlar"), ("start", "Hızlı başlangıç"), ("how", "Nasıl çalışır"), ("machines", "Makineler"), ("docs", "Belgeler")],
+        "nav": [("models", "Modeller"), ("results", "Sonuçlar"), ("start", "Hızlı başlangıç"), ("how", "Nasıl çalışır"), ("machines", "Makineler"), ("docs", "Belgeler")],
         "logo_alt": "inferasm",
         "h1": "Baştan sona <span class=\"nb\">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu",
-        "lead": "Kütüphane yok, libc yok, %s KB'lık tek bir statik program. inferasm, 35 milyar parametreli bir uzman karışımı "
-                "modeli olan Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar." % SIZE,
+        "lead": "Kütüphane yok, libc yok, %s KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF "
+                "dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar." % SIZE,
         "fine": "Linux ile yalnız sistem çağrılarıyla konuşan %s satır GNU assembler kodu." % LINES["tr"],
         "btn_code": "Kodu GitHub'da okuyun", "btn_start": "Hızlı başlangıç",
         "what_h": "Neler sunar",
         "terms": [
+            ("Birçok model", "On bir mimari: Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı ya da uzmansız, 35 "
+                             "milyar parametreli Qwen4-35B-A3B'ye kadar."),
             ("Sohbet", "<code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve "
-                       "bilinen örnekleme ayarları. Aynı anda iki istek, fazlası için kuyruk, 262.144 token'lık bağlam."),
-            ("Spekülatif üretim", "Modelin kendi taslak bloğuyla ve bağlamdan kopyalarla. Çıkan metin, düz üretimin metniyle birebir "
-                                  "aynıdır."),
-            ("Saklanan konuşmalar", "Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder; <code>-k</code> ile "
-                                    "konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir."),
+                       "bilinen örnekleme ayarları. Sunucu yayımlanmış 517 sohbet şablonunu tanır."),
             ("Kararlar", "Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir "
-                         "olasılık çıkar; dil modeliyle ya da küçük bir modelle."),
+                         "olasılık çıkar."),
             ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da kısaltılmış vektörler, metinden ya da "
                               "token numaralarından."),
-            ("Başka modeller", "<code>llama</code>, <code>qwen2</code> ve <code>qwen3</code> ailelerinin küçük modelleri: sohbet şablonları "
-                               "tanınıyorsa araçsız olarak sohbet sunucusunda, ayrıca komut satırında metin üretirler."),
-            ("LoRA uyarlayıcıları", "GGUF biçiminde, aynı anda en çok sekiz tane."),
+            ("Saklanan konuşmalar", "Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının bedelini öder."),
             ("Tek derleme", "AVX ve F16C'si olan her x86-64 Linux makinesi için. Program açılırken işlemciyi, çekirdekleri ve belleği "
-                            "tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar."),
+                            "tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar. 64 bit ARM için bir taşıması vardır."),
         ],
-        "res_h": "2013'ten kalma bir sunucuda ölçüldü",
-        "res_intro": "inferasm, iki soketli bir Xeon sunucu için yazıldı. O sunucuda, 2026-12-07'de aynı model dosyasıyla art arda "
-                     "yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; metnin kalitesi aynıydı. O günden beri daha da "
-                     "hızlandı.",
+        "mod_h": "Hangi modelleri çalıştırır",
+        "mod_p": "Belirleyici olan, GGUF dosyasının adını verdiği mimaridir. Son sütun, llama.cpp ile karşılaştırılan dosyaları verir.",
+        "mod": ("Modeller", "Mimari", "llama.cpp ile karşılaştırılan"),
+        "mod_note": "Dosya adı verilmeyen satırlarda ileri geçiş rastgele ağırlıklı küçük modellerle, tokenizer ve sohbet şablonu ise "
+                    "yayımlanmış dosyalarınkiyle sınandı. <a href=\"%sdocs/usage.md#with-another-model\" hreflang=\"en\">Bütün biçimler, "
+                    "tokenizer'lar ve sınırlar</a>." % BLOB,
+        "two_h": "İki ileri geçiş",
+        "two_p": "Qwen4-35B-A3B'nin yalnız onun için yazılmış bir geçişi vardır. Öteki bütün modeller, boyutlarını dosyadan okuyan "
+                 "ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz.",
+        "two": ("", "Qwen4-35B-A3B", "Öteki bütün modeller"),
+        "twos": [("Bağlam", "262.144 token", "Dosyanınki, en çok 32.768 token"),
+                 ("Sohbet istekleri", "Aynı anda iki, fazlası kuyrukta", "Aynı anda bir, fazlası kuyrukta"),
+                 ("Spekülatif üretim, LoRA uyarlayıcıları", "Var", "Yok"),
+                 ("Saklanan konuşmalar", "Bellekte, <code>-k</code> ile dosyada da", "Bellekte"),
+                 ("Araçlar", "Var", "Sunucunun tanıdığı bir araç biçimi olan şablonlarla"),
+                 ("Kararlar", "Var", "Var"),
+                 ("Embedding'ler", "Yok", "Bunun için eğitilmiş bir modelle")],
+        "res_h": "llama.cpp ile yan yana ölçüldü",
+        "res_intro": "Hız, modele ve makineye bağlıdır. Bu karşılaştırmalar ilk sunucudandır: 2013'ten kalma, AVX'i olan ama AVX2'si "
+                     "olmayan iki Xeon işlemci.",
+        "small_h": "Küçük modeller",
+        "small": ("Saniyede token, istem / yanıt", "llama.cpp sunucusu", "inferasm"),
+        "small_note": "İki sunucu da aynı dosyayla, 24 iş parçacığı, tek yuva ve sıcaklık 0 ile; 983 ya da 987 token'lık bir istem ve 96 "
+                      "token'lık bir yanıt, üç isteğin ortancası, 2026-12-28. "
+                      "<a href=\"%sdocs/performance.md#other-models\" hreflang=\"en\">Daha fazlası</a>." % BLOB,
+        "big_h": "Qwen4-35B-A3B",
+        "big_p": "Motor, 2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; "
+                 "metnin kalitesi aynıydı. O günden beri daha da hızlandı.",
         "key": ("llama.cpp sunucusu", "inferasm"), "chart_label": "Saniyede token olarak üretim hızı, llama.cpp ve inferasm",
         "auto": "<code>-s auto</code> ile: %s",
         "res_note1": "Saniyede token olarak üretim (son satır: istem işleme); HTTP uç noktası üzerinden, sıcaklık 0; 2 x Xeon "
@@ -351,20 +422,19 @@ T = {
                "yanındadır. inferasm en olası token konusunda llama.cpp ile, llama.cpp'nin kendisiyle anlaştığı kadar sık anlaşır "
                "(metnin iki parçasında %95,6 ve %96,9; llama.cpp'nin kendisiyle %95,5 ve %98,0).",
         "c_h": "Sınır bellek yolu",
-        "c_p": "Modelin bir geçişi 2,9 GB ağırlık okur, bu sunucunun belleği ise 91,5 GB/s verir. Aritmetik bedava olsaydı bu, "
+        "c_p": "Qwen4-35B-A3B'nin bir geçişi 2,9 GB ağırlık okur, bu sunucunun belleği ise 91,5 GB/s verir. Aritmetik bedava olsaydı bu, "
                "saniyede %s geçişe yeterdi; motor %s yapıyor." % (BOUND, MADE),
         "meter": "Belleğin izin verdiği saniyede %s geçişten motorun yaptığı: %s" % (BOUND, MADE),
         "c_p2": "Geçiş başına birden fazla olan her token, tutmuş bir taslaktır. <a href=\"%sdocs/performance.md\">Zamanın nereye "
                 "gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</a>." % BLOB,
         "start_h": "Hızlı başlangıç",
         "start_need": "Gerekenler: AVX ve F16C'si olan x86-64 Linux, GNU binutils (<code>as</code>, <code>ld</code>, "
-                      "<code>size</code>), <code>make</code>, <code>awk</code> ve modelin <code>qwen4exp</code> mimarisindeki GGUF "
-                      "dosyaları. Motor, <code>Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL</code> modelinin iki parçasıyla yazıldı "
-                      "ve ölçüldü; ikisi birlikte 36 GB.",
+                      "<code>size</code>), <code>make</code>, <code>awk</code> ve <a href=\"#models\">yukarıdaki mimarilerden</a> birinde bir GGUF "
+                      "dosyası. Denemek için Qwen3 0.6B gibi küçük bir model yeter.",
         "steps": ["Derleyin.", "Makinenizde ne bulduğuna ve buna göre ne seçtiğine bakın.",
-                  "Sunucuyu başlatın. Parçalı bir modelin bütün dosyaları sırayla verilir.", "Bir şey sorun."],
+                  "Sunucuyu bir modelle başlatın. Parçalı bir modelin bütün dosyaları sırayla verilir.", "Bir şey sorun."],
         "start_note": "Sunucu yalnız 127.0.0.1 adresini dinler. Seçenekler komuttan önce yazılır, örneğin "
-                      "<code>./inferasm -s auto -P serve ...</code>; hepsi, bir ajan çerçevesi için gereken ayarla birlikte "
+                      "<code>./inferasm -t 8 serve ...</code>; hepsi, bir ajan çerçevesi için gereken ayarla birlikte "
                       "<a href=\"%sdocs/usage.md\">docs/usage.md</a> sayfasındadır." % BLOB,
         "copy": "Kopyala", "copied": "Kopyalandı",
         "dec_h": "Kararlar",
@@ -377,17 +447,17 @@ T = {
         "works": [
             ("overview.svg", "Bir sohbet isteğinden iki işlemci soketine", "Soketten bellek yoluna kadar tek program",
              "<code>http.s</code> isteği okur, <code>json.s</code> ayrıştırır, <code>chat.s</code> sohbet şablonunu yazar, araçları ve "
-             "örneklemeyi yürütür, <code>gen.s</code> spekülatif üretimi yönetir, <code>model.s</code> ileri geçiştir, "
-             "<code>qdot.s</code> ve <code>blas.s</code> hesap rutinleridir, <code>thread.s</code> iş parçacığı havuzudur, "
-             "<code>fiber.s</code> aynı anda iki isteği yürütür.", "docs/architecture.md", "Bir isteğin bütün yolu"),
-            ("numa.svg", "Bir matrisin iki sokete yerleşimi ve okunuşu", "Tek bir işlemci için yazıldı",
-             "Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir; birleşik çarp-topla "
+             "örneklemeyi yürütür, <code>zzdense.s</code> ya da Qwen4-35B-A3B için <code>model.s</code> ileri geçiştir, "
+             "<code>qdot.s</code> ve <code>blas.s</code> hesap rutinleridir, <code>thread.s</code> iş parçacığı havuzudur. Şekil, ilk "
+             "sunucuda Qwen4-35B-A3B'ye gelen bir isteği gösterir.", "docs/architecture.md", "Bir isteğin bütün yolu"),
+            ("numa.svg", "Bir matrisin iki sokete yerleşimi ve okunuşu", "İşlemciye uydurulmuş",
+             "İlk işlemci olan Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir; birleşik çarp-topla "
              "da dağınık okuma (gather) da yok. İki soketi var ve her birinin bellek kanalları ayrı; L2 önbelleği 512 kümeli; ön "
              "yükleyicilerinden biri her sayfa sonunda duruyor, öbürü önbellek satırlarını çift çift ele alıyor. Bu olguların her "
-             "biri motorun bir parçasını biçimlendirdi.", "docs/hardware.md", "İşlemci, olgu olgu"),
+             "biri motorun bir parçasını biçimlendirdi. Daha yeni işlemciler daha geniş rutinleri alır.", "docs/hardware.md", "İşlemci, olgu olgu"),
             ("speculative.svg", "Spekülatif üretim", "Ağırlıkların bir okunuşunda birkaç token",
-             "Sınır bellek yolu olduğuna göre saniyede daha çok token'ın yolu, geçiş başına daha çok token'dır. Her geçişten sonra "
-             "taslak başlığı sıradaki token'ları önerir. Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, "
+             "Sınır bellek yolu olduğuna göre saniyede daha çok token'ın yolu, geçiş başına daha çok token'dır. Qwen4-35B-A3B'de her geçişten "
+             "sonra taslak başlığı sıradaki token'ları önerir. Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, "
              "kendine ait bir okuma gerektirmemiş bir token'dır. Her konumda son sözü modelin kendi seçimi söyler.",
              "docs/architecture.md#speculative-decoding", "Taslaklar nasıl üretilir ve sınanır"),
         ],
@@ -398,11 +468,11 @@ T = {
         "finds": [("AVX", "Motorun ilk yazıldığı rutinler, ağırlıkların özel düzenleri üzerinde"),
                   ("AVX2 ya da AVX2 ile AVX-VNNI", "256 bitlik rutinler, ağırlıklar dosyadaki sırasıyla"),
                   ("VNNI'li AVX-512", "512 bitlik rutinler")],
-        "bits": "Bu modelde hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; "
-                "<a href=\"%sdocs/usage.md#the-machine\" hreflang=\"en\">modelin karşılaşmadığı istisnalar ve karşılaştırılmayanlar</a>)." % BLOB,
+        "bits": "Qwen4-35B-A3B'de hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; "
+                "<a href=\"%sdocs/usage.md#the-machine\" hreflang=\"en\">o modelin karşılaşmadığı istisnalar ve karşılaştırılmayanlar</a>)." % BLOB,
         "mach": ("Makine", "Durum"),
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, iki düğümde 128 GB", "docs/machines/dl360p.md",
-                   "Motor burada yazıldı, ayarlandı ve ölçüldü; servis olarak çalışıyor"),
+                   "Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor"),
                   ("Paylaşılan bir sunucu: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
                    "AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı"),
                   ("Bir dizüstü: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "AVX-VNNI ile çalışıyor"),
@@ -414,29 +484,29 @@ T = {
                "<a href=\"%sdocs/arm64.md\" hreflang=\"en\">Planı ve kaydı</a>." % BLOB,
         "test_h": "Referanslarla sınandı",
         "test_p": "Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya "
-                  "biçimi ve nicemleme çözücüler için gguf-py, çarpımlar ve fonksiyonlar için NumPy; tokenizer, 40 bloğun hepsinin "
-                  "ara vektörleri ve logit'ler için llama.cpp.",
+                  "biçimi ve nicemleme çözücüler için gguf-py, çarpımlar ve fonksiyonlar için NumPy; tokenizer, Qwen4-35B-A3B'nin 40 bloğunun "
+                  "hepsinin ara vektörleri ve logit'ler için llama.cpp.",
         "test_p2": "Bu komut model gerektirmeyen testleri koşar. <a href=\"%sdocs/testing.md\">Her test ve neyi kanıtladığı</a>." % BLOB,
         "lim_h": "Kullanmadan önce",
-        "lims": ["Süreç başına bir model, aynı anda iki sohbet isteği; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.",
-                 "Bağlam 262.144 token'da biter.",
+        "lims": ["Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.",
+                 "Mimarisi ya da sohbet şablonu tanınmayan bir dosya açılışta reddedilir.",
                  "Olmayanlar: <code>n</code>, <code>logprobs</code>, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama şemaya "
                  "uyulması zorlanmaz.",
-                 "Sunucu yalnız Qwen4-35B-A3B ile metin üretir."],
+                 "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">Bütün sınırlar</a>." % BLOB,
         "docs_h": "Devamını okuyun", "docs_note": "Bağlantı verilen belgeler İngilizcedir.",
         "docs": [("docs/usage.md", "Kullanım", "Komutlar, seçenekler, yollar, sınırlar"),
                  ("docs/architecture.md", "Mimari", "Bir isteğin token'lara dönüşmesi"),
-                 ("docs/model.md", "Model", "Ne hesapladığı, blok blok, sade sözlerle"),
-                 ("docs/hardware.md", "Donanım", "Hedef işlemci ve onun için nelerin gözetildiği"),
+                 ("docs/model.md", "Büyük model", "Qwen4-35B-A3B'nin ne hesapladığı, blok blok"),
+                 ("docs/hardware.md", "Donanım", "İlk işlemci ve programın başka birinde ne seçtiği"),
                  ("docs/performance.md", "Performans", "Zamanın nereye gittiği, neyin hızlandırdığı, neyin hızlandırmadığı"),
                  ("docs/testing.md", "Testler", "Doğruluğun llama.cpp'ye karşı nasıl gösterildiği"),
                  ("docs/decisions.md", "Kararlar", "Her karar, gerekçesi ve ölçümüyle"),
-                 ("SPEC.md", "Belirtim", "Kesin ileri geçiş, bölüm bölüm")],
+                 ("SPEC.md", "Belirtim", "Qwen4-35B-A3B'nin kesin ileri geçişi")],
         "foot1": "inferasm, 2026-12-07'den itibaren, yazarıyla birlikte çalışan <a href=\"https://claude.com/claude-code\">Claude "
                  "Code</a> ile yazıldı. <a href=\"https://github.com/ggml-org/llama.cpp\">llama.cpp</a> projesine teşekkürler: bu "
                  "motor onun koduna karşı sınandı ve onun GGUF biçimini okuyor.",
-        "foot2": "<a href=\"%sLICENSE\">MIT lisansı</a>, telif hakkı 2026 Adil Hüsrev Tepe. Motorun okuduğu model dosyası deponun "
+        "foot2": "<a href=\"%sLICENSE\">MIT lisansı</a>, telif hakkı 2026 Adil Hüsrev Tepe. Motorun okuduğu model dosyaları deponun "
                  "parçası değildir ve kendi koşullarına tabidir. <a href=\"%s\">github.com/adilhtepe/inferasm</a>" % (BLOB, REPO),
     },
 }
@@ -472,8 +542,22 @@ def chart(t):
     return "\n".join(out + ["</div>"])
 
 
+def grid(head, rows):
+    """A table: the words over its columns, and its rows as HTML."""
+    return ('<div class="scroll" tabindex="0"><table class="table"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>'
+            % ("".join('<th scope="col">%s</th>' % h if h else "<td></td>" for h in head),
+               "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in row) for row in rows)))
+
+
+def ticks(cell):
+    """A cell of a README as HTML: `x` is code."""
+    return re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(cell))
+
+
 def page(t):
     r, img = t["root"], t["img"]
+    models = grid(t["mod"], [[ticks(c) for c in row] for row in MODELS[t["lang"]]])
+    small = grid(t["small"], [[ticks(c) for c in row] for row in SMALL[t["lang"]]])
     nav = "".join('<a href="#%s">%s</a>' % a for a in t["nav"])
     terms = "".join("<dt>%s</dt><dd>%s</dd>" % term for term in t["terms"])
     steps = "".join("<li><p>%s</p>%s</li>" % (text, block) for text, block in zip(
@@ -544,10 +628,26 @@ def page(t):
 <dl class="terms">{terms}</dl>
 </div>
 </section>
+<section id="models" class="on-white" style="padding-top:0">
+<div class="wrap">
+<h2>{t['mod_h']}</h2>
+<p class="intro">{t['mod_p']}</p>
+{models}
+<p class="note">{t['mod_note']}</p>
+<h3 style="margin-top:2.5rem">{t['two_h']}</h3>
+<p>{t['two_p']}</p>
+{grid(t['two'], t['twos'])}
+</div>
+</section>
 <section id="results">
 <div class="wrap">
 <h2>{t['res_h']}</h2>
 <p class="intro">{t['res_intro']}</p>
+<h3 style="margin-top:2rem">{t['small_h']}</h3>
+{small}
+<p class="note">{t['small_note']}</p>
+<h3 style="margin-top:2.5rem">{t['big_h']}</h3>
+<p>{t['big_p']}</p>
 {chart(t)}
 <ul class="key"><li class="theirs"><i></i>{t['key'][0]}</li><li class="ours"><i></i>{t['key'][1]}</li></ul>
 <p class="note">{t['res_note1']}</p>

@@ -7,63 +7,219 @@
 
 # inferasm
 
-**A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 748 KB.**
+**A server for open language models, written entirely in x86-64 assembly: no libraries, no
+libc, one static binary of 748 KB.**
 
-inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
-processor alone, and serves it through an OpenAI-compatible API. It was written for a
-two-socket Xeon server from 2013. There it generated text 1.4 to 2 times as fast as
-llama.cpp with the same model file, measured back to back on 2026-12-07, with the same
-quality of text, and it has become faster since.
+inferasm runs language models, decision models and embedding models from GGUF files on the
+processor alone, and serves them through an OpenAI-compatible API. It reads eleven
+architectures, from Qwen3 with 0.6 billion parameters to Qwen4-35B-A3B, a mixture of experts
+with 35 billion parameters. One build fits itself to every x86-64 Linux machine with AVX and
+F16C, and a port runs on 64-bit ARM.
 
+- **Many models.** Llama, Qwen, Mistral, SmolLM3, Granite and the distillations of
+  DeepSeek-R1, with experts and without. [Models](#models) says which, and what each was
+  checked against.
 - **Chat.** `/v1/chat/completions` with streaming, tool calls, JSON answers, reasoning on
-  request and the usual sampling parameters. Two requests at a time, more in a queue, a
-  context of 262,144 tokens.
-- **Speculative decoding** with the model's own draft block and with copies from the context.
-  The text is exactly that of plain decoding.
-- **Kept conversations.** A request that continues an earlier conversation pays only for its
-  new tokens; with `-k` in a file, also after a restart of the server.
+  request and the usual sampling parameters. The server knows 517 published chat templates and
+  writes the prompt of each itself.
 - **Decisions.** A text, a question and its options in; a probability for every option out,
-  from one reading of the prompt and without generating text; with the language model or a
-  small one.
+  from one reading of the prompt and without generating text.
 - **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
   vectors, of texts or token ids; an instruction that many texts share is read once.
-- **Small models of other families**, `llama`, `mistral3`, `qwen2`, `qwen3`, `qwen35`, `smollm3` and `granite`, and those
-  with experts, `qwen2moe`, `qwen3moe` and `granitemoe`: text on the command line, and answers
-  in the same chat server for the files whose chat template it knows, those of SmolLM3 and
-  Granite 3.0 to 4.2 among them.
-- **LoRA adapters** in GGUF form, up to eight at once.
-- **One build for every x86-64 Linux machine with AVX and F16C.** The program finds the
-  processor, the cores and the memory when it starts, and takes the kernels that fit, up to
-  AVX-512.
-
-![From a chat request to the two processor sockets](docs/img/overview.svg)
+- **Kept conversations.** A request that continues an earlier conversation pays only for its
+  new tokens.
+- **One build for many machines.** The program finds the processor, the cores and the memory
+  when it starts, and takes the kernels that fit, from AVX up to AVX-512.
+- **More for Qwen4-35B-A3B**, which has a forward pass of its own: speculative decoding whose
+  text is exactly that of plain decoding, LoRA adapters in GGUF form, up to eight at once, two
+  requests at a time, a context of 262,144 tokens, and conversations that outlive a restart.
 
 Until 2026-12-28 the program was named q4asm ([D107](docs/decisions.md#d107)). Records of
 before that day keep the old name, and what an installation or a file gave the program under
 it is still taken ([docs/usage.md](docs/usage.md)).
 
-**On this page:** [Why it exists](#why-it-exists) · [Results](#results) ·
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Machines](#machines) ·
-[Tests](#tests) · [Status and limits](#status-and-limits) ·
+**On this page:** [Models](#models) · [Quick start](#quick-start) · [Results](#results) ·
+[How it works](#how-it-works) · [Machines](#machines) · [Tests](#tests) ·
+[Status and limits](#status-and-limits) · [Where it comes from](#where-it-comes-from) ·
 [Repository layout](#repository-layout) · [Documentation](#documentation)
 
-## Why it exists
+## Models
 
-As the owner of an HP ProLiant DL360p Gen8 server, I wanted an engine written for exactly
-this model and exactly this hardware, in assembly from the first instruction to the last,
-fast above all, with an endpoint that an agent framework can connect to, and without giving
-up quality ([D7](docs/decisions.md#d7)). A general engine has to serve every model on every
-processor. This one may assume everything: the shapes of the matrices, the number of cores,
-which half of which matrix lies on which socket, how wide a cache line pair is.
+What decides is the architecture a GGUF file names in `general.architecture`. The last column
+names the files that were compared with llama.cpp, at their tokens and logits, their generated
+text or their vectors:
 
-Other machines came later, and simpler models have begun to. The server's own path through
-the code stayed as it was measured.
+| Models | Architecture | Compared with llama.cpp |
+|---|---|---|
+| Qwen4-35B-A3B | `qwen4exp` | The model itself: tokenizer, all 40 blocks, logits |
+| Qwen2.5, Qwen3 | `qwen2`, `qwen3` | Qwen2.5 0.5B and 1.5B, Qwen3 0.6B and 4B |
+| Qwen3.5, and the models for decisions made from it | `qwen35` | Karar-4B |
+| Llama 3 to 3.3 | `llama` | Llama 3.2 1B and 3B |
+| The distillations of DeepSeek-R1 | `qwen2`, `qwen3`, `llama` | DeepSeek-R1-Distill-Qwen 1.5B |
+| SmolLM3 | `smollm3` | SmolLM3 3B |
+| Granite 3 and 4 | `granite`, `granitemoe` | Granite 3.1 2B and 1B-A400M, Granite 4.2 3B |
+| Qwen2 and Qwen3 with experts | `qwen2moe`, `qwen3moe` | A mixture of four Qwen3 0.6B |
+| Mistral 7B, Mixtral, Nemo, Small 3 to 3.2, Magistral, Devstral; TinyLlama, Yi | `llama` | No file with its own weights yet |
+| Ministral 3, Devstral Small 2 | `mistral3` | No file with its own weights yet |
+| Qwen3-Embedding | `qwen3` | Qwen3-Embedding-0.6B |
+
+Where no file is named, the pass was checked on small models with random weights, and the
+tokenizer and the chat template on those of published files. By their published sizes Llama 3
+to 3.3 up to 70B, Qwen2.5 up to 72B and Qwen3 up to 32B are within the limits of the program;
+above 9 billion parameters only Qwen4-35B-A3B has been run. A `qwen4exp` file with other sizes than those of
+Qwen4-35B-A3B is refused when it is loaded.
+
+Qwen4-35B-A3B has a forward pass written for it alone. Every other model runs in a second pass
+that reads its sizes from the file, so the two do not offer the same:
+
+| | Qwen4-35B-A3B | Every other model |
+|---|---|---|
+| Context | 262,144 tokens | That of the file, at most 32,768 tokens |
+| Chat requests | Two at a time, more in a queue | One at a time, more in a queue |
+| Speculative decoding, LoRA adapters | Yes | No |
+| Kept conversations | In memory, and with `-k` in a file | In memory |
+| Tools | Yes | With the templates named below |
+| Reasoning on request | Yes | Where the model's template has it |
+| Decisions | Yes | Yes |
+| Embeddings | No | With a model trained for them |
+
+**Chat templates.** The template in a file is not run. The server knows 517 published ones,
+those of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations,
+Mistral, Vicuna and Zephyr among them, and refuses a file with another
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143)). Tools work with the templates
+of Qwen2.5, Qwen3, Qwen3.5 to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo,
+Small 3.2, Ministral 3, Magistral and Devstral; a grammar holds the calls to the tools of the
+request ([D129](docs/decisions.md#d129) to [D133](docs/decisions.md#d133),
+[D137](docs/decisions.md#d137)). [docs/usage.md](docs/usage.md#with-another-model) has every
+form, the tokenizers and the limits.
+
+## Quick start
+
+**You need** Linux on x86-64 with AVX and F16C, GNU binutils (`as`, `ld`, `size`), `make` and
+`awk`, and a model as a GGUF file of one of the [architectures above](#models). A small one,
+such as Qwen3 0.6B, is enough to try it.
+
+Build it:
+
+```bash
+make
+```
+
+See what it finds on your machine, and what it takes from that:
+
+```bash
+./inferasm env
+```
+
+Start the server with a model:
+
+```bash
+./inferasm serve 8189 /path/to/Qwen3-0.6B-Q8_0.gguf
+```
+
+Ask it something:
+
+```bash
+curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "messages": [{"role": "user", "content": "Explain what a cache line is in two sentences."}],
+  "max_tokens": 120
+}'
+```
+
+Any OpenAI client works with it in the same way. The server listens on 127.0.0.1 only. Options
+stand before the command, as in `./inferasm -t 8 serve ...`; [docs/usage.md](docs/usage.md) has
+all of them, with the entry for an agent framework.
+
+### The large model
+
+A split model is given as all of its files, in order. The pass for Qwen4-35B-A3B was built and
+measured with the two splits of `Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL`, 36 GB together:
+
+```bash
+./inferasm -s auto serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf
+```
+
+### Decisions
+
+`POST /v1/systemone` of the same server answers questions about a text with the probabilities
+of their options: yes or no (`noul`), one of several (`choice`), or a place on a scale
+(`score`).
+
+```bash
+curl -s http://127.0.0.1:8189/v1/systemone -d '{
+  "state": "Could you send me a copy of the invoice of March?",
+  "questions": {"request": {"type": "noul", "instructions": "Does the message ask for something?"}}
+}'
+```
+
+Every model the server chats with answers them ([D108](docs/decisions.md#d108),
+[D120](docs/decisions.md#d120)), best one trained for it: Karar-4B, 2.7 GB, is as good as the
+35B model on the invented test texts ([D123](docs/decisions.md#d123)). The probabilities are the
+model's own and not calibrated: for decisions that matter, choose a threshold on labelled texts
+of your own ([docs/usage.md](docs/usage.md#decisions)).
+
+### Embeddings
+
+With a model trained for embeddings in the place of the language model, the same program is a
+server for them ([docs/usage.md](docs/usage.md#embeddings),
+[D109](docs/decisions.md#d109)):
+
+```bash
+./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf
+```
+
+```bash
+curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
+```
+
+### On the command line
+
+`gen` writes text without a server, the most likely token every time and without a chat
+template:
+
+```bash
+./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
+```
+
+### As a service
+
+`deploy/install` fits a systemd user service to the machine and the model. `plan` shows every
+choice with its reason and changes nothing; `apply` in its place installs it
+([docs/usage.md](docs/usage.md#as-a-service)).
+
+```bash
+./deploy/install plan --model /path/to/model-00001-of-00002.gguf
+```
 
 ## Results
 
-All numbers of this section are from that server: 2 x Xeon E5-2697 v2 (24 cores, AVX without
-AVX2) with 128 GB of DDR3-1600, 24 threads, temperature 0, through the HTTP endpoint.
+Speed depends on the model and the machine. The comparisons with llama.cpp in this section are
+from the first server, 2 x Xeon E5-2697 v2 (24 cores, AVX without AVX2) with 128 GB of
+DDR3-1600; what other machines gave is under [Machines](#machines).
+
+### Small models
+
+Both servers with the same file, 24 threads, one slot and temperature 0, a prompt of 983 or 987
+tokens and an answer of 96, the median of three requests (2026-12-28,
+[D115](docs/decisions.md#d115)):
+
+| Tokens per second, prompt / answer | llama.cpp server | inferasm |
+|---|---|---|
+| Qwen3 0.6B, F16 | 434 / 29.0 | 506 / 51.6 |
+| Qwen2.5 0.5B, F16 | 616 / 40.1 | 666 / 62.9 |
+| Qwen2.5 0.5B, Q4_K_M | 285 / 26.3 | 762 / 110 |
+| Llama 3.2 1B, F16 | 260 / 19.5 | 258 / 31.3 |
+| Llama 3.2 1B, Q4_K_M | 284 / 38.9 | 332 / 88.2 |
+
+The same with 12 threads, and a longer prompt:
+[docs/performance.md](docs/performance.md#other-models).
+
+### Qwen4-35B-A3B
+
+On this two-socket Xeon server from 2013 the engine generated text 1.4 to 2 times as fast as
+llama.cpp with the same model file, measured back to back on 2026-12-07, with the same quality
+of text, and it has become faster since. The table: 24 threads, temperature 0, through the HTTP
+endpoint.
 
 ![Generation speed: inferasm and llama.cpp](docs/img/speed.svg)
 
@@ -81,7 +237,7 @@ AVX2) with 128 GB of DDR3-1600, 24 threads, temperature 0, through the HTTP endp
   decoding, ran on 2026-12-07; the inferasm columns are the server's own timers of 2026-12-14.
   Back to back on 2026-12-07 inferasm made 44.6, 26.3 and 22.1 tokens per second on the first
   three requests ([docs/plan.md](docs/plan.md)).
-- **The inferasm columns ran with three options** the quick start below leaves out: Qwen's
+- **The inferasm columns ran with three options** the quick start leaves out: Qwen's
   updated draft block, a file of its own (`-M`), the token list `data/draft-ids.txt` (`-F`),
   and the model's lookup tables in memory (`-P`). Without them the drafts are right less
   often, and new text can wait for the disk ([docs/usage.md](docs/usage.md)).
@@ -130,111 +286,25 @@ drafter for this model was not tried.
 
 </details>
 
-## Quick start
-
-**You need** Linux on x86-64 with AVX and F16C, GNU binutils (`as`, `ld`, `size`), `make` and
-`awk`, and the model as GGUF files of the architecture `qwen4exp`. The files the engine was
-built and measured with are the two splits of
-`Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL`, 36 GB together.
-
-Build it:
-
-```bash
-make
-```
-
-See what it finds on your machine, and what it takes from that:
-
-```bash
-./inferasm env
-```
-
-Start the server (a split model is given as all of its files, in order):
-
-```bash
-./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf
-```
-
-Ask it something:
-
-```bash
-curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "messages": [{"role": "user", "content": "Explain what a cache line is in two sentences."}],
-  "max_tokens": 120
-}'
-```
-
-The server listens on 127.0.0.1 only. Options stand before the command, as in
-`./inferasm -s auto -P serve ...`; [docs/usage.md](docs/usage.md) has all of them, with the
-entry for an agent framework.
-
-### Decisions
-
-`POST /v1/systemone` of the same server answers questions about a text with the probabilities
-of their options: yes or no (`noul`), one of several (`choice`), or a place on a scale
-(`score`).
-
-```bash
-curl -s http://127.0.0.1:8189/v1/systemone -d '{
-  "state": "Could you send me a copy of the invoice of March?",
-  "questions": {"request": {"type": "noul", "instructions": "Does the message ask for something?"}}
-}'
-```
-
-The probabilities are the model's own and not calibrated: for decisions that matter, choose a
-threshold on labelled texts of your own
-([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). A small model of another
-family answers them too ([D120](docs/decisions.md#d120)), best one trained for it: Karar-4B, 2.7 GB, is as good as the
-35B model on the invented test texts ([D123](docs/decisions.md#d123)).
-
-### Embeddings
-
-With a model trained for embeddings in the place of the language model, the same program is a
-server for them ([docs/usage.md](docs/usage.md#embeddings),
-[D109](docs/decisions.md#d109)):
-
-```bash
-./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf
-```
-
-```bash
-curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
-```
-
-### A small model of another family
-
-A file of one of the other architectures, such as SmolLM3 or Granite, makes the same command a chat server for
-that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decisions.md#d113)):
-
-```bash
-./inferasm serve 8191 /path/to/Qwen3-0.6B-Q8_0.gguf
-```
-
-Any OpenAI client works with it as above, with tools for the templates of Qwen2.5, Qwen3, Qwen3.5
-to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 3.2, Ministral 3, Magistral and Devstral ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Compared with llama.cpp so far:
-Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
-Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, a mixture of four Qwen3 0.6B, and Karar-4B.
-
-### As a service
-
-`deploy/install` fits a systemd user service to the machine and the model. `plan` shows every
-choice with its reason and changes nothing; `apply` in its place installs it
-([docs/usage.md](docs/usage.md#as-a-service)).
-
-```bash
-./deploy/install plan --model /path/to/model-00001-of-00002.gguf
-```
-
 ## How it works
 
 **One program from the socket to the memory bus.** It is 56,000 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
-`chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
-decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
-the thread pool, and `fiber.s` runs two requests at a time.
-[docs/architecture.md](docs/architecture.md) walks through all of it.
+`chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
+tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.
+[docs/architecture.md](docs/architecture.md) walks through all of it. The figure shows the way
+of a request to Qwen4-35B-A3B on the first server:
 
-**The model.** Forty blocks. Each keeps four residual streams, blends them into one input,
+![From a chat request to the two processor sockets](docs/img/overview.svg)
+
+**Two forward passes** over the same kernels and the same thread pool. The general one,
+`zzdense.s`, reads every size from the file and computes ten architectures; one that differs
+from the others only in what a flag says already is one line of a table
+([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
+[D119](docs/decisions.md#d119)). The other, `model.s`, is written for Qwen4-35B-A3B and has its
+sizes as constants, which is part of its speed.
+
+**The large model.** Forty blocks. Each keeps four residual streams, blends them into one input,
 runs an attention half (linear attention with a fixed-size state in 30 blocks, full attention
 in 10) and a feed-forward half in which a router picks 8 of 256 experts. A 41st block is a
 draft head that guesses the token after the next one. [docs/model.md](docs/model.md) explains
@@ -243,15 +313,16 @@ reference code.
 
 ![One block of the model](docs/img/block.svg)
 
-**Written for one processor.** The Xeon E5-2697 v2 has AVX and F16C but no AVX2: floats are 8
+**Fitted to the processor.** The first one, the Xeon E5-2697 v2, has AVX and F16C but no AVX2: floats are 8
 wide, integers 16 bytes wide, there is no fused multiply-add and no gather. It has two sockets
 with their own memory channels, an L2 cache of 512 sets, a prefetcher that stops at every page
 and another that couples cache lines in pairs. Each of these facts shaped a part of the
-engine; [docs/hardware.md](docs/hardware.md) goes through them one by one.
+engine; [docs/hardware.md](docs/hardware.md) goes through them one by one. Newer processors get
+wider kernels, chosen when the program starts ([Machines](#machines)).
 
 ![How a matrix is placed and read on the two sockets](docs/img/numa.svg)
 
-**Several tokens for one read of the weights.** Since the memory bus is the limit, the way to
+**Several tokens for one read of the weights**, with Qwen4-35B-A3B. Since the memory bus is the limit, the way to
 more tokens per second is more tokens per pass. After every pass the draft head proposes the
 next tokens, up to three, or up to eight with `-s auto` while its drafts are mostly right. The
 following pass verifies them together with the real token, and every correct draft is a token
@@ -267,17 +338,6 @@ answer has room in the last one ([D125](docs/decisions.md#d125)). The model's ow
 
 ![Speculative decoding](docs/img/speculative.svg)
 
-**A second forward pass** reads its sizes from the file and computes models of
-ten other architectures, with experts and without. It gives the embeddings, logits through the command
-`fwd`, text through the command `gen` (the most likely token every time, without a chat
-template), and the answers of the chat server and its decisions, in the form of the file's chat template when that is one
-of 517 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D139](docs/decisions.md#d139), [D140](docs/decisions.md#d140), [D143](docs/decisions.md#d143)).
-
-```bash
-./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
-```
-
 ## Machines
 
 There is one branch, `main`, and one build. What it finds when it starts decides what it does
@@ -292,14 +352,14 @@ There is one branch, `main`, and one build. What it finds when it starts decides
 | Less memory | The expert stacks, nine tenths of the bytes, stay in the mapped file; where even that is tight, the experts a pass has chosen are read ahead |
 | Cores, hardware threads, memory nodes, chiplets | One thread per core that is not a low-power core, each on a cpu of its own (`-t` sets the number) |
 
-On this model every choice of kernels computes the same products, bit for bit (test T-ISA;
-the exceptions, which it does not meet, and what was not compared are in
+With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA;
+the exceptions, which that model does not meet, and what was not compared are in
 [docs/usage.md](docs/usage.md#the-machine) and
 [docs/testing.md](docs/testing.md)). The machines, each with its record:
 
 | Machine | State |
 |---|---|
-| [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was written, tuned and measured here, and runs as a service |
+| [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was begun, tuned and measured here, and runs as a service |
 | [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 35, a long text at 34 to 55 |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
@@ -345,34 +405,28 @@ what it proves.
 
 ## Status and limits
 
-The engine does what it was built for and runs as a service on its server. The checks with the
-model have passed there on 2026-12-28 with the build that has decisions and embeddings, which
-the service runs since that day ([D109](docs/decisions.md#d109)). They ran with the model files
-named under [Quick start](#quick-start). Since 2026-12-29 the checks there have
-the third version of that model in 8 bits, 61 GB of files, and leave its experts
-in the file; the service has the same version in 4 bits since 2026-12-30 ([D145](docs/decisions.md#d145)); every check that loads the 8-bit files has passed, though not in one run of `make check`
-([D121](docs/decisions.md#d121),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). The
-speeds under [Results](#results) are of builds up to 2026-12-20.
+The engine runs as a service on two servers, with Qwen4-35B-A3B on both. The checks with that
+model passed on the first of them on 2026-12-28 with the model files named under
+[The large model](#the-large-model) ([D109](docs/decisions.md#d109)). Since 2026-12-29 they have
+the third version of the model in 8 bits, 61 GB of files, with the experts left in the file; every
+check that loads those has passed, though not in one run of `make check`
+([D121](docs/decisions.md#d121)). The service has the same version in 4 bits since 2026-12-30
+([D145](docs/decisions.md#d145),
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). The other
+models came between 2026-12-27 and 2026-12-30; [Models](#models) says what each was compared
+with. The speeds of the large model under [Results](#results) are of builds up to 2026-12-20.
 
 What to know before using it:
 
-- One model a process, two chat requests at a time, on the loopback interface, without
-  authentication of its own.
-- The context ends at 262,144 tokens. A prompt of 252,147 took 49 minutes to read on the
-  server, and the answer found what was hidden in it ([D100](docs/decisions.md#d100)).
+- One model a process, on the loopback interface, without authentication of its own. Two chat
+  requests at a time with Qwen4-35B-A3B, one with every other model.
+- The context ends at 262,144 tokens with Qwen4-35B-A3B and at 32,768 at most with the others. A
+  prompt of 252,147 took the large model 49 minutes to read on the first server, and the answer
+  found what was hidden in it ([D100](docs/decisions.md#d100)).
 - Not implemented: `n`, `logprobs`, images. A JSON schema makes the answer a JSON object, but
   the schema is not enforced.
-- Of other models, Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
-  Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, a mixture of four Qwen3 0.6B, and Karar-4B were compared with llama.cpp.
-  With these the server answers one request at a time. It has tools for the templates of Qwen2.5, Qwen3, Qwen3.5
-  to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and those of Mistral's since Nemo that write them, only; a grammar holds the calls to the tools of the request ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). It knows the chat
-  templates of 517 published kinds, Qwen2.5's, Qwen3's, Qwen3.5's, Llama 3's, SmolLM3's, Granite's, those of DeepSeek-R1's distillations, Mistral's, Vicuna's and Zephyr's among them,
-  and refuses a file with another ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136), [D139](docs/decisions.md#d139), [D143](docs/decisions.md#d143)). Files with the tokenizer SPM, those of Mistral 7B, Mixtral, TinyLlama and Yi among them,
-  are read too ([D140](docs/decisions.md#d140)). The speed of the models above, beside
-  that of llama.cpp: [docs/performance.md](docs/performance.md#other-models).
-- A `qwen4exp` file with other sizes than the engine
-  is built for is refused when it is loaded.
+- A file with an architecture or a chat template the program does not know is refused when it
+  starts, with a message that says so.
 - Embeddings: one request at a time. For 25 texts
   the vectors were those of llama.cpp to a cosine of 0.9999997 at least with float weights and
   0.99898 with Q8_0.
@@ -380,11 +434,26 @@ What to know before using it:
 All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 [docs/plan.md](docs/plan.md).
 
+## Where it comes from
+
+It began with one server and one model. As the owner of an HP ProLiant DL360p Gen8 I wanted an
+engine written for exactly that hardware and for Qwen4-35B-A3B, in assembly from the first
+instruction to the last, fast above all, with an endpoint that an agent framework can connect
+to, and without giving up quality ([D7](docs/decisions.md#d7)). Such an engine may assume
+everything: the shapes of the matrices, the number of cores, which half of which matrix lies on
+which socket.
+
+It has become general since. From 2026-12-24 on one build fits itself to the machine it starts
+on ([D87](docs/decisions.md#d87)), and from 2026-12-27 on a second forward pass takes other
+models ([D106](docs/decisions.md#d106)); chat, decisions and embeddings with them followed. The
+kernels and the thread pool written for the first server serve all of them, and the first
+model's own path through the code stayed as it was measured.
+
 ## Repository layout
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 54 assembly files and what they include |
+| `src/` | The engine: 55 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |
@@ -401,13 +470,13 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 |---|---|
 | [docs/usage.md](docs/usage.md) | Commands, options, routes, limits |
 | [docs/architecture.md](docs/architecture.md) | How a request becomes tokens: modules, data flow, threads, state, speculative decoding |
-| [docs/model.md](docs/model.md) | What the model computes, block by block, in plain words |
-| [docs/hardware.md](docs/hardware.md) | The target processor, what was taken into account for it, and what the program chooses on another machine |
+| [docs/model.md](docs/model.md) | What Qwen4-35B-A3B computes, block by block, in plain words |
+| [docs/hardware.md](docs/hardware.md) | The processor the engine was first written for, what was taken into account for it, and what the program chooses on another machine |
 | [docs/performance.md](docs/performance.md) | Where the time goes, what made it faster, what did not, and the limit |
 | [docs/testing.md](docs/testing.md) | How correctness is established against llama.cpp |
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
-| [SPEC.md](SPEC.md) | The exact forward pass, section by section |
+| [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
 | [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D145) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
@@ -431,5 +500,5 @@ reference this engine was checked against, and whose GGUF format it reads.
 ## License
 
 [MIT](LICENSE), copyright 2026 Adil Hüsrev Tepe. The license covers the code and the
-documents of this repository; the model file the engine reads is not part of it and has its
+documents of this repository; the model files the engine reads are not part of it and have their
 own terms.

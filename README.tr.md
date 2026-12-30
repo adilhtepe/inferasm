@@ -7,64 +7,223 @@
 
 # inferasm
 
-**Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-748 KB'lık tek bir statik program.**
+**Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
+libc yok, 748 KB'lık tek bir statik program.**
 
-inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
-Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
-iki soketli bir Xeon sunucu için yazıldı. O sunucuda, 2026-12-07'de aynı model dosyasıyla art
-arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; metnin kalitesi aynıydı.
-O günden beri daha da hızlandı.
+inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
+yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
+milyar parametreli Qwen3'ten 35 milyar parametreli bir uzman karışımı (mixture-of-experts) olan
+Qwen4-35B-A3B'ye kadar. Tek bir derleme, AVX ve F16C'si olan her x86-64 Linux makinesine kendini
+uydurur; 64 bit ARM için de bir taşıması vardır.
 
+- **Birçok model.** Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı
+  ya da uzmansız. Hangilerinin neye karşı sınandığı [Modeller](#modeller) bölümündedir.
 - **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse
-  akıl yürütme ve bilinen örnekleme ayarları. Aynı anda iki istek, fazlası için kuyruk,
-  262.144 token'lık bağlam.
-- **Spekülatif üretim**, modelin kendi taslak bloğuyla ve bağlamdan kopyalarla. Çıkan metin,
-  düz üretimin metniyle birebir aynıdır.
-- **Saklanan konuşmalar.** Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının
-  bedelini öder; `-k` ile konuşmalar dosyada durur ve sunucu yeniden başlasa da geçerlidir.
+  akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 517 sohbet şablonunu tanır ve
+  her birinin istemini kendisi yazar.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
-  üretilmeden her seçenek için bir olasılık çıkar; dil modeliyle ya da küçük bir modelle.
+  üretilmeden her seçenek için bir olasılık çıkar.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
   kısaltılmış vektörler, metinden ya da token numaralarından; birçok metnin ortak yönergesi
   bir kez okunur.
-- **Başka ailelerin küçük modelleri**, `llama`, `mistral3`, `qwen2`, `qwen3`, `qwen35`, `smollm3` ve `granite` ile uzman
-  karışımlı `qwen2moe`, `qwen3moe` ve `granitemoe`: komut satırında metin üretir, sohbet
-  şablonu tanınan dosyalarla aynı sunucuda sohbet eder; SmolLM3 ve Granite 3.0-4.2 de bunların arasındadır.
-- **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
-- **AVX ve F16C'si olan her x86-64 Linux makinesi için tek derleme.** Program açılırken
-  işlemciyi, çekirdekleri ve belleği tanır, uygun hesap rutinlerini seçer; AVX-512'ye kadar.
-
-![Bir sohbet isteğinden iki işlemci soketine](docs/img/tr/overview.svg)
+- **Saklanan konuşmalar.** Önceki bir konuşmayı sürdüren istek yalnız yeni token'larının
+  bedelini öder.
+- **Birçok makine için tek derleme.** Program açılırken işlemciyi, çekirdekleri ve belleği
+  tanır, uygun hesap rutinlerini seçer; AVX'ten AVX-512'ye kadar.
+- **Qwen4-35B-A3B için daha fazlası.** Bu modelin kendine ait bir ileri geçişi vardır: metni düz
+  üretiminkiyle birebir aynı olan spekülatif üretim, GGUF biçiminde aynı anda en çok sekiz tane
+  LoRA uyarlayıcısı, aynı anda iki istek, 262.144 token'lık bağlam ve sunucu yeniden başlasa da
+  geçerli kalan konuşmalar.
 
 Programın adı 2026-12-28'e kadar q4asm idi ([D107](docs/decisions.md#d107)). O günden önceki
 kayıtlarda eski ad durur; bir kurulumun ya da dosyanın programa eski adla verdiği ayarlar
 hâlâ kabul edilir ([docs/usage.md](docs/usage.md)).
 
-**Bu sayfada:** [Neden var](#neden-var) · [Sonuçlar](#sonuçlar) ·
-[Hızlı başlangıç](#hızlı-başlangıç) · [Nasıl çalışır](#nasıl-çalışır) ·
-[Makineler](#makineler) · [Testler](#testler) · [Durum ve sınırlar](#durum-ve-sınırlar) ·
-[Depo düzeni](#depo-düzeni) · [Belgeler](#belgeler)
+**Bu sayfada:** [Modeller](#modeller) · [Hızlı başlangıç](#hızlı-başlangıç) ·
+[Sonuçlar](#sonuçlar) · [Nasıl çalışır](#nasıl-çalışır) · [Makineler](#makineler) ·
+[Testler](#testler) · [Durum ve sınırlar](#durum-ve-sınırlar) ·
+[Nereden geliyor](#nereden-geliyor) · [Depo düzeni](#depo-düzeni) · [Belgeler](#belgeler)
 
 Bağlantı verilen belgeler İngilizcedir. Bu sayfa ile [İngilizcesi](README.md) çelişirse
 İngilizcesi geçerlidir.
 
-## Neden var
+## Modeller
 
-Bir HP ProLiant DL360p Gen8 sunucunun sahibi olarak, tam bu model ve tam bu donanım için
-yazılmış bir motor istedim: ilk komutundan sonuncusuna kadar assembly, her şeyden önce hızlı,
-bir ajan çerçevesinin bağlanabileceği bir uç noktası olan ve kaliteden ödün vermeyen
-([D7](docs/decisions.md#d7)). Genel bir motor her modeli her işlemcide çalıştırmak zorundadır.
-Bu motor ise her şeyi önceden bilebilir: matrislerin boyutlarını, çekirdek sayısını, hangi
-matrisin hangi yarısının hangi sokette durduğunu, bir önbellek satırı çiftinin genişliğini.
+Belirleyici olan, GGUF dosyasının `general.architecture` alanında adını verdiği mimaridir. Son
+sütun, llama.cpp ile karşılaştırılan dosyaları verir; karşılaştırılan şey token'lar ve
+logit'ler, üretilen metin ya da vektörlerdir:
 
-Başka makineler sonradan geldi, daha basit modeller de gelmeye başladı. Sunucunun kod
-içindeki kendi yolu, ölçüldüğü gibi kaldı.
+| Modeller | Mimari | llama.cpp ile karşılaştırılan |
+|---|---|---|
+| Qwen4-35B-A3B | `qwen4exp` | Modelin kendisi: tokenizer, 40 bloğun hepsi, logit'ler |
+| Qwen2.5, Qwen3 | `qwen2`, `qwen3` | Qwen2.5 0.5B ve 1.5B, Qwen3 0.6B ve 4B |
+| Qwen3.5 ve ondan yapılmış karar modelleri | `qwen35` | Karar-4B |
+| Llama 3 ile 3.3 arası | `llama` | Llama 3.2 1B ve 3B |
+| DeepSeek-R1 damıtmaları | `qwen2`, `qwen3`, `llama` | DeepSeek-R1-Distill-Qwen 1.5B |
+| SmolLM3 | `smollm3` | SmolLM3 3B |
+| Granite 3 ve 4 | `granite`, `granitemoe` | Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B |
+| Uzmanlı Qwen2 ve Qwen3 | `qwen2moe`, `qwen3moe` | Dört Qwen3 0.6B'den oluşan bir karışım |
+| Mistral 7B, Mixtral, Nemo, Small 3 ile 3.2 arası, Magistral, Devstral; TinyLlama, Yi | `llama` | Kendi ağırlıklarıyla henüz yok |
+| Ministral 3, Devstral Small 2 | `mistral3` | Kendi ağırlıklarıyla henüz yok |
+| Qwen3-Embedding | `qwen3` | Qwen3-Embedding-0.6B |
+
+Dosya adı verilmeyen satırlarda ileri geçiş rastgele ağırlıklı küçük modellerle, tokenizer ve
+sohbet şablonu ise yayımlanmış dosyalarınkiyle sınandı. Yayımlanan boyutlarına göre 70B'ye kadar
+Llama 3 ile 3.3 arası, 72B'ye kadar Qwen2.5 ve 32B'ye kadar Qwen3 programın sınırları içindedir;
+9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı. Boyutları Qwen4-35B-A3B'ninkilerden farklı bir `qwen4exp` dosyası
+yüklenirken reddedilir.
+
+Qwen4-35B-A3B'nin yalnız onun için yazılmış bir ileri geçişi vardır. Öteki bütün modeller,
+boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz:
+
+| | Qwen4-35B-A3B | Öteki bütün modeller |
+|---|---|---|
+| Bağlam | 262.144 token | Dosyanınki, en çok 32.768 token |
+| Sohbet istekleri | Aynı anda iki, fazlası kuyrukta | Aynı anda bir, fazlası kuyrukta |
+| Spekülatif üretim, LoRA uyarlayıcıları | Var | Yok |
+| Saklanan konuşmalar | Bellekte, `-k` ile dosyada da | Bellekte |
+| Araçlar | Var | Aşağıda sayılan şablonlarla |
+| İstenirse akıl yürütme | Var | Modelin şablonunda varsa |
+| Kararlar | Var | Var |
+| Embedding'ler | Yok | Bunun için eğitilmiş bir modelle |
+
+**Sohbet şablonları.** Dosyadaki şablon çalıştırılmaz. Sunucu yayımlanmış 517 şablonu tanır;
+Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, Vicuna ve
+Zephyr'inkiler bunların arasındadır. Şablonu bunlardan biri olmayan dosyayı reddeder
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143)). Araçlar Qwen2.5, Qwen3,
+Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small 3.2, Ministral 3,
+Magistral ve Devstral şablonlarında çalışır; bir gramer çağrıları isteğin araçlarına bağlar
+([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
+[D137](docs/decisions.md#d137)). Bütün biçimler, tokenizer'lar ve sınırlar
+[docs/usage.md](docs/usage.md#with-another-model) sayfasındadır.
+
+## Hızlı başlangıç
+
+**Gerekenler:** AVX ve F16C'si olan x86-64 Linux, GNU binutils (`as`, `ld`, `size`), `make`,
+`awk` ve [yukarıdaki mimarilerden](#modeller) birinde bir GGUF dosyası. Denemek için Qwen3 0.6B
+gibi küçük bir model yeter.
+
+Derleyin:
+
+```bash
+make
+```
+
+Makinenizde ne bulduğuna ve buna göre ne seçtiğine bakın:
+
+```bash
+./inferasm env
+```
+
+Sunucuyu bir modelle başlatın:
+
+```bash
+./inferasm serve 8189 /path/to/Qwen3-0.6B-Q8_0.gguf
+```
+
+Bir şey sorun:
+
+```bash
+curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "messages": [{"role": "user", "content": "Explain what a cache line is in two sentences."}],
+  "max_tokens": 120
+}'
+```
+
+Her OpenAI istemcisi aynı biçimde kullanılır. Sunucu yalnız 127.0.0.1 adresini dinler. Seçenekler
+komuttan önce yazılır, örneğin `./inferasm -t 8 serve ...`; hepsi, bir ajan çerçevesi için
+gereken ayarla birlikte [docs/usage.md](docs/usage.md) sayfasındadır.
+
+### Büyük model
+
+Parçalı bir modelin bütün dosyaları sırayla verilir. Qwen4-35B-A3B'nin geçişi,
+`Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL` modelinin iki parçasıyla yazıldı ve ölçüldü;
+ikisi birlikte 36 GB:
+
+```bash
+./inferasm -s auto serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf
+```
+
+### Kararlar
+
+Aynı sunucunun `POST /v1/systemone` yolu, bir metin hakkındaki soruları seçeneklerinin
+olasılıklarıyla yanıtlar: evet ya da hayır (`noul`), birkaç seçenekten biri (`choice`) ya da
+bir ölçekte bir yer (`score`).
+
+```bash
+curl -s http://127.0.0.1:8189/v1/systemone -d '{
+  "state": "Could you send me a copy of the invoice of March?",
+  "questions": {"request": {"type": "noul", "instructions": "Does the message ask for something?"}}
+}'
+```
+
+Sunucunun sohbet ettiği her model bu soruları yanıtlar ([D108](docs/decisions.md#d108),
+[D120](docs/decisions.md#d120)); en iyisi bunun için eğitilmiş olanıdır: 2,7 GB'lık Karar-4B,
+uydurma deneme metinlerinde 35B model kadar iyidir ([D123](docs/decisions.md#d123)). Olasılıklar
+modelin kendi olasılıklarıdır, kalibre edilmemiştir. Önemli kararlar için eşiği kendi etiketli
+metinlerinizle seçin ([docs/usage.md](docs/usage.md#decisions)).
+
+### Embedding'ler
+
+Dil modelinin yerine embedding için eğitilmiş bir model verilirse aynı program onun sunucusu
+olur ([docs/usage.md](docs/usage.md#embeddings), [D109](docs/decisions.md#d109)):
+
+```bash
+./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf
+```
+
+```bash
+curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
+```
+
+### Komut satırında
+
+`gen`, sunucu olmadan metin yazar; her seferinde en olası token'ı seçer ve sohbet şablonu
+kullanmaz:
+
+```bash
+./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
+```
+
+### Servis olarak
+
+`deploy/install`, makineye ve modele uygun bir systemd kullanıcı servisi hazırlar. `plan` her
+seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` yazılırsa kurar
+([docs/usage.md](docs/usage.md#as-a-service)).
+
+```bash
+./deploy/install plan --model /path/to/model-00001-of-00002.gguf
+```
 
 ## Sonuçlar
 
-Bu bölümdeki bütün sayılar o sunucudandır: 2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2
-yok), 128 GB DDR3-1600, 24 iş parçacığı, sıcaklık 0, HTTP uç noktası üzerinden.
+Hız, modele ve makineye bağlıdır. Bu bölümdeki llama.cpp karşılaştırmaları ilk sunucudandır:
+2 x Xeon E5-2697 v2 (24 çekirdek, AVX var, AVX2 yok), 128 GB DDR3-1600. Öteki makinelerin
+verdikleri [Makineler](#makineler) bölümündedir.
+
+### Küçük modeller
+
+İki sunucu da aynı dosyayla, 24 iş parçacığı, tek yuva ve sıcaklık 0 ile; 983 ya da 987
+token'lık bir istem ve 96 token'lık bir yanıt, üç isteğin ortancası (2026-12-28,
+[D115](docs/decisions.md#d115)):
+
+| Saniyede token, istem / yanıt | llama.cpp sunucusu | inferasm |
+|---|---|---|
+| Qwen3 0.6B, F16 | 434 / 29,0 | 506 / 51,6 |
+| Qwen2.5 0.5B, F16 | 616 / 40,1 | 666 / 62,9 |
+| Qwen2.5 0.5B, Q4_K_M | 285 / 26,3 | 762 / 110 |
+| Llama 3.2 1B, F16 | 260 / 19,5 | 258 / 31,3 |
+| Llama 3.2 1B, Q4_K_M | 284 / 38,9 | 332 / 88,2 |
+
+12 iş parçacığıyla ve daha uzun bir istemle ölçülenler:
+[docs/performance.md](docs/performance.md#other-models).
+
+### Qwen4-35B-A3B
+
+2013'ten kalma iki soketli bir Xeon sunucu olan bu makinede motor, 2026-12-07'de aynı model
+dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı metin üretti; metnin
+kalitesi aynıydı. O günden beri daha da hızlandı. Tablo: 24 iş parçacığı, sıcaklık 0, HTTP uç
+noktası üzerinden.
 
 ![Üretim hızı: inferasm ve llama.cpp](docs/img/tr/speed.svg)
 
@@ -82,7 +241,7 @@ yok), 128 GB DDR3-1600, 24 iş parçacığı, sıcaklık 0, HTTP uç noktası ü
   koştu; inferasm sütunları sunucunun kendi sayaçlarından, 2026-12-14 tarihlidir. 2026-12-07'de
   art arda ölçüldüğünde inferasm ilk üç istekte saniyede 44,6, 26,3 ve 22,1 token üretti
   ([docs/plan.md](docs/plan.md)).
-- **inferasm sütunları üç seçenekle ölçüldü**; aşağıdaki hızlı başlangıçta bunlar yok: Qwen'in
+- **inferasm sütunları üç seçenekle ölçüldü**; hızlı başlangıçta bunlar yok: Qwen'in
   güncellenmiş taslak bloğu, ayrı bir dosya olarak (`-M`), `data/draft-ids.txt` token listesi
   (`-F`) ve modelin arama tablolarının bellekte tutulması (`-P`). Bunlar olmadan taslaklar daha
   az tutar ve yeni metin diski bekleyebilir ([docs/usage.md](docs/usage.md)).
@@ -131,110 +290,25 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 
 </details>
 
-## Hızlı başlangıç
-
-**Gerekenler:** AVX ve F16C'si olan x86-64 Linux, GNU binutils (`as`, `ld`, `size`), `make`,
-`awk` ve modelin `qwen4exp` mimarisindeki GGUF dosyaları. Motor,
-`Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL` modelinin iki parçasıyla yazıldı ve ölçüldü;
-ikisi birlikte 36 GB.
-
-Derleyin:
-
-```bash
-make
-```
-
-Makinenizde ne bulduğuna ve buna göre ne seçtiğine bakın:
-
-```bash
-./inferasm env
-```
-
-Sunucuyu başlatın (parçalı bir modelin bütün dosyaları sırayla verilir):
-
-```bash
-./inferasm serve 8189 /path/to/model-00001-of-00002.gguf /path/to/model-00002-of-00002.gguf
-```
-
-Bir şey sorun:
-
-```bash
-curl -s http://127.0.0.1:8189/v1/chat/completions -H 'Content-Type: application/json' -d '{
-  "messages": [{"role": "user", "content": "Explain what a cache line is in two sentences."}],
-  "max_tokens": 120
-}'
-```
-
-Sunucu yalnız 127.0.0.1 adresini dinler. Seçenekler komuttan önce yazılır, örneğin
-`./inferasm -s auto -P serve ...`; hepsi, bir ajan çerçevesi için gereken ayarla birlikte
-[docs/usage.md](docs/usage.md) sayfasındadır.
-
-### Kararlar
-
-Aynı sunucunun `POST /v1/systemone` yolu, bir metin hakkındaki soruları seçeneklerinin
-olasılıklarıyla yanıtlar: evet ya da hayır (`noul`), birkaç seçenekten biri (`choice`) ya da
-bir ölçekte bir yer (`score`).
-
-```bash
-curl -s http://127.0.0.1:8189/v1/systemone -d '{
-  "state": "Could you send me a copy of the invoice of March?",
-  "questions": {"request": {"type": "noul", "instructions": "Does the message ask for something?"}}
-}'
-```
-
-Olasılıklar modelin kendi olasılıklarıdır, kalibre edilmemiştir. Önemli kararlar için eşiği
-kendi etiketli metinlerinizle seçin
-([docs/usage.md](docs/usage.md#decisions), [D108](docs/decisions.md#d108)). Başka bir aileden
-küçük bir model de bu soruları yanıtlar ([D120](docs/decisions.md#d120)); en iyisi bunun için
-eğitilmiş olanıdır: 2,7 GB'lık Karar-4B, uydurma deneme metinlerinde 35B model kadar iyidir ([D123](docs/decisions.md#d123)).
-
-### Embedding'ler
-
-Dil modelinin yerine embedding için eğitilmiş bir model verilirse aynı program onun sunucusu
-olur ([docs/usage.md](docs/usage.md#embeddings), [D109](docs/decisions.md#d109)):
-
-```bash
-./inferasm serve 8190 /path/to/Qwen3-Embedding-0.6B-Q8_0.gguf
-```
-
-```bash
-curl -s http://127.0.0.1:8190/v1/embeddings -d '{"input": ["a text", "another one"]}'
-```
-
-### Başka bir aileden küçük bir model
-
-Öteki mimarilerden bir dosya, örneğin SmolLM3 ya da Granite, verilirse aynı komut o modelin sohbet
-sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decisions.md#d113)):
-
-```bash
-./inferasm serve 8191 /path/to/Qwen3-0.6B-Q8_0.gguf
-```
-
-Her OpenAI istemcisi yukarıdaki gibi kullanılır; araçlar Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1-3.2, Granite 4
-ve Mistral Nemo, Small 3.2, Ministral 3, Magistral ve Devstral şablonlarında vardır ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Şimdiye kadar llama.cpp
-ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
-Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B.
-
-### Servis olarak
-
-`deploy/install`, makineye ve modele uygun bir systemd kullanıcı servisi hazırlar. `plan` her
-seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` yazılırsa kurar
-([docs/usage.md](docs/usage.md#as-a-service)).
-
-```bash
-./deploy/install plan --model /path/to/model-00001-of-00002.gguf
-```
-
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
 56.000 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
-şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
-`model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
-havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
-[docs/architecture.md](docs/architecture.md) anlatır.
+şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
+ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
+[docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
+bir isteğin yolunu gösterir:
 
-**Model.** Kırk blok. Her biri dört artık akım (residual stream) taşır, bunları tek girdide
+![Bir sohbet isteğinden iki işlemci soketine](docs/img/tr/overview.svg)
+
+**İki ileri geçiş**, aynı hesap rutinleri ve aynı iş parçacığı havuzu üzerinde. Genel olanı,
+`zzdense.s`, her boyutu dosyadan okur ve on mimariyi hesaplar; ötekilerden yalnız zaten bilinen
+bir bayrakla ayrılan bir mimari, bir tablonun tek satırıdır
+([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
+[D119](docs/decisions.md#d119)). Öbürü, `model.s`, Qwen4-35B-A3B için yazılmıştır ve boyutlarını
+sabit olarak taşır; hızının bir parçası da budur.
+
+**Büyük model.** Kırk blok. Her biri dört artık akım (residual stream) taşır, bunları tek girdide
 harmanlar, bir dikkat yarısı (30 blokta sabit boyutlu durumu olan doğrusal dikkat, 10 blokta
 tam dikkat) ve bir ileri beslemeli yarı çalıştırır; bu ikincisinde bir yönlendirici 256
 uzmandan 8'ini seçer. 41. blok, bir sonrakinden sonra gelecek token'ı tahmin eden taslak
@@ -243,16 +317,17 @@ llama.cpp'nin referans kodundan okunmuş kesin matematiktir.
 
 ![Modelin bir bloğu](docs/img/tr/block.svg)
 
-**Tek bir işlemci için yazıldı.** Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar
+**İşlemciye uydurulmuş.** İlk işlemci olan Xeon E5-2697 v2'de AVX ve F16C var, AVX2 yok: ondalık sayılar
 8'li, tamsayılar 16 baytlık işlenir; birleşik çarp-topla da dağınık okuma (gather) da yok.
 İki soketi var ve her birinin bellek kanalları ayrı; L2 önbelleği 512 kümeli; ön yükleyicilerinden
 biri her sayfa sonunda duruyor, öbürü önbellek satırlarını çift çift ele alıyor. Bu olguların
 her biri motorun bir parçasını biçimlendirdi; [docs/hardware.md](docs/hardware.md) hepsini tek
-tek ele alır.
+tek ele alır. Daha yeni işlemciler, program açılırken seçilen daha geniş rutinleri alır
+([Makineler](#makineler)).
 
 ![Bir matrisin iki sokete yerleşimi ve okunuşu](docs/img/tr/numa.svg)
 
-**Ağırlıkların bir okunuşunda birkaç token.** Sınır bellek yolu olduğuna göre saniyede daha çok
+**Ağırlıkların bir okunuşunda birkaç token**, Qwen4-35B-A3B ile. Sınır bellek yolu olduğuna göre saniyede daha çok
 token'ın yolu, geçiş başına daha çok token'dır. Her geçişten sonra taslak başlığı sıradaki
 token'ları önerir: en çok üç, taslakları çoğunlukla tutuyorsa `-s auto` ile en çok sekiz.
 Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, kendine ait bir
@@ -268,18 +343,6 @@ sığacak biçimde bölünür ([D125](docs/decisions.md#d125)). Her konumda son 
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
-**İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve uzmanlı ya da uzmansız
-on başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
-metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 517 şablondan biriyse onun biçiminde, örnekleme ve
-saklanan konuşmalarla) bu geçiş verir
-([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D139](docs/decisions.md#d139), [D140](docs/decisions.md#d140), [D143](docs/decisions.md#d143)).
-
-```bash
-./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
-```
-
 ## Makineler
 
 Tek dal vardır, `main`, ve tek derleme. Ne yapacağını, açılırken buldukları belirler
@@ -294,13 +357,13 @@ Tek dal vardır, `main`, ve tek derleme. Ne yapacağını, açılırken buldukla
 | Daha az bellek | Baytların onda dokuzunu tutan uzman yığınları eşlenmiş dosyada kalır; o da dar geliyorsa bir geçişin seçtiği uzmanlar önceden okunur |
 | Çekirdekler, donanım iş parçacıkları, bellek düğümleri, yongacıklar | Düşük güçlü olmayan her çekirdeğe bir iş parçacığı, her biri kendi işlemcisinde (sayıyı `-t` belirler) |
 
-Bu modelde hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; modelin
+Qwen4-35B-A3B'de hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; o modelin
 karşılaşmadığı istisnalar ve karşılaştırılmayanlar [docs/usage.md](docs/usage.md#the-machine)
 ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birinin kaydı:
 
 | Makine | Durum |
 |---|---|
-| [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazıldı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
+| [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
 | [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 35, uzun metin 34 ile 55 |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
@@ -345,33 +408,28 @@ kanıtladığıyla birlikte listeler.
 
 ## Durum ve sınırlar
 
-Motor yapılış amacını yerine getiriyor ve sunucusunda servis olarak çalışıyor. Modelle yapılan
-testler orada 2026-12-28'de, kararları ve embedding'leri olan derlemeyle geçti; servis o günden
-beri bu derlemeyi çalıştırıyor ([D109](docs/decisions.md#d109)). Testler
-[Hızlı başlangıç](#hızlı-başlangıç) bölümünde adı geçen model dosyalarıyla koşuldu. 2026-12-29'dan
-beri orada testler aynı modelin 8 bitlik üçüncü sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor;
-servis 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145)). Modeli yükleyen bütün testler 8 bitlik dosyalarla geçti, ama tek bir `make check`
-koşusunda değil ([D121](docs/decisions.md#d121),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)).
-[Sonuçlar](#sonuçlar) bölümündeki hızlar 2026-12-20'ye kadarki derlemelerindir.
+Motor iki sunucuda, ikisinde de Qwen4-35B-A3B ile, servis olarak çalışıyor. O modelle yapılan
+testler ilk sunucuda 2026-12-28'de, [Büyük model](#büyük-model) bölümünde adı geçen dosyalarla
+geçti ([D109](docs/decisions.md#d109)). 2026-12-29'dan beri orada testler modelin 8 bitlik üçüncü
+sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor; bu dosyaları yükleyen bütün
+testler geçti, ama tek bir `make check` koşusunda değil ([D121](docs/decisions.md#d121)). Servis
+2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145),
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). Öteki
+modeller 2026-12-27 ile 2026-12-30 arasında geldi; her birinin neyle karşılaştırıldığı
+[Modeller](#modeller) bölümündedir. [Sonuçlar](#sonuçlar) bölümünde büyük modelin hızları
+2026-12-20'ye kadarki derlemelerindir.
 
 Kullanmadan önce bilinmesi gerekenler:
 
-- Süreç başına bir model, aynı anda iki sohbet isteği; yalnız geri döngü (loopback) arayüzünde ve
-  kendi kimlik doğrulaması olmadan.
-- Bağlam 262.144 token'da biter. 252.147 token'lık bir istemin okunması sunucuda 49 dakika
-  sürdü ve yanıt, içine gizlenen bilgiyi buldu ([D100](docs/decisions.md#d100)).
+- Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması
+  olmadan. Qwen4-35B-A3B ile aynı anda iki sohbet isteği, öteki modellerle bir.
+- Bağlam Qwen4-35B-A3B ile 262.144 token'da, ötekilerle en çok 32.768'de biter. Büyük modelin
+  252.147 token'lık bir istemi okuması ilk sunucuda 49 dakika sürdü ve yanıt, içine gizlenen
+  bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
-- Öteki modellerden Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
-  Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
-  Sunucu bunlarla aynı anda bir isteği yanıtlar. Araçlar yalnız Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1-3.2, Granite 4
-  şablonlarında ve Mistral'in Nemo'dan bu yana araç yazan şablonlarında vardır; bir gramer çağrıları isteğin araçlarına bağlar ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Aralarında Qwen2.5, Qwen3, Qwen3.5,
-  Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, Vicuna ve Zephyr'inkiler olan, yayımlanmış 517 sohbet şablonunu bilir; şablonu bunlardan
-  biri olmayan dosyayı reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136), [D139](docs/decisions.md#d139), [D143](docs/decisions.md#d143)). SPM tokenizer'lı dosyalar (Mistral 7B, Mixtral, TinyLlama ve Yi
-  bunlardandır) da okunur ([D140](docs/decisions.md#d140)). Yukarıdaki modellerin llama.cpp'nin
-  yanında hızları: [docs/performance.md](docs/performance.md#other-models).
-- Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
+- Mimarisi ya da sohbet şablonu tanınmayan bir dosya açılışta, nedenini söyleyen bir iletiyle
+  reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
   llama.cpp'ninkilerle, float ağırlıklarda en az 0,9999997, Q8_0'da en az 0,99898 kosinüsle
   aynıydı.
@@ -379,11 +437,25 @@ Kullanmadan önce bilinmesi gerekenler:
 Bütün sınırlar: [docs/usage.md](docs/usage.md#limits). Kilometre taşları ve açık işler:
 [docs/plan.md](docs/plan.md).
 
+## Nereden geliyor
+
+Bir sunucu ve bir modelle başladı. Bir HP ProLiant DL360p Gen8'in sahibi olarak, tam o donanım ve
+Qwen4-35B-A3B için yazılmış bir motor istedim: ilk komutundan sonuncusuna kadar assembly, her
+şeyden önce hızlı, bir ajan çerçevesinin bağlanabileceği bir uç noktası olan ve kaliteden ödün
+vermeyen ([D7](docs/decisions.md#d7)). Böyle bir motor her şeyi önceden bilebilir: matrislerin
+boyutlarını, çekirdek sayısını, hangi matrisin hangi yarısının hangi sokette durduğunu.
+
+O zamandan beri genelleşti. 2026-12-24'ten beri tek derleme, açıldığı makineye kendini uyduruyor
+([D87](docs/decisions.md#d87)); 2026-12-27'den beri ikinci bir ileri geçiş başka modelleri alıyor
+([D106](docs/decisions.md#d106)), ardından onlarla sohbet, kararlar ve embedding'ler geldi. İlk
+sunucu için yazılan hesap rutinleri ve iş parçacığı havuzu hepsine hizmet ediyor; ilk modelin
+kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
+
 ## Depo düzeni
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 54 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 55 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -401,13 +473,13 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 |---|---|
 | [docs/usage.md](docs/usage.md) | Komutlar, seçenekler, yollar, sınırlar |
 | [docs/architecture.md](docs/architecture.md) | Bir isteğin token'lara dönüşmesi: modüller, veri akışı, iş parçacıkları, durum, spekülatif üretim |
-| [docs/model.md](docs/model.md) | Modelin ne hesapladığı, blok blok, sade sözlerle |
-| [docs/hardware.md](docs/hardware.md) | Hedef işlemci, onun için nelerin gözetildiği ve programın başka bir makinede ne seçtiği |
+| [docs/model.md](docs/model.md) | Qwen4-35B-A3B'nin ne hesapladığı, blok blok, sade sözlerle |
+| [docs/hardware.md](docs/hardware.md) | Motorun ilk yazıldığı işlemci, onun için nelerin gözetildiği ve programın başka bir makinede ne seçtiği |
 | [docs/performance.md](docs/performance.md) | Zamanın nereye gittiği, neyin hızlandırdığı, neyin hızlandırmadığı ve sınır |
 | [docs/testing.md](docs/testing.md) | Doğruluğun llama.cpp'ye karşı nasıl gösterildiği |
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
-| [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
+| [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
 | [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D145 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
@@ -430,4 +502,4 @@ karşı sınandı ve onun GGUF biçimini okuyor.
 ## Lisans
 
 [MIT](LICENSE), telif hakkı 2026 Adil Hüsrev Tepe. Lisans bu deponun kodunu ve belgelerini
-kapsar; motorun okuduğu model dosyası bunun parçası değildir ve kendi koşullarına tabidir.
+kapsar; motorun okuduğu model dosyaları bunun parçası değildir ve kendi koşullarına tabidir.

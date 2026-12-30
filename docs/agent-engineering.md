@@ -6,9 +6,11 @@ Purpose: find the current project authorities. This map grants no execution perm
 
 ## What inferasm is
 
-An inference engine for one model, Qwen4-35B-A3B (GGUF, architecture `qwen4exp`; `fwd` also runs three simpler architectures), written
+An inference engine and server for open language, decision and embedding models in GGUF files, written
 from scratch in x86-64 assembly: GNU as, Intel syntax, Linux, static, no libc. It is a
-standalone command-line program. It was written for and measured on one server; since
+standalone command-line program. It began with one model, Qwen4-35B-A3B (architecture `qwen4exp`), which keeps a
+forward pass of its own (`src/model.s`); since [D106](decisions.md#d106) a second one (`src/zzdense.s`) reads its
+sizes from the file and computes ten other architectures. It was first written for and measured on one server; since
 [D87](decisions.md#d87) the same build finds the processor, the cores and the memory of
 the machine it starts on and chooses its kernels, threads and the form of its weights
 (`src/zenv.s`), and a second target builds it for macOS. It shares nothing with a llama.cpp installation on the same

@@ -1,6 +1,6 @@
-# The machine inferasm is written for
+# The machine inferasm was first written for
 
-inferasm is written for one server, and most of its design follows from what that server can
+inferasm was first written for one server, and most of its design follows from what that server can
 and cannot do. This page describes the processor, what was taken into account for each of
 its properties, and, at the end, what the program finds and chooses when it starts on
 another machine.
