@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 641 KB.**
+static binary of 645 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -227,7 +227,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 51,900 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 52,100 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -262,7 +262,8 @@ the JSON object of a decision, is offered whole and takes one pass
 its prompt ([D114](docs/decisions.md#d114)), which also keeps the state behind the prompt, so
 that a wrong guess costs a short pass and not the prompt's last batch again
 ([D116](docs/decisions.md#d116)). Of two JSON answers that part only at the end, one such
-batch brings either ([D122](docs/decisions.md#d122)). The model's own choice decides at every position.
+batch brings either ([D122](docs/decisions.md#d122)), and the prompt's batches are cut so that the
+answer has room in the last one ([D125](docs/decisions.md#d125)). The model's own choice decides at every position.
 
 ![Speculative decoding](docs/img/speculative.svg)
 
@@ -299,7 +300,7 @@ the exceptions, which it does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was written, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short answers of its service come in one pass ([D112](docs/decisions.md#d112)) |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second ([D125](docs/decisions.md#d125)); a long text at 34 to 52 |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 

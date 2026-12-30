@@ -24,7 +24,8 @@ or fewer; 17 and more with K below 9, where the PLE history behind the prompt be
 columns of before the batch; K of 9, of 10, of two and three groups of the delta rule's
 job (18, 27, 28), 64, 100, and the most the batch has room for.  A second part asks with
 longer values (answers of 11 to 16 tokens), so that more drafts stand behind fewer tokens
-of the prompt.  The check needs: no difference; the server alive at the end; commits of
+of the prompt; a third with a longer system message, so that the prompts go on from a
+place that is no multiple of 128 and pf_feed cuts their batches itself.  The check needs: no difference; the server alive at the end; commits of
 each kind above among the lines.
 
 The program with the comparison goes on from the state the second reading left, so its
@@ -53,7 +54,10 @@ BEFORE = ("Geçen haftaki dağıtımdan sonra izleme panolarına baktım, yanıt
           "Raporun ikinci bölümündeki grafiklerde eksen adları Türkçeleştirildi. Depodaki eski dallar temizlendi. ")
 UNIT = " ve"
 VALUES = {"short": '["evet", "hayır"]',
-          "long": '["evet, bir iş isteniyor", "hayır, bir iş istenmiyor"]'}
+          "long": '["evet, bir iş isteniyor", "hayır, bir iş istenmiyor"]',
+          "cut": '["evet", "hayır"]'}
+RULES = ("Selamlama, teşekkür, bilgi verme ve genel duyurular istek sayılmaz. Birden çok cümle varsa hepsine birlikte bakılır; içlerinden biri "
+         "bile bir iş istiyorsa yanıt evettir. Soru biçiminde yazılan ricalar da istektir. Alıcının yapacağı bir şey yoksa yanıt hayırdır. ") * 4
 
 
 def post(body):
@@ -65,7 +69,8 @@ def decide(kind, text):
     """-> the answer and the number of its tokens."""
     d = post({"messages": [
         {"role": "system", "content": "Verilen metinde alıcıdan bir iş veya yardım isteniyor mu? "
-                                      'Yanıtın yalnız {"karar": "..."} biçiminde JSON; değer şunlardan biri: ' + VALUES[kind]},
+                                      'Yanıtın yalnız {"karar": "..."} biçiminde JSON; değer şunlardan biri: ' + VALUES[kind]
+                                      + (" " + RULES if kind == "cut" else "")},
         {"role": "user", "content": json.dumps({"metin": text}, ensure_ascii=False)}],
         "temperature": 0, "max_tokens": 60, "enable_thinking": False, "response_format": {"type": "json_object"}})
     return d["choices"][0]["message"]["content"], d["usage"]["completion_tokens"]
@@ -93,13 +98,20 @@ def drafts_of(text):
     return [(a - pa, m - pm) for (a, m), (pa, pm) in zip(lines, [(0, 0)] + lines)]
 
 
-def last_batch(n, cached):
-    """The tokens of a prompt of n tokens in its last batch: gen_feed reads at most 128 at a time and
-    not past a multiple of 256 (src/gen.s)."""
-    pos = cached
+def batches(n, cached, drafts):
+    """-> the tokens of a prompt of n tokens in its last batch, and how many batches pf_feed runs before it itself, with room for the drafts behind them: gen_feed
+    reads at most 128 at a time and not past a multiple of 256 (src/gen.s); batches of 128 wherever they end
+    are read when that saves a pass (pf_fit in src/zzwith.s)."""
+    pos, before = cached, 0
     while n - pos > min(128, 256 - pos % 256):
         pos += min(128, 256 - pos % 256)
-    return n - pos
+        before += 1
+    fed, cut, whole = n - pos, (n - cached - 1) % 128 + 1, (n - cached - 1) // 128
+    return (cut, whole) if cut + drafts <= 128 and (fed + drafts > 128 or whole < before) else (fed, 0)
+
+
+def last_batch(n, cached, drafts):
+    return batches(n, cached, drafts)[0]
 
 
 class Server:
@@ -144,18 +156,31 @@ def guided():
     def fill(j):
         return BEFORE + UNIT * j + " " + NOT
 
-    for kind in ("short", "long"):
-        drafts = usual_tokens[kind] = usual(kind, 0)
+    for kind in ("short", "long", "cut"):
+        usual_tokens[kind] = usual(kind, 0)
+        drafts = usual_tokens[kind] - 1         # (the token that closes the object is guessed, but no draft of the batch)
         _, _, (n0, _) = one(kind, fill(0))
         usual(kind, 3)
         _, _, (n8, cached) = one(kind, fill(8))
         if n8 - n0 != 8:
             raise SystemExit("T-PART: eight times %r are %d tokens, not 8: choose another filler" % (UNIT, n8 - n0))
+        if kind == "cut":
+            # the system message ends behind 256 tokens and at no multiple of it, and the sequence is kept there, as for the
+            # requests of a service: one batch and two that pf_feed runs itself, over a multiple of 256, before the last one
+            if cached < 256 or cached % 128 == 0:
+                raise SystemExit("T-PART: the prompts with the longer system message go on from %d tokens: choose another text" % cached)
+            for k, whole in enumerate((1, 1, 2)):
+                fits = [j for j in range(1, 400) if batches(n0 + j, cached, drafts)[1] == whole]
+                if not fits:
+                    raise SystemExit("T-PART: no prompt from %d tokens on has %d batches of its own cut: choose another text" % (cached, whole))
+                usual(kind, k)
+                one(kind, fill(fits[-1 if k == 1 else 0]))
+            continue
         if kind == "short":
             want = [16 - drafts, 3, 17 - drafts, 9, 10, 18, 27, 28, 64, 100, 128 - drafts]
         else:
-            if not 11 <= drafts <= 16:
-                raise SystemExit("T-PART: the longer answer has %d tokens, not 11 to 16: choose other values" % drafts)
+            if not 11 <= drafts + 1 <= 16:
+                raise SystemExit("T-PART: the longer answer has %d tokens, not 11 to 16: choose other values" % (drafts + 1))
             want = [17 - drafts, 18 - drafts, 8, 9]
         for k, target in enumerate(want):
             if not 1 <= target <= 128:
@@ -163,12 +188,12 @@ def guided():
             # (where the last batch begins depends on the checkpoint the prompt starts from, which the
             # requests before it left: that of the request before is assumed, and one that was another is tried again)
             for attempt in range(3):
-                j = next(j for j in range(1, 400) if last_batch(n0 + j, cached) == target)
+                j = next(j for j in range(1, 400) if last_batch(n0 + j, cached, drafts) == target)
                 usual(kind, k + attempt)
                 _, _, (n, cached) = one(kind, fill(j))
                 if n != n0 + j:
                     raise SystemExit("T-PART: a prompt of %d tokens where %d were expected" % (n, n0 + j))
-                if last_batch(n, cached) == target:
+                if last_batch(n, cached, drafts) == target:
                     break
     return sent, usual_tokens
 
@@ -194,13 +219,15 @@ need(alive and not differ, "the server ran to the end and found no state that di
 need(len(parts) >= 12, "%d commits of a part of a batch were compared (taken, of, at)" % len(parts), parts)
 small = [p for p in parts if p[1] <= 16]
 need(small, "among them batches of up to 16 tokens", small)
-kept = [p for p in small if p[0] > p[1] - usual_tokens["short"]]         # (the batch is the prompt's tokens and the drafts)
+kept = [p for p in small if p[0] > p[1] - (usual_tokens["short"] - 1)]         # (the batch is the prompt's tokens and the drafts)
 need(kept, "and one of those with drafts that were right committed with the prompt", kept)
 few = sorted({p[0] for p in parts if p[1] > 16 and p[0] < 9})
 need(len(few) >= 3 and min(few) <= 6, "larger batches with fewer than 9 tokens of prompt (the history begins before the batch), three kinds, one with 6 or fewer", few)
 need([p for p in parts if p[1] > 16 and p[0] == 9] and [p for p in parts if p[1] > 16 and p[0] == 10], "with 9 and with 10 tokens of prompt")
 for k in (18, 27, 28, 64, 100):
     need([p for p in parts if p[1] > 16 and p[0] == k], "with %d tokens of prompt" % k)
+own = [p for p in parts if p[2] % 128 and p[2] > 384]
+need(len(own) >= 3, "behind batches that pf_feed cut itself, three or more", own)
 need([p for p in parts if p[1] == 128], "and a batch of 128 tokens", [p for p in parts if p[1] >= 120])
 answers, drafted = {}, {"check": drafts_of(text)}
 for option in ("3", "0"):

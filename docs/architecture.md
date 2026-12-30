@@ -666,10 +666,14 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   token closed the object of a `response_format` answer, behind which only the end may
   come. The sequence then ends before those tokens, and a prompt that goes on from the answer reads
   them. So where a kept answer goes on at the last token of the expected JSON answer, the
-  longer one is the draft, and one pass brings either. It is done at temperature
+  longer one is the draft, and one pass brings either. The token that closes the object is
+  guessed, but has no position of the batch: the model chooses it behind the draft before it
+  ([D125](decisions.md#d125)). It is done at temperature
   0, without tools or reasoning, with the other fiber idle, while the server's short
   answers were kept ones, given before, two times in three lately, and where the last
-  batch has room for the drafts. The same
+  batch has room for the drafts. For that room the prompt's batches may end elsewhere than at
+  the multiples of 256: where it saves a pass they have 128 tokens each from where the
+  sequence stands, and the checkpoint is taken behind the batch that passes a multiple. The same
   prompt again is answered from the logits kept of those batches, without a pass. What the
   answer's tokens took of the batch counts as time of the answer in what the server
   reports.

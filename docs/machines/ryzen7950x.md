@@ -437,6 +437,30 @@ stops a check when the service works saw it 70 s late. Everything was ended then
 took 5.8 s. **A second engine beside the service harms it here at any hour.** What needs one waits for a time in
 which the service may be stopped.
 
+## The seventh time, 2026-12-30 (D125)
+
+With the owner's word the service was stopped at 10:59 for at most two hours, so that no second engine had to run
+beside it. The build of D122 (`41d3c22bf0fb44be`) and that of [D125](../decisions.md#d125)
+(`4bfee6c227e1012b`) in turn and in changing order, as the sixth time. The answers were the same in all six runs.
+
+| The 199 answers, 1,735 tokens | 11:19 D122 | D125 | 11:28 D122 | D125 | 11:24 D125 | D122 |
+|---|---|---|---|---|---|---|
+| Sum of the server's lines, tokens a second | 179.7 | 234.8 | 182.4 | 234.5 | 235.2 | 183.1 |
+| The last 60, tokens a second | 203.7 | 252.5 | 203.4 | 252.6 | 252.1 | 204.3 |
+| With the prompt, the guess right (133 and 143), ms in the middle | 35 | 29 | 35 | 29 | 29 | 34 |
+| The guess wrong (53 and 52), ms in the middle | 38 | 31 | 38 | 31 | 31 | 36 |
+| A round of its own (13 and 4), ms in the middle | 91 | 87.5 | 90 | 87.5 | 87.5 | 91 |
+| A prompt in the middle, ms | 636 | 628 | 630 | 625 | 627 | 626 |
+
+The load average was 7 before the first pair and 15 to 16 from then on, the engine's own 16 threads. The three runs of
+each build lie within 0.3% (D125) and 2% (D122) of each other, where the runs beside the service had one in four held up.
+
+The checks of the same window stand in [D122](../decisions.md#d122) and [D125](../decisions.md#d125). The two of the idle server fail with
+the service stopped too, so its memory is not what they wait for. With 28 to 39 GB that could be had, T-SPEC and T-SRV of D122
+were still ended by the guard after 13 and 7 minutes: a desktop session of the machine waited for pages it had in the
+swap (`full` at 34 and 35%). T-SRV of the build that is published was ended there too, by
+another container (70%). The service was started again at 12:05:52, after 1 h 7 min.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

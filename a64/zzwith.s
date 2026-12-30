@@ -28,7 +28,16 @@
 # same; a prompt that goes on from this answer reads them with what follows it, and there
 # are no current logits (cur_logits 0), as after gen_rewind.
 # So for a JSON answer the drafts are, of two kept answers that part at the last token of
-# the shorter one, the longer one (am_wide): that batch brings either of them.
+# the shorter one, the longer one (am_wide): that batch brings either of them.  And the last
+# token of a kept answer is guessed but is no draft of the batch (pf_x): the model chooses
+# it behind the draft before it, and nothing is asked behind it.  Should its choice not end
+# the answer, gen_next goes on with that token as with one it chose itself.
+#
+# The batches of a prompt are those of gen_feed, which ends one at every multiple of
+# CK_STEP, where another cut does not save a pass: from where the sequence stands, batches
+# of TMAX tokens and what is left (pf_fit).  Then pf_feed runs them itself, and takes the
+# checkpoint of a multiple of CK_STEP behind the batch that passes it, but for the last
+# batch, which has one before it as ever.
 # The time the request reports for its prompt ends where the last batch has done its
 # share for the prompt: what the answer's tokens took of it, by their number, and the
 # batches of the answer alone, count as time of the answer (pf_ms, taken from t_prompt in
@@ -85,15 +94,19 @@ pf_valid:
     .skip 8                         // 1 + the fiber whose tokens wait for gen_begin
 pf_m:
     .skip 8                         // the drafts of the first batch (pf_take)
+pf_x:
+    .skip 8                         // 1: the guess has one token more behind the drafts (pf_take)
+pf_nocut:
+    .skip 8                         // 1: the batches of this prompt are gen_feed's (pf_fit)
 pf_ema:
     .skip 8                         // how often the answer was a kept one lately, of 256 (a quarter
 # of the way to 0 or 256 with every answer)
 pf_n:
     .skip 8                         // the tokens that wait,
 pf_pend:
-    .skip 8                         // the end token behind them when it is chosen already, else -1,
+    .skip 8                         // the token behind them (mostly the end) when it is chosen already, else -1,
 pf_logits:
-    .skip 8                         // and the logits behind the last of them, 0 when the end is chosen
+    .skip 8                         // and the logits behind the last of them, 0 when that token is chosen
 pf_noend:
     .skip 8                         // 1: the end was not chosen in logits, the object was complete
 pf_ms:
@@ -305,10 +318,12 @@ pf_begin:
 # prompt's end (in pe_logits already).  Clobbers all caller-saved registers.
 .equ PF_OFTEN, 170                  // of 256: the answer was a kept one two times in three lately
 .equ PF_A, 0                        // drafts that were right so far (in the frame)
-.equ PF_PEND, 8                     // the end token the model chose, or -1
+.equ PF_PEND, 8                     // the token behind them that the model chose (mostly the end), or -1
 .equ PF_C, 16                       // tokens of the answer that the sequence holds
 .equ PF_T, 24                       // tokens of the batch at hand
 .equ PF_OWN, 32                     // 1: the last known token is the model's own, not one of the batch
+.equ PF_X, 40                       // that token; before the last batch, 1: the batch before it passed
+# a multiple of CK_STEP and no checkpoint is taken yet
 .equ PF_FRAME, 48
 pf_feed:
     PUSH x30
@@ -386,9 +401,13 @@ pf_feed:
     bl pf_take
     adrp t0, pf_m
     str rax, [t0, :lo12:pf_m]
-    adrp t0, seq_n                  // the batches as gen_feed cuts them: r14 = the tokens of
+    adrp t0, pf_nocut
+    str xzr, [t0, :lo12:pf_nocut]
+.Lcuts:
+    adrp t0, seq_n                  // the batches as gen_feed cuts them: rcx = the tokens of
     ldr rax, [t0, :lo12:seq_n]
-    mov rcx, r13                    // the last one
+    mov rcx, r13                    // the last one, r11 = the number of those before it
+    mov r11d, #0
     mov r8d, #256
     sub r9, r8, #1
 1:  mov rdx, rax
@@ -402,27 +421,28 @@ pf_feed:
     b.ls 3f
     add rax, rax, rdx
     sub rcx, rcx, rdx
+    add r11, r11, #1
     b 1b
-3:  adrp t0, pf_m                   // the batch holds them and the drafts
-    ldr rax, [t0, :lo12:pf_m]
-    add rax, rax, rcx
-    cmp rax, #TMAX
-    b.ls 35f
-    PUSH rcx                        // no room: for the expected answer itself, if pf_find gave
-    LA r10, pf_tok                  // a longer one?
+3:  bl pf_fit                       // a cut with room for the drafts
+    b.hs 35f
+    PUSH rcx                        // none: for the expected answer itself, if pf_find gave
+    PUSH r11                        // a longer one?
+    LA r10, pf_tok
     mov r9d, #0
     bl am_find
     bl pf_take
     adrp t0, pf_m
     str rax, [t0, :lo12:pf_m]
+    POP r11
     POP rcx
-    add rax, rax, rcx
-    cmp rax, #TMAX
-    b.hi .Lplain
-35: mov r14, rcx
+    bl pf_fit
+    b.lo .Lplain
+35: mov r14, rcx                    // r14 = the tokens of the last batch
+    str xzr, [sp, #PF_X]
     mov rbx, r13
     subs rbx, rbx, r14
     b.eq 4f
+    cbnz r8, .Lcut
     adrp t0, fb_cur
     ldr rax, [t0, :lo12:fb_cur]
     add rax, rax, #1
@@ -437,6 +457,63 @@ pf_feed:
     str xzr, [t0, :lo12:cur_logits]
     cbnz rax, .Lout
     add r12, r12, rbx, lsl #2
+    b 4f
+.Lcut:
+                                    // the same in batches of TMAX tokens each, wherever they end
+    mov r15, rbx                    // tokens left of them
+.Lcut_next:
+    adrp t0, feed_hook
+    ldr rax, [t0, :lo12:feed_hook]
+    cbz rax, 36f
+    blr rax
+    cmp rax, #0
+    mov eax, #1
+    b.ne .Lout
+36: bl pf_alone                     // another request came: gen_feed reads the rest, in
+    b.eq 37f                        // batches of the size that is then right
+    add r13, r14, r15
+    mov t0, #1
+    adrp t1, pf_nocut
+    str t0, [t1, :lo12:pf_nocut]
+    b .Lcuts
+37: adrp t0, seq_n
+    ldr rax, [t0, :lo12:seq_n]
+    LA rdi, seq
+    add rdi, rdi, rax, lsl #2
+    PUSH rdi
+    mov rsi, r12
+    mov ecx, #TMAX
+    REP_MOVSD
+    POP rdi
+    mov esi, #TMAX
+    mov t0, #2
+    adrp t1, head_last
+    str t0, [t1, :lo12:head_last]
+    bl fwd_run
+    adrp t0, head_last
+    str xzr, [t0, :lo12:head_last]
+    bl mtp_fill
+    mov edi, #TMAX
+    bl fwd_commit
+    mov edi, #TMAX
+    bl mtp_commit
+    adrp t0, cur_logits
+    str xzr, [t0, :lo12:cur_logits]
+    adrp t0, seq_n
+    ldr rax, [t0, :lo12:seq_n]
+    add rdx, rax, #TMAX
+    adrp t0, seq_n
+    str rdx, [t0, :lo12:seq_n]
+    eor rax, rax, rdx
+    ands rax, rax, #0xffffffffffffff00 // was a multiple of CK_STEP passed?
+    cset eax, ne
+    add r12, r12, #(TMAX*4)
+    subs r15, r15, #TMAX
+    b.eq 38f
+    cbz eax, .Lcut_next
+    bl ck_take
+    b .Lcut_next
+38: str rax, [sp, #PF_X]            // the checkpoint before the last batch is taken below
 4:  adrp t0, feed_hook              // before the last batch, as before every batch
     ldr rax, [t0, :lo12:feed_hook]
     cbz rax, 5f
@@ -448,11 +525,13 @@ pf_feed:
     b.eq 51f
                                     // then the last batch is gen_feed's; the checkpoint it
     cbz rbx, 52f                    // would have taken before it, had it read all of the prompt
+    ldr t0, [sp, #PF_X]
+    cbnz t0, 54f
     adrp t1, seq_n
     ldr t0, [t1, :lo12:seq_n]
     tst t0, #CK_STEP_M
     b.ne 52f
-    bl ck_take
+54: bl ck_take
 52: mov r13, r14
     b .Lplain
 51: LA rsi, ck_pos                  // the state before the batch: a checkpoint here, which
@@ -501,9 +580,12 @@ pf_feed:
     LA rsi, pf_d
     mov rcx, r13
     REP_MOVSD
+    adrp t0, pf_x
+    ldr rax, [t0, :lo12:pf_x]
+    add rax, rax, r13
     adrp t1, sp_drafts
     ldr t0, [t1, :lo12:sp_drafts]
-    add t0, t0, r13
+    add t0, t0, rax
     adrp t2, sp_drafts
     str t0, [t2, :lo12:sp_drafts]
     mov rsi, rbp
@@ -550,9 +632,15 @@ pf_feed:
     REP_MOVSD
 8:  str xzr, [sp]
 9:  ldr rax, [sp]                   // the model's choice behind the last known token, and
-    cmp rax, r13                    // behind every draft that was right
+    cmp rax, r13                    // behind every draft that was right; behind the last one
+    b.lo 91f                        // only in a JSON answer, whose end can be known from it
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbz t0, .Lwhole
+    add rcx, rbp, r13
+    cmp rcx, #AM_TOK_MAX
     b.hs .Lwhole
-    ldr t0, [sp, #PF_T]
+91: ldr t0, [sp, #PF_T]
     add rax, rax, t0
     sub rax, rax, r13
     sub rax, rax, #1
@@ -583,6 +671,8 @@ pf_feed:
     b.eq .Lend
     ldr rcx, [sp]
     LA rsi, pf_d
+    cmp rcx, r13
+    b.eq .Lbehind
     ldr t0w, [rsi, rcx, lsl #2]
     cmp eax, t0w
     b.ne .Lother
@@ -595,6 +685,34 @@ pf_feed:
     adrp t2, sp_accepts
     str t0, [t2, :lo12:sp_accepts]
     b 9b
+.Lbehind:
+                                    // the token behind all drafts, which were right
+    adrp t1, pf_x
+    ldr t0, [t1, :lo12:pf_x]
+    cbz t0, 92f
+    ldr t0w, [rsi, rcx, lsl #2]     // it was guessed too
+    cmp eax, t0w
+    b.ne 92f
+    adrp t1, sp_accepts
+    ldr t0, [t1, :lo12:sp_accepts]
+    add t0, t0, #1
+    adrp t2, sp_accepts
+    str t0, [t2, :lo12:sp_accepts]
+92: str rax, [sp, #PF_PEND]         // gen_next goes on with it,
+    str rax, [sp, #PF_X]
+    adrp t0, id_im_end              // or it closed the object: it is the last of the answer
+    ldr edi, [t0, :lo12:id_im_end]
+    bl jc_tok
+    cbz eax, .Lwhole
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    str rax, [sp, #PF_PEND]
+    mov t0, #1
+    adrp t1, pf_noend
+    str t0, [t1, :lo12:pf_noend]
+    mov t0, #1
+    str t0, [sp, #PF_OWN]
+    b .Lwhole
 .Lother:
                                     // another token than the draft: it is known now, with
     bl pf_known                     // the drafts before it
@@ -620,6 +738,9 @@ pf_feed:
 .Lend:
                                     // the answer ends here
     str rax, [sp, #PF_PEND]
+    ldr t0, [sp]                    // behind all drafts: they stay
+    cmp t0, r13
+    b.eq .Lwhole
     bl pf_known
 .Lback:
     mov rdi, r14                    // what the batch leaves: the state behind the prompt's
@@ -671,6 +792,8 @@ pf_feed:
     mov r14d, #0                    // the prompt is read
     add rbx, rbx, #1
     mov r13d, #0
+    adrp t0, pf_x
+    str xzr, [t0, :lo12:pf_x]
     cmp rbx, #2
     b.hs 3f
     cmp rbp, #AM_TOK_MAX
@@ -699,7 +822,13 @@ pf_feed:
     mov rax, r13
     str rax, [sp]
     bl pf_known
-    bl now_ms                       // of the batch's time, the share of the answer's tokens
+    ldr t0, [sp, #PF_OWN]           // and the token that closed the object behind them, which
+    cbz t0, 93f                     // the sequence does not hold
+    ldr eax, [sp, #PF_X]
+    LA rcx, pf_tok
+    str eax, [rcx, rbp, lsl #2]
+    add rbp, rbp, #1
+93: bl now_ms                       // of the batch's time, the share of the answer's tokens
     adrp t1, pf_t0
     ldr t0, [t1, :lo12:pf_t0]
     sub rax, rax, t0
@@ -715,6 +844,11 @@ pf_feed:
     add t0, t0, rax
     adrp t2, pf_ms
     str t0, [t2, :lo12:pf_ms]
+    adrp t0, pf_logits
+    str xzr, [t0, :lo12:pf_logits]
+    ldr t0, [sp, #PF_PEND]
+    cmn t0, #1
+    b.ne .Lheld
     sub rax, rbx, #1                // for gen_begin: the logits behind the last token,
     adrp t1, ws_size
     ldr t0, [t1, :lo12:ws_size]
@@ -731,7 +865,7 @@ pf_feed:
     adrp t0, pf_n                   // the tokens (pf_tok),
     str rbp, [t0, :lo12:pf_n]
     ldr rax, [sp, #PF_PEND]
-    adrp t0, pf_pend                // an end that is chosen already
+    adrp t0, pf_pend                // an end that is chosen already, or the next token
     str rax, [t0, :lo12:pf_pend]
     bl pk_keep
     adrp t0, fb_cur
@@ -799,7 +933,7 @@ pk_put:
 
 # After the batches that brought the answer (rbp tokens in pf_tok, pf_pn tokens of prompt
 # in seq, [rsp+8+PF_PEND]): what pf_same needs to give it again.  The logits behind its
-# last token are in the workspace when no end was chosen in them yet.
+# last token are in the workspace when nothing was chosen in them yet (else they are kept already).
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10, r11.
 pk_keep:
     PUSH x30
@@ -1108,11 +1242,63 @@ pf_find:
     ret
 
 # The drafts of a batch: what the kept answer at rsi has behind the rbp tokens that are
-# known (rbp = 0: all of it), into pf_d.  -> rax = their number.  Clobbers rcx, rsi, rdi.
+# known (rbp = 0: all of it), into pf_d.  -> rax = their number, for a JSON answer without
+# the last one, which is guessed only (pf_x).  Clobbers rcx, rsi, rdi.
 pf_take:
+    PUSH x30
     mov rcx, rbp
     LA rdi, pf_d
-    b am_rest
+    bl am_rest
+    adrp t0, pf_x
+    str xzr, [t0, :lo12:pf_x]
+    adrp t1, jc_on
+    ldr t0, [t1, :lo12:jc_on]
+    cbz t0, 1f
+    sub rax, rax, #1
+    mov t0, #1
+    adrp t1, pf_x
+    str t0, [t1, :lo12:pf_x]
+1:  POP x30
+    ret
+
+# Is there room for pf_m drafts behind the last batch of a prompt of r13 tokens?  rcx, r11 =
+# the tokens of that batch and the number of those before it, as gen_feed cuts them.
+# -> CF clear: yes, rcx = the tokens of the last batch and r8 = 1 when the batches before it
+# have TMAX tokens each, which is chosen when it saves a pass, else 0.  CF set: no, rcx and
+# r11 as they were.  Clobbers rax, rdx, rsi, rdi, r8.
+pf_fit:
+    sub rsi, r13, #1
+    lsr rsi, rsi, #7                // batches of TMAX tokens before the last one
+    mov rdi, rsi
+    lsl rdi, rdi, #7
+    neg rdi, rdi
+    add rdi, rdi, r13               // and its tokens
+    adrp t0, pf_m
+    ldr rax, [t0, :lo12:pf_m]
+    add rdx, rax, rdi
+    mov r8d, #0
+    add rax, rax, rcx
+    cmp rax, #TMAX
+    b.hi 1f
+    adrp t1, pf_nocut
+    ldr t0, [t1, :lo12:pf_nocut]
+    cbnz t0, 9f
+    cmp rsi, r11                    // gen_feed's cut has the room: is the other a pass less?
+    b.hs 9f
+    cmp rdx, #TMAX
+    b.hi 9f
+    b 2f
+1:  adrp t1, pf_nocut
+    ldr t0, [t1, :lo12:pf_nocut]
+    cbnz t0, 8f
+    cmp rdx, #TMAX
+    b.hi 8f
+2:  mov rcx, rdi
+    mov r8d, #1
+9:  cmp xzr, xzr
+    ret
+8:  cmn xzr, xzr
+    ret
 
 # Is the fiber that runs alone: no request with the other one, none in the queue?
 # -> ZF set: yes.  Clobbers rax, rcx.

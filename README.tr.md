@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-641 KB'lık tek bir statik program.**
+645 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-51.900 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+52.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -263,7 +263,8 @@ kararın JSON nesnesi, bütün olarak önerilir ve tek geçiş sürer
 partisinde doğrulanır ([D114](docs/decisions.md#d114)); o parti istemin ardındaki durumu da
 saklar, böylece tutmayan bir tahmin istemin son partisini yeniden değil, kısa bir geçişi
 gerektirir ([D116](docs/decisions.md#d116)). Yalnız sonunda ayrılan iki JSON yanıtından hangisi
-gelirse gelsin böyle tek bir parti yeter ([D122](docs/decisions.md#d122)). Her konumda son sözü modelin kendi seçimi söyler.
+gelirse gelsin böyle tek bir parti yeter ([D122](docs/decisions.md#d122)); istemin partileri de yanıt sonuncusuna
+sığacak biçimde bölünür ([D125](docs/decisions.md#d125)). Her konumda son sözü modelin kendi seçimi söyler.
 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
@@ -300,7 +301,7 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | Makine | Durum |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazıldı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
-| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin kısa yanıtları tek geçişte gelir ([D112](docs/decisions.md#d112)) |
+| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun metin 34 ile 52 |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 

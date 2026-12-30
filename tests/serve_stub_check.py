@@ -45,6 +45,7 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 usage: serve_stub_check.py <directory of the objects> [<group> ...]
        (the groups are the functions named in main; without one, all)
 """
+import collections
 import json
 import math
 import os
@@ -1510,6 +1511,7 @@ def with_prompt(program):
         one("two at a time, after", words(1400, 30), say_text)
         s.stop("with the prompt, two at a time")
         json_answers(program, tmp)
+        prompt_cuts(program, tmp)
 
 
 def json_answers(program, tmp):
@@ -1534,9 +1536,10 @@ def json_answers(program, tmp):
         return text, ids, [(p[1], p[2]) for p in s.passes(n)]
 
     def brings(what, want, **more):
-        """The batch of the prompt's end has the longer answer behind it and is the last of the request."""
+        """The batch of the prompt's end has the longer answer behind it, but for the token that closes the
+        object, and is the last of the request."""
         text, ids, made = one(what, want, **more)
-        check(made and made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(long),
+        check(made and made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(long) - 1,
               f"JSON answers: {what}: the batch of the prompt's end brings it, and no pass follows", (ids, made))
         return text
 
@@ -1558,7 +1561,7 @@ def json_answers(program, tmp):
         brings(f"in turn, {i}", want)
     # a token that is not the guess and does not close the object: the model is asked for the rest
     _, ids, made = one("an answer that parts early", other)
-    check([p for p in made if p[0] >= ids] == [(ids, len(other))], "JSON answers: an answer that parts early: a batch of its own behind the prompt", (ids, made))
+    check([p for p in made if p[0] >= ids] == [(ids, len(other) - 1)], "JSON answers: an answer that parts early: a batch of its own behind the prompt", (ids, made))
     settle()
     # the shorter one once more: from the logits that were kept, the object being complete
     text = brings("the shorter one", short)
@@ -1569,9 +1572,9 @@ def json_answers(program, tmp):
     for i in range(5):
         one(f"the shorter one in a row, {i}", short)
     text = mark[short] + words(next(seed), 30)
-    text += "x" * (128 + 120 - len(tokens(user(text))))
+    text += "x" * (128 + 121 - len(tokens(user(text))))
     _, ids, made = one("room for the shorter one only", short, text)
-    check(ids == 248 and made[-1] == (128, 128), "JSON answers: room for the shorter one only: it comes with its prompt", (ids, made))
+    check(ids == 249 and made[-1] == (128, 128), "JSON answers: room for the shorter one only: it comes with its prompt", (ids, made))
     # not as a JSON answer: a token that closes an object says nothing of what follows, so the model is asked.
     # (first another text, so that logits with the end behind eight tokens were kept; then the text above again)
     one("any text allowed, the longer one", long, **free)
@@ -1590,7 +1593,7 @@ def json_answers(program, tmp):
     text = mark[short] + words(next(seed), 30)
     text += "x" * (131 - len(tokens(user(text))))
     _, ids, made = one("behind 3 tokens of prompt", short, text)
-    check(made[-1] == (128, 3 + len(long)), "JSON answers: behind 3 tokens of prompt: one batch", (ids, made))
+    check(made[-1] == (128, 3 + len(long) - 1), "JSON answers: behind 3 tokens of prompt: one batch", (ids, made))
     n = len(s.text)
     body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(next(seed), 20))],
                                             "max_tokens": 40, "temperature": 0, **guided})).end(60).partition(b"\r\n\r\n")[2]
@@ -1605,8 +1608,160 @@ def json_answers(program, tmp):
         one(f"a text that begins with the object, {i}", short + "xyz", words(1700 + i, 30), **free)
     for i in range(8):
         text, ids, made = one(f"the object alone, {i}", short, words(1710 + i, 30))
-    check(made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(short), "JSON answers: the object alone: the drafts are the object", (ids, made))
+    check(made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(short) - 1, "JSON answers: the object alone: the drafts are the object but for its last token", (ids, made))
     s.stop("JSON answers, a text that begins with the object")
+
+
+def prompt_cuts(program, tmp):
+    """Where the batches of a prompt end when an answer is to come with the last one (pf_fit of src/zzwith.s):
+    at the multiples of 256 as gen_feed's, unless batches of 128 from where the sequence stands save a pass.
+    The requests share a system message, behind which the sequence is kept, as those of a service do."""
+    long, more = '{"ab":12}', len('{"ab":12}') - 1          # (the token that closes the object is no draft)
+    s = Server(program, 0, script=scripted(tmp, "cuts", list(long.encode())))
+    guided = {"response_format": {"type": "json_object"}, "temperature": 0, "max_tokens": 40}
+
+    def asked(text):
+        return [{"role": "system", "content": words(1900, 343)}, *user(text)]
+
+    empty = len(tokens(asked("")))
+
+    def one(what, text):
+        n, ids = len(s.text), len(tokens(asked(text)))
+        body = Client(s, None, body=json.dumps({"messages": asked(text), **guided})).end(60).partition(b"\r\n\r\n")[2]
+        choice = json.loads(body)["choices"][0]
+        check(choice["message"].get("content") == long and choice["finish_reason"] == "stop", f"cuts: {what}: the answer", choice)
+        s.wait(lambda: any(p[1] + p[2] >= ids for p in s.passes(n)), f"cuts: {what}: its passes")
+        time.sleep(0.03)
+        return ids, [(p[1], p[2]) for p in s.passes(n)]
+
+    def plans(at, ids):
+        """The two ways to read the prompt from there on -> the batches of each, the answer's own round
+        included (None), and whether the answer comes with the last batch."""
+        out = []
+        for step in (lambda pos: min(128, 256 - pos % 256), lambda pos: 128):
+            pos, made = at, []
+            while ids - pos > step(pos):
+                made.append((pos, step(pos)))
+                pos += step(pos)
+            fits = ids - pos + more <= 128
+            out.append((made + ([(pos, ids - pos + more)] if fits else [(pos, ids - pos), None]), fits))
+        return out
+
+    for i in range(9):
+        one(f"before, {i}", words(1910 + i, 30))
+    kinds = collections.Counter()
+    for n in [*range(486, 530), *range(618, 660), *range(740, 800, 7), 1012, 1024, 1030, 1145, 1152, 1153]:
+        ids, made = one(f"{n} tokens", words(2000 + n, n - empty))
+        at = made[0][0]
+        (as_fed, fits), (cut, cut_fits) = plans(at, ids)
+        want = cut if cut_fits and len(cut) < len(as_fed) else as_fed
+        kinds[("cut here" if want is cut else "as gen_feed") + (", with the answer" if None not in want else ", a round of its own")] += 1
+        check(ids == n and at % 256 and made[:len([w for w in want if w])] == [w for w in want if w] and len(made) == len(want),
+              f"cuts: a prompt of {n} tokens from {at} on: the fewest passes", (made, want))
+    check(len(kinds) == 2 and min(kinds.values()) >= 10, "cuts: prompts of both kinds occur", kinds)
+    s.wait(lambda: len(s.log(r"drafts accepted so far: (\d+) of (\d+)")) > 60, "cuts: the lines of the requests")
+    drafts = [tuple(map(int, d)) for d in s.log(r"drafts accepted so far: (\d+) of (\d+)")]
+    steps = collections.Counter((a[0] - b[0], a[1] - b[1]) for b, a in zip(drafts[30:], drafts[31:]))
+    check(steps.most_common(1)[0][0] == (len(long), len(long)), "cuts: the token that closes the object counts as a guess that was right", steps)
+    # a long prompt cut here has its checkpoints as well: one that shares most of it goes back to one in there
+    size = at + 9 * 128 + 128 - more                    # nine batches of 128 and one with room for the drafts; a pass more as gen_feed cuts
+    base = words(2900, size - empty)
+    ids, made = one("a long prompt", base)
+    check(ids == size and made == [(at + 128 * k, 128) for k in range(10)], "cuts: a long prompt: batches of 128 from where it stands", (at, made))
+    points = [at + 128 * k for k in range(1, 10) if (at + 128 * k) // 256 > (at + 128 * (k - 1)) // 256]
+    for share in (1100, 800):
+        text = base[:share] + "\u007f" + words(2950 + share, 40)
+        same = next(i for i, (x, y) in enumerate(zip(tokens(asked(base)), tokens(asked(text)))) if x != y)
+        ids, made = one(f"another that shares {share} letters of it", text)
+        check(made[0][0] == max(p for p in points if p <= same), f"cuts: another that shares {share} letters of it goes on from the last checkpoint in there",
+              (same, points, made))
+    s.stop("cuts")
+    # a multiple of 256 is passed by the batch before the last one, and another request comes meanwhile, or the client
+    # leaves: the checkpoint is there all the same, and a client that left has no further batch read for it
+    for how in ("another request", "the client leaves"):
+        s = Server(program, 60, script=scripted(tmp, "cuts1", list(long.encode())))
+        for i in range(9):
+            one(f"{how}, before, {i}", words(1910 + i, 30))
+        # 394 + 128, then 115; and where the client leaves another 128 between them
+        n, text = len(s.text), words(7000, 637 + 128 * (how == "the client leaves") - empty)
+        a = Client(s, None, body=json.dumps({"messages": asked(text), **guided}))
+        s.wait(lambda: any(p[1] == at for p in s.passes(n)), f"cuts: {how}: the first batch")
+        if how == "another request":
+            Client(s, None, body=json.dumps({"messages": user(words(7001, 30)), **guided})).end(60)
+            body = a.end(60).partition(b"\r\n\r\n")[2]
+            check(json.loads(body)["choices"][0]["message"].get("content") == long, f"cuts: {how}: the answer", body[:200])
+        else:
+            a.leave()
+        time.sleep(0.4)
+        made = [(p[1], p[2]) for p in s.passes(n)]
+        check((at, 128) in made and (how == "another request" or made == [(at, 128)]), f"cuts: {how}: the batches", made)
+        ids, made = one(f"{how}, then one that shares most of it", text[:200] + "\u007f" + words(7002, 40))
+        check(made[0][0] == at + 128, f"cuts: {how}: one that shares most of it goes on from behind the batch that passed 512", made)
+        s.stop(f"cuts, {how}")
+    def asked(text):
+        return user(text)
+
+    # what stands behind the drafts need not close the object: the shorter answer is expected, and a longer one that was
+    # never given comes; every draft is right, and generation goes on with the token the model chose behind them
+    s = Server(program, 0, script=scripted(tmp, "cuts2", list(long.encode())))
+    for i in range(8):
+        _, choice, _ = ask(s, "\u0008" + words(2940 + i, 30), **guided)
+        check(choice["message"].get("content") == '{"ab":1}', f"cuts: the shorter answer, {i}", choice)
+    text = words(2975, 30)
+    ids, made = one("a longer answer for the first time", text)
+    check(made[0] == (0, ids + 7) and made[1][0] == ids + 7,
+          "cuts: a longer answer for the first time: seven drafts with the prompt, and the next pass begins behind them", (ids, made))
+    for i in range(2):
+        _, choice, _ = ask(s, text, **guided)
+        check(choice["message"].get("content") == long, f"cuts: the same request again, {i}: the answer", choice)
+    s.stop("cuts, a longer answer")
+    # and the object may be complete with the last draft: a kept text that goes on behind it
+    s = Server(program, 0, script=scripted(tmp, "cuts3", list((long + "x").encode())))
+    for i in range(8):
+        _, choice, _ = ask(s, words(2980 + i, 30), temperature=0, max_tokens=40)
+        check(choice["message"].get("content") == long + "x", f"cuts: a text that goes on behind the object, {i}", choice)
+    for i in range(2):
+        text = words(2990 + i, 30)
+        ids, made = one(f"the object where that text was expected, {i}", text)
+        check(made[-1][0] < ids, f"cuts: the object where that text was expected, {i}: no pass behind the prompt's", (ids, made))
+        n = len(s.text)
+        _, choice, _ = ask(s, text, **guided)
+        time.sleep(0.05)
+        check(choice["message"].get("content") == long and not s.passes(n), f"cuts: and the same request again, {i}: no pass", (choice, s.passes(n)))
+        _, choice, _ = ask(s, text, temperature=0, max_tokens=40)
+        check(choice["message"].get("content") == long + "x", f"cuts: and as free text, {i}: what the model gives behind the object", choice)
+    # the object was the draft and all of it right: the sequence holds it, and a conversation goes on behind it
+    for i in range(4):
+        ask(s, words(2992 + i, 40), temperature=0, max_tokens=40)
+    text = words(2995, 30)
+    ids, made = one("the object where that text was expected, before a conversation goes on", text)
+    n = len(s.text)
+    body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": long}, *user(words(2996, 20))], **guided})).end(60).partition(b"\r\n\r\n")[2]
+    time.sleep(0.05)
+    made = [(p[1], p[2]) for p in s.passes(n)]
+    check(json.loads(body)["choices"][0]["message"].get("content") == long and made and made[0][0] == ids + len(long),
+          "cuts: a conversation goes on behind the object that was the draft", (ids, made))
+    # free text, where the object alone is expected and the model goes on behind it
+    for i in range(6):
+        one(f"the object alone, {i}", words(3000 + i, 30))
+    for i in range(3):
+        _, choice, _ = ask(s, words(3010 + i, 30), temperature=0, max_tokens=40)
+        check(choice["message"].get("content") == long + "x", f"cuts: free text behind objects, {i}: the model goes on behind the object", choice)
+    s.stop("cuts, a text that goes on")
+    # free text behind objects: a token that closes an object says nothing there.  And the logits behind the object, kept
+    # from a text that ends there (byte 6: nine tokens), must not stand for those of the next prompt, which was asked as JSON
+    s = Server(program, 0, script=scripted(tmp, "cuts4", list((long + "xy").encode())))
+    for i in range(8):
+        one(f"objects only, {i}", words(3020 + i, 30))
+    _, choice, _ = ask(s, "\u0006" + words(3030, 30), temperature=0, max_tokens=40)
+    check(choice["message"].get("content") == long, "cuts: free text that is the object", choice)
+    text = words(3031, 30)
+    one("the object, then the same request as free text", text)
+    for i in range(3):
+        _, choice, _ = ask(s, text if i == 0 else words(3031 + i, 30), temperature=0, max_tokens=40)
+        check(choice["message"].get("content") == long + "xy", f"cuts: free text behind objects, two tokens more, {i}", choice)
+        one(f"the object in between, {i}", words(3040 + i, 30))
+    s.stop("cuts, free text behind objects")
 
 
 def queue_signs(program):

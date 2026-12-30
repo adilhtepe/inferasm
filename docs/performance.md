@@ -465,6 +465,14 @@ In the order they were made, each kept only after the same checks passed:
     pair, three answers held up by other work, 118.5 where it gives 116.5. An
     answer that is not the draft takes 37 ms where a wrong guess took 126. The text is
     the same, token for token.
+56. **The prompt cut for the answer** ([D125](decisions.md#d125)). What was left of step 55 were
+    the answers whose drafts had no room in the last batch of their prompt, a round of 91 ms each,
+    and the last draft of every answer, whose position decided nothing. The prompt's batches are now
+    cut from where the sequence stands when that saves a pass, and the token that closes a JSON
+    object is guessed without a position in the batch. Measured there only, three
+    pairs with the build of step 55 and the service stopped
+    ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)): 235, 235
+    and 235 tokens a second by the same sum where it gives 180, 183 and 182. The text is the same, token for token.
 
 ## What did not help
 

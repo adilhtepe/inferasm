@@ -5733,6 +5733,68 @@ had run out of time there, on a server busy with other work; they pass with the 
 **Not done.** Granite 4.2, the most downloaded of the 159: a form of ChatML with an empty reasoning before every answer, and a tokenizer of its own (`granite-docling`).
 The `thinking` setting of Granite 3.2 and 3.3. Granite's models for guarding and for images, whose templates are programs of another kind. Tools.
 
+<a id="d125"></a>**D125 - The prompt's batches cut for the answer, and the closing token guessed only (2026-12-29, on request: 200 tokens a second on the Ryzen 9 7950X).**
+With [D122](#d122) the order of the service's 199 answers is written at 179 to 182 tokens a second by the sum of the server's
+lines. Two things were left in it. 13 answers were a round of their own at 91 ms, the first five of a server and eight whose
+last batch of the prompt had no room for the drafts. And the last draft was a position that decided nothing.
+
+*What was built* (`src/zzwith.s`).
+
+- *The token that closes the object is guessed, but not computed.* The model chooses it behind the draft before it. When its
+  choice closes the object of a `response_format` answer, only the end may follow ([D122](#d122)), so nothing is asked behind
+  it, and its position would only have written it into the sequence. So for a JSON answer the last token of the guess is not
+  put into the batch: about 5 ms less for each. It counts as a draft made and accepted, as it was guessed. If the model
+  chooses another token there, generation goes on with that one, as with a token it chose itself.
+- *The prompt cut so that the answer has room.* `gen_feed` ends a batch at every multiple of 256, where the checkpoints are. The requests of a
+  service share a system message that ends anywhere, so their prompts begin behind it with a short batch, and
+  the last one is as long as it happens to be. Batches of 128 from where the sequence stands are used in their place when that saves
+  a pass: a batch less for the prompt, or no round behind it because the drafts have room (`pf_fit`). Where neither is saved the
+  cuts stay as they were.
+- *The checkpoints stay as many.* One is taken behind the batch that passes a multiple of 256, up to 127 tokens
+  behind it. A later prompt that parts from this one between the two goes back to the checkpoint before, 256 tokens
+  or so further; one that parts behind both goes back less far.
+- *Another request ends it.* One that comes while such a prompt is read sends what is left of it through `gen_feed`, whose batches are
+  smaller then ([D35](#d35)), with the drafts where they still have room.
+
+The text is the model's own as before. The state behind the prompt does not depend on the cuts (T-BATCH).
+
+*Measured* on the Ryzen 9 7950X with its service stopped for it ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)),
+the build of D122 and this one, a server of its own each, the order of the 199 answers, the answers the same in all six runs.
+By the sum of the server's lines, no answer left out:
+
+| Tokens a second, 1,735 tokens | D122 | D125 |
+|---|---|---|
+| 11:19, D122 first | 179.7 | 234.8 |
+| 11:24, D125 first | 183.1 | 235.2 |
+| 11:28, D122 first | 182.4 | 234.5 |
+
+The answers that are a round of their own went from 13 to 4, at 87 to 91 ms each, and an answer that comes with its prompt takes 29 ms in the
+middle where it took 34 to 35. The prompts take as long as before: 625 to 628 ms in the middle against 626 to 636, 122.6 to 123.0 s
+for all of them against 122.3 to 125.0. This is the speed of short JSON answers that repeat; a long text is not faster by it: 34 to 52 tokens
+a second when it was last measured there ([D112](#d112)).
+
+**Verified.** On the Ryzen, its service stopped, one check at a time, with the build `4bfee6c227e1012b`: T-PART (24 commits, no difference, three of
+them behind batches cut here), T-AGAIN (16), T-DECIDE (35), T-SPEC (95 comparisons), and T-SRV but for the two checks of the idle server that
+fail there with every build (118 pass). T-PART's first run ended at once: its longer system message ended just below 512 tokens, so its prompts went on
+from the checkpoint there and never reached the new cuts; the message is a sentence group shorter now. With the build that is published
+(`2ebc0744db9b2f05`, the sources of [D137](#d137) under it: other routines for the chat templates and the tool calls, the rest of the machine code the same) T-SRV
+as far as the checks of the idle server, 118 pass and none fails; the guard ended it there for another container that waited for memory.
+Without the model, on the development laptop: T-PLACE, T-WHOLE, T-VERSION, T-ABS, and T-STUB but for
+its two counts of chunks in 1.5 s, as before. T-STUB has new cases: prompts of 101 lengths behind a shared system message, each read in the
+fewest passes of the two cuts; the checkpoints of a prompt cut here, to the token; another request, and a client that
+leaves, in the middle of one; a longer answer than the expected one for the first time; text that goes on where an object would have ended, and the
+other way round. Of the faults put into the changed parts it finds all that change what is computed or answered; not
+found are three that cost speed or nothing. T-PART has a third kind of request, with a system message that makes `pf_feed` cut the
+batches itself, one and two of them before the last.
+
+**Review** by a second reader that had not seen the work. It compared 47,790 random requests over the stub with a program that makes
+no drafts, after 34,200 of the author's own, and found no difference in the text. It found, and it is corrected: a checkpoint was lost when
+another request came right behind the batch that passed a multiple of 256; T-PART never reached the new cuts; no check had a client that
+leaves between two such batches; and a bound in T-STUB was looser than it had to be. Left as it is: that the draft head's state is
+filled behind each of these batches cannot be seen with the stub; T-PART and T-SPEC compare it with the model.
+
+**Not done.** The build is not installed in the service: that is the user's decision each time.
+
 <a id="d126"></a>**D126 - Granite 4.2 (2026-12-29, on request: go on with the open topics).**
 What [D124](#d124) left open: the files of Granite 4.2 were the most downloaded whose template the server did not know.
 

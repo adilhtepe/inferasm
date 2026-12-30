@@ -45,8 +45,9 @@ machine busy, 121 tokens a second at the middle of each kind of answer where the
 published, a night later, 133 where that build gives 83. The service runs it since 2026-12-29, 04:51. By the sum
 of the server's lines, no answer left out, that build writes the order at 106 to 123; since
 [D122](decisions.md#d122) one pass brings either of the service's two answers, and the order is written at 179 to
-182 (three pairs of four; 118.5 in the one other work held up). Open there: installing that
-build in the service, and the service's own requests with it.
+182 (three pairs of four; 118.5 in the one other work held up). With
+[D125](decisions.md#d125) the prompt's batches leave room for the answer and its closing token needs no position:
+235 (three pairs, 180 to 183 with the build before).
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
@@ -78,6 +79,7 @@ the list under [Open](#open).
 | that answer verified in the last batch of its prompt ([D114](decisions.md#d114)) | on the Ryzen 9 7950X: the short answers of the service's log at 150 where they were at 94, one that comes with its prompt in 34 ms |
 | the state behind the prompt kept in that batch, so that a wrong guess is one short pass ([D116](decisions.md#d116)) | on the Ryzen 9 7950X, beside other work: the service's 199 answers of an evening in their order at 121 where they were at 82, a wrong guess in 131 ms where it took 179 |
 | one pass for two JSON answers that part at the end, and none behind an answer that has ended ([D122](decisions.md#d122)) | on the Ryzen 9 7950X: the same order at 179 to 182 by the sum of the server's lines where it was at 114 to 123 |
+| the prompt's batches cut so that the answer has room, and its closing token guessed without a position ([D125](decisions.md#d125)) | on the Ryzen 9 7950X, its service stopped: the same order at 235 by the sum of the server's lines where it was at 180 to 183 |
 | prompt batches of 64, the mixer's norms ([D38](decisions.md#d38)) | prompts 77 (980 tokens); generation 31.2 on new code |
 | Qwen's updated draft block from a file of its own, `-M` ([D39](decisions.md#d39)) | generation 31.9 on new code, 25.4 on Turkish, 56.7 on the rewrite (2026-12-09; 31.4, 25.2 and 56.5 with the old block in the same runs) |
 | the draft head as a matrix of its own, half on each socket ([D40](decisions.md#d40)) | generation 32.6 on new code, 26.0 on Turkish, the rewrite unchanged (2026-12-10; 31.7 and 25.5 before, in the same runs) |
