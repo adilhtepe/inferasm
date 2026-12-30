@@ -88,12 +88,14 @@ boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi
 | Embedding'ler | Yok | Bunun için eğitilmiş bir modelle |
 
 **Sohbet şablonları.** Dosyadaki şablon çalıştırılmaz. Sunucu yayımlanmış 598 şablonu tanır;
-Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, Vicuna ve
-Zephyr'inkiler bunların arasındadır. Şablonu bunlardan biri olmayan dosyayı reddeder
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Araçlar Qwen2.5, Qwen3,
-Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small 3.2, Ministral 3,
-Magistral ve Devstral şablonlarında, ayrıca çağrıları Qwen3 gibi yazan 27 şablonda (QwQ'nunki
-bunlardan biri) çalışır; bir gramer çağrıları isteğin araçlarına bağlar
+Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, QwQ,
+MiniCPM5, Vicuna ve Zephyr'inkiler bunların arasındadır. Şablonu bunlardan biri olmayan dosyayı
+reddeder ([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143),
+[D146](docs/decisions.md#d146)). İstemler, şablonların kendisinin jinja2 ile ürettikleriyle
+karşılaştırıldı; bu modellerin çoğu çalıştırılmadı. Araçlar şablonların 182'sinde çalışır:
+Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small
+3.2, Ministral 3, Magistral ve Devstral'inkiler, ayrıca çağrıları Qwen3 gibi yazan 27 şablon
+(QwQ'nunki bunlardan biri); bir gramer çağrıları isteğin araçlarına bağlar
 ([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
 [D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147)). Bütün biçimler, tokenizer'lar ve sınırlar
 [docs/usage.md](docs/usage.md#with-another-model) sayfasındadır.
@@ -251,8 +253,10 @@ noktası üzerinden.
   öyle taslakların ne sıklıkta tuttuğuyla tartar: yeni kod bir %6 daha hızlandı
   ([D84](docs/decisions.md#d84)). Sekiz sabit istemde, bu makinede eğitilmiş bir taslak bloğu
   indirilene göre kodda %5 ile 7, Türkçede %7 ile 8 kazandırdı; daha uzun sekiz istemde kod
-  başa baştı ([D85](docs/decisions.md#d85)). O bloğun ağırlıkları bu depoda değildir. Tabloda
-  ikisi de yoktur.
+  başa baştı ([D85](docs/decisions.md#d85)). Ryzen 9 7950X'te on dört Türkçe isteği, metin aynı
+  kalarak %9 hızlandırdı (saniyede 33,2 yerine 36,2 token,
+  [kaydı](docs/machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). O bloğun ağırlıkları bu
+  depoda değildir. Tabloda ikisi de yoktur.
 
 **Kalite.** Çarpımlar, aynı nicemlenmiş ağırlıklar üzerinde llama.cpp ile aynı tamsayı
 aritmetiğini kullanır. 2.600 token'lık bir metinde perplexity, llama.cpp'nin iki ayrı yığın
@@ -335,7 +339,8 @@ Sonraki geçiş bunları gerçek token'la birlikte doğrular; tutan her taslak, 
 okuma gerektirmemiş bir token'dır. Model zaten bağlamında olan bir metni tekrarlıyorsa bir
 geçişte 15 taslağa kadar doğrulanır. Sunucunun daha önce verdiği kısa bir yanıt, örneğin bir
 kararın JSON nesnesi, bütün olarak önerilir ve tek geçiş sürer
-([D112](docs/decisions.md#d112)), ya da kendine ait hiçbir geçiş gerektirmez: isteminin son
+([D112](docs/decisions.md#d112)); birkaç aday varsa sunucu, aynı başlayan bir istemin ardından
+verdiğini seçer ([D141](docs/decisions.md#d141)). Kimi zaman kendine ait hiçbir geçiş gerektirmez: isteminin son
 partisinde doğrulanır ([D114](docs/decisions.md#d114)); o parti istemin ardındaki durumu da
 saklar, böylece tutmayan bir tahmin istemin son partisini yeniden değil, kısa bir geçişi
 gerektirir ([D116](docs/decisions.md#d116)). Yalnız sonunda ayrılan iki JSON yanıtından hangisi
@@ -365,7 +370,7 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | Makine | Durum |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
-| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 62 ([D141](docs/decisions.md#d141)), uzun metin 34 ile 55 |
+| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 62 ([D141](docs/decisions.md#d141)), uzun metin 34 ile 55. Servis 2026-12-30'dan beri sekiz konuşma saklıyor (`-c 8`); bununla öyle tek gelen kısa bir istek 5,1 yerine 1,3 saniye sürdü. Taslakları da [D85](docs/decisions.md#d85)'in bloğuyla üretiyor |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 

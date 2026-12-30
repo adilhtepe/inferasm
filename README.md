@@ -85,13 +85,15 @@ that reads its sizes from the file, so the two do not offer the same:
 
 **Chat templates.** The template in a file is not run. The server knows 598 published ones,
 those of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations,
-Mistral, Vicuna and Zephyr among them, and refuses a file with another
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Tools work with the templates
-of Qwen2.5, Qwen3, Qwen3.5 to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo,
-Small 3.2, Ministral 3, Magistral and Devstral, and with 27 others that write calls as Qwen3's do,
-QwQ's among them; a grammar holds the calls to the tools of the
-request ([D129](docs/decisions.md#d129) to [D133](docs/decisions.md#d133),
-[D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147)). [docs/usage.md](docs/usage.md#with-another-model) has every
+Mistral, QwQ, MiniCPM5, Vicuna and Zephyr among them, and refuses a file with another
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). The prompts
+were compared with those of the templates themselves, run by jinja2; most of these models were
+not run. Tools work with 182 of the templates: those of Qwen2.5, Qwen3, Qwen3.5 to 3.8,
+Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 3.2, Ministral 3, Magistral
+and Devstral, and 27 others that write calls as Qwen3's do, QwQ's among them; a grammar holds
+the calls to the tools of the request ([D129](docs/decisions.md#d129) to
+[D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137),
+[D147](docs/decisions.md#d147)). [docs/usage.md](docs/usage.md#with-another-model) has every
 form, the tokenizers and the limits.
 
 ## Quick start
@@ -247,8 +249,10 @@ endpoint.
   how often such drafts are right: new code another 6% faster
   ([D84](docs/decisions.md#d84)). On eight fixed prompts a draft block trained on this machine
   added 5 to 7% on code and 7 to 8% on Turkish over the downloaded one; on eight longer ones
-  code was level ([D85](docs/decisions.md#d85)). Its weights are not in this repository. The
-  table is without both.
+  code was level ([D85](docs/decisions.md#d85)). On the Ryzen 9 7950X it made fourteen Turkish
+  requests 9% faster, with the same text (36.2 tokens a second against 33.2,
+  [the record](docs/machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). Its weights are
+  not in this repository. The table is without both.
 
 **Quality.** The products use the same integer arithmetic on the same quantized weights as
 llama.cpp. On a text of 2,600 tokens the perplexity lies inside or next to the range of
@@ -330,7 +334,8 @@ following pass verifies them together with the real token, and every correct dra
 that cost no read of its own. When the model repeats text that is already in its context, up
 to 15 drafts are verified in one pass. A short answer the server has given before, such as
 the JSON object of a decision, is offered whole and takes one pass
-([D112](docs/decisions.md#d112)), or none of its own: it is verified in the last batch of
+([D112](docs/decisions.md#d112)); of several the server takes one that it gave behind a prompt
+with the same beginning ([D141](docs/decisions.md#d141)). Or it takes none of its own: it is verified in the last batch of
 its prompt ([D114](docs/decisions.md#d114)), which also keeps the state behind the prompt, so
 that a wrong guess costs a short pass and not the prompt's last batch again
 ([D116](docs/decisions.md#d116)). Of two JSON answers that part only at the end, one such
@@ -361,7 +366,7 @@ the exceptions, which that model does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was begun, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55 |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55. Since 2026-12-30 the service keeps eight conversations (`-c 8`), with which such a lone short request took 1.3 s in place of 5.1, and drafts with the block of [D85](docs/decisions.md#d85) |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
