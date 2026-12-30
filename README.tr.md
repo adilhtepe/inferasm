@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-55.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+55.600 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona

@@ -49,7 +49,8 @@ of the server's lines, no answer left out, that build writes the order at 106 to
 [D125](decisions.md#d125) the prompt's batches leave room for the answer and its closing token needs no position:
 235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same for the same order. Its own requests of that afternoon were
 few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at 54.9
-([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)).
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). What held those up is
+corrected with [D141](decisions.md#d141), in the repository only: not measured, not in the service.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
@@ -555,6 +556,12 @@ The laptop holds the model files, so these can be done there; a check that gener
 takes the machine while it runs
 ([machines/laptop.md](machines/laptop.md#what-is-verified)).
 
+To be measured:
+
+- [D141](decisions.md#d141) (kept conversations and short answers by what a prompt begins with): the
+  checks with the model and the speed of the service's own requests, on the Ryzen 9 7950X while its
+  service is stopped; and `-c 8` there.
+
 Defects:
 
 - With `-q` the section timers of the timer line are wrong. No fix is on record, and no
@@ -728,7 +735,9 @@ Defects:
   correction is chosen ([arm64.md](arm64.md#what-has-been-checked)).
 - Where the quantizer of an activation writes -128 (a NaN, an infinity, a block with
   nothing above about 4e-37), the Q8_0 kernel of `src/qdot.s` forms a product of the
-  wrong sign, and `vpdpbusd` and the port form another. The model does not meet it; no
+  wrong sign, and `vpdpbusd` and the port form another. T-DENSE therefore fails on a
+  processor with AVX-VNNI (14 of its runs on the laptop, 2026-12-30: the models
+  "infinite blocks" and "infinite shared"). The model does not meet it; no
   correction is chosen ([arm64.md](arm64.md#how-the-port-is-written),
   [usage.md](usage.md#the-machine)).
 
@@ -840,11 +849,19 @@ Robustness:
 
 Engine code:
 
+- A request that ends between the reading of its prompt and its answer (it gives way, or its
+  client leaves) makes the server forget which short answers came last, and counts against the
+  guess that comes with a prompt (`am_early` in `src/zzwhole.s`, `pf_ema` in `src/zzwith.s`): the
+  next guess may be wrong or come a pass later, the text is the same. Older than
+  [D141](decisions.md#d141), found by its review.
 - The build a program names ([`src/zver.s`](../src/zver.s)) does not cover the versions of
   `as` and `ld`, and the AArch64 port names none.
 
 Checks:
 
+- "in the queue: the head of a stream after ten seconds" (`in_queue` in `tests/dnchat_check.py`) needs
+  an answer that is still being written after twelve seconds. On a machine that writes it faster it
+  fails: twice in T-DNTOOL with `inferasm-macemu` on the idle laptop, six seconds (2026-12-30).
 - T-PLACE does not see data that moves inside one file, the inside of `src/main.s` and of
   the `z*.s` files without kernels, or code that moves between two symbols of a file
   without kernels. Three of its records depend on

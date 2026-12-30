@@ -1511,7 +1511,42 @@ def with_prompt(program):
         one("two at a time, after", words(1400, 30), say_text)
         s.stop("with the prompt, two at a time")
         json_answers(program, tmp)
+        two_kinds(program, tmp)
         prompt_cuts(program, tmp)
+
+
+def two_kinds(program, tmp):
+    """A server that does two things, told apart by the system message (src/zzwhole.s): what is guessed is
+    the answer given behind the same beginning, not the one given most often.  With the byte 7 the answer is the
+    first ten tokens of the script, with the byte 1 as well another fourth one; with neither it is all of it."""
+    script = "abcdefghijklmnopqrstuvwxyz"
+    often = "You say whether a request is one of the first kind or of the second. " * 2
+    rare = "Read what follows, and name the subject of it in one word or in two. " * 2
+    s = Server(program, 0, script=scripted(tmp, "kinds", list(script.encode())))
+    seed = iter(range(1900, 2000))
+
+    def one(what, system, mark, want=None):
+        """-> the passes behind the prompt"""
+        messages = [{"role": "system", "content": system}, *user(mark + words(next(seed), 30))]
+        n, ids = len(s.text), len(tokens(messages))
+        _, choice, _ = ask(s, None, messages=messages, max_tokens=40, temperature=0)
+        time.sleep(0.1)
+        text = choice["message"].get("content")
+        check(text == want if want else len(text) == 10 and text != script[:10], f"two kinds: {what}: the answer", choice)
+        return [(p[1], p[2]) for p in s.passes(n) if p[1] >= ids], ids
+
+    for i in range(8):
+        one(f"the frequent one, {i}", often, "\u0001\u0007")
+    one("a long one", rare, "", script)
+    one("the rare one, the first time", rare, "\u0007", script[:10])
+    for i in range(3):
+        one(f"a long one between, {i}", rare, "", script)
+        made, ids = one(f"the rare one, {i}", rare, "\u0007", script[:10])
+        check(made == [(ids, 10)], f"two kinds: the rare one, {i}: it is the guess, and one pass brings it", (ids, made))
+    one("a long one, the last", rare, "", script)
+    made, ids = one("the frequent one again", often, "\u0001\u0007")
+    check(made == [(ids, 10)], "two kinds: the frequent one again: it is the guess, and one pass brings it", (ids, made))
+    s.stop("two kinds")
 
 
 def json_answers(program, tmp):
@@ -2326,15 +2361,18 @@ def decisions(program):
     got = raw(s, b"GET /v1/systemone HTTP/1.1\r\n\r\n")
     check(got == refusal("404 Not Found", "no such route"), "decisions: GET has no such route", got)
     # three questions in turn, a chat request between them: the fixed part of each is read once
-    # (the server keeps four sequences beside the current one)
+    # (the server keeps four sequences beside the current one; what was asked before is in them in
+    # turn 0, and the one with 62 options, of 1,647 tokens and with a beginning of its own, is passed over
+    # four times before it gives way: KEEP_OVER in src/zpark.s.  That costs the second and the third
+    # question their place once, in turn 1; from turn 2 on nothing is read again)
     three = (("request", yes_no), ("kind", kinds), ("urgent", marks))
     m = user(words(77, 600))
-    for turn in range(3):
+    for turn in range(4):
         for name, q in three:
             state = words(100 + turn, 30 + 20 * turn)
             _, fixed = d_ids(state, q)
             decide(s, {"state": state, "questions": {name: q}}, f"decisions, in turn {turn}: {name}",
-                   fixed if turn else None)    # (in turn 0 the places hold what was asked before)
+                   fixed if turn > 1 or turn and name == "request" else None)
         Client(s, m, 6).right(f"decisions, in turn {turn}: the chat request between them",
                               (lambda c: True) if turn == 0 else len(tokens(m)))
     # and in one request: each question goes on from its own fixed part

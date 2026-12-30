@@ -6251,6 +6251,40 @@ A third reviewer read the queue, which was written after the first two, and comp
 
 **Not done.** The chat server knows the templates of hardly any of these files: of 497 repositories read, one. Most of their templates only join texts, each in a way of its own, and need a form that says how; that is the next step. So these files give text with `gen` now and are refused by `serve`. No file was run with its own weights: the smallest that are useful have 600 MB and the test server has no room for them. The speed of the models was not timed; the tokenizer has no part in it.
 
+<a id="d141"></a>**D141 - Kept conversations and the guess of short answers, by what a prompt begins with (2026-12-30, on request: the new rule for kept conversations and the correction of the guess, in the repository, not in the live service).**
+The service of the Ryzen 9 7950X gave its short answers of an afternoon at 34.9 tokens a second, where the replayed order of an evening gives 235. Two causes were found by playing its log through models of the rules ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). Both have the same root: a server that does several things tells them apart in the system message, and neither rule looked at it.
+
+- **The conversations.** All places held long conversations of one kind; the only one that begins as the short requests do was pushed out by its age, and 10 of 14 short requests were read from the start, 4.6 to 5.8 s each.
+- **The guess.** A long answer in between leaves nothing known of the answer before, so the answer given most often was guessed: one that other requests had been given 33 times.
+
+*What was built.*
+
+- **`park_own`** ([`src/zpark.s`](../src/zpark.s)): of the kept conversations below 4,096 tokens, one of 1,024 tokens or more whose first 256 tokens no other kept one has, nor the one that is about to be kept, gives way last. It is passed over four times at the most; then its age counts again. No long one ever gives way for it, so what [D93](#d93) decided for long conversations stands.
+- **`am_begins`** ([`src/zzwhole.s`](../src/zzwhole.s)): the server notes behind which beginning of a prompt, its first 64 tokens, each kept answer was given, for the 16 beginnings used last. Where some of the answers that fit were given behind the beginning of this prompt, only those compete; among them the order of [D112](#d112) holds. A prompt below 64 tokens, or one with a new beginning, gets the guess it got before. What is guessed never changes a text: the model's choice is compared with every draft.
+
+*Why not the rule that looked best first.* Of the rules played through the log, one that puts the beginning before the length read the fewest short prompts from the start (1 of 14), but with four places it read more tokens in all (102,958 for 98,520), because it gives up long conversations that share a system message, those of an agent among them. That is what D93 keeps.
+
+*Why four times.* Without a limit, what was asked once and never again held its place for good. T-STUB showed it: after one decision with 62 options, three other questions and a chat request in turn had three places among the four of them, and each was read from the start every time. In the log of the afternoon, three or four times are enough for nearly all of the gain:
+
+| Passed over at most | 4 places: short requests from the start, of 14; tokens in all | 6 places | 8 places |
+|---|---|---|---|
+| never (the rule of D93) | 10; 98,520 | 9; 91,010 | 6; 87,938 |
+| 1 | 9; 98,520 | 7; 88,962 | 4; 85,890 |
+| 2 | 9; 98,520 | 6; 87,938 | 3; 84,866 |
+| 3 | 7; 96,472 | 4; 85,890 | 3; 84,866 |
+| **4** | **7; 96,472** | **4; 85,890** | **3; 84,866** |
+| 5 or more | 7; 96,472 | 4; 85,890 | 2; 83,842 |
+
+These are counts of a model of the rule for one afternoon with 60 requests, not measurements. The model goes back to the same kept conversation as the log in all 60 and starts, joins or continues as the log does in 59. With four places the rule saves 2 % of the prompt tokens; what it changes is which requests wait. `-c 8` saves more than the rule does, and the two together 14 %.
+
+*The price.* The beginning of the case above still takes its place four times, so a question that comes in turn with others is found again one round later than before, and T-STUB asks for it from the third round on where it asked from the second.
+
+**Checked** without a model file: T-KEEP, with sixteen named cases of the new rule and random orders in which beginnings are shared; T-WHOLE, whose nineteen models with one rule changed each all differ from the program; T-STUB, with a case of two kinds of requests and long answers between them. The program before this step fails the new cases of all three. All of `make check-nomodel` was run on the laptop on this build. It passes but for two things, neither of this step. In T-DENSE 14 of 1,281 runs differ between AVX2 and AVX-VNNI at infinite activations; the build before this step gives the same 14 there ([plan.md](plan.md#needs-a-decision)). In T-DNTOOL two comparisons on the macOS build under its stand-in wait for an answer to take twelve seconds, and on the idle laptop it takes six: they fail with and without this step ([plan.md](plan.md#any-machine-without-the-model)). The AArch64 port was written anew by `tools/a64/port.py` and T-PORT passes; it was not run on an ARM machine.
+
+**Review.** An independent reviewer read the code and ran both files with broken versions of the rules. In `src/zpark.s` no defect was found. In `src/zzwhole.s` there was one: a request that ended before its answer began, because it gave way or its client had left, handed the beginning of its prompt on to the next request of the same fiber, so that one was guessed, and its answer noted, as the wrong kind. The beginning is now taken from the prompt itself and always when an answer begins; a prompt below 64 tokens whose answer had come with it no longer gets one either. T-WHOLE has such requests now. Three changes to the rule of the conversations that no case had seen were pointed out; two have cases now. The third, a sequence below 256 tokens that would be compared beyond its end, can only be kept by a decision, and T-KEEP does not make one. T-STUB asks more of the round in which a place is lost. Left as it is: `am_wide` ([D122](#d122)) looks at all kept answers for the second one it makes room for, so with two kinds of longer answers it may take the other kind's, which costs a pass. A second reviewer read the correction and found it right. They found one more thing, older than this step: such an interrupted request also makes the server forget the order of the last answers. It is in the [plan](plan.md#any-machine-without-the-model).
+
+**Not done.** Nothing was run with the model and no speed was measured: on this machine an engine beside the service is not allowed, and the service was not touched. T-AGAIN, T-SPEC, T-SRV, T-TWO and T-DECIDE have to pass with the model before the build goes into the service. The orders of requests [D93](#d93) was decided on were not at hand, so the rule was not played on them; `tools/keep_sim.py` has it as `begin`.
+
 <a id="d143"></a>**D143 - Plain chat templates: Zephyr, Vicuna, Alpaca, Mistral 7B and 200 more (2026-12-30, on request: go on with the open topics).**
 With [D140](#d140) the program read the files of Mistral 7B, Mixtral, TinyLlama and Yi, and the server refused nearly all of them for their chat templates. The eight forms of the prompt that the server had are each a routine in assembly for a family whose templates are long and nearly alike. What was left is the other way round: many short templates, each a little different, that do no more than put texts around the messages.
 

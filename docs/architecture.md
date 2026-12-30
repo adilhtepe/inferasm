@@ -156,7 +156,11 @@ Points worth knowing:
   aside, for up to four sequences (`-c`: 1 to 16). When every place is taken, the oldest one
   below 4,096 tokens gives way, and the oldest of all when there is none (`park_keep` in
   `zpark.s`, [D93](decisions.md#d93)): a short one is read again in less than a minute, a
-  long one in many. A sequence that comes back changes places with the current one
+  long one in many. Of the short ones, one of 1,024 tokens or more whose first 256 tokens no
+  other kept sequence has, nor the one about to be kept, goes last, up to four times
+  (`park_own`, [D141](decisions.md#d141)): requests of one kind begin alike, and the only
+  sequence that begins as another kind does is worth more than the third of the same kind.
+  A sequence that comes back changes places with the current one
   (`park_leave`). A prompt that continues a kept
   sequence brings it back by the reverse copy, and the model goes on exactly as if it had
   never left (`park_switch` in `gen.s`, [D25](decisions.md#d25)). An agent framework that
@@ -666,7 +670,10 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   them (`src/zzwhole.s`, [D112](decisions.md#d112)). At the start of a round, when the
   answer so far and the round's token begin a kept answer, the rest of that answer is the
   round's drafts, through the same door as the frame of a tool call (`ext_ids`), without a
-  draft step: an answer given again is one pass. Of several that fit, the one that followed
+  draft step: an answer given again is one pass. Where some of those that fit were given
+  behind a prompt with the same first 64 tokens as this one, only those are looked at
+  (`am_begins`, 16 beginnings, [D141](decisions.md#d141)): a server that does several things
+  tells them apart in the system message. Of several that fit, the one that followed
   the two answers before most often is taken, then the one that followed the answer before,
   then the one given most often, then the last. A wrong guess ends the round at the token
   that differs, and the next round finds the answer that has that token.

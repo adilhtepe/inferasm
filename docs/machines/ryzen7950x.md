@@ -503,6 +503,12 @@ What other rules would have done with these requests, by the same model (one aft
 | The engine's, `-c 8` | 8 | 6 | 87,938 |
 | First one whose beginning another one holds too, whatever its length | 4 | 1 | 102,958 |
 | The same, `-c 8` | 8 | 1 | 82,818 |
+| Built since ([D141](../decisions.md#d141)), not in the service | 4 | 7 | 96,472 |
+| The same, `-c 8` | 8 | 3 | 84,866 |
+
+The rule that was built is the second one with two limits, which the first try of it lacked: only a conversation of 1,024 tokens or more has the
+claim, and it is passed over four times at the most. The guess is corrected in the same step: of the kept answers only those given behind the same
+beginning of the prompt compete. Neither has run on this machine yet.
 
 ## Checks
 

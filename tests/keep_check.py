@@ -42,6 +42,7 @@ import numpy as np
 import objtools
 
 N_CK, STATE, N_PARK, PARK_MIN, KEEP_SHORT = 16, 4096, 16, 256, 4096
+KEEP_OWN, KEEP_SAME, KEEP_OVER = 1024, 256, 4         # zpark.s: a short one so long with so many tokens no other has goes last, so often
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", Path("src/defs.inc").read_text(), re.M).group(1))
 A_TOKEN = 11 * (2 * 1024 + 512 // 4)    # bytes of the caches a token
 VOCAB, GRAMS = 320000, 1 << 20          # the vocabulary of the driver; the n-gram tokens kept (CORP_BITS)
@@ -92,7 +93,7 @@ class Conversation:
         self.ck, self.age = [NONE] * N_CK, [rng.randrange(1000) for _ in range(N_CK)]
         for slot, position, age in zip(used, at, ages):
             self.ck[slot], self.age[slot] = position, age | rng.choice([0, 1 << 61, 1 << 62, 3 << 61])
-        self.kept = 0
+        self.kept = self.over = 0
 
     def order(self):
         return struct.pack("<36Q", 1, self.n, self.tag, self.end, *self.ck, *self.age) + pad(self.ids)
@@ -140,7 +141,13 @@ class Places:
         c = self.current
         if len(self.kept) == self.places:
             short = [k for k in self.kept if k.n < KEEP_SHORT]
-            self.kept.remove((short or self.kept)[0])
+            alike = [k for k in short if k.n < KEEP_OWN or k.over >= KEEP_OVER or
+                     any(common(k.ids, o.ids) >= KEEP_SAME for o in self.kept + [c] if o is not k)]
+            gone = (alike or short or self.kept)[0]
+            for k in self.kept[:self.kept.index(gone)] if short else []:
+                k.over += k.n < KEEP_SHORT
+            self.kept.remove(gone)
+        c.over = 0
         if self.room(c.n, stays):
             self.kept.append(c)
 
@@ -266,9 +273,59 @@ def named(binary, rng):
              f"kept are {[k[0] for k in d['kept']]}, expected {expected}")
 
 
-def orders_at_random(binary, rng, count, steps):
+def beginnings(binary, rng):
+    """Of the short conversations the last to give way is one of 1,024 tokens or more whose first 256
+    no other one has.  A request is (length, what it begins with, for how many tokens); the
+    last one is the current conversation, the one before it is what is kept when one gives way.
+    It is passed over four times at the most."""
+    a = lambda n, same=300: (n, 1, same)
+    table = [
+        ("a beginning of its own", [(1500, 0, 0), a(1600), a(1700), a(1800), a(1900), (300, 0, 0)], [1500, 1700, 1800, 1900]),
+        ("and so again", [(1500, 0, 0), *(a(1600 + i) for i in range(5)), (300, 0, 0)], [1500, 1602, 1603, 1604]),
+        ("passed over four times", [(1500, 0, 0), *(a(1600 + i) for i in range(7)), (300, 0, 0)], [1500, 1604, 1605, 1606]),
+        ("and no more", [(1500, 0, 0), *(a(1600 + i) for i in range(8)), (300, 0, 0)], [1604, 1605, 1606, 1607]),
+        ("the one that is being kept has it too: not the oldest goes",
+         [(1500, 0, 0), a(1600), (1700, 0, 0), (1800, 0, 0), a(1900), (300, 0, 0)], [1500, 1700, 1800, 1900]),
+        ("where each has its own, the younger ones are not passed over",
+         [*((1500 + i, 0, 0) for i in range(7)), a(1600), a(1601), a(1602), (300, 0, 0)], [1504, 1505, 1506, 1602]),
+        ("the one that is being kept has it too", [a(1500), (1600, 0, 0), (1700, 0, 0), (1800, 0, 0), a(1900), (300, 0, 0)],
+         [1600, 1700, 1800, 1900]),
+        ("only the one before it has it: that one goes", [(1500, 0, 0), a(1600), (1700, 0, 0), a(1800), (1900, 0, 0), (300, 0, 0)],
+         [1500, 1700, 1800, 1900]),
+        ("each has its own: the oldest", [(1500 + i, 0, 0) for i in range(5)] + [(300, 0, 0)], [1501, 1502, 1503, 1504]),
+        ("255 tokens alike are not enough", [a(1500, 255), a(1600, 255), (1700, 0, 0), (1800, 0, 0), (1900, 0, 0), (300, 0, 0)],
+         [1600, 1700, 1800, 1900]),
+        ("256 are", [(1500, 0, 0), a(1600, 256), a(1700, 256), (1800, 0, 0), (1900, 0, 0), (300, 0, 0)], [1500, 1700, 1800, 1900]),
+        ("1,023 tokens are not worth it", [(1100, 0, 0), (1023, 0, 0), (1200, 0, 0), (1300, 0, 0), (1400, 0, 0), (300, 0, 0)],
+         [1100, 1200, 1300, 1400]),
+        ("1,024 are", [(1100, 0, 0), (1024, 0, 0), (1200, 0, 0), (1000, 0, 0), (1400, 0, 0), (300, 0, 0)], [1100, 1024, 1200, 1400]),
+        ("a long one stays, whatever it begins with", [a(5000), a(6000), (1500, 0, 0), a(7000), a(8000), (300, 0, 0)],
+         [5000, 6000, 7000, 8000]),
+        ("a long one has it: the short one goes", [(1500, 0, 0), a(1600), a(5000), (1700, 0, 0), (1800, 0, 0), (300, 0, 0)],
+         [1500, 5000, 1700, 1800]),
+        ("256 tokens in all are enough to have it", [(1500, 0, 0), (1600, 0, 0), a(1700, 256), a(1800, 256), a(256, 256), (300, 0, 0)],
+         [1500, 1600, 1800, 256]),
+    ]
+    for name, requests, expected in table:
+        orders = []
+        for i, (n, kind, same) in enumerate(requests):
+            ids = [100000 + i] * n
+            if kind:
+                ids[:same] = [90000 + kind] * same
+            # (park_switch gets a prompt that shares nothing; the conversation is what it becomes)
+            orders += [struct.pack("<3Q", 2, 256, 0) + pad(np.full(256, 110000 + i, "<u4")), Conversation(ids, rng).order()]
+        done = run(binary, [], orders[:-1] + [struct.pack("<Q", 6)])
+        if done.returncode:
+            case(name, False, f"status {done.returncode}")
+            continue
+        got = [k[0] for k in Reader(done.stderr).dump()["kept"]]
+        case(name, got == expected, f"kept are {got}, expected {expected}")
+
+
+def orders_at_random(binary, rng, count, steps, alike=False):
     """Requests as a server gets them: new conversations, the next turn of an earlier one,
-    a prompt that leaves an earlier one in its middle, the end of one on the second fiber."""
+    a prompt that leaves an earlier one in its middle, the end of one on the second fiber.
+    alike: many of them begin as others do."""
     places, all_, orders, models = Places(count or 4), [], [], []
     for step in range(steps):
         kind = rng.random()
@@ -292,12 +349,16 @@ def orders_at_random(binary, rng, count, steps):
             places.switch(prompt)
             orders.append(struct.pack("<Q", 6))
             models.append((list(places.kept), places.current, places.back, places.resumed))
+            if alike and len(prompt) >= 256 and rng.random() < 0.6:     # (what chat.s does with a second
+                same = rng.choice([255, 256, 256, 700])                 # park_switch is not done here)
+                prompt = prompt.copy()
+                prompt[:same] = 400000 + rng.randrange(3)
             places.current = Conversation(prompt, rng)      # as after the reading and the answer
             all_.append(places.current)
             orders.append(places.current.order())
         orders.append(struct.pack("<Q", 6))
         models.append((list(places.kept), places.current, None, None))
-    name = f"{count or 'no -c: 4'} places, {steps} requests at random"
+    name = f"{count or 'no -c: 4'} places, {steps} requests at random{', many begin alike' * alike}"
     done = run(binary, [] if count is None else ["-c", count], orders)
     if done.returncode:
         case(name, False, f"status {done.returncode}")
@@ -959,6 +1020,10 @@ def main():
         back = sum(orders_at_random(binary, rng, count, steps)
                    for count, steps in ((None, 300), (1, 150), (2, 150), (16, 400)))
         case("conversations came back at random", back > 100, f"{back} times")
+        own = random.Random(141)                # (so that the orders of the other parts stay what they were)
+        beginnings(binary, own)
+        for count, steps in ((None, 300), (2, 150), (3, 300), (16, 400)):
+            orders_at_random(binary, own, count, steps, alike=True)
         bound(binary, rng, tmp)
         two_long(binary, rng)
         files(binary, rng, tmp)

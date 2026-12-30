@@ -15,7 +15,9 @@ compare the rules with each other, not a number with what a server has read.
 The rules:
   before   the engine before -c: the oldest gives way, also when a kept one comes back
   oldest   the oldest gives way; a kept one that comes back changes places with the current
-  short    the engine: the oldest below --limit tokens gives way first, then the oldest
+  short    the engine from D93 to D140: the oldest below --limit tokens gives way first, then the oldest
+  begin    the engine: as short, but of those below --limit one of 1,024 tokens or more whose first
+           256 no other kept one has, nor the one that is left, goes last, until it was passed over 4 times
   drop     as short, but a current one below --limit is not kept when that would cost a
            longer one its place (not in the engine)
 """
@@ -27,6 +29,7 @@ import numpy as np
 
 PARK_MIN = 256                      # gen.s: a conversation that would lose fewer tokens is not kept
 CK_STEP = 256
+OWN, SAME, OVER = 1024, 256, 4      # zpark.s: KEEP_OWN, KEEP_SAME, KEEP_OVER
 
 
 def common(a, b):
@@ -51,14 +54,23 @@ def reused(shared, kept, prompt):
 
 def play(requests, rule, places, limit):
     kept, current, read = [], requests[0][:0], 0        # kept: the oldest first
+    over = {}                                           # how often one was passed over, by its id()
 
     def keep(sequence, coming):
         if len(kept) + (coming and rule == "before") >= places:
-            short = [i for i, k in enumerate(kept) if len(k) < limit] if rule in ("short", "drop") else []
+            short = [i for i, k in enumerate(kept) if len(k) < limit] if rule in ("short", "drop", "begin") else []
+            if rule == "begin":
+                old = short
+                short = [i for i in short if len(kept[i]) < OWN or over.get(id(kept[i]), 0) >= OVER or any(
+                    common(kept[i][:SAME], o[:SAME]) == SAME for j, o in enumerate(kept + [sequence]) if j != i)] or short
+                for i in old:
+                    if i < short[0]:
+                        over[id(kept[i])] = over.get(id(kept[i]), 0) + 1
             if rule == "drop" and not short and len(sequence) < limit:
                 return
             if kept:
                 kept.pop(short[0] if short else 0)
+        over.pop(id(sequence), None)
         kept.append(sequence)
 
     for prompt in requests:
@@ -84,7 +96,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("directory", help="the directory of -L")
     p.add_argument("--places", default="4,8,16", help="numbers of kept conversations (default %(default)s)")
-    p.add_argument("--rules", default="before,oldest,short,drop", help="(default %(default)s)")
+    p.add_argument("--rules", default="before,oldest,short,begin,drop", help="(default %(default)s)")
     p.add_argument("--limit", type=int, default=4096, help="tokens below which one is short (default %(default)s)")
     p.add_argument("--last", type=int, default=0, help="the newest so many requests only")
     a = p.parse_args()
@@ -94,8 +106,8 @@ def main():
     if not requests:
         sys.exit("no request with ids there")
     rules, places = a.rules.split(","), [int(n) for n in a.places.split(",")]
-    if min(places) < 1 or set(rules) - {"before", "oldest", "short", "drop"}:
-        p.error("places from 1; rules: before, oldest, short, drop")
+    if min(places) < 1 or set(rules) - {"before", "oldest", "short", "begin", "drop"}:
+        p.error("places from 1; rules: before, oldest, short, begin, drop")
     print(f"{len(requests)} requests, {sum(map(len, requests))} tokens; tokens read with so many places:")
     print(f"{'rule':8}" + "".join(f"{n:>12}" for n in places))
     for rule in rules:

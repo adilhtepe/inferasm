@@ -33,6 +33,15 @@
 # rules: of 2,247 prompts of six days this one, its "short", reads 10.3 million tokens where
 # the engine before it read 12.1 (D93).
 #
+# Of the short ones the last to go is one of KEEP_OWN tokens or more with a beginning of its own: no
+# other kept sequence, and not the one that is about to be kept, has the same first KEEP_SAME tokens.
+# Requests of one kind begin alike (the system message), and any one of them that is kept
+# serves the next one of its kind.  By age alone twenty of one kind push out the only one of
+# another, and that kind is read from its start each time (D141).  A long one never gives way
+# for it.  And it is passed over KEEP_OVER times at the most, then its age counts again: what was
+# asked once and never again would else hold its place for good, and of four places three
+# would be left to all others.
+#
 # What a new long prompt had read when it first gave way (feed_check in http.s) is most often
 # a short one too, and there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
 # when the others are long.  A mark would push out a long one then, 4,096 tokens to 262,144
@@ -54,6 +63,9 @@
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               // tokens: a kept sequence below this gives way first
+.equ KEEP_OWN, 1024                 // tokens: a short one from here on goes last when it alone begins
+.equ KEEP_SAME, 256                 // with its first so many (behind them the first checkpoint lies)
+.equ KEEP_OVER, 4                   // so many times, then by its age
 .equ KEEP_FULL, 131072              // tokens a place, and the spare one, stand for in the bound of park_room
 .equ RUN_NEW, 32768                 // tokens of an answer that room is made for when its request
 # begins; a longer one takes the memory without asking
@@ -75,6 +87,8 @@ park_age:
     .skip N_PARK*8+8                // ck_clock when it was kept
 park_mem:
     .skip N_PARK*8+8                // its memory, see PK_IDS in gen.s
+park_over:
+    .skip N_PARK*8                  // how often a younger one gave way in its place (park_own)
 parked_pos:
     .skip N_PARK*8+8                // the prompt end its logits belong to, 0 = none
 park_hw:
@@ -175,7 +189,8 @@ park_leave:
 2:  mov ebx, #N_PARK
 # fall through
 # Keep the current sequence: in a free place, else in that of the oldest kept one below
-# KEEP_SHORT tokens, else in that of the oldest.  Clobbers all caller-saved registers.
+# KEEP_SHORT tokens (of those with a beginning of their own, park_own, only when there is no
+# other), else in that of the oldest.  Clobbers all caller-saved registers.
     b .Lpark_keep_in
 park_keep:
     PUSH x30
@@ -191,9 +206,13 @@ park_but:
 1:  ldr rax, [rsi, rcx, lsl #3]
     cbz rax, 4f
     cmp rax, #4096
-    ldr rax, [r8, rcx, lsl #3]      // its rank: the age, behind all short ones when it is long
-    b.lo 2f
+    ldr rax, [r8, rcx, lsl #3]      // its rank: the age, behind all short ones when it is long,
+    b.lo 21f
     orr rax, rax, #0x8000000000000000
+    b 2f
+21: bl park_own                     // behind the other short ones when it alone begins as it does
+    b.hs 2f
+    orr rax, rax, #0x4000000000000000
 2:  cmp rax, rdx
     b.hs 3f
     mov rdx, rax
@@ -203,8 +222,26 @@ park_but:
     ldr t0, [t1, :lo12:n_park]
     cmp rcx, t0
     b.lo 1b
+    and rdx, rdx, #0xbfffffffffffffff
+    LA r11, park_over               // the short ones that are older were passed over
+    mov ecx, #0
+31: ldr t0, [rsi, rcx, lsl #3]
+    cmp t0, #4096
+    b.hs 32f
+    ldr t0, [r8, rcx, lsl #3]
+    cmp t0, rdx
+    ldr t0, [r11, rcx, lsl #3]
+    cinc t0, t0, lo
+    str t0, [r11, rcx, lsl #3]
+32: add ecx, ecx, #1
+    adrp t1, n_park
+    ldr t0, [t1, :lo12:n_park]
+    cmp rcx, t0
+    b.lo 31b
     mov rcx, rdi
 4:  mov rdi, rcx
+    LA r11, park_over
+    str xzr, [r11, rdi, lsl #3]
     str xzr, [rsi, rdi, lsl #3]
     adrp t0, seq_n
     ldr rsi, [t0, :lo12:seq_n]
@@ -221,6 +258,70 @@ park_but:
     mov edx, #s_noroom_n
     SYSCALL SYS_write
     POP x30
+    ret
+
+# Has the sequence in place rcx (rsi = park_n) KEEP_OWN tokens or more, was it passed over fewer than
+# KEEP_OVER times, and has no other place and not the current sequence the same first
+# KEEP_SAME tokens?  -> CF = 1: so it is.
+# Clobbers r9, r11.
+park_own:
+    PUSH x30
+    ldr t0, [rsi, rcx, lsl #3]
+    cmp t0, #KEEP_OWN
+    b.lo 11f
+    LA r9, park_over
+    ldr t0, [r9, rcx, lsl #3]
+    cmp t0, #KEEP_OVER
+    b.lo 1f
+11: cmp xzr, xzr
+    POP x30
+    ret
+1:  PUSH rax
+    PUSH rdi
+    LA rax, park_mem
+    ldr r9, [rax, rcx, lsl #3]      // (the ids come first: PK_IDS = 0)
+    LA rdi, seq
+    adrp t1, seq_n
+    ldr t0, [t1, :lo12:seq_n]
+    cmp t0, #KEEP_SAME
+    b.lo 2f
+    bl park_same
+    b.eq 8f
+2:  mov r11d, #0                    // the places
+3:  cmp r11, rcx
+    b.eq 4f
+    ldr t0, [rsi, r11, lsl #3]
+    cmp t0, #KEEP_SAME
+    b.lo 4f                         // (a free one too)
+    ldr rdi, [rax, r11, lsl #3]
+    bl park_same
+    b.eq 8f
+4:  add r11d, r11d, #1
+    adrp t1, n_park
+    ldr t0, [t1, :lo12:n_park]
+    cmp r11, t0
+    b.lo 3b
+    cmn xzr, xzr
+    b 9f
+8:  cmp xzr, xzr
+9:  POP rdi
+    POP rax
+    POP x30
+    ret
+# -> ZF = 1: the ids at rdi and r9 are the same, KEEP_SAME of them.  Clobbers nothing else.
+park_same:
+    PUSH rax
+    PUSH rcx
+    mov ecx, #0
+1:  ldr eax, [r9, rcx, lsl #2]
+    ldr t0w, [rdi, rcx, lsl #2]
+    cmp eax, t0w
+    b.ne 2f
+    add ecx, ecx, #1
+    cmp ecx, #KEEP_SAME
+    b.lo 1b                         // (ZF = 1 at the end)
+2:  POP rcx
+    POP rax
     ret
 
 # Room for rsi tokens in the empty place rdi: all places together, the spare one too, use

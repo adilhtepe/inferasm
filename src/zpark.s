@@ -30,6 +30,15 @@
 # rules: of 2,247 prompts of six days this one, its "short", reads 10.3 million tokens where
 # the engine before it read 12.1 (D93).
 #
+# Of the short ones the last to go is one of KEEP_OWN tokens or more with a beginning of its own: no
+# other kept sequence, and not the one that is about to be kept, has the same first KEEP_SAME tokens.
+# Requests of one kind begin alike (the system message), and any one of them that is kept
+# serves the next one of its kind.  By age alone twenty of one kind push out the only one of
+# another, and that kind is read from its start each time (D141).  A long one never gives way
+# for it.  And it is passed over KEEP_OVER times at the most, then its age counts again: what was
+# asked once and never again would else hold its place for good, and of four places three
+# would be left to all others.
+#
 # What a new long prompt had read when it first gave way (feed_check in http.s) is most often
 # a short one too, and there is no mark that keeps it: it is newer than the short ones kept before it, so it goes
 # when the others are long.  A mark would push out a long one then, 4,096 tokens to 262,144
@@ -51,6 +60,9 @@
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               # tokens: a kept sequence below this gives way first
+.equ KEEP_OWN, 1024                 # tokens: a short one from here on goes last when it alone begins
+.equ KEEP_SAME, 256                 # with its first so many (behind them the first checkpoint lies)
+.equ KEEP_OVER, 4                   # so many times, then by its age
 .equ KEEP_FULL, 131072              # tokens a place, and the spare one, stand for in the bound of park_room
 .if MAX_CTX > 2*KEEP_FULL || MAX_CTX % KEEP_FULL
 .error "with -c 1 the bound of park_room must hold one sequence; park_quit gives back a multiple of KEEP_FULL"
@@ -71,6 +83,7 @@ n_park:     .skip 8                 # -c: the places in use, 1 .. N_PARK; 0 = no
 park_n:     .skip N_PARK*8+8        # length of the sequence, 0 = none (always 0 from n_park to N_PARK-1)
 park_age:   .skip N_PARK*8+8        # ck_clock when it was kept
 park_mem:   .skip N_PARK*8+8        # its memory, see PK_IDS in gen.s
+park_over:  .skip N_PARK*8          # how often a younger one gave way in its place (park_own)
 parked_pos: .skip N_PARK*8+8        # the prompt end its logits belong to, 0 = none
 park_hw:    .skip N_PARK*8+8        # tokens whose caches the memory of the place may hold pages for
 run_hw:     .skip 2*8               # of each fiber: tokens its caches have, or will have when the
@@ -156,7 +169,8 @@ park_leave:
 2:  mov ebx, N_PARK
     # fall through
 # Keep the current sequence: in a free place, else in that of the oldest kept one below
-# KEEP_SHORT tokens, else in that of the oldest.  Clobbers all caller-saved registers.
+# KEEP_SHORT tokens (of those with a beginning of their own, park_own, only when there is no
+# other), else in that of the oldest.  Clobbers all caller-saved registers.
 park_keep:
     mov r10, -1
 park_but:                           # r10 = a place that must not give way, -1 = none
@@ -169,9 +183,13 @@ park_but:                           # r10 = a place that must not give way, -1 =
     test rax, rax
     jz 4f
     cmp rax, KEEP_SHORT
-    mov rax, [r8+rcx*8]             # its rank: the age, behind all short ones when it is long
-    jb 2f
+    mov rax, [r8+rcx*8]             # its rank: the age, behind all short ones when it is long,
+    jb 21f
     bts rax, 63
+    jmp 2f
+21: call park_own                   # behind the other short ones when it alone begins as it does
+    jnc 2f
+    bts rax, 62
 2:  cmp rax, rdx
     jae 3f
     mov rdx, rax
@@ -179,8 +197,20 @@ park_but:                           # r10 = a place that must not give way, -1 =
 3:  inc ecx
     cmp rcx, [rip+n_park]
     jb 1b
+    btr rdx, 62
+    lea r11, [rip+park_over]        # the short ones that are older were passed over
+    xor ecx, ecx
+31: cmp qword ptr [rsi+rcx*8], KEEP_SHORT
+    jae 32f
+    cmp [r8+rcx*8], rdx
+    adc qword ptr [r11+rcx*8], 0
+32: inc ecx
+    cmp rcx, [rip+n_park]
+    jb 31b
     mov rcx, rdi
 4:  mov rdi, rcx
+    lea r11, [rip+park_over]
+    mov qword ptr [r11+rdi*8], 0
     mov qword ptr [rsi+rdi*8], 0
     mov rsi, [rip+seq_n]
     push rdi
@@ -193,6 +223,59 @@ park_but:                           # r10 = a place that must not give way, -1 =
     lea rsi, [rip+s_noroom]         # asked for
     mov edx, s_noroom_n
     syscall
+    ret
+
+# Has the sequence in place rcx (rsi = park_n) KEEP_OWN tokens or more, was it passed over fewer than
+# KEEP_OVER times, and has no other place and not the current sequence the same first
+# KEEP_SAME tokens?  -> CF = 1: so it is.
+# Clobbers r9, r11.
+park_own:
+    cmp qword ptr [rsi+rcx*8], KEEP_OWN
+    jb 11f
+    lea r9, [rip+park_over]
+    cmp qword ptr [r9+rcx*8], KEEP_OVER
+    jb 1f
+11: clc
+    ret
+1:  push rax
+    push rdi
+    lea rax, [rip+park_mem]
+    mov r9, [rax+rcx*8]             # (the ids come first: PK_IDS = 0)
+    lea rdi, [rip+seq]
+    cmp qword ptr [rip+seq_n], KEEP_SAME
+    jb 2f
+    call park_same
+    je 8f
+2:  xor r11d, r11d                  # the places
+3:  cmp r11, rcx
+    je 4f
+    cmp qword ptr [rsi+r11*8], KEEP_SAME
+    jb 4f                           # (a free one too)
+    mov rdi, [rax+r11*8]
+    call park_same
+    je 8f
+4:  inc r11d
+    cmp r11, [rip+n_park]
+    jb 3b
+    stc
+    jmp 9f
+8:  clc
+9:  pop rdi
+    pop rax
+    ret
+# -> ZF = 1: the ids at rdi and r9 are the same, KEEP_SAME of them.  Clobbers nothing else.
+park_same:
+    push rax
+    push rcx
+    xor ecx, ecx
+1:  mov eax, [r9+rcx*4]
+    cmp eax, [rdi+rcx*4]
+    jne 2f
+    inc ecx
+    cmp ecx, KEEP_SAME
+    jb 1b                           # (ZF = 1 at the end)
+2:  pop rcx
+    pop rax
     ret
 
 # Room for rsi tokens in the empty place rdi: all places together, the spare one too, use

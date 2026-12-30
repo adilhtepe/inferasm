@@ -495,7 +495,8 @@ it is and whatever was asked in between. On the development server a question of
 110 tokens took 1.0 to 1.1 s when all of it was read and 0.34 s when its fixed part of
 about 70 tokens was kept (T-DECIDE, 2026-12-28). No conversation gives way for it. The
 server keeps as many fixed parts as it has places (`-c`, 4 without it): with more
-questions in turn than that, the one asked longest ago is read again. It is kept only in a place that is free or holds a sequence below 4,096 tokens, the
+questions in turn than that, the one asked longest ago is read again (one of 1,024 tokens or
+more that begins like no other may outlast four others, [D141](decisions.md#d141)). It is kept only in a place that is free or holds a sequence below 4,096 tokens, the
 kind that gives way first, and only while the memory of the places has room for it as
 they are. Where it is not kept, a fixed part below 256 tokens stays with the first of the
 two requests at a time until a chat request comes there, and is read again after that. A
@@ -963,7 +964,11 @@ disk or a journal that restarts does not end it.
   processes only what is new. A kept conversation of 48,000 tokens holds about 2.2 GB;
   leaving one of 65,000 tokens for another of that size takes less than half a second
   ([D58](decisions.md#d58)). When every place is taken, the oldest one below 4,096 tokens
-  gives way, and the oldest of all when there is none. One that comes back changes places
+  gives way, and the oldest of all when there is none. Of those below 4,096 tokens, one of
+  1,024 or more goes last while no other one begins with the same 256 tokens; four others
+  may go in its place, then its age counts again ([D141](decisions.md#d141)). With requests
+  of several kinds, each with a system message of its own, more places (`-c 8`) keep more of
+  them. One that comes back changes places
   with the current one ([D93](decisions.md#d93)).
   With `-k <file>` they outlive the server: it writes them to the file when it gets
   SIGTERM or SIGINT (a request that is running ends as if its client had left) and reads

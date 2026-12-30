@@ -3,11 +3,11 @@
 # a loop that runs a script of calls.  Not a part of the engine.
 #
 # The script comes on standard input, in words of 32 bits:
-#   1, fiber                          am_begin
+#   1, fiber, n, n tokens             am_begin, the prompt being those tokens (ids, n_ids)
 #   2, fiber, n, n tokens             am_add with rsi = the tokens and rcx = n
 #   3, fiber, token, n, n tokens      am_look with ebx = the token, ext_n = n and those n
 #                                     tokens at the start of ext_ids
-#   4, fiber                          am_early
+#   4, fiber, n, n tokens             am_early, the same
 #   0                                 the end
 # For every am_look the program writes rcx and the 64 words of ext_ids, which it fills with
 # 0xaaaa0000 + i before the call.  It ends with status 0, or with 10 + k at the first call
@@ -21,7 +21,7 @@
 .equ IN_MAX, 32 << 20
 .equ OUT_MAX, 64 << 20
 
-.globl _start, pend_x, fb_cur, ext_ids, ext_n, corp_add
+.globl _start, pend_x, fb_cur, ext_ids, ext_n, corp_add, ids, n_ids
 
 .data
 .balign 8
@@ -42,6 +42,8 @@ ca_n:    .skip 8                    # and how often it was called
 my_in:   .skip 8                    # the driver's own pointers across a call
 my_out:  .skip 8
 my_arg:  .skip 8
+n_ids:   .skip 8                    # the prompt as chat.s has it
+ids:     .skip 8
 in_buf:  .skip IN_MAX
 out_buf: .skip OUT_MAX
 
@@ -107,11 +109,21 @@ next:
     mov edi, 17
     jmp quit
 
+# The prompt: n and its tokens at r15; ids stays where the script has them.  -> r15 behind them.
+take_prompt:
+    mov ecx, [r15]
+    add r15, 4
+    mov [rip+n_ids], rcx
+    mov [rip+ids], r15
+    lea r15, [r15+rcx*4]
+    ret
+
 op_begin:
     mov eax, [r15]
     add r15, 4
     mov [rip+fb_cur], rax
     mov qword ptr [rip+pend_x], 5
+    call take_prompt
     mov [rip+my_in], r15
     mov [rip+my_out], r14
     LOAD rax, 0
@@ -156,6 +168,7 @@ op_early:
     mov eax, [r15]
     add r15, 4
     mov [rip+fb_cur], rax
+    call take_prompt
     mov [rip+my_in], r15
     mov [rip+my_out], r14
     LOAD rbx, 1

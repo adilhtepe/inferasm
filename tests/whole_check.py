@@ -12,7 +12,10 @@ compares what am_look hands to gen_next, call by call, with a model of the rules
 - which kept answer is offered at the start of a round: one that begins with the answer so
   far and the round's token and goes on; of several the one that followed the two answers
   before most often, then the one that followed the answer before most often, then the
-  one given most often, then the last;
+  one given most often, then the last; but where some of them were given behind a prompt
+  that begins with the same 64 tokens, only of those;
+- which prompts are known: the last 16 beginnings behind which an answer was kept, and what
+  was given behind each, less what lost its place since;
 - that nothing is offered when the caller expects tokens of its own, when the answer has
   15 tokens or more, or when no kept answer fits, and that ext_ids is then untouched;
 - the two fibers apart, answers of one token and of more than 16, more than 32 different
@@ -25,7 +28,7 @@ on to corp_add (its exit status names the first call that did not).
 
 The model follows the rules as the comments of src/zzwhole.s state them (the head of the
 file, and those above its routines and tables), not its code.  That the check tells a
-wrong rule from the right one, it shows itself: the same scripts go through twelve models
+wrong rule from the right one, it shows itself: the same scripts go through nineteen models
 with one rule changed each (FAULTS), and every one of them must differ from the program.
 """
 import random
@@ -38,6 +41,7 @@ from pathlib import Path
 import objtools
 
 N, TOK = 32, 16
+HEAD, HEADS = 64, 16                       # tokens of a prompt's beginning, and how many are known
 FAULTS = {
     "length": "an answer of 16 tokens is not kept",
     "halve": "the counts are never halved",
@@ -51,6 +55,13 @@ FAULTS = {
     "unkept": "an answer that is not kept leaves the answer before as it was",
     "wrap": "a count of what followed goes from 255 to 0 and is not halved",
     "early": "am_begin does its work again behind am_early",
+    "blind": "what a prompt begins with is not looked at",
+    "last": "the last of the 64 tokens is not looked at",
+    "brief": "a prompt of fewer than 64 tokens has a beginning too",
+    "stays": "an answer that takes the place of another has the beginnings of that one",
+    "old": "the beginning that was new last gives way, not the one used longest ago",
+    "late": "an answer is noted behind the beginning of the prompt after it",
+    "stale": "am_begin leaves the beginning am_early noted, also when that request never began an answer",
 }
 FILL = [0xAAAA0000 + i for i in range(64)]
 
@@ -67,24 +78,56 @@ class Rules:
         self.after2 = [[[0] * N for _ in range(N)] for _ in range(N)]
         self.cur = {0: [], 1: []}               # the answer each fiber is writing
         self.pre = {0: False, 1: False}         # am_early did what the next am_begin does
+        self.head = {0: None, 1: None}          # how the prompt of that answer begins
+        self.heads = [None] * HEADS             # [beginning, places of the answers behind it, stamp]
 
-    def early(self, fiber):
+    def prompt(self, fiber, prompt):
+        least = 1 if self.fault == "brief" else HEAD
+        self.head[fiber] = None if len(prompt) < least or self.fault == "blind" else \
+            tuple(prompt[:HEAD - (self.fault == "last")])
+
+    def early(self, fiber, prompt):
         self.pre[fiber] = True
+        if self.fault == "late":
+            self.prompt(fiber, prompt)
         self.last(fiber)
+        self.prompt(fiber, prompt)
 
-    def begin(self, fiber):
+    def begin(self, fiber, prompt):
         if self.pre[fiber] and self.fault != "early":
             self.pre[fiber] = False
+            if self.fault != "stale":           # (am_early may have seen the prompt of a request that ended there)
+                self.prompt(fiber, prompt)
             return
         self.pre[fiber] = False
+        if self.fault == "late":
+            self.prompt(fiber, prompt)
         self.last(fiber)
+        self.prompt(fiber, prompt)
+
+    def behind(self, head):
+        """-> the places of the answers given behind that beginning"""
+        return next((h[1] for h in self.heads if h and h[0] == head), set()) if head else set()
+
+    def note(self, head, place):
+        if head is None:
+            return
+        for h in self.heads:
+            if h and h[0] == head:
+                break
+        else:
+            ages = [h[2] if h else 0 for h in self.heads]
+            at = ages.index(max(ages) if self.fault == "old" and min(ages) else min(ages))
+            h = self.heads[at] = [head, set(), 0]
+        h[1].add(place)
+        h[2] = self.clock
 
     def last(self, fiber):
         fiber = 0 if self.fault == "fibers" else fiber
         answer, self.cur[fiber] = self.cur[fiber], []
         most = TOK - 1 if self.fault == "length" else TOK
         if 2 <= len(answer) <= most:
-            self.keep(tuple(answer))
+            self.keep(tuple(answer), self.head[fiber])
         elif self.fault != "unkept":
             self.prev = self.prev2 = None
 
@@ -98,7 +141,7 @@ class Rules:
         elif row[place] == 255:
             row[:] = [c >> 1 for c in row]
 
-    def keep(self, answer):
+    def keep(self, answer, head):
         self.clock += 1
         if self.clock % 32 == 0 and self.fault != "halve":
             for p in self.place:
@@ -116,7 +159,12 @@ class Rules:
                 self.after = [[0] * N for _ in range(N)]
                 self.after2 = [[[0] * N for _ in range(N)] for _ in range(N)]
                 self.prev = self.prev2 = None
+            if self.fault != "stays":
+                for h in self.heads:
+                    if h:
+                        h[1].discard(j)
             self.place[j] = [answer, 1, self.clock]
+        self.note(head, j)
         a, b = self.prev, self.prev2
         self.prev2, self.prev = a, j
         if a is not None:
@@ -130,7 +178,7 @@ class Rules:
         so_far = self.cur[0 if self.fault == "fibers" else fiber]
         if (len(expected) >= 2 and self.fault != "caller") or len(so_far) >= TOK - 1:
             return len(expected), ext
-        best = None
+        best, known = None, self.behind(self.head[fiber])
         for j, p in enumerate(self.place):
             if not p or len(p[0]) <= len(so_far) + 1:
                 continue
@@ -138,13 +186,14 @@ class Rules:
                 continue
             if self.fault != "prefix" and list(p[0][:len(so_far)]) != so_far:
                 continue
-            order = [0, 0, p[1], p[2]]
+            order = [0, 0, p[1], p[2], j in known]
             if self.prev is not None:
                 order[1] = self.after[self.prev][j]
                 if self.prev2 is not None:
                     order[0] = self.after2[self.prev2][self.prev][j]
             if self.fault == "order":
                 order[1], order[2] = order[2], order[1]
+            order.insert(0, order.pop())
             if best is None or order >= best[0]:
                 best = (order, p[0])
         if best is None:
@@ -154,7 +203,7 @@ class Rules:
 
 
 def scripts(seed):
-    """-> a list of calls: ("begin", fiber), ("add", fiber, tokens), ("look", fiber, token, expected)."""
+    """-> a list of calls: ("early", fiber, prompt), ("begin", fiber, prompt), ("add", fiber, tokens), ("look", fiber, token, expected)."""
     rnd = random.Random(seed)
     calls = []
 
@@ -169,10 +218,22 @@ def scripts(seed):
             out.add(tuple(answer_of(rnd.randrange(2, longest + 1))))
         return sorted(out)
 
-    def generate(fiber, answer, expected_by_caller=False):
+    # what prompts begin with: 36, of which 28 can be told apart; some are alike but for the 64th token,
+    # some differ behind it, some are shorter
+    frame = [7000 + k for k in range(HEAD - 1)]
+    starts = [frame + [8000 + k] for k in range(8)] + [frame + [8000, 8100 + k] for k in range(4)] + \
+        [[7100 + k] + frame for k in range(20)] + [frame[:rnd.randrange(1, HEAD)] for _ in range(3)] + [frame]
+
+    def generate(fiber, answer, expected_by_caller=False, start=None):
+        if start is None:
+            start = starts[min(int(rnd.expovariate(0.12)), len(starts) - 1)]
+        tail = [9000 + rnd.randrange(500) for _ in range(rnd.randrange(0, 80))] if len(start) >= HEAD else []
+        prompt = start + tail
         if rnd.random() < 0.3:
-            calls.append(("early", fiber))
-        calls.append(("begin", fiber))
+            calls.append(("early", fiber, prompt))
+            if rnd.random() < 0.2:              # the client left, or the request gave way: no answer
+                return
+        calls.append(("begin", fiber, prompt))
         i = 0
         while i < len(answer):
             expected = []
@@ -198,6 +259,13 @@ def scripts(seed):
             generate(0, [1000] + [6000 + rnd.randrange(50) for _ in range(rnd.randrange(TOK, 60))])
         else:
             generate(0, many[min(int(rnd.expovariate(0.12)), len(many) - 1)], expected_by_caller=True)
+    # each beginning has answers of its own, one of them far more requests than the others
+    kinds = pool(24)
+    for k in range(900):
+        f = min(int(rnd.expovariate(0.5)), len(starts) - 1)
+        generate(0, kinds[(f + (rnd.random() < 0.2) * rnd.randrange(3)) % 24], start=starts[f])
+        if rnd.random() < 0.3:
+            generate(0, [1000] + [6000 + rnd.randrange(50) for _ in range(20)])
     # counts that reach 255: one answer 700 times, another that begins like it after every tenth
     first = tuple(answer_of(rnd.randrange(3, TOK + 1)))
     two = [first, first[:1] + (2100,) + first[2:rnd.randrange(2, len(first) + 1)]]
@@ -222,9 +290,9 @@ def encode(calls):
     words = []
     for c in calls:
         if c[0] == "begin":
-            words += [1, c[1]]
+            words += [1, c[1], len(c[2])] + c[2]
         elif c[0] == "early":
-            words += [4, c[1]]
+            words += [4, c[1], len(c[2])] + c[2]
         elif c[0] == "add":
             words += [2, c[1], len(c[2])] + c[2]
         else:
@@ -236,9 +304,9 @@ def model(calls, fault=None):
     rules, out = Rules(fault), []
     for c in calls:
         if c[0] == "begin":
-            rules.begin(c[1])
+            rules.begin(c[1], c[2])
         elif c[0] == "early":
-            rules.early(c[1])
+            rules.early(c[1], c[2])
         elif c[0] == "add":
             rules.add(c[1], c[2])
         else:

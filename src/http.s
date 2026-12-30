@@ -24,7 +24,7 @@ h_len: .space 8                     # bytes of the request handle found to be a 
 # prompt that is processed on the first fiber stops (yielded = 1), goes back into the queue
 # right behind the short request, and is run again, where it finds what it has done among
 # the kept sequences (unless another one was kept meanwhile and took its place: below
-# KEEP_SHORT tokens it is the first to give way, zpark.s; it is then read again).
+# KEEP_SHORT tokens it is of the kind that gives way first, zpark.s; it is then read again).
 .balign 8
 cur_y: .space 8                     # how many times the request that runs may still give way
 .balign 8
