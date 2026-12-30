@@ -379,6 +379,10 @@ dn_params:
     b.eq 19f
     cmp eax, #DK_ARR
     b.eq 13f
+    cmp eax, #DK_YARN
+    b.eq 14f
+    cmp eax, #DK_F32Z
+    b.eq 15f
     cmp ecx, #4                     // u32, i32, u64, i64: from 0 to 2^31 - 1
     b.eq 8f
     cmp ecx, #5
@@ -405,6 +409,11 @@ dn_params:
     b 17f
 92: cbz rdx, 19f
     b 12f
+15: cmp ecx, #6                     // the same, or 0
+    b.ne 17f
+    ldr t0w, [rsi]
+    tst t0w, #0x7fffffff
+    b.eq 19f
 10: cmp ecx, #6                     // a finite number above 0
     b.ne 17f
     ldr edx, [rsi]
@@ -420,6 +429,17 @@ dn_params:
     cbnz t0, 17f
     str rdx, [rax, r8, lsl #3]
     b 19f
+14: cmp ecx, #8                     // "yarn", or as below
+    b.ne 17f
+    ldr t0, [rsi]
+    cmp t0, #4
+    b.ne 17f
+    mov edx, #1
+    ldr eax, [rsi, #8]
+    LA t1, dm_yarn
+    ldr t0w, [t1]
+    cmp eax, t0w
+    b.eq 12b
 11: cmp ecx, #8
     b.ne 17f
     ldr t0, [rsi]
@@ -568,6 +588,42 @@ dn_params:
     // WANT V_BASE, b
     mov ecx, #V_BASE
     b.lo dn_blame
+    ldr t0, [rbx, #(V_YARN*8)]
+    cbnz t0, 28f
+    mov ecx, #V_YF                  // without YaRN none of its keys: another scaling, or
+27: ldr t0, [rbx, rcx, lsl #3]      // numbers that say nothing
+    cbnz t0, dn_blame
+    add ecx, ecx, #1
+    cmp ecx, #V_TS
+    b.ls 27b
+    b 281f
+28: ldr t0w, [rbx, #(V_YF*8)]
+    mov t1w, #DN_MINBASE
+    cmp t0w, t1w
+    // WANT V_YF, b
+    mov ecx, #V_YF
+    b.lo dn_blame
+    ldr t0, [rbx, #(V_YO*8)]
+    cmp t0, #0
+    // WANT V_YO, e
+    mov ecx, #V_YO
+    b.eq dn_blame
+    ldr t0w, [rbx, #(V_BASE*8)]     // (all pairs turn alike: none is slower)
+    mov t1w, #DN_MINBASE
+    cmp t0w, t1w
+    // WANT V_BASE, e
+    mov ecx, #V_BASE
+    b.eq dn_blame
+    ldr t0, [rbx, #(V_YB*8)]
+    cbnz t0, 282f
+    mov t0, #DN_YB
+    str t0, [rbx, #(V_YB*8)]
+282:
+    ldr t0, [rbx, #(V_YS*8)]
+    cbnz t0, 281f
+    mov t0, #DN_YS
+    str t0, [rbx, #(V_YS*8)]
+281:
     LA rdi, dn_dim
     mov t0, #1
     str t0, [rdi]
@@ -653,9 +709,10 @@ dn_blame2:
     b.ls 4f
     ldrb t0w, [rsi]                 // (the kinds between have no place)
     cmp t0w, #DK_ARR
-    b.ne 2f
+    b.lo 2f
 4:  ldrb t0w, [rsi, #1]
-    cmp t0w, ecx
+    uxtb t1w, ecx
+    cmp t0w, t1w
     b.eq 3f
 2:  add rsi, rsi, #DN_KSIZE
     b 1b
@@ -1027,6 +1084,13 @@ dn_init:
     ldr s0, [t0, :lo12:dn_v+V_KQ*8]
 14: adrp t0, dn_kq
     str s0, [t0, :lo12:dn_kq]
+    adrp t1, dn_v+V_YARN*8
+    ldr t0, [t1, :lo12:dn_v+V_YARN*8]
+    cbz t0, 141f
+    bl dn_yarn
+    adrp t0, dc_one
+    ldr s1, [t0, :lo12:dc_one]
+141:
     adrp t1, dn_v+V_SL*8
     ldr t0w, [t1, :lo12:dn_v+V_SL*8]
     cbz t0w, 15f
@@ -1038,7 +1102,125 @@ dn_init:
 15: POP x30
     ret
 
-.balign 4
+# YaRN, for the pairs of dn_inv.  A pair that turns more than V_YB times in the V_YO tokens the
+# model was first made for stays as it is, one that turns less than V_YS times goes V_YF times
+# slower, and those between by as much as their number is between the two.  cos and sin would then
+# be multiplied with 1 + log(V_YF) / 10, divided by 1 + V_YM log(V_YF) / 10; here the scores are,
+# with the square, since q and k are both turned.  Clobbers rax, rcx, rdx, r8, r9, xmm0-xmm7.
+dn_yarn:
+    PUSH x30
+    adrp t0, dn_v+V_BASE*8
+    ldr s31, [t0, :lo12:dn_v+V_BASE*8]
+    fcvt d0, s31
+    bl dn_log
+    fmov r8, d0
+    adrp t0, dn_v+V_YB*8
+    ldr s31, [t0, :lo12:dn_v+V_YB*8]
+    fcvt d0, s31
+    bl .Ldn_turns
+    frintm d0, d0                   // down
+    movi v1.4s, #0
+    fcmp d0, d1
+    fcsel d0, d0, d1, gt
+    fmov r9, d0
+    adrp t0, dn_v+V_YS*8
+    ldr s31, [t0, :lo12:dn_v+V_YS*8]
+    fcvt d0, s31
+    bl .Ldn_turns
+    frintp d0, d0                   // up
+    fmov d7, r9                     // xmm7 = the first pair that changes
+    adrp t0, dn_dim+DM_R*8
+    ldr rcx, [t0, :lo12:dn_dim+DM_R*8]
+    add rax, rcx, rcx               // (the width of a head less 1, as others have it)
+    sub rax, rax, #1
+    scvtf d1, rax
+    fcmp d0, d1                     // the first of those that change by all
+    fcsel d0, d0, d1, mi
+    fsub d0, d0, d7
+    adrp t0, dc_thou
+    ldr d31, [t0, :lo12:dc_thou]
+    fcmp d0, d31
+    fcsel d6, d0, d31, gt
+    adrp t0, dn_v+V_YF*8
+    ldr s31, [t0, :lo12:dn_v+V_YF*8]
+    fcvt d4, s31
+    adrp t0, dc_one
+    ldr s31, [t0, :lo12:dc_one]
+    fcvt d5, s31
+    fdiv d4, d5, d4
+    fsub d4, d5, d4                 // what a turn loses at most
+    adrp t0, dn_inv
+    ldr rdx, [t0, :lo12:dn_inv]
+    mov eax, #0
+1:  scvtf d0, rax
+    fsub d0, d0, d7
+    fdiv d0, d0, d6
+    movi v1.4s, #0
+    fcmp d0, d1
+    fcsel d0, d0, d1, gt
+    fcmp d0, d5
+    fcsel d0, d0, d5, mi
+    fmul d0, d0, d4
+    fsub d0, d5, d0
+    ldr d31, [rdx, rax, lsl #3]
+    fmul d0, d0, d31
+    str d0, [rdx, rax, lsl #3]
+    add rax, rax, #1
+    cmp rax, rcx
+    b.lo 1b
+    adrp t0, dn_v+V_YF*8
+    ldr s31, [t0, :lo12:dn_v+V_YF*8]
+    fcvt d0, s31
+    bl dn_log
+    adrp t0, dc_tenth
+    ldr d31, [t0, :lo12:dc_tenth]
+    fmul d0, d0, d31
+    adrp t0, dn_v+V_YM*8
+    ldr s31, [t0, :lo12:dn_v+V_YM*8]
+    fcvt d1, s31
+    fmul d1, d1, d0
+    adrp t0, dc_one
+    ldr s31, [t0, :lo12:dc_one]
+    fcvt d5, s31
+    fadd d0, d0, d5
+    fadd d1, d1, d5
+    fdiv d0, d0, d1
+    fmul d0, d0, d0
+    adrp t0, dn_kq
+    ldr s31, [t0, :lo12:dn_kq]
+    fcvt d1, s31
+    fmul d0, d0, d1
+    fcvt s0, d0
+    adrp t0, dn_kq
+    str s0, [t0, :lo12:dn_kq]
+    POP x30
+    ret
+# xmm0 = the number of the pair, with a fraction, that turns xmm0 times in V_YO tokens; r8 = the
+# logarithm of the base.  Clobbers rax, rcx, rdx, xmm1-xmm5.
+.Ldn_turns:
+    PUSH x30
+    adrp t0, dc_2pi
+    ldr d31, [t0, :lo12:dc_2pi]
+    fmul d0, d0, d31
+    adrp t1, dn_v+V_YO*8
+    ldr t0, [t1, :lo12:dn_v+V_YO*8]
+    scvtf d1, t0
+    fdiv d0, d1, d0
+    bl dn_log
+    adrp t1, dn_dim+DM_R*8
+    ldr t0, [t1, :lo12:dn_dim+DM_R*8]
+    scvtf d1, t0
+    fmul d0, d0, d1
+    fmov d1, r8
+    fdiv d0, d0, d1
+    POP x30
+    ret
+
+.balign 8
+dc_tenth:
+    .double 0.1
+dc_thou:
+    .double 0.001
 dc_one:
     .float 1.0
 
@@ -2995,12 +3177,14 @@ dn_add:
 # The stream-wide vector rsi times xmm1, which is 0 for "no scale".  Clobbers rax, rcx,
 # ymm0, ymm1.
 dn_scale:
+    adrp t0, dn_v+V_D*8
+    ldr rcx, [t0, :lo12:dn_v+V_D*8]
+dn_scale2:
+                                    // the same for rcx values, a multiple of 8
     fmov eax, s1
     cbz eax, 2f
     dup v1.4s, v1.s[0]
     mov v17.16b, v1.16b
-    adrp t0, dn_v+V_D*8
-    ldr rcx, [t0, :lo12:dn_v+V_D*8]
     mov eax, #0
 1:  add t0, rsi, rax, lsl #2
     ldp q31, q30, [t0]
@@ -3154,6 +3338,41 @@ dn_qkv:
     adrp t0, dn_dim+DM_Q*8
     ldr rcx, [t0, :lo12:dn_dim+DM_Q*8]
     bl dn_heads
+    adrp t1, dn_v+V_TS*8
+    ldr t0w, [t1, :lo12:dn_v+V_TS*8]
+    cbz t0w, 3f
+    adrp t0, dn_past                // q grows with the position: by V_TS log(1 + how many times
+    ldr rax, [t0, :lo12:dn_past]
+    add rax, rax, r12               // V_YO tokens stand before it)
+    mov edx, #0
+    adrp t1, dn_v+V_YO*8
+    ldr t0, [t1, :lo12:dn_v+V_YO*8]
+    udiv rax, rax, t0
+    cbz rax, 3f
+    add rax, rax, #1
+    scvtf d0, rax
+    bl dn_log
+    adrp t0, dn_v+V_TS*8
+    ldr s31, [t0, :lo12:dn_v+V_TS*8]
+    fcvt d1, s31
+    fmul d1, d1, d0
+    adrp t0, dc_one
+    ldr s31, [t0, :lo12:dc_one]
+    fcvt d0, s31
+    fadd d1, d1, d0
+    fcvt s1, d1
+    // TOK rsi, dn_q
+    mov rsi, r12
+    adrp t1, dn_st
+    ldr t0, [t1, :lo12:dn_st]
+    mul rsi, rsi, t0
+    adrp t1, dn_q
+    ldr t0, [t1, :lo12:dn_q]
+    add rsi, rsi, t0
+    adrp t0, dn_dim+DM_Q*8
+    ldr rcx, [t0, :lo12:dn_dim+DM_Q*8]
+    bl dn_scale2
+3:
     // TOK rsi, dn_k
     mov rsi, r12
     adrp t1, dn_st

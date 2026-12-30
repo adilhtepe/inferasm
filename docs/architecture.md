@@ -350,7 +350,7 @@ they are announced as soon as the router has chosen them.
 
 Since [D106](decisions.md#d106) there is a second forward pass, for the decoders that have
 the form of Llama: `llama`, `qwen2`, `qwen3`, and since [D119](decisions.md#d119) `smollm3`, `granite`,
-`granitemoe`, `qwen2moe` and `qwen3moe`, the names in `general.architecture`; since [D123](decisions.md#d123)
+`granitemoe`, `qwen2moe` and `qwen3moe`, the names in `general.architecture`, since [D139](decisions.md#d139) `mistral3`; since [D123](decisions.md#d123)
 also for `qwen35`, where [most blocks have linear attention](#blocks-with-linear-attention). Three
 commands run it: `fwd`; since [D109](decisions.md#d109) `embed`, with a server of its own
 for a model that was trained for embeddings ([An embedding](#an-embedding)); and since
@@ -391,6 +391,7 @@ have or not is taken where it is there: biases of q, k and v, an output matrix o
 | `DN_XWIDTH` | the width of an expert is a key of its own | `qwen2moe`, `qwen3moe` |
 | `DN_XSUM` | the weights of the experts that were taken are divided by their sum | all with experts but `qwen2moe` |
 | `DN_SHARED` | one more expert that every token uses, with a gate of its own | `qwen2moe` |
+| `DN_YARN` | the file may ask for YaRN, which slows the slow turns of rope for a text longer than the model was first made for, and for a factor on q that grows with the position ([D139](decisions.md#d139)) | `mistral3` |
 | `DN_LIN` | most blocks have linear attention, and the others a gate ([below](#blocks-with-linear-attention)) | `qwen35` |
 
 <a id="experts-in-the-second-pass"></a>**Experts** ([D119](decisions.md#d119), [`src/zzdnmoe.s`](../src/zzdnmoe.s)). The matrices of all experts of a block lie

@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-645 KB'lık tek bir statik program.**
+647 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -28,7 +28,7 @@ O günden beri daha da hızlandı.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
   kısaltılmış vektörler, metinden ya da token numaralarından; birçok metnin ortak yönergesi
   bir kez okunur.
-- **Başka ailelerin küçük modelleri**, `llama`, `qwen2`, `qwen3`, `qwen35`, `smollm3` ve `granite` ile uzman
+- **Başka ailelerin küçük modelleri**, `llama`, `mistral3`, `qwen2`, `qwen3`, `qwen35`, `smollm3` ve `granite` ile uzman
   karışımlı `qwen2moe`, `qwen3moe` ve `granitemoe`: komut satırında metin üretir, sohbet
   şablonu tanınan dosyalarla aynı sunucuda sohbet eder; SmolLM3 ve Granite 3.0-4.2 de bunların arasındadır.
 - **LoRA uyarlayıcıları**, GGUF biçiminde, aynı anda en çok sekiz tane.
@@ -211,7 +211,7 @@ sunucusu olur ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/de
 ```
 
 Her OpenAI istemcisi yukarıdaki gibi kullanılır; araçlar Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1-3.2, Granite 4
-ve Mistral Nemo, Small 3.2, Magistral ve Devstral şablonlarında vardır ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Şimdiye kadar llama.cpp
+ve Mistral Nemo, Small 3.2, Ministral 3, Magistral ve Devstral şablonlarında vardır ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Şimdiye kadar llama.cpp
 ile karşılaştırılanlar: Qwen2.5 0.5B ve 1.5B, Llama 3.2 1B ve 3B, Qwen3 0.6B ve 4B, SmolLM3 3B,
 Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B.
 
@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-52.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+52.300 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -269,12 +269,12 @@ sığacak biçimde bölünür ([D125](docs/decisions.md#d125)). Her konumda son 
 ![Spekülatif üretim](docs/img/tr/speculative.svg)
 
 **İkinci bir ileri geçiş**, boyutlarını dosyadan okur ve uzmanlı ya da uzmansız
-dokuz başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
+on başka mimarinin modellerini hesaplar. Embedding'leri, `fwd` komutuyla logit'leri, `gen` komutuyla
 metni (her seferinde en olası token, sohbet şablonu olmadan) ve sohbet sunucusunun
-yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 299 şablondan biriyse onun biçiminde, örnekleme ve
+yanıtlarıyla kararlarını (dosyanın sohbet şablonu bilinen 312 şablondan biriyse onun biçiminde, örnekleme ve
 saklanan konuşmalarla) bu geçiş verir
 ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124)).
+[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D139](docs/decisions.md#d139)).
 
 ```bash
 ./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
@@ -324,7 +324,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen otuz altı testi koşar: komut satırları, bozuk ve kötü niyetli model
+model gerektirmeyen otuz sekiz testi koşar: komut satırları, bozuk ve kötü niyetli model
 dosyaları, hesap rutinleri, tokenizer, ikinci ileri geçiş ve metni, modelin yerinde bir
 taklitle sunucu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
 
@@ -367,8 +367,8 @@ Kullanmadan önce bilinmesi gerekenler:
   Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, dört Qwen3 0.6B'den oluşan bir karışım ve Karar-4B llama.cpp ile karşılaştırıldı.
   Sunucu bunlarla aynı anda bir isteği yanıtlar. Araçlar yalnız Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1-3.2, Granite 4
   şablonlarında ve Mistral'in Nemo'dan bu yana araç yazan şablonlarında vardır; bir gramer çağrıları isteğin araçlarına bağlar ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Aralarında Qwen2.5, Qwen3, Qwen3.5,
-  Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları ve Nemo'dan bu yana Mistral'inkiler olan, yayımlanmış 299 sohbet şablonunu bilir; şablonu bunlardan
-  biri olmayan dosyayı reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136)). llama.cpp'nin
+  Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları ve Nemo'dan bu yana Mistral'inkiler olan, yayımlanmış 312 sohbet şablonunu bilir; şablonu bunlardan
+  biri olmayan dosyayı reddeder ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136), [D139](docs/decisions.md#d139)). llama.cpp'nin
   yanında hızları: [docs/performance.md](docs/performance.md#other-models).
 - Boyutları motorun yazıldığı boyutlardan farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
@@ -407,7 +407,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D137 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D139 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

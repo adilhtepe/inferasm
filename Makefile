@@ -138,7 +138,7 @@ build/a64/part/run: build/a64/part/inferasm
 # assembly, which tests/objtools.py translates and links with the objects of the port.  On an
 # x86-64 machine the x86 engine is built and run beside the port; on an AArch64 machine it cannot
 # be, and the checksums below stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE,
-# T-DENSE and T-LOSSY (of 2026-12-24; T-DENSE's of 2026-12-29; T-MATH's of 2026-12-26, with the angles of
+# T-DENSE and T-LOSSY (of 2026-12-24; T-DENSE's of 2026-12-30; T-MATH's of 2026-12-26, with the angles of
 # the positions up to MAX_CTX: it changes with it).
 # T-LORA has no checksum: on an AArch64 machine it compares with NumPy only, and with the
 # x86 engine's bits only where that engine runs.  No model needed.
@@ -165,7 +165,7 @@ A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
 A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
-A64_DENSE_BITS := 29902d335d49cf465aae9da20b7befaa9fe481e6e4d2ad70e495ff1334eadc2e
+A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece0f
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
 A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f

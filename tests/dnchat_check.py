@@ -600,7 +600,7 @@ FORMS = {
     "Mistral, an empty default that is none": model("llama", mistral(own='""', nonempty=True), b"</s>", pre="tekken", bos=True),
     "Mistral, an empty default left out": model("llama", mistral(own="''", asks=True), b"</s>", pre="tekken", bos=True),
     "Mistral, a default that is asked for": model("llama", mistral(own="'Be brief.'", asks=True), b"</s>", pre="tekken", bos=True),
-    "Mistral, Unsloth's": model("llama", mistral(own=SPOKEN, unended=True), b"</s>", pre="tekken", bos=True),
+    "Mistral, Unsloth's": model("mistral3", mistral(own=SPOKEN, unended=True), b"</s>", pre="tekken", bos=True, yarn={**dc.PUBLISHED, "original_context_length": 24}),
     "Mistral, blanks": model("llama", mistral(spaced=True), b"</s>", pre="tekken", bos=True),
     "Nemo": model("llama", mistral(False), b"</s>", pre="tekken", bos=True),
     "Nemo, blanks": model("llama", mistral(False, spaced=True, end="eos_token"), b"</s>", pre="tekken", bos=False),

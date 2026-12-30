@@ -99,6 +99,8 @@ def main():
         "llama, no key": (model("llama", "llama-bpe", freqs=True, base=500000.0), 301),
         "llama, not before": (model("llama", "llama-bpe", keys={"add_bos_token": (BOOL, False)}, kinds={"": "q8"}, FF=160), None),
         "llama, tekken, no key": (model("llama", "tekken", freqs=True), 301),
+        "mistral3": (model("mistral3", "tekken", keys={"add_bos_token": (BOOL, True)}, KL=32, own_output=False, base=1e6,
+                           yarn={**dc.PUBLISHED, "original_context_length": 6}), 301),
         "qwen2, before": (model("qwen2", "qwen2", keys={"add_bos_token": (BOOL, True), "bos_token_id": (dc.I32, 7)}, bias="qkv", D=96, FF=288, H=2,
                                 KV=1, kinds={"": "q50", "down": "q51"}, own_output=False), 7),
     }

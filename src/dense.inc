@@ -32,6 +32,8 @@
 .equ DB_EXPERTS, 10                 /* (not of the table: the file has experts) */
 .equ DB_LIN, 11                     /* blocks with linear attention among the others, and a gate */
                                     /* behind the attention of those: src/zzdnlin.s */
+.equ DB_YARN, 12                    /* the positions of a longer text than the model was first made for: */
+                                    /* slow turns are slowed further, and q grows with the position */
 .equ DN_HALVES, 1 << DB_HALVES
 .equ DN_QKNORM, 1 << DB_QKNORM
 .equ DN_FREQS, 1 << DB_FREQS
@@ -43,6 +45,7 @@
 .equ DN_XSUM, 1 << DB_XSUM
 .equ DN_SHARED, 1 << DB_SHARED
 .equ DN_LIN, 1 << DB_LIN
+.equ DN_YARN, 1 << DB_YARN
 
 .equ DN_NAME, 24                    /* an entry of dn_archs: the name, zeros, the flags */
 .equ DN_ASIZE, 32
@@ -55,6 +58,7 @@ dn_archs:
     .long \flags, 0
 .endm
     DN_ARCH "llama", DN_FREQS|DN_MOE|DN_XSUM
+    DN_ARCH "mistral3", DN_YARN
     DN_ARCH "qwen2", DN_HALVES
     DN_ARCH "qwen3", DN_HALVES|DN_QKNORM
     DN_ARCH "smollm3", DN_NOROPE
@@ -98,7 +102,14 @@ dn_archs:
 .equ V_FULL, 26                     /* every how many blocks one has attention, */
 .equ V_REC, 27                      /* or the address of a list, */
 .equ V_SEC, 28                      /* and that of the sections of rope */
-.equ V_N, 29
+.equ V_YARN, 29                     /* with DN_YARN: 1 = the file asks for it; */
+.equ V_YF, 30                       /* (f32) how many times longer the text may be */
+.equ V_YO, 31                       /* than so many tokens; */
+.equ V_YB, 32                       /* (f32) a pair that turns more often than this in those stays as it is, */
+.equ V_YS, 33                       /* (f32) one that turns less often than this is slowed by all of V_YF; */
+.equ V_YM, 34                       /* (f32) what takes the growth of the scores back, 1 = all of it; */
+.equ V_TS, 35                       /* (f32) and what q grows by with the logarithm of the position */
+.equ V_N, 36
 
 .equ DK_INT, 1                      /* kinds of keys: a whole number, */
 .equ DK_F32, 2                      /* a float32, */
@@ -107,6 +118,8 @@ dn_archs:
 .equ DK_NONE, 5                     /* a string that has to be "none", */
 .equ DK_ANY, 6                      /* not read: it changes nothing in these architectures */
 .equ DK_ARR, 7                      /* an array: its address in the file */
+.equ DK_YARN, 8                     /* a string: "yarn" is 1, "none" as if it were not there */
+.equ DK_F32Z, 9                     /* a float32, 0 as if it were not there */
 .equ DN_KSIZE, 48                   /* an entry: kind, place in dn_v, 1 = required, the bit of the */
 .macro DN_KEY name, kind, at=0, req=0, with=0   /* flag it needs (0: none), the name */
     .byte \kind, \at, \req, \with
@@ -139,7 +152,14 @@ dn_keys:                            /* after "<architecture>." */
     DN_KEY "embedding_scale", DK_F32, V_SE, 0, DB_SCALES
     DN_KEY "residual_scale", DK_F32, V_SR, 0, DB_SCALES
     DN_KEY "logit_scale", DK_F32, V_SL, 1, DB_SCALES
+    DN_KEY "rope.scaling.type", DK_YARN, V_YARN, 0, DB_YARN
     DN_KEY "rope.scaling.type", DK_NONE
+    DN_KEY "rope.scaling.factor", DK_F32, V_YF, 0, DB_YARN
+    DN_KEY "rope.scaling.original_context_length", DK_INT, V_YO, 0, DB_YARN
+    DN_KEY "rope.scaling.yarn_beta_fast", DK_F32, V_YB, 0, DB_YARN
+    DN_KEY "rope.scaling.yarn_beta_slow", DK_F32, V_YS, 0, DB_YARN
+    DN_KEY "rope.scaling.yarn_log_multiplier", DK_F32Z, V_YM, 0, DB_YARN
+    DN_KEY "attention.temperature_scale", DK_F32Z, V_TS, 0, DB_YARN
     DN_KEY "use_parallel_residual", DK_ANY  /* older converters wrote these two */
     DN_KEY "tensor_data_layout", DK_ANY
     .skip DN_KSIZE
@@ -198,6 +218,8 @@ dn_fams:
 .equ G_FREQ, 3                      /* what the frequencies of rope are divided by: from */
 .equ DN_MINFREQ, 0x3a800000         /* 2^-10 on, so that an angle keeps its digits; and */
 .equ DN_MINBASE, 0x3f800000         /* the base from 1 on (both as the bits of the f32) */
+.equ DN_YB, 0x42000000              /* 32 and 1, what V_YB and V_YS are without a key */
+.equ DN_YS, 0x3f800000
 .equ G_N, 4
 .ifndef DN_NUMBERS
 dn_gtens:
@@ -274,6 +296,7 @@ dn_ltens:                           /* after "blk.<block>." */
 dm_arch:    .asciz "general.architecture"
 dm_blk:     .asciz "blk."
 dm_none:    .asciz "none"
+dm_yarn:    .asciz "yarn"
 dm_split:   .asciz "split.count"
 dm_total:   .asciz "split.tensors.count"
 dm_fwd:     .asciz "fwd"

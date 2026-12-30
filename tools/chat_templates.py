@@ -48,7 +48,7 @@ MOST = 1 << 16                          # bytes of a template
 TRIES = 64                              # marks that are looked at for a default text
 BOS_TEXT = "<|begin_of_text|>"
 ALONE = "only a system text", "only an empty system text"
-ARCHITECTURES = "llama qwen2 qwen3 qwen35 smollm3 granite granitemoe qwen2moe qwen3moe".split()
+ARCHITECTURES = "llama mistral3 qwen2 qwen3 qwen35 smollm3 granite granitemoe qwen2moe qwen3moe".split()
 ROW = re.compile(r"\.quad 0x([0-9a-f]{12})([0-9a-f]{4})(?:  # (.*))?")
 
 

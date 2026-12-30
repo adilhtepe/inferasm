@@ -93,7 +93,7 @@ class Model:
 
     def __init__(self, arch, D=64, FF=96, H=4, KV=2, KL=None, blocks=2, vocab=131, kinds=None, bias="",
                  own_output=True, freqs=False, base=None, qknorm=False, tokens=40, eps=1e-5, context=2048, spare=True, seed=0,
-                 experts=None, used=None, width=None, shared=None, scales=None):
+                 experts=None, used=None, width=None, shared=None, scales=None, yarn=None):
         self.arch, self.D, self.FF, self.H, self.KV, self.blocks, self.vocab = arch, D, FF, H, KV, blocks, vocab
         self.KL, self.qknorm, self.halves = KL or D // H, qknorm, arch.startswith("qwen")
         self.experts, self.used, self.shared = experts, used, shared
@@ -128,6 +128,11 @@ class Model:
                       a + "tensor_data_layout": (STR, "Meta AI original pth"), a + "rope.dimension_count": (U32, self.KL),
                       a + "expert_used_count": (U32, 0), a + "vocab_size": (U32, vocab)}
         self.keys |= {a + name: (F32, v) for name, v in (scales or {}).items()}
+        self.yarn = yarn                    # {the last part of the key: value}
+        if yarn:
+            self.keys[a + "rope.scaling.type"] = (STR, "yarn")
+            self.keys |= {a + ("attention." if name.startswith("temp") else "rope.scaling.") + name: (U32 if name.startswith("orig") else F32, v)
+                          for name, v in yarn.items()}
         if experts:
             self.keys |= {a + "expert_count": (U32, experts), a + "expert_used_count": (U32, used)}
         if width:
@@ -231,12 +236,33 @@ class Model:
         inv = np.float64(np.float32(self.base)) ** (-np.arange(half) / half)
         if "rope_freqs.weight" in self.w:
             inv = inv / self.w["rope_freqs.weight"][0][0]
+        if self.yarn:
+            inv = self.slowed(inv)
         z = np.exp(1j * np.arange(len(x))[:, None] * inv)[:, None, :]
         if self.halves:
             y = (x[..., :half] + 1j * x[..., half:]) * z
             return np.concatenate([y.real, y.imag, rest], axis=-1)
         y = (x[..., 0::2] + 1j * x[..., 1::2]) * z
         return np.stack([y.real, y.imag], axis=-1).reshape(x.shape)
+
+    def told(self, name, other=0.0):        # a number of YaRN as the file has it
+        return np.float64(np.float32(self.yarn.get(name, other)))
+
+    def slowed(self, inv):
+        """YaRN (arXiv 2309.00071, as its authors' program and those after it have it): the fast turns stay, the
+        slow ones are those of a text shorter by the factor, and a ramp over the pairs goes from one to the other."""
+        n, turns = 2 * len(inv), self.yarn["original_context_length"]
+        pair = lambda times: n * np.log(turns / (times * 2 * np.pi)) / (2 * np.log(np.float64(np.float32(self.base))))
+        low = max(np.floor(pair(self.told("yarn_beta_fast", 32.0))), 0)
+        high = min(np.ceil(pair(self.told("yarn_beta_slow", 1.0))), n - 1)
+        kept = 1 - np.clip((np.arange(len(inv)) - low) / max(0.001, high - low), 0, 1)
+        return inv / self.told("factor") * (1 - kept) + inv * kept
+
+    def grown(self):
+        """What YaRN multiplies the scores with: q and k both by the one number, the published files' is 1.
+        (The program keeps k without it: the half floats of the cache are those of the k that is only turned.)"""
+        size = 0.1 * np.log(self.told("factor"))
+        return ((1 + size) / (1 + self.told("yarn_log_multiplier") * size)) ** 2
 
     def gated(self, b, end, x, expert=None):
         g = self.mul(b + f"ffn_gate{end}.weight", x, expert)
@@ -285,10 +311,15 @@ class Model:
                     y = self.norm(y, b + f"attn_{m}_norm.weight")
                 if turned:
                     y = self.rope(y)
+            if m == "q" and self.yarn:      # (the scores of the later stretches of the text, sharper)
+                stretch = np.arange(n) // self.yarn["original_context_length"]
+                y = y * (1 + self.told("temperature_scale") * np.log(1 + stretch))[:, None, None]
             if m != "q":
                 y = self.half(y)
             heads[m] = np.repeat(y, self.H // c, axis=1)
         s = np.einsum("ihd,jhd->hij", heads["q"], heads["k"]) * (self.KL ** -0.5 if scale is None else scale)
+        if self.yarn:
+            s = s * self.grown()
         s = np.where(np.tri(n, dtype=bool), s, -np.inf)
         s = np.exp(s - s.max(axis=2, keepdims=True))
         s /= s.sum(axis=2, keepdims=True)
@@ -396,6 +427,8 @@ def distance(have, want):                   # of every token, relative
 
 
 K = {"": "q4k", "embd": "q6k", "output": "q6k", "v": "q5k", "down": "q5k", "o": "q6k"}
+PUBLISHED = {"factor": 16.0, "original_context_length": 16384, "yarn_beta_fast": 32.0, "yarn_beta_slow": 1.0, "yarn_log_multiplier": 1.0,
+             "temperature_scale": 0.1}      # Ministral 3; Devstral Small 2 has 48 and 8,192
 MODELS = {
     "llama": Model("llama", blocks=3, freqs=True, base=500000.0),
     "llama-f16": Model("llama", eps=1e-2, context=40, spare=False, kinds={"": "f16", "embd": "bf16", "down": "bf16"}, KV=4, FF=104),
@@ -416,6 +449,19 @@ MODELS = {
     "wider-q51": Model("llama", D=64, FF=32768, H=2, KV=1, blocks=1, tokens=100, kinds={"": "f16", "down": "q51", "up": "q50"}),
     "wider-float": Model("qwen3", D=64, FF=32760, H=64, KV=2, KL=512, qknorm=True, blocks=1, tokens=20, kinds={"": "f16", "o": "bf16"}),
     "smollm3": Model("smollm3", blocks=9, own_output=False, base=5e6, eps=1e-6),
+    # As the published files are; with 0 for two of the numbers, which is as without them; with all three ranges
+    # of the ramp, a head of 128 and more than five stretches of text; with a ramp of no width; with one that
+    # would begin before the first pair and end behind the last value of a head; and without YaRN.
+    "mistral3": Model("mistral3", KL=32, own_output=False, base=1e6, blocks=3, yarn=PUBLISHED),
+    "mistral3-scores": Model("mistral3", KL=64, base=1e9, kinds={"": "q8"}, tokens=60,
+                             yarn={"factor": 4.0, "original_context_length": 1000, "yarn_log_multiplier": 0.0, "temperature_scale": -0.0}),
+    "mistral3-long": Model("mistral3", D=32, H=2, KV=1, KL=128, FF=32, blocks=2, tokens=1500, base=1e4,
+                           yarn={**PUBLISHED, "factor": 48.0, "original_context_length": 250, "yarn_beta_fast": 4.0, "yarn_log_multiplier": 0.5}),
+    "mistral3-edge": Model("mistral3", KL=32, base=100.0, kinds={"": "f16"},
+                           yarn={"factor": 8.0, "original_context_length": 7, "yarn_beta_fast": 0.01, "yarn_beta_slow": 0.5, "temperature_scale": 0.7}),
+    "mistral3-bounds": Model("mistral3", KL=32, base=10.0,
+                             yarn={"factor": 4.0, "original_context_length": 2000, "yarn_beta_fast": 1000.0, "yarn_log_multiplier": 1.0}),
+    "mistral3-plain": Model("mistral3", KL=32, base=1e6),
     "granite": Model("granite", own_output=False, scales={"attention.scale": 0.0625, "embedding_scale": 12.0, "residual_scale": 0.22, "logit_scale": 8.0}),
     "granite-k": Model("granite", D=256, FF=512, H=4, KV=2, vocab=300, kinds=K, scales={"logit_scale": 0.3}),
     "granitemoe": Model("granitemoe", FF=40, experts=32, used=8, own_output=False, kinds={"router": "f16"}, scales={"attention.scale": 0.03, "embedding_scale": 7.0, "residual_scale": 0.3, "logit_scale": 6.0}),
@@ -554,6 +600,8 @@ def refusals(folder, binary):
         more = {"experts": 8, "used": 2, "width": 48} if arch.endswith("moe") else {}
         if arch.startswith("granite"):
             more = {**more, "width": None, "scales": {"logit_scale": 8.0}}
+        if arch == "mistral3":
+            more = {"yarn": PUBLISHED}
         m = Model(arch, KL=32, qknorm=arch.startswith("qwen3"), shared=arch == "qwen2moe" and 96, **more)
         change(m)
         path = folder / "bad.gguf"
@@ -668,6 +716,36 @@ def refusals(folder, binary):
             ("a router without experts", "llama", lambda m: m.tensors.__setitem__("blk.0.ffn_gate_inp.weight", ("f32", (64, 8))), "blk.0.ffn_gate_inp.weight: the engine does not use"),
             ("frequencies in smollm3", "smollm3", freq(1.0), "rope_freqs.weight: the engine does not use")):
         out.append((what, of(arch), change, ["fwd", "-", "1,2", "FILE"], word))
+    scaling = lambda name, v, kind=F32: states("mistral3.rope.scaling." + name, v, kind)
+    for what, change, word in (
+            ("no factor", omits("mistral3.rope.scaling.factor"), "rope.scaling.factor: missing"),
+            ("a factor below 1", scaling("factor", 0.99), "rope.scaling.factor: missing"),
+            ("a factor of 0", scaling("factor", 0.0), "rope.scaling.factor"),
+            ("a factor without end", scaling("factor", float("inf")), "rope.scaling.factor"),
+            ("a factor that is a whole number", scaling("factor", 16, U32), "rope.scaling.factor"),
+            ("no original length", omits("mistral3.rope.scaling.original_context_length"), "rope.scaling.original_context_length: missing"),
+            ("an original length of 0", scaling("original_context_length", 0, U32), "rope.scaling.original_context_length"),
+            ("a negative number of turns", scaling("yarn_beta_fast", -32.0), "yarn_beta_fast"),
+            ("0 turns", scaling("yarn_beta_slow", 0.0), "yarn_beta_slow"),
+            ("a multiplier that is no number", scaling("yarn_log_multiplier", float("nan")), "yarn_log_multiplier"),
+            ("a negative temperature", states("mistral3.attention.temperature_scale", -0.1, F32), "attention.temperature_scale"),
+            ("a base of 1", states("mistral3.rope.freq_base", 1.0, F32), "rope.freq_base: missing"),
+            ("another scaling", scaling("type", "linear", STR), "rope.scaling.type"),
+            ("almost yarn", scaling("type", "yarn2", STR), "rope.scaling.type"),
+            ("a scaling that is a number", scaling("type", 2, U32), "rope.scaling.type"),
+            ("a factor and no scaling", omits("mistral3.rope.scaling.type"), "rope.scaling.factor: missing"),
+            ("a factor and the scaling none", scaling("type", "none", STR), "rope.scaling.factor: missing"),
+            ("a temperature and no scaling", lambda m: (m.keys.clear() or m.keys.update(Model("mistral3", KL=32).keys),
+                                                        states("mistral3.attention.temperature_scale", 0.1, F32)(m)), "attention.temperature_scale: missing"),
+            ("a number of YaRN the engine does not know", scaling("yarn_ext_factor", 1.0), "yarn_ext_factor: this metadata"),
+            ("the scaling twice", lambda m: m.twice.append(("mistral3.rope.scaling.type", STR, "yarn")), "rope.scaling.type"),
+            ("experts of mistral3", states("mistral3.expert_count", 8), "mistral3.expert_count"),
+            ("frequencies in mistral3", freq(1.0), "rope_freqs.weight: the engine does not use")):
+        out.append((what, of("mistral3"), change, ["fwd", "-", "1,2", "FILE"], word))
+    for name in ("factor", "original_context_length", "yarn_beta_fast", "yarn_beta_slow", "yarn_log_multiplier"):
+        out.append((f"{name} in llama", of("llama"), states("llama.rope.scaling." + name, 16, U32), ["fwd", "-", "1,2", "FILE"], f"{name}: this metadata"))
+    out += [("yarn in llama", of("llama"), states("llama.rope.scaling.type", "yarn", STR), ["fwd", "-", "1,2", "FILE"], "rope.scaling.type"),
+            ("a temperature in llama", of("llama"), states("llama.attention.temperature_scale", 0.1, F32), ["fwd", "-", "1,2", "FILE"], "temperature_scale: this metadata")]
     def full(m):                                    # as many tensors as the table has, and no output matrix
         m.__dict__.update(Model("qwen2moe", D=16, H=1, KV=1, FF=8, width=8, shared=16, bias="qkv", experts=1, used=1, blocks=256, own_output=False).__dict__)
         for name in [n for n in m.tensors if n.endswith(".bias")][:len(m.tensors) - 4096]:

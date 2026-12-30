@@ -1,6 +1,6 @@
 # AArch64.  Written by tools/a64/port.py from src/zztpl.inc.
 # The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
-# 376 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
+# 382 hashes of 48 bits, each with 16 bits that say what the form of the prompt is.  A name is
 # that of the most downloaded repository with the template, for those of 100,000 and more.
     .quad 0x0062f2f973b20020
     .quad 0x0071d6b07d89a002
@@ -12,6 +12,7 @@
     .quad 0x053c0345f9390000
     .quad 0x056de8b55a3f1088  // tests/dnchat_check.py: Granite 4
     .quad 0x068c71f4e90c0021
+    .quad 0x06abcbf278538865
     .quad 0x06d175778e7e0000
     .quad 0x0728e05857208002
     .quad 0x07a9286a1f210039
@@ -54,6 +55,7 @@
     .quad 0x20783e9d9416ac61
     .quad 0x209d604d7c3a1004
     .quad 0x2102d2c0ef680020  // tests/dnchat_check.py: 64 marks
+    .quad 0x213b61a780b988e5  // bartowski/mistralai_Devstral-Small-2-24B-Instruct-2512-GGUF
     .quad 0x21da52a426e18c65  // lmstudio-community/Devstral-Small-2507-GGUF, its text turned
     .quad 0x21e4e8469ad140ab  // tests/dnchat_check.py: DeepSeek-R1-0528
     .quad 0x23b518f1ab3e0835  // tests/dnchat_check.py: Mistral, an empty default that is none, its text turned
@@ -62,10 +64,12 @@
     .quad 0x26dd310cc9a90000
     .quad 0x289bbd6e4bbf8010
     .quad 0x28d4a94ae01d0000
+    .quad 0x29f0cc211e1d88e5  // unsloth/Ministral-3-8B-Instruct-2512-GGUF, its text turned
     .quad 0x29fb81d749318002  // openbmb/MiniCPM-o-4_5-gguf
     .quad 0x2aada27458ba0845  // c4tdr0ut/TEST-Q, its text turned
     .quad 0x2bdb6446f8d30000
     .quad 0x2bfdb7aa97548002  // Qwen/Qwen3-Embedding-0.6B-GGUF
+    .quad 0x2c7323363f3e8865  // bartowski/mistralai_Devstral-Small-2-24B-Instruct-2512-GGUF, its text turned
     .quad 0x2d9d10c6da86082d  // tests/dnchat_check.py: Mistral, blanks
     .quad 0x2da5eccea9600802  // ggml-org/SmolLM3-3B-GGUF
     .quad 0x2db8fd8317750000
@@ -80,6 +84,7 @@
     .quad 0x315a7fa46cfc40bb  // tests/dnchat_check.py: DeepSeek-R1-0528, Unsloth's
     .quad 0x31e33d74e4c60000  // Mungert/OpenReasoning-Nemotron-32B-GGUF
     .quad 0x31fbfef64c528008  // Qwen/Qwen2.5-1.5B-Instruct-GGUF
+    .quad 0x3206d614bd9d88e5  // unsloth/Ministral-3-8B-Reasoning-2512-GGUF, its text turned
     .quad 0x32844fd43eab0021
     .quad 0x32b1368470340000
     .quad 0x32ed7ba71f718082
@@ -327,6 +332,7 @@
     .quad 0xd55a4ac025da88e5  // unsloth/Devstral-2-123B-Instruct-2512-GGUF, its text turned
     .quad 0xd5f67528d1130029
     .quad 0xd61ea923f1098010
+    .quad 0xd66bc9999c5c8865  // unsloth/Ministral-3-8B-Instruct-2512-GGUF
     .quad 0xd6c6c1cfff270865
     .quad 0xd72de6d493d08002
     .quad 0xd73464c760970406  // tests/dnchat_check.py: Qwen3.5, kept

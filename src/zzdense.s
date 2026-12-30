@@ -294,6 +294,10 @@ dn_params:
     je 19f
     cmp eax, DK_ARR
     je 13f
+    cmp eax, DK_YARN
+    je 14f
+    cmp eax, DK_F32Z
+    je 15f
     cmp ecx, 4                      # u32, i32, u64, i64: from 0 to 2^31 - 1
     je 8f
     cmp ecx, 5
@@ -321,6 +325,10 @@ dn_params:
 92: test rdx, rdx
     jz 19f
     jmp 12f
+15: cmp ecx, 6                      # the same, or 0
+    jne 17f
+    test dword ptr [rsi], 0x7fffffff
+    jz 19f
 10: cmp ecx, 6                      # a finite number above 0
     jne 17f
     mov edx, [rsi]
@@ -334,6 +342,14 @@ dn_params:
     jne 17f
     mov [rax+r8*8], rdx
     jmp 19f
+14: cmp ecx, 8                      # "yarn", or as below
+    jne 17f
+    cmp qword ptr [rsi], 4
+    jne 17f
+    mov edx, 1
+    mov eax, [rsi+8]
+    cmp eax, [rip+dm_yarn]
+    je 12b
 11: cmp ecx, 8
     jne 17f
     cmp qword ptr [rsi], 4
@@ -442,6 +458,29 @@ dn_params:
     mov [rbx+V_BASE*8], rcx
 26: cmp dword ptr [rbx+V_BASE*8], DN_MINBASE
     WANT V_BASE, b
+    cmp qword ptr [rbx+V_YARN*8], 0
+    jne 28f
+    mov ecx, V_YF                   # without YaRN none of its keys: another scaling, or
+27: cmp qword ptr [rbx+rcx*8], 0    # numbers that say nothing
+    jne dn_blame
+    inc ecx
+    cmp ecx, V_TS
+    jbe 27b
+    jmp 281f
+28: cmp dword ptr [rbx+V_YF*8], DN_MINBASE
+    WANT V_YF, b
+    cmp qword ptr [rbx+V_YO*8], 0
+    WANT V_YO, e
+    cmp dword ptr [rbx+V_BASE*8], DN_MINBASE    # (all pairs turn alike: none is slower)
+    WANT V_BASE, e
+    cmp qword ptr [rbx+V_YB*8], 0
+    jne 282f
+    mov qword ptr [rbx+V_YB*8], DN_YB
+282:
+    cmp qword ptr [rbx+V_YS*8], 0
+    jne 281f
+    mov qword ptr [rbx+V_YS*8], DN_YS
+281:
     lea rdi, [rip+dn_dim]
     mov qword ptr [rdi+DM_1*8], 1
     mov [rdi+DM_Q*8], rax
@@ -502,7 +541,7 @@ dn_blame2:                          # the same, rsi = the table with the key; ne
 1:  cmp byte ptr [rsi], DK_OPT
     jbe 4f
     cmp byte ptr [rsi], DK_ARR      # (the kinds between have no place)
-    jne 2f
+    jb 2f
 4:  cmp [rsi+1], cl
     je 3f
 2:  add rsi, DN_KSIZE
@@ -794,13 +833,92 @@ dn_init:
     je 14f
     vmovss xmm0, [rip+dn_v+V_KQ*8]
 14: vmovss [rip+dn_kq], xmm0
+    cmp qword ptr [rip+dn_v+V_YARN*8], 0
+    je 141f
+    call dn_yarn
+    vmovss xmm1, [rip+dc_one]
+141:
     cmp dword ptr [rip+dn_v+V_SL*8], 0
     je 15f
     vdivss xmm1, xmm1, [rip+dn_v+V_SL*8]
     vmovss [rip+dn_isc], xmm1
 15: ret
 
-.balign 4
+# YaRN, for the pairs of dn_inv.  A pair that turns more than V_YB times in the V_YO tokens the
+# model was first made for stays as it is, one that turns less than V_YS times goes V_YF times
+# slower, and those between by as much as their number is between the two.  cos and sin would then
+# be multiplied with 1 + log(V_YF) / 10, divided by 1 + V_YM log(V_YF) / 10; here the scores are,
+# with the square, since q and k are both turned.  Clobbers rax, rcx, rdx, r8, r9, xmm0-xmm7.
+dn_yarn:
+    vcvtss2sd xmm0, xmm0, dword ptr [rip+dn_v+V_BASE*8]
+    call dn_log
+    vmovq r8, xmm0
+    vcvtss2sd xmm0, xmm0, dword ptr [rip+dn_v+V_YB*8]
+    call .Ldn_turns
+    vroundsd xmm0, xmm0, xmm0, 1    # down
+    vxorpd xmm1, xmm1, xmm1
+    vmaxsd xmm0, xmm0, xmm1
+    vmovq r9, xmm0
+    vcvtss2sd xmm0, xmm0, dword ptr [rip+dn_v+V_YS*8]
+    call .Ldn_turns
+    vroundsd xmm0, xmm0, xmm0, 2    # up
+    vmovq xmm7, r9                  # xmm7 = the first pair that changes
+    mov rcx, [rip+dn_dim+DM_R*8]
+    lea rax, [rcx+rcx-1]            # (the width of a head less 1, as others have it)
+    vcvtsi2sd xmm1, xmm1, rax
+    vminsd xmm0, xmm0, xmm1         # the first of those that change by all
+    vsubsd xmm0, xmm0, xmm7
+    vmaxsd xmm6, xmm0, [rip+dc_thou]
+    vcvtss2sd xmm4, xmm4, dword ptr [rip+dn_v+V_YF*8]
+    vcvtss2sd xmm5, xmm5, dword ptr [rip+dc_one]
+    vdivsd xmm4, xmm5, xmm4
+    vsubsd xmm4, xmm5, xmm4         # what a turn loses at most
+    mov rdx, [rip+dn_inv]
+    xor eax, eax
+1:  vcvtsi2sd xmm0, xmm0, rax
+    vsubsd xmm0, xmm0, xmm7
+    vdivsd xmm0, xmm0, xmm6
+    vxorpd xmm1, xmm1, xmm1
+    vmaxsd xmm0, xmm0, xmm1
+    vminsd xmm0, xmm0, xmm5
+    vmulsd xmm0, xmm0, xmm4
+    vsubsd xmm0, xmm5, xmm0
+    vmulsd xmm0, xmm0, [rdx+rax*8]
+    vmovsd [rdx+rax*8], xmm0
+    inc rax
+    cmp rax, rcx
+    jb 1b
+    vcvtss2sd xmm0, xmm0, dword ptr [rip+dn_v+V_YF*8]
+    call dn_log
+    vmulsd xmm0, xmm0, [rip+dc_tenth]
+    vcvtss2sd xmm1, xmm1, dword ptr [rip+dn_v+V_YM*8]
+    vmulsd xmm1, xmm1, xmm0
+    vcvtss2sd xmm5, xmm5, dword ptr [rip+dc_one]
+    vaddsd xmm0, xmm0, xmm5
+    vaddsd xmm1, xmm1, xmm5
+    vdivsd xmm0, xmm0, xmm1
+    vmulsd xmm0, xmm0, xmm0
+    vcvtss2sd xmm1, xmm1, dword ptr [rip+dn_kq]
+    vmulsd xmm0, xmm0, xmm1
+    vcvtsd2ss xmm0, xmm0, xmm0
+    vmovss [rip+dn_kq], xmm0
+    ret
+# xmm0 = the number of the pair, with a fraction, that turns xmm0 times in V_YO tokens; r8 = the
+# logarithm of the base.  Clobbers rax, rcx, rdx, xmm1-xmm5.
+.Ldn_turns:
+    vmulsd xmm0, xmm0, [rip+dc_2pi]
+    vcvtsi2sd xmm1, xmm1, qword ptr [rip+dn_v+V_YO*8]
+    vdivsd xmm0, xmm1, xmm0
+    call dn_log
+    vcvtsi2sd xmm1, xmm1, qword ptr [rip+dn_dim+DM_R*8]
+    vmulsd xmm0, xmm0, xmm1
+    vmovq xmm1, r8
+    vdivsd xmm0, xmm0, xmm1
+    ret
+
+.balign 8
+dc_tenth:   .double 0.1
+dc_thou:    .double 0.001
 dc_one:     .float 1.0
 
 # xmm0 = log(xmm0), f64, for a finite normal number above 0: x = m 2^e with m in
@@ -2311,12 +2429,13 @@ dn_add:
 # The stream-wide vector rsi times xmm1, which is 0 for "no scale".  Clobbers rax, rcx,
 # ymm0, ymm1.
 dn_scale:
+    mov rcx, [rip+dn_v+V_D*8]
+dn_scale2:                          # the same for rcx values, a multiple of 8
     vmovd eax, xmm1
     test eax, eax
     jz 2f
     vshufps xmm1, xmm1, xmm1, 0
     vinsertf128 ymm1, ymm1, xmm1, 1
-    mov rcx, [rip+dn_v+V_D*8]
     xor eax, eax
 1:  vmulps ymm0, ymm1, [rsi+rax*4]
     vmovups [rsi+rax*4], ymm0
@@ -2413,7 +2532,26 @@ dn_qkv:
     mov r14, [rip+dn_v+V_H*8]
     mov rcx, [rip+dn_dim+DM_Q*8]
     call dn_heads
-    TOK rsi, dn_k
+    cmp dword ptr [rip+dn_v+V_TS*8], 0
+    je 3f
+    mov rax, [rip+dn_past]          # q grows with the position: by V_TS log(1 + how many times
+    add rax, r12                    # V_YO tokens stand before it)
+    xor edx, edx
+    div qword ptr [rip+dn_v+V_YO*8]
+    test rax, rax
+    jz 3f
+    inc rax
+    vcvtsi2sd xmm0, xmm0, rax
+    call dn_log
+    vcvtss2sd xmm1, xmm1, dword ptr [rip+dn_v+V_TS*8]
+    vmulsd xmm1, xmm1, xmm0
+    vcvtss2sd xmm0, xmm0, dword ptr [rip+dc_one]
+    vaddsd xmm1, xmm1, xmm0
+    vcvtsd2ss xmm1, xmm1, xmm1
+    TOK rsi, dn_q
+    mov rcx, [rip+dn_dim+DM_Q*8]
+    call dn_scale2
+3:  TOK rsi, dn_k
     mov rdx, [rbx+L_KB*8]
     mov r15, [rbx+L_KN*8]
     mov r14, [rip+dn_v+V_KV*8]

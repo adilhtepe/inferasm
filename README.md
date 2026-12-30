@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 645 KB.**
+static binary of 647 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -28,7 +28,7 @@ quality of text, and it has become faster since.
   small one.
 - **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
   vectors, of texts or token ids; an instruction that many texts share is read once.
-- **Small models of other families**, `llama`, `qwen2`, `qwen3`, `qwen35`, `smollm3` and `granite`, and those
+- **Small models of other families**, `llama`, `mistral3`, `qwen2`, `qwen3`, `qwen35`, `smollm3` and `granite`, and those
   with experts, `qwen2moe`, `qwen3moe` and `granitemoe`: text on the command line, and answers
   in the same chat server for the files whose chat template it knows, those of SmolLM3 and
   Granite 3.0 to 4.2 among them.
@@ -211,7 +211,7 @@ that model ([docs/usage.md](docs/usage.md#with-another-model), [D113](docs/decis
 ```
 
 Any OpenAI client works with it as above, with tools for the templates of Qwen2.5, Qwen3, Qwen3.5
-to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 3.2, Magistral and Devstral ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Compared with llama.cpp so far:
+to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 3.2, Ministral 3, Magistral and Devstral ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). Compared with llama.cpp so far:
 Qwen2.5 0.5B and 1.5B, Llama 3.2 1B and 3B, Qwen3 0.6B and 4B, SmolLM3 3B,
 Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, a mixture of four Qwen3 0.6B, and Karar-4B.
 
@@ -227,7 +227,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 52,100 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 52,300 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -268,11 +268,11 @@ answer has room in the last one ([D125](docs/decisions.md#d125)). The model's ow
 ![Speculative decoding](docs/img/speculative.svg)
 
 **A second forward pass** reads its sizes from the file and computes models of
-nine other architectures, with experts and without. It gives the embeddings, logits through the command
+ten other architectures, with experts and without. It gives the embeddings, logits through the command
 `fwd`, text through the command `gen` (the most likely token every time, without a chat
 template), and the answers of the chat server and its decisions, in the form of the file's chat template when that is one
-of 299 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
-[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126)).
+of 312 it knows, with sampling and kept conversations ([Other models](docs/architecture.md#other-models), [D106](docs/decisions.md#d106),
+[D110](docs/decisions.md#d110), [D113](docs/decisions.md#d113), [D120](docs/decisions.md#d120), [D123](docs/decisions.md#d123), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D139](docs/decisions.md#d139)).
 
 ```bash
 ./inferasm gen 32 "The capital of France is" /path/to/Qwen3-0.6B-Q8_0.gguf
@@ -324,7 +324,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the thirty-six checks that need no model: command lines, damaged and hostile model
+runs the thirty-eight checks that need no model: command lines, damaged and hostile model
 files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
 model, the installer, the macOS build through a stand-in for its kernel.
 
@@ -367,8 +367,8 @@ What to know before using it:
   Granite 3.1 2B and 1B-A400M, Granite 4.2 3B, DeepSeek-R1-Distill-Qwen 1.5B, a mixture of four Qwen3 0.6B, and Karar-4B were compared with llama.cpp.
   With these the server answers one request at a time. It has tools for the templates of Qwen2.5, Qwen3, Qwen3.5
   to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and those of Mistral's since Nemo that write them, only; a grammar holds the calls to the tools of the request ([D129](docs/decisions.md#d129), [D130](docs/decisions.md#d130), [D131](docs/decisions.md#d131), [D132](docs/decisions.md#d132), [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137)). It knows the chat
-  templates of 299 published kinds, Qwen2.5's, Qwen3's, Qwen3.5's, Llama 3's, SmolLM3's, Granite's, those of DeepSeek-R1's distillations and Mistral's since Nemo among them,
-  and refuses a file with another ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136)). Their speed, beside
+  templates of 312 published kinds, Qwen2.5's, Qwen3's, Qwen3.5's, Llama 3's, SmolLM3's, Granite's, those of DeepSeek-R1's distillations and Mistral's since Nemo among them,
+  and refuses a file with another ([D113](docs/decisions.md#d113), [D124](docs/decisions.md#d124), [D126](docs/decisions.md#d126), [D135](docs/decisions.md#d135), [D136](docs/decisions.md#d136), [D139](docs/decisions.md#d139)). Their speed, beside
   that of llama.cpp: [docs/performance.md](docs/performance.md#other-models).
 - A `qwen4exp` file with other sizes than the engine
   is built for is refused when it is loaded.
@@ -407,7 +407,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D137) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D139) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |
