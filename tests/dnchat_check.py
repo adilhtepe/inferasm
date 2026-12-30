@@ -1780,7 +1780,7 @@ def finder(binary, folder):
     check(two and two[0] != two[1], "a plain template with two forms is taken", two)
     used = 0
     for form in (f for f in FORMS if f.startswith("plain: ")):
-        for _, flags in pt.form(FORMS[form].template) or ():
+        for _, flags, _ in pt.form(FORMS[form].template) or ():
             used |= flags
     check(used == 2 * pt.TIGHT - 1, "every flag of a form is one of these forms'", bin(used))
     for what, template in {

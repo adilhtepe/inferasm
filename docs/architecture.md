@@ -495,12 +495,13 @@ templates in 292 forms. [`tools/plain_templates.py`](../tools/plain_templates.py
 form then writes the prompts of all conversations of T-DNCHAT, on three days, and those with every literal of the template in the messages, with many messages and with long ones. At the start `pl_tokens` turns the marks in the texts into tokens, takes
 the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a request that surely fits the context, by what the texts of either form add to each message (a stream that waits for its turn gets the head of its answer early only below that). `pl_ready`, for every form, looks whether the text of the answer begins with a blank that is not
 of it: SPM puts one behind a mark, and Vicuna's template between `ASSISTANT:` and the text. `stop_first` leaves it out, so that the next request, where the template puts it there again, goes on behind the kept tokens.
+A form may name a row of tools ([D147](decisions.md#d147)): eight more texts, those around the list with a system text and without one, and around what the tools gave, and three flags for where the list stands and for the line feed before a call. `pl_list` and `pl_calls` write the two through `dh_tool` and `dh_calls` below; from there on such a template is one of those with calls in JSON.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand
 there, and gives the rest to the reasoning or to the answer. What is held when the answer ends is text (`dnc_rest`).
 
-**Tools** ([D129](decisions.md#d129)) are in [`src/zztool.s`](../src/zztool.s), for the templates whose row says so (`DTB_TOOLS`). `<tool_call>` and `</tool_call>` are tokens
+**Tools** ([D129](decisions.md#d129)) are in [`src/zztool.s`](../src/zztool.s), for the templates whose row says so (`DTB_TOOLS`) and the plain ones that have a row of tools. `<tool_call>` and `</tool_call>` are tokens
 there. While a request has tools `id_tc` and `id_etc` hold their ids, so that `chat.s` collects a call as it does for the language model; in every other request they are -1
 and the marks are text. `dh_system`, `dh_calls` and `dh_results` write the three places of the prompt, `dh_force` opens a call that must be made, and `dh_find` stands
 in `tool_finish` where the XML of the language model is looked for: it reads the text as JSON, takes the name and the letters of the arguments, and goes on where the answer

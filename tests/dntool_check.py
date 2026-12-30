@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137): the form of
+"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137, D147): the form of
 Qwen2.5 and Qwen3, Granite 4's, Llama 3.1's and 3.2's (src/zzllama.s), the three of Mistral's (src/zzmtool.s), and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
-Qwen3-Coder's (src/zzcoder.s).
+Qwen3-Coder's (src/zzcoder.s); and plain templates (src/zzplain.s) whose calls are Qwen3's.
 
     python3 tests/dntool_check.py ./inferasm
 
@@ -21,6 +21,7 @@ import random
 import re
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -331,8 +332,39 @@ def mistrals():
             "Mistral, last nine": one(4, tokens=FEW), "Mistral, Unsloth": one(5, OWN_TEXT), "Nemo": one(6, tokens=D.UNMARKED), "Nemo, any id": one(7)}
 
 
+# Plain templates with tools (D147): what tools/plain_templates.py finds in them is in the table of src/zzplain.s, with eight texts of which no two are alike.
+def with_tools(some="content", think="", begin="", closed=None, ahead=False, trim="", cut=False, gave="", next_="", end_="", list_=LIST, call=CALLS, result="message.content", end="", bared="[/B]", first=""):
+    """some: what a line feed before the first call depends on; think: what stands before the text of an answer; begin, closed: behind "bot", with reasoning and without; cut: a text loses its reasoning."""
+    own = "messages[0].content" + trim
+    offer = ("{{ '<|im_start|>tools\\n[' }}" + list_ + "{{ '\\n]<|im_end|>\\n<|im_start|>system\\n' + " + own + " + '[/S]<|im_end|>\\n' }}") if ahead else (
+        "{{ '<|im_start|>system\\n(' + " + own + " + ')\\n[S]' }}" + list_ + "{{ '\\n[/S]<|im_end|>\\n' }}")
+    out = "{%- if tools %}{%- if messages[0].role == 'system' %}" + offer + "{%- else %}{{ '<|im_start|>system\\nThe tools: [B]' }}" + list_ + "{{ '\\n" + bared + "<|im_end|>\\n' }}{%- endif %}"
+    out += "{%- elif messages[0].role == 'system' %}{{ '<|im_start|>system\\n' + " + own + " + '<|im_end|>\\n' }}{%- endif %}" + first + "{%- for message in messages %}"
+    out += GAVE.replace("BEGIN", "<|im_start|>tool" + gave).replace("'\\n</tool_response>' }}", "'\\n</tool_response>' }}{%- if not loop.last and messages[loop.index0 + 1].role == 'tool' %}{{ '" + next_ + "' }}{%- endif %}").replace("END", end_ + "[/G]<|im_end|>\\n").replace("message.content", result)
+    out += "{%- elif message.role == 'user' or not loop.first and message.role == 'system' %}{{ '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>\\n' }}{%- elif message.role == 'assistant' %}{%- set content = message.content" + trim + " %}"
+    if cut:
+        out += "{%- set why = '' %}{%- if message.reasoning_content is string %}{%- set why = message.reasoning_content %}{%- elif '</think>' in content %}{%- set why = content.split('</think>')[0].rstrip('\\n').split('<think>')[-1].lstrip('\\n') %}{%- set content = content.split('</think>')[-1].lstrip('\\n') %}{%- endif %}"
+    out += "{{ '<|im_start|>bot\\n' + " + (think or "content") + " }}" + call.replace("or content", "or " + some) + "{{ '" + end + "<|im_end|>\\n' }}{%- endif %}{%- endfor %}{%- if add_generation_prompt %}{{ '<|im_start|>bot\\n' }}"
+    return out + ("{{ '" + begin + "' }}" if closed is None else "{%- if enable_thinking is defined and enable_thinking %}{{ '" + begin + "' }}{%- else %}{{ '" + closed + "' }}{%- endif %}") + "{%- endif %}"
+
+
+PLAIN = {
+    "plain tools": with_tools(trim="|trim", gave="[G]", next_="[N]"),                    # the line feed stands behind a text as it is written,
+    "plain tools, cut": with_tools(think="'<think>\\n' + why.strip('\\n') + '\\n</think>\\n\\n' + content.lstrip('\\n')", begin="<think>\\n", closed="<think>\\n\\n</think>\\n\\n", cut=True, gave="[G]", next_="[N]"),    # without its reasoning,
+    "plain tools, sent": with_tools(some="message.content", think="message.content.split('</think>')[-1].lstrip('\\n')", begin="<think>\\n", next_="[N]"),       # and as it came
+    "plain tools, ahead": with_tools(ahead=True, gave="[G]' + eos_token + '"),
+    # A text trimmed behind its reasoning, or left as it is where it has a mark and no reasoning; and a first question that begins in its own way where nothing stands before it.
+    "plain tools, shown": with_tools(some="shown", think="shown", cut=True, gave="[G]", next_="[N]").replace("{{ '<|im_start|>bot\\n' + shown }}",
+        "{%- set shown = content if not why and ('<think>' in content or '</think>' in content) else content|trim %}{{ '<|im_start|>bot\\n' + ('<think>\\n' + why.strip('\\n') + '\\n</think>\\n\\n' if why else '') + shown }}").replace(
+        "{{ '<|im_start|>' + message.role + '\\n' + message.content", "{{ '<|im_start|>' + message.role + '\\n' + ('First: ' if loop.first and not tools else '') + message.content"),
+}
+HEAVY = {"heavy results": with_tools(next_="y" * 4000), "a heavy list": with_tools(bared="z" * 4050).replace("The tools: [B]", "b" * 4050), "a heavy result": with_tools(gave="g" * 1000, end_="e" * 1000),
+         "results of some weight": with_tools(gave="g" * 100, next_="y" * 200, end_="e" * 100)}       # (for `waits`)
+
+
 TOOLED = {
     **mistrals(),
+    **{name: rich(model("qwen3", t, b"<|im_end|>", KL=32, qknorm=True, bos=False)) for name, t in PLAIN.items()},
     "Qwen2.5": model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False),
     "Qwen2.5, SPM": D.spm(model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)),
     "Qwen2.5, doubled braces": model("qwen2", hermes(behind=BEHIND.replace("{", "{{").replace("}", "}}")), b"<|im_end|>", bias="qkv", bos=False),
@@ -445,7 +477,7 @@ def prompts(binary, folder, form):
             for talk, messages in (nine(TALKS | TURNS) | LONG_ID if form in MISTRAL else TALKS).items():
                 if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6):
                     continue            # (the template refuses it; below)
-                for think in (True, False) if form.startswith("Qwen3") or form == "Granite 4.2" else (None,):
+                for think in (True, False) if form.startswith("Qwen3") or form in ("Granite 4.2", "plain tools, cut", "plain tools, shown") else (None,):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
                     status, r = s.chat(messages, max_tokens=1, **({"tools": tools} if tools else {}), **({} if think is None else {"enable_thinking": think}))
                     n += 1
@@ -494,8 +526,9 @@ def prompts(binary, folder, form):
         one = text(q, tools=[WEATHER])
         check(one == text(q, tools=[WEATHER["function"]]) == text(q, tools=["x", WEATHER, 7]) == text(q, tools=[{"function": WEATHER["function"]}]) == text(q, tools=[WEATHER | {"type": "x"}]), f"{form}: a bare function is a tool")
         kind = {"type": "function", "function": {"name": "f"}}
+        speaker = "<|im_start|>bot" if form in PLAIN else "assistant"
         asks = [text(q, tools=[WEATHER], response_format={"type": "json_object"}, **more) for more in ({}, {"tool_choice": "required"}, {"tool_choice": kind})]
-        check(all(x == asks[0] and (x == one if form in MISTRAL else x.startswith(one[:one.rindex("assistant")]) and "<tool_call>" not in x[x.rindex("assistant"):]) for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
+        check(all(x == asks[0] and (x == one if form in MISTRAL else x.startswith(one[:one.rindex(speaker)]) and "<tool_call>" not in x[x.rindex(speaker):]) for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
         check(text(q, tools=[WEATHER], tool_choice="auto") == one and text(q, tools=[WEATHER], tool_choice="none") == text(q) == text(q, tools=[]), f"{form}: tool_choice auto and none")
         for arguments, wanted in (("", ""), (None, ""), ("  ", ""), ("{}", ""), ("x y", ""), ("[1,2]", ""), ('{"a":', ""), ('{"a":1}\0 b', ""), ('"x"', ""), (' {"a":1e3,"b": "\\u0130\\n" } ', "<parameter=a>\n1e3\n</parameter>\n<parameter=b>\nİ\n\n</parameter>\n"),
                                   ({"a": [1, 2.0]}, "<parameter=a>\n[1, 2.0]\n</parameter>\n")) if form in XML else ():
@@ -1668,13 +1701,15 @@ def mistral_held(binary, folder, form):
 def kept(binary, folder):
     """The next request with the call and what the tool gave goes on where the answer ended."""
     path = folder / "kept.gguf"
-    write(path, hermes(), [TC, b'\n{"name": "now", "arguments": {}}\n', ETC])
-    with Server(binary, path) as s:
-        q, kit = [user("go " * 50)], {"tools": KITS["two tools"]}
-        r = s.chat(q, **kit)[1]
-        m = r["choices"][0]["message"]
-        again = s.chat([*q, m, tool("20", m["tool_calls"][0]["id"])], **kit)[1]["usage"]
-        check(again["prompt_tokens_details"]["cached_tokens"] >= r["usage"]["prompt_tokens"] - 4, "a call goes on in its conversation", (r["usage"], again))
+    for form, template in {"Qwen2.5": hermes(), **PLAIN}.items():
+        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], (b"\n", b"\n\n"))
+        with Server(binary, path) as s:
+            q, kit = [user("go " * 50)], {"tools": KITS["two tools"]}
+            r = s.chat(q, **kit)[1]
+            m = r["choices"][0]["message"]
+            again = s.chat([*q, m, tool("20", m["tool_calls"][0]["id"])], **kit)[1]["usage"]
+            less = 30 if form == "plain tools, sent" else 4         # (its prompt has a reasoning that is not there when the answer comes back)
+            check(again["prompt_tokens_details"]["cached_tokens"] >= r["usage"]["prompt_tokens"] - less, f"{form}: a call goes on in its conversation", (r["usage"], again))
 
 
 def refusals(binary, folder):
@@ -1686,7 +1721,7 @@ def refusals(binary, folder):
     kinds.keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * D.FIRST + [1 if t == ETC else 3 for t in MARKS], dtype=np.int32))
     no_kinds = model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)
     no_kinds.keys.pop("tokenizer.ggml.token_type", None)
-    for what, m in (("no kinds of tokens", no_kinds), ("another form", model("qwen2", D.CHATML, b"<|im_end|>", bias="qkv", bos=False)), ("no such token", model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False, tokens=names)),
+    for what, m in (("no kinds of tokens", no_kinds), ("a plain form without tools", model("qwen2", D.LATER, b"<|im_end|>", bias="qkv", bos=False)), ("another form", model("qwen2", D.CHATML, b"<|im_end|>", bias="qkv", bos=False)), ("no such token", model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False, tokens=names)),
                     ("a token that is no mark", kinds), ("DeepSeek-R1", model("qwen2", D.deep(), D.DEEP_END, bias="qkv", bos=False)),
                     ("DeepSeek-R1-0528", model("qwen3", D.deep(True), D.DEEP_END, KL=32, qknorm=True, bos=False)),
                     ("Mistral", model("llama", D.mistral(), b"</s>", bos=False)), ("Nemo", model("llama", D.mistral(False), b"</s>", bos=False))):
@@ -1698,13 +1733,107 @@ def refusals(binary, folder):
             check(s.chat(q, max_tokens=1, **kit, tool_choice="none")[0] == 200, f"{what}: tools that must not be used")
 
 
+def plain_calls(binary, folder):
+    """The calls of the plain templates: behind reasoning, with a prompt that opens it or one that does not, and calls that must be made."""
+    path, now = folder / "plain.gguf", made("now", "{}")
+    q, kit = [user("go")], {"tools": KITS["two tools"]}
+    for form, template in PLAIN.items():
+        here = {"starts": (b"\n", b"\n\n"), "context": 4096}
+        opened = form in ("plain tools, cut", "plain tools, sent")
+        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+        shut = "<think>\n\n</think>\n\n" * opened
+        for more, begin in (({"enable_thinking": False}, shut if form != "plain tools, sent" else "<think>\n"), ({"tool_choice": "required"}, shut + "<tool_call>"),
+                            ({"tool_choice": {"type": "function", "function": {"name": "now"}}}, shut + '<tool_call>\n{"name": "now", "arguments":')):
+            if begin.endswith(":"):         # (the model says what is behind it)
+                write(path, template, [b" {}", b"}\n", ETC], (b":",), context=4096)
+            with Server(binary, path) as s:
+                asked(s, q, f"{form}: a call, {more}", "", [now], "tool_calls", **more, **kit)
+                text = D.text_of(TOOLED[form], [i for i in s.ids() if i < len(TOKENS)]).decode()
+                check(text.endswith("<|im_start|>bot\n" + begin), f"{form}: where the answer begins, {more}", text[-160:])
+        write(path, template, [TC, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+        with Server(binary, path) as s:
+            r = s.chat(q, response_format={"type": "json_object"}, max_tokens=9, **kit)
+            check(r[0] == 200 and not r[1]["choices"][0]["message"].get("tool_calls"), f"{form}: a JSON answer has no call", r)
+            state, ids = {"state": "a", "questions": {"q": {"type": "choice", "instructions": "b", "criteria": {"yes": "", "no": ""}}}}, []
+            for messages in (q, [system("s"), *q, said("x", tool_calls=[call("now", "{}")]), tool("y")]):        # (a decision has nothing of the request before it)
+                for more in {}, {"tool_choice": "required"}:
+                    s.chat(messages, max_tokens=1, **more, **kit)
+                    ids.append((s.ask("POST", "/v1/systemone", state)[0], s.ids()))
+            s.chat(q, max_tokens=1)
+            ids.append((s.ask("POST", "/v1/systemone", state)[0], s.ids()))
+            check(ids[0][0] == 200 and all(x == ids[0] for x in ids), f"{form}: a decision behind a request with tools", ids)
+        for tokens in ([b"hm", b"</think>", b"So.", TC], [b"hm", b"</think>", TC]) if opened else ([b"<think>", b"hm", b"</think>", TC],):
+            write(path, template, [*tokens, b'\n{"name": "now", "arguments": {}}\n', ETC], **here)
+            with Server(binary, path) as s:
+                asked(s, q, f"{form}: reasoning and a call, {tokens}", "So." if b"So." in tokens else "", [now], "tool_calls", "hm", enable_thinking=True, **kit)
+    write(path, PLAIN["plain tools"], [b"So."], names_of={TC: b"<|unused_1|>"})
+    with Server(binary, path) as s:
+        check(s.chat(q)[0] == 200 and s.chat(q, **kit)[0] == 400, "a plain template and a vocabulary without the marks of a call", s.chat(q, **kit))
+    chain = {b"\n": b"a", b"a": b"b", b"b": b"a"}
+    asks = {"heavy results": ([], {"messages": [user("a"), *[tool("")] * 12, user("b")]}), "a heavy list": ([], {"messages": [user("x" * 24400)], "tools": KITS["one tool"]}), "a heavy result": ([], {"messages": [user("a"), said("b")] + [tool(""), user("")] * 16}),
+            "results of some weight": ([{"messages": [user("x" * 2800)]}], {"messages": [user("a"), *[tool("")] * 250]})}      # (no result has all three of its texts, so a question has more room)
+    with ThreadPoolExecutor(len(asks)) as pool:         # (side by side: each waits for ten seconds)
+        for done in [pool.submit(D.in_queue, binary, folder, f"tools{k}.gguf", lambda path, what=what: D.listed(chain, HEAVY[what]).write(path), 3, good, {f"a prompt that is too long with {what}": body})
+                     for k, (what, (good, body)) in enumerate(asks.items())]:
+            done.result()
+
+
+def plain_table(binary, folder):
+    """What tools/plain_templates.py finds in templates with tools: the four forms here, and in others that are plain but for them, nothing."""
+    import plain_templates as pt
+    known = pt.load()
+    used, texts = set(), []
+    for name, t in (PLAIN | HEAVY).items():
+        have = pt.form(t)
+        check(have and have[0][2] and have == known[pt.key(t.encode())][0], f"{name}: the table is of now")
+        used.add(have[0][2][1] & 7)
+        texts.append(have[0][2][0])
+    check(used == {0, pt.CUT, pt.SENT, pt.AHEAD}, "every flag of the tools is one of these forms'", used)
+    check(len(set(texts[0])) == len(pt.OFFER) and len(set(texts[3])) == len(pt.OFFER), "no two texts are alike", texts)
+    odd = CALLS.replace("(c.function.arguments | tojson)", "ARGS")
+    for what, t in {
+            "a list with room in it": with_tools(list_=LIST.replace("tojson", "tojson(indent=2)")),
+            "a list of the functions alone": with_tools(list_=LIST.replace("tool | tojson", "tool.function | tojson")),
+            "a list of names": with_tools(list_=LIST.replace("tool | tojson", "tool.function.name")),
+            "at most two tools": with_tools(list_=LIST.replace("in tools", "in tools[:2]")),
+            "the number of the tools": with_tools(first="{%- if tools and tools|length > 120 %}{{ 'MANY' }}{%- endif %}"),
+            "a tool with a certain name": with_tools(first="{%- for t in tools or [] if t.function.name == 'python' %}{{ 'P' }}{%- endfor %}"),
+            "a parameter that must be there": with_tools(first="{%- for t in tools or [] if 'path' in t.function.parameters.required|default([]) %}{{ 'P' }}{%- endfor %}"),
+            "a call of a certain tool": with_tools(end="' + ('x' if message.tool_calls and message.tool_calls[0].function.name == 'final_answer' else '') + '"),
+            "a middling effort": with_tools(first="{%- if tools and reasoning_effort is defined and reasoning_effort == 'medium' %}{{ 'M' }}{%- endif %}"),
+            "what a tool gave without the end token": with_tools(result="message.content.replace(eos_token, '')"),
+            "a question right behind a call": with_tools(end="' + ('x' if message.tool_calls and not loop.last and messages[loop.index0 + 1].role == 'user' else '') + '"),
+            "two answers with calls in a row": with_tools(end="' + ('x' if message.tool_calls and not loop.last and messages[loop.index0 + 1].tool_calls else '') + '"),
+            "a call at the end of a long conversation": with_tools(end="' + ('x' if message.tool_calls and loop.last and messages|length > 6 else '') + '"),
+            "a system text in the last question": changed(with_tools(), ("{%- elif messages[0].role == 'system' %}", "{%- elif false %}"), ("'\\n' + message.content + '<|im_end|>", "'\\n' + (messages[0].content + '\\n\\n' if loop.last and message.role == 'user' and not tools and messages[0].role == 'system' else '') + message.content + '<|im_end|>")),
+            "a list that depends on the reasoning": with_tools(closed="").replace("The tools: [B]", "The tools: [B]' + ('T' if enable_thinking is defined and enable_thinking else '') + '", 1),
+            "a word in a tool": with_tools(first="{%- if tools and 'secret' in tools[0].function.description|default('') %}{{ 'S' }}{%- endif %}"),
+            "calls with the id": with_tools(call=CALLS.replace("{\"name\"", "{\"id\": 1, \"name\"")),
+            "calls with parameters": with_tools(call=CALLS.replace('"arguments"', '"parameters"')),
+            "calls without a line feed at their end": with_tools(call=CALLS.replace("}\\n</tool_call>", "}</tool_call>")),
+            "arguments that are left out when there are none": with_tools(call=odd.replace("ARGS", "(c.function.arguments | tojson if c.function.arguments else '')")),
+            "arguments in another order": with_tools(call=odd.replace("ARGS", "(c.function.arguments | tojson(sort_keys=true))")),
+            "arguments as a string": with_tools(call=odd.replace("ARGS", "(c.function.arguments | tojson | tojson)")),
+            "two calls at most": with_tools(call=CALLS.replace("message.tool_calls or []", "(message.tool_calls or [])[:2]")),
+            "a word behind the calls": with_tools(end="{{ 'x' if message.tool_calls }}".replace("{{ ", "' + (").replace(" }}", " else '') + '")),
+            "what a tool gave, trimmed": with_tools(result="message.content|trim"),
+            "what a tool gave, with its name": with_tools(result="(message.name or '') + message.content"),
+            "what a tool gave, as JSON": with_tools(result="(message.content | tojson)"),
+            "what a tool gave, cut": with_tools(result="message.content[:3000]"),
+            "a day with the tools": with_tools(first="{%- if tools %}{{ strftime_now('%d') }}{%- endif %}"),
+            "an effort with the tools": with_tools(first="{%- if tools and reasoning_effort is defined %}{{ reasoning_effort }}{%- endif %}"),
+            "the reasoning before a call alone": with_tools(call=CALLS + "{%- if message.tool_calls and message.reasoning_content %}{{ message.reasoning_content }}{%- endif %}")}.items():
+        have = pt.form(t)
+        check(have and have[0][2] is None and have[1][2] is None, f"plain, but not its tools: {what}", have and (have[0][1:], have[1][1:]))
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), (plain_table, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

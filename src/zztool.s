@@ -39,7 +39,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl dh_tool, dh_text, dh_copy, dh_forced, dh_object      # zzmtool.s
+.globl dh_tool, dh_text, dh_copy, dh_forced, dh_object      # zzmtool.s, zzplain.s
 .globl dh_put, dh_args, dh_mark, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx

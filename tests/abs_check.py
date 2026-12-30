@@ -59,6 +59,7 @@ import tempfile
 DATA_IN_TEXT = {
     ("zzplain.o", "pl_rows"),       # the table of src/zzplain.inc: hashes of templates and numbers of forms, a named label behind each part
     ("zzplain.o", "pl_forms"),
+    ("zzplain.o", "pl_tools"),
     ("zzplain.o", "pl_texts"),
 }
 

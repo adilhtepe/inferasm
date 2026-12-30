@@ -6487,3 +6487,34 @@ The reviewers sent 238,800 random conversations of the table through `written` a
 **Not taken**, each for a habit of its own: a distillation of Qwen3.8 with words in the text that switch the reasoning (1.9 million downloads), a template of 222 KB (1.4 million; the table takes 64 KB), SmolVLM, the harmony family of llm-jp-4, Behemoth and Skyfall, which look for a word in the system text, Hermes 4, which refuses an earlier answer without reasoning, and Reka Flash 3. Two more that fitted at first are out again, beside the four of the review, since a conversation added to the test told them from their form: one writes an empty reasoning before an answer that begins with a line feed, one takes an empty `reasoning_content` for none.
 
 **Not done.** Tools are refused with every plain template, also where the template has them (MiniCPM5's own XML, the JSON of QwQ, Mistral Small 2409). No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.
+
+<a id="d147"></a>**D147 - Tools with the plain chat templates: QwQ, MiroThinker, MiniCPM-V 4.5 and 24 more (2026-12-30, on request: go on with the open topics).**
+A plain template ([D143](#d143), [D146](#d146)) refused tools with status 400, also where the template has a place for them. Of the 286 published ones 204 have none. The others were put in groups by how the model has to write a call:
+
+| | Templates | Downloads |
+|---|---:|---:|
+| JSON between `<tool_call>` and `</tool_call>`, as Qwen2.5 and Qwen3 write it | 30 | 1.2 million |
+| XML of their own: MiMo's, MiniCPM5's, Nanbeige's | few | 4.4 million |
+| Llama 3's, the tools in the first question | 19 | 1.0 million |
+| others (Mistral Small 2409, Falcon 3, functionary, Nemotron, xLAM) | the rest | 0.5 million and little |
+
+*The choice.* The first group. Everything behind the prompt is there for it: the reader of a call, the grammar that holds it to the tools of the request ([D131](#d131)), the call that the prompt opens. Only the texts around the tools differ, and those can be data as the rest of a plain form is. The XML of the second group has more downloads, but needs a reader and a grammar of its own, and is a step by itself.
+
+*What was built.*
+
+- **A row of tools** that a form may name: eight texts (around the list with a system text and without one, and around what the tools gave) and three flags. One says that the list stands before the system text; no published template of this group has it, but MiMo's does, whose calls come next. Two say on what the line feed before the first call depends: these templates write it when the answer has a text, but some look at the text that the client sent, some at what is left when the reasoning is cut out, and some at what they wrote.
+- **The finder** cuts the eight texts out of three prompts that jinja2 wrote, tries the three ways, and takes the row if every conversation of T-DNTOOL with each list comes out right, and then those with each literal of the template in a name, a description, an argument, a result and an identifier, with long ones, with every order of up to four messages of the five kinds, and with more tools, calls and results than any number in the template up to 1,000. A template that fails keeps its form and refuses tools, as before.
+- **The table**: 27 published templates in 16 rows, 1.18 million downloads. Three of the group are out: one joins several system texts, one writes the results as JSON of its own, one has a list of another form.
+- **The prompt** (`pl_list`, `pl_calls` in [`src/zzplain.s`](../src/zzplain.s)). Everything else is the code of [D129](#d129) to [D131](#d131) as it was. The bound for what surely fits the context counts the new texts too.
+
+*Checks.* Every published template of the table was compared with jinja2 by hand (`tools/plain_templates.py check`), with the tools where it has them: 286 templates, 38,628 prompts with the reasoning on and off, none different. T-DNTOOL (22,469 comparisons) has five plain templates more, whose eight texts are all different, one for each flag and two without any; calls behind reasoning that the prompt opens, calls that must be made, decisions behind a request with tools, four streams in the queue that will not fit and one that will, and 31 templates that are plain and must not get tools. The 40 checks of `make check-nomodel` passed on the x86 server, two of them in a second run: T-DNTOOL after one of its new templates, which was not plain, was put right, and T-STUB, which measures times, alone when it had failed beside the others on a busy machine. The AArch64 port is written from the same source and T-PORT holds it to that; its checks were **not run** for this change, since the machine for them was in use.
+
+42 wrong versions of the assembly were built, one fault each. The first round saw 33 of 42, and what the others showed were gaps of the test, which had no form with tools whose first question begins in its own way, none that trims the text behind its reasoning, no token's name in a text about tools, and two streams in the queue that could not see what they were for. The tests see all now but one, which reads the row before the first where a form has no tools and finds nothing there.
+
+**Review.** Two fresh reviewers. They sent 13,640 and 21,276 random conversations of the published templates with tools through the program and found none that differs from jinja2, 1,860 prompts behind other requests, with nothing of those in them, and 1,118 requests of many small things, none longer than the bound of the queue says. What they found, each closed with a test or a try of the finder:
+
+- *The bound was too careful.* It counted all three texts around results for every message, where no result has more than two. For QwQ's template that halved the length up to which a waiting stream gets its head after ten seconds, also in a request without tools.
+- *The finder's model of the program was wrong in one case:* where the reasoning is cut from an answer that has no other text, it took the answer for one with a text. A template could have got the wrong row; none of the published did. The fifth template of the test had shown the same.
+- *The finder did not try* a tool with exactly the name that a template looks for, a parameter that must be there, the names of the two tokens in a result, every effort, and every order of messages. It does now, and the 27 keep their rows.
+
+**Not done.** The calls in XML of MiMo and MiniCPM5, Llama 3's templates with the tools in the question, Mistral Small 2409. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.

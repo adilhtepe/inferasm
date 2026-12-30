@@ -5,6 +5,7 @@
 # texts around the messages, and around the reasoning of an earlier answer (D146).  Such a form is data: sixteen texts, the
 # PL_* below, and the flags PLF_*.  They are in zzplain.inc, which tools/plain_templates.py writes, with the hash of every
 # template and the number of its form.  A form names another, or itself, for a prompt without reasoning (th_eff 0).
+# Some have tools (D147): eight texts more, PL_HEAD and on, and the flags PLW_*; their calls are those of a form of zztool.s.
 #
 # pl_known    dc_template     the form of a template that zztpl.inc does not have
 # pl_tokens   dc_sysmarks     its texts, with the marks in them as tokens, and what ends an answer
@@ -37,9 +38,24 @@
 .equ PL_NONE, 15                    // or this where it has none to show
 .equ PL_TEXTS, 16
 .equ PL_SHUT, 16                    // in work one more: PL_ANSWER_END without its last byte, for PLF_TIGHT
-.equ PL_SLOTS, 17
-.equ PL_OFF, PL_TEXTS+1             // behind the places of the texts the flags, and the number of the form without reasoning
-.equ PL_ROW, PL_TEXTS*4+8           // bytes of a form
+.equ PL_HEAD, 17                    // with tools: before the system text that is the first message,
+.equ PL_LIST, 18                    // between that and the tools,
+.equ PL_TAIL, 19                    // and behind them;
+.equ PL_BARED, 20                   // before them without one,
+.equ PL_BARED_END, 21               // and behind;
+.equ PL_GAVE, 22                    // before what the first tool gave,
+.equ PL_GAVE_NEXT, 23               // between two,
+.equ PL_GAVE_END, 24                // and behind the last
+.equ PL_SLOTS, 25
+.equ PL_OFF, PL_TEXTS+1             // behind the places of the texts the flags, the number of the form without reasoning,
+.equ PL_TOOLS, PL_TEXTS+2           // and that of its tools, counted from 1, or 0
+.equ PL_ROW, PL_TEXTS*4+12          // bytes of a form
+.equ PLT_TEXTS, 8                   // the tools: the places of the texts from PL_HEAD on, and the flags:
+.equ PLT_ROW, PLT_TEXTS*4+4
+.equ PLW_CUT, 1                     // before the first call stands a line feed if the answer has a text without its reasoning,
+.equ PLW_SENT, 2                    // or one as it came (neither: as it is written)
+.equ PLW_AHEAD, 4                   // the tools stand before the system text
+.equ PLW_FORM, 8                    // from this bit on dh_form
 .equ PLF_SYSTEM, 1                  // the text of a role is trimmed
 .equ PLF_USER, 2
 .equ PLF_ANSWER, 4
@@ -69,10 +85,11 @@
 .equ DT_PLAIN, 7                    // (as in zzchat.s)
 .equ DC_MARK, 64                    // (as in zzchat.s)
 .equ DC_BIG, 12 << 20               // (as in zzchat.s)
-.equ PL_BLOCK, PL_SLOTS*16+24       // bytes of a form in work: pl_s, pl_flags, pl_open, pl_gap
+.equ PL_BLOCK, PL_SLOTS*16+32       // bytes of a form in work: pl_s, pl_flags, pl_open, pl_gap, pl_way
 .equ PL_FLAGS_AT, PL_SLOTS*16
 .equ PL_OPEN_AT, PL_SLOTS*16+8
 .equ PL_GAP_AT, PL_SLOTS*16+16
+.equ PL_WAY_AT, PL_SLOTS*16+24
 
 .section zvars,"aw",@nobits
 .balign 8
@@ -86,8 +103,10 @@ pl_open:
     .skip 8                         // the begin of an answer opens the reasoning: 1 with the mark, 2 with a line feed behind it; 0 not
 pl_gap:
     .skip 8                         // 1: the template has a blank before the text of an answer that the begin of one has not
+pl_way:
+    .skip 8                         // the flags of its tools
 pl_both:
-    .skip PL_BLOCK*2                // the same four for a prompt with reasoning, and for one without
+    .skip PL_BLOCK*2                // the same five for a prompt with reasoning, and for one without
 pl_all:
     .skip 8                         // sv_most as the start left it
 pl_join:
@@ -104,6 +123,10 @@ pl_whyn:
     .skip 8                         // its bytes,
 pl_found:
     .skip 8                         // and 1: it has some, if it be nothing
+pl_cutn:
+    .skip 8                         // the bytes of its text without the reasoning before </think>, -1: it has none there,
+pl_outn:
+    .skip 8                         // and of that as it is written
 pl_end:
     .skip 8                         // where in pbuf the turn of the answer begins, or the text of a decision,
 pl_ids:
@@ -187,6 +210,14 @@ pl_known:
     cset eax, eq
     adrp t0, pl_own
     str rax, [t0, :lo12:pl_own]
+    adrp t0, pl_form
+    ldr rax, [t0, :lo12:pl_form]
+    bl pl_kit
+    b.eq .Lpl_first_in
+    ldr eax, [rax, #(PLT_TEXTS*4)]
+    lsr eax, eax, #PLW_FORM
+    adrp t0, dh_form                // (dh_start takes it away when the vocabulary has not the marks of a call)
+    str rax, [t0, :lo12:dh_form]
 # The token before every text, if the tokenizer or the template (pl_own) puts one there: one, also where both do
 # -> dnc_bos.  Clobbers all caller-saved registers.
     b .Lpl_first_in
@@ -330,6 +361,17 @@ pl_tokens:
     POP x30
     ret
 
+# rax = a form -> rax = the row of its tools; ZF set: it has none.  Clobbers rcx.
+pl_kit:
+    ldr eax, [rax, #(PL_TOOLS*4)]
+    cmp eax, #0
+    b.eq 1f
+    mov t0w, #PLT_ROW
+    mul eax, eax, t0w
+    LA rcx, pl_tools-PLT_ROW
+    adds rax, rax, rcx              // (an address: ZF clear)
+1:  ret
+
 # The texts of the form r14 -> the block rbx, but for pl_open; sv_most.  Clobbers all caller-saved registers, r12, r13, r15.
 pl_side:
     PUSH x30
@@ -370,7 +412,34 @@ pl_side:
     bl dc_markup
     str rax, [rbx, #(PL_SHUT*16)]
     str rdx, [rbx, #(PL_SHUT*16+8)]
-7:
+7:  mov rax, r14
+    bl pl_kit
+    b.eq 9f
+    ldr ecx, [rax, #(PLT_TEXTS*4)]
+    str rcx, [rbx, #PL_WAY_AT]
+    PUSH r14
+    mov r14, rax
+    mov r12d, #0
+8:  ldr eax, [r14, r12, lsl #2]
+    LA rsi, pl_texts
+    add rsi, rsi, rax
+    PUSH r14
+    PUSH r12
+    bl pl_named
+    POP r12
+    POP r14
+    add r15, r15, rdx
+    bl dc_markup
+    add rcx, r12, #PL_HEAD
+    lsl rcx, rcx, #4
+    str rax, [rbx, rcx]
+    add t0, rbx, rcx
+    str rdx, [t0, #8]
+    add r12, r12, #1
+    cmp r12, #PLT_TEXTS
+    b.lo 8b
+    POP r14
+9:
 
     ldr rsi, [rbx, #(PL_ANSWER*16)] // a blank before the text of an answer?
     ldr rdi, [rbx, #(PL_BEGIN*16)]
@@ -407,6 +476,14 @@ pl_side:
     add rcx, rcx, t0
     cmp rcx, rax
     csel rax, rcx, rax, hi          // and with every message rax bytes
+    ldr rcx, [rbx, #(PL_GAVE*16+8)] // (the first of some results has two of their texts, any other the third;
+    ldr t0, [rbx, #(PL_GAVE_END*16+8)] // a call is less than what is counted for its braces)
+    add rcx, rcx, t0
+    cmp rcx, rax
+    csel rax, rcx, rax, hi
+    ldr rcx, [rbx, #(PL_GAVE_NEXT*16+8)]
+    cmp rcx, rax
+    csel rax, rcx, rax, hi
     mov rcx, rax
     adrp t0, pl_all
     ldr rax, [t0, :lo12:pl_all]
@@ -532,7 +609,7 @@ pl_name:
 
 # ---- a prompt ----
 
-# The form for the effort of the request -> pl_s, pl_flags, pl_open, pl_gap.  Clobbers rax, rcx, rsi, rdi.
+# The form for the effort of the request -> pl_s, pl_flags, pl_open, pl_gap, pl_way.  Clobbers rax, rcx, rsi, rdi.
 pl_pick:
     LA rsi, pl_both
     add rax, rsi, #PL_BLOCK
@@ -594,7 +671,6 @@ pl_skip:
 # up to that message before it, each with a line feed, but for one that is the last.  Clobbers all caller-saved registers, r14.
 pl_text:
     PUSH x30
-.Lpl_text_in:
     PUSH rdx
     mov r14, r15
     adrp t0, pl_join
@@ -704,15 +780,24 @@ pl_gave:
 # The text of the earlier answer rbx, with its reasoning as the template has it.  Clobbers all caller-saved registers, r12 to r14.
 pl_said:
     PUSH x30
+    mov t0, #-1
+    adrp t1, pl_cutn
+    str t0, [t1, :lo12:pl_cutn]
+    mov r12, r15                    // r12 = where it is written,
     adrp t1, pl_flags
     ldr t0w, [t1, :lo12:pl_flags]
     mov t2w, #(PLF_SPLIT|PLF_FIELD|PLF_FEEDS)
     tst t0w, t2w
     b.ne 1f
     mov edx, #PLF_ANSWER
-    b .Lpl_text_in
-1:  mov r12, r15                    // r12 = where it is written,
-    mov edx, #0
+    bl pl_text
+    mov rax, r15
+    sub rax, rax, r12
+    adrp t0, pl_outn
+    str rax, [t0, :lo12:pl_outn]
+    POP x30
+    ret
+1:  mov edx, #0
     bl pl_text
     adrp t1, pb_over
     ldr t0, [t1, :lo12:pb_over]
@@ -781,6 +866,9 @@ pl_said:
     mov rcx, r15
     bl pl_lead_nl                   // without the line feeds before it
     mov r13, rsi
+    sub rcx, rcx, rsi
+    adrp t0, pl_cutn
+    str rcx, [t0, :lo12:pl_cutn]
     mov rsi, r9
     mov rcx, r10
     bl pl_feeds
@@ -811,6 +899,8 @@ pl_said:
 11: mov rsi, r13                    // as it is
     mov rcx, r15
     sub rcx, rcx, r13
+    adrp t0, pl_outn
+    str rcx, [t0, :lo12:pl_outn]
     mov rdi, r12
     REP_MOVSB
     mov r15, rdi
@@ -868,6 +958,8 @@ pl_said:
 22: sub rcx, rcx, rsi
     mov r13, rdi                    // r13, r14 = the text and its bytes
     mov r14, rcx
+    adrp t0, pl_outn
+    str rcx, [t0, :lo12:pl_outn]
     REP_MOVSB
     mov r15, r12
     POP rax
@@ -897,6 +989,58 @@ pl_said:
 30: mov t0, #1                      // so long a text does not fit
     adrp t1, pb_over
     str t0, [t1, :lo12:pb_over]
+    POP x30
+    ret
+
+# The calls of the answer rbx, whose text pl_said has written.  Clobbers all caller-saved registers.
+pl_calls:
+    PUSH x30
+    adrp t0, pl_way
+    ldr eax, [t0, :lo12:pl_way]
+    adrp t0, pl_outn
+    ldr rdx, [t0, :lo12:pl_outn]
+    tst eax, #(PLW_CUT|PLW_SENT)
+    b.eq 3f
+    tbz eax, #0, 1f
+    adrp t0, pl_cutn
+    ldr rdx, [t0, :lo12:pl_cutn]
+    tbz rdx, #63, 3f
+1:  PUSH r15                        // the text as it came goes to the prompt for a moment
+    bl dc_content
+    mov rdx, r15
+    POP r15
+    sub rdx, rdx, r15
+3:  mov eax, #0
+    cmp rdx, #0
+    cset t0w, ne
+    bfi rax, t0, #0, #8
+    adrp t0, dh_some
+    str rax, [t0, :lo12:dh_some]
+    POP x30
+    b dh_calls
+
+# The tools of the request, a line feed between two.  Clobbers all caller-saved registers.
+pl_list:
+    PUSH x30
+    PUSH r12
+    PUSH r14
+    adrp t0, dh_tools
+    ldr r12, [t0, :lo12:dh_tools]
+    mov r14d, #0                    // 1: one is written
+1:  ldrb t0w, [r12]                 // (anything that is not an object is left out)
+    cmp t0w, #'{'
+    b.ne 3f
+    cbz r14d, 2f
+    LA rsi, pl_nl
+    bl pb_cstr
+2:  mov r14d, #1
+    bl dh_tool
+3:  mov rsi, r12
+    bl js_next
+    mov r12, rax
+    cbnz rax, 1b
+    POP r14
+    POP r12
     POP x30
     ret
 
@@ -931,6 +1075,9 @@ pl_prompt:
     bl pl_scan
     mov r12d, #PL_FIRST             // r12 = what stands before the next question,
     mov r13, #-1                    // r13 = what is still to be written before anything else, -1 = nothing
+    adrp t1, dh_tools
+    ldr t0, [t1, :lo12:dh_tools]
+    cbnz t0, 16f                    // (no form with tools has PLF_JOIN or PLF_TAIL)
     adrp t1, pl_flags
     ldr t0w, [t1, :lo12:pl_flags]
     tbz t0w, #4, 3f
@@ -965,6 +1112,35 @@ pl_prompt:
     mov r12d, #PL_SYSTEM_USER
     mov r13d, #PL_SYSTEM_END
     b 11f
+16: mov r12d, #PL_USER              // the tools, with the first system text
+    cbz rbx, 19f
+    bl dc_role
+    b.ne 19f
+    mov eax, #PL_HEAD
+    bl pl_put
+    adrp t1, pl_way
+    ldr t0w, [t1, :lo12:pl_way]
+    tbz t0w, #2, 17f
+    bl pl_list
+    mov eax, #PL_LIST
+    bl pl_put
+17: mov edx, #PLF_SYSTEM
+    bl pl_text
+    adrp t1, pl_way
+    ldr t0w, [t1, :lo12:pl_way]
+    tbnz t0w, #2, 18f
+    mov eax, #PL_LIST
+    bl pl_put
+    bl pl_list
+18: mov eax, #PL_TAIL
+    bl pl_put
+    b 11f
+19: mov eax, #PL_BARED
+    bl pl_put
+    bl pl_list
+    mov eax, #PL_BARED_END
+    bl pl_put
+    b 6f
 5:  mov eax, #PL_BARE
     bl pl_put
 6:  cbz rbx, 12f
@@ -974,7 +1150,10 @@ pl_prompt:
     bl dc_role
     cmp eax, #1
     b.eq 9f
-    b.hi 8f
+    cmp eax, #3
+    b.eq 7f
+    cmp eax, #2
+    b.eq 8f
     adrp t1, pl_flags
     ldr t0w, [t1, :lo12:pl_flags]
     tbnz t0w, #6, 11f
@@ -988,10 +1167,26 @@ pl_prompt:
     bl pl_text
     mov eax, #PL_LATER_END
     b 10f
+7:  bl pl_close                     // what tools gave: this message and those behind it
+    mov eax, #PL_GAVE
+20: bl pl_put
+    bl dc_content
+    bl pl_next
+    cbz rbx, 21f
+    bl dc_role
+    cmp eax, #3
+    mov eax, #PL_GAVE_NEXT
+    b.eq 20b
+21: mov eax, #PL_GAVE_END
+    bl pl_put
+    mov r12d, #PL_USER
+    mov r13, #-1
+    b 6b
 8:  bl pl_close
     mov eax, #PL_ANSWER
     bl pl_put
     bl pl_said
+    bl pl_calls
     mov eax, #PL_ANSWER_END
     adrp t1, pl_flags
     ldr t0w, [t1, :lo12:pl_flags]

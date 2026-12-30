@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143 and D146): the table src/zzplain.inc.
+"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143, D146 and D147): the table src/zzplain.inc.
 
     python3 tools/plain_templates.py table FILE...          add those of the files to tools/plain_templates.json, and write the table
     python3 tools/plain_templates.py table                  write the table again from tools/plain_templates.json
@@ -16,6 +16,10 @@ in it say (`faithful`).  That is no proof: a template that puts together what it
 The two forms are those for enable_thinking true and false.  A request that does not say gets that without reasoning, as from every
 other form of the server: of the 26 published templates with two, only 1 writes the same prompt when nobody says anything.
 
+Some templates have a place for tools.  Where the list is a JSON object a line and a call is written as Qwen3's are, their form has
+eight texts more (OFFER, below), found and tried in the same way with the conversations of tests/dntool_check.py (`offer`, `faithful_tools`);
+with any other list or call the template is plain without tools.
+
 A template that never reads a system text gets it as llama.cpp gives it: at the beginning of the first other message, with a line
 feed behind it.  One that reads it and does not write it has a use of its own for it, and is not plain.  Which prompts are let off: a system text alone, and with such a template more than one at the beginning.
 FILE is a JSON object {template: {"repos": [[name, downloads], ...]}} (tools/chat_templates.py fetch).
@@ -23,6 +27,7 @@ Needs jinja2; `check` also what tests/dnchat_check.py needs.
 """
 import concurrent.futures
 import datetime
+import itertools
 import json
 import sys
 import tempfile
@@ -53,6 +58,14 @@ TRIM_SYSTEM, TRIM_USER, TRIM_ANSWER, NONE, JOIN, AS_USER, DROP, TRIM_LATER = (1 
 # begin, SHOWN: one with reasoning.  UNCUT: neither SPLIT nor FEEDS is for the last message.  LEFT: a text with one of the marks left in it,
 # and without reasoning, is written as it is.  WRAPPED: what a tool gave is no question.  FOUND: reasoning of nothing is some.
 SPLIT, FIELD, BEHIND, LAST, INNER, BARE, FEEDS, SHOWN, UNCUT, LEFT, WRAPPED, FOUND = (1 << n for n in range(8, 20))
+# The texts of a template's tools (D147), when its calls are those of Qwen2.5 and Qwen3 (HERMES).
+OFFER = ("head", "list", "tail",        # before the first system text, between that and the tools, and behind them
+         "bare", "bared",               # around the tools without one
+         "gave", "gave_next", "gave_end")       # before what the first tool gave, between two, and behind the last
+# Its flags.  A line feed stands before the first call if the answer has a text: as it is written, or CUT: that without the reasoning
+# before </think>, or SENT: as it came.  AHEAD: the tools stand before the system text.  The number of zztool.s for its calls is above them.
+CUT, SENT, AHEAD, HERMES = 1, 2, 4, 1 << 8
+HERMES_CALL = '<tool_call>\n{"name": "', '", "arguments": ', "}\n</tool_call>"
 TAIL, TIGHT = 1 << 20, 1 << 21          # TAIL: the system text stands in the last question, when that is the last message; TIGHT: an answer that is the last message has no line feed behind it
 MARKS = "<think>", "</think>"
 BOS, EOS = "\1", "\2"
@@ -117,11 +130,11 @@ class Template:
             raise ValueError("a system text in some conversations")
         self.no_system = shown == {False}
 
-    def render(self, messages, begin=True, **more):
+    def render(self, messages, begin=True, tools=None, **more):
         if self.no_system and len(messages) > 1 and messages[0]["role"] == "system":       # system_message_not_supported of common/chat.cpp
             messages = [{**messages[1], "content": messages[0]["content"] + "\n" + messages[1]["content"]}, *messages[2:]]
         try:
-            return self.program.render(messages=[Read(m, self.read) for m in json.loads(json.dumps(messages))], add_generation_prompt=begin, tools=None, **self.names, **{**self.asked, **more})
+            return self.program.render(messages=[Read(m, self.read) for m in json.loads(json.dumps(messages))], add_generation_prompt=begin, tools=json.loads(json.dumps(tools)), **self.names, **{**self.asked, **more})
         except Exception:
             return None
 
@@ -229,16 +242,104 @@ def rules(source, f):
 
 
 def form(source):
-    """-> two forms, with reasoning and without, each (the texts, the flags), of a template that is plain, or None."""
+    """-> two forms, with reasoning and without, each (the texts, the flags, those of the tools or None), of a template that is plain, or None."""
     on, off = one(source, True), one(source, False)
     if not on or not off:
         return None
+    tools = [offer(source, x, y) for x, y in ((True, on), (False, off))] if "tools" in source else [None]
+    if None in tools or on == off and tools[0] != tools[1]:
+        tools = None, None              # (two forms that differ in the tools alone would be two for the reasoning)
     if on != off:
         a, b = (dict(zip(STRINGS, x[0])) for x in (on, off))
         if a["answer_end"] != b["answer_end"] or a["before"] != b["before"] or not (a["begin"] and b["begin"]) or on[1] & JOIN != off[1] & JOIN \
                 or MARKS[0] in b["begin"].split(MARKS[1])[-1]:
             return None                 # (one token ends an answer, each prompt has a token, and an answer without reasoning does not begin in it)
-    return on, off
+    return (*on, tools[0]), (*off, tools[1])
+
+
+def tool_talks():
+    from dntool_check import TALKS, plain
+    return {name: plain(m) for name, m in TALKS.items()}
+
+
+def offer(source, on, form_):
+    """What the template of a plain form does with tools -> (the texts of OFFER, the flags), or None when it is not that or the calls are others."""
+    t, *others = (Template(source, now, on=on) for now in (NOW, *THEN))
+    f, flags = dict(zip(STRINGS, form_[0])), form_[1]
+    if flags & (JOIN | TAIL):
+        return None
+    q, r, a, s, g, h = "QoneQ", "QtwoQ", "QansQ", "QsayQ", "QgaveQ", "QmoreQ"
+    kit = [{"type": "function", "function": {"name": f"Q{x}Q", "description": x, "parameters": {"type": "object", "properties": {}}}} for x in "xy"]
+    first, last = shown(kit[:1]), shown(kit[1:])
+    calls = [{"id": f"c{n}", "type": "function", "function": {"name": f"Qcall{n}Q", "arguments": {"k": n}}} for n in (1, 2)]
+    def gave(x, n): return {"role": "tool", "tool_call_id": f"c{n}", "content": x}
+    try:
+        bare, sep, bared, _ = cut(t.render([user(q)], tools=kit) or "", first, last, q)
+        out = t.render([system(s), user(q)], tools=kit) or ""
+        ahead = AHEAD * (out.find(first) < out.find(s))
+        head, list_, tail, _ = (x for n, x in enumerate(cut(out, *((first, last, s, q) if ahead else (s, first, last, q)))) if n != (1 if ahead else 2))
+        _, _, *said_ = cut(t.render([user(q), {**said(a), "tool_calls": calls}, gave(g, 1), gave(h, 2), user(r)], tools=kit) or "", q, a, "Qcall1Q", '{"k": 1}', "Qcall2Q", '{"k": 2}', g, h, r)
+    except ValueError:
+        return None
+    before, args, between_, args2, behind, gave_next, gave_end, end = said_
+    own = "\n" + HERMES_CALL[0], HERMES_CALL[1], HERMES_CALL[2] + "\n" + HERMES_CALL[0], HERMES_CALL[1]
+    if sep != "\n" or (before, args, between_, args2) != own or not all(x.startswith(f["before"]) for x in (bare, head)) \
+            or not all(x.endswith(f["user"]) for x in (bared, tail, gave_end)) or not behind.startswith(HERMES_CALL[2] + f["answer_end"]):
+        return None
+    texts_ = dict(zip(OFFER, (head[len(f["before"]):], list_, less(tail, f["user"]) if f["user"] else tail, bare[len(f["before"]):], less(bared, f["user"]) if f["user"] else bared,
+                              behind[len(HERMES_CALL[2] + f["answer_end"]):], gave_next, less(gave_end, f["user"]) if f["user"] else gave_end)))
+    if any(len(x.encode()) > MOST or set(x) & {"\0", "\r"} for x in texts_.values()):
+        return None
+    from dntool_check import FREE, NOW as SOON, ODD_TOOL, WEATHER
+    kits = [WEATHER, SOON], [WEATHER], None, [ODD_TOOL, FREE, WEATHER]
+    want = [(m, k, w) for m in tool_talks().values() for k in kits if (w := t.render(m, tools=k)) is not None]
+    if len(want) < len(tool_talks()) * len(kits) * 3 // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
+            or any(t.render(m, tools=k, **ask) != w for ask in ASKED if "reasoning_effort" in ask for m, k, w in want):
+        return None
+    for some in 0, CUT, SENT:
+        both = texts_, some | ahead | HERMES
+        if all(w == written(m, f, flags, k, both) for m, k, w in want) and faithful_tools(t, f, flags, both, calls):
+            return tuple(texts_[k] for k in OFFER), both[1]
+    return None
+
+
+def faithful_tools(t, f, flags, both, calls):
+    """The same of what a tool, a call and what it gave say, of how long that is, and of how many there are."""
+    numbers = numbers_in(t)
+    words, tries = [*literals(t), *MARKS, BOS, EOS, "", " ", "\n", "7", "None", "<tool_response>\nx\n</tool_response>"], []
+    for w in words:
+        kit = [{"type": "function", "function": {"name": f"f{w}", "description": w, "parameters": {"type": "object", "properties": {w: {"type": "string", "description": f"a{w}b"}}}}},
+               {"type": "function", "function": {"name": "g", "description": "", "parameters": {"type": "object", "properties": {}, "required": []}}}]
+        it = [{"id": w, "type": "function", "function": {"name": f"{w}n", "arguments": {w: w, "z": [w, {"y": f" {w}"}]}}}]
+        same = [{"type": "function", "function": {"name": w, "description": "d", "parameters": {"type": "object", "properties": {w: {"type": w}}, "required": [w]}}}]
+        tries += [([user("a"), {**said(""), "tool_calls": [{"id": "c", "type": "function", "function": {"name": w, "arguments": {}}}]}, {"role": "tool", "tool_call_id": "c", "name": w, "content": "1"}], same)]
+        for text in w, f"{w}b", f"a{w}", f" {w} ", f"<think>{w}</think>{w}":
+            for more in {}, {"reasoning_content": w}, {"reasoning_content": f"r{w}"}:
+                for behind in [], [user(w)], [said(w)], [{"role": "tool", "tool_call_id": w, "name": w, "content": f"{w}g"}, said(f"{w}e")]:
+                    talk = [user("a"), {**said(text), **more, "tool_calls": it}, {"role": "tool", "tool_call_id": w, "content": w}, *behind]
+                    tries += [(talk, kit), ([system(w), *talk], kit), ([system("s"), *talk], None)]
+        tries += [([system(w), user(w), system(w), user("b")], kit), ([user(w), said(w), user("b")], kit)]
+    turns = user("b"), said("b"), system("b"), {**said(""), "tool_calls": calls[:1]}, {"role": "tool", "tool_call_id": "c1", "content": "1"}
+    tries += [([*first, *x], k) for n in (1, 2, 3, 4) for x in itertools.product(turns, repeat=n) for first in ([], [system("s")]) for k in (kit, None)]      # every order of them
+    for part, most in ("s", 1 << 17), ("s ", 1 << 14), ("s\n", 1 << 14):
+        for w in (part * n for n in {5000, *(n + k for n in numbers if n <= most for k in (1, 10))}):
+            kit = [{"type": "function", "function": {"name": "f", "description": w, "parameters": {"type": "object", "properties": {}}}}]
+            it = [{"id": "c", "type": "function", "function": {"name": "f", "arguments": {"a": w}}}]
+            talk = [user("a"), {**said(w), "tool_calls": it}, {"role": "tool", "tool_call_id": "c", "content": w}, {"role": "tool", "tool_call_id": "c", "content": w}]
+            tries += [(talk, kit), ([system(w), *talk, said("b")], kit), ([*talk, user("b")], None)]
+    for n in {3, 40, *(k for n in numbers if n <= 1000 for k in (n, n + 1, 2 * n + 2))}:
+        kit = [{"type": "function", "function": {"name": f"f{k}", "parameters": {"type": "object", "properties": {}}}} for k in range(n)]
+        gave = [{"role": "tool", "tool_call_id": f"c{k}", "content": f"{k}"} for k in range(n)]
+        many = [{**calls[0], "id": f"c{k}"} for k in range(n)]
+        tries += [([system("s" * 5000), user("a"), {**said(x), "tool_calls": many}, *gave, *([user("b")] * (n % 2))], kit) for x in ("", "b" * 5000)]
+        turns = [m for k in range(n) for m in ({**said("b" * (k % 2)), "tool_calls": calls[:1 + k % 2]}, *gave[:1 + k % 2])]
+        tries += [([user("a"), *turns, *more], kit) for more in ([], [{**said(""), "tool_calls": calls[:1]}])]
+    return all((want := t.render(talk, tools=kit)) is None or want == written(talk, f, flags, kit, both) for talk, kit in tries)
+
+
+def shown(tools):
+    """The list of the tools, as jinja2's tojson has them in ct.environment."""
+    return "\n".join(json.dumps(x, ensure_ascii=False) for x in tools)
 
 
 def one(source, on):
@@ -318,12 +419,17 @@ def ways(t, f):
     yield DROP, "", ""
 
 
+def numbers_in(t):
+    """The whole numbers in a template but for 0 and 1."""
+    return {int(v.replace("_", "")) for _, kind, v in t.program.environment.lex(t.source) if kind == "integer" and v.replace("_", "").isdigit()} - {0, 1}
+
+
 def faithful(t, f, flags):
     """Does nothing depend on what a text says, on its length or on how many there are?  Every literal of the template stands in the
     texts once, and is one, and so do the names of its two tokens; there are more messages than any number in it up to 1,000, and
     texts of more characters than any up to 131,072, of more words and lines than any up to 16,384."""
     words = literals(t)
-    numbers = {int(v.replace("_", "")) for _, kind, v in t.program.environment.lex(t.source) if kind == "integer" and v.replace("_", "").isdigit()} - {0, 1}
+    numbers = numbers_in(t)
     tries = []
     for w in [*words, BOS, EOS, " ".join(words), "7", "0", "-3", "1.5", "None", "a\tb"]:
         tries += [[system(f"a{w}b"), user(f"{w} c"), said(f"d {w}e"), user(f"f{w}")], [system(w), user(w), said(w), user("g")], [system("s"), user(f"{w}h{w}{w}"), said(f"i{w}{w}"), user(w)],
@@ -355,8 +461,9 @@ def wrapped(text):
     return text.startswith("<tool_response>") and text.endswith("</tool_response>")
 
 
-def written(messages, f, flags):
-    """The prompt as src/zzplain.s writes it."""
+def written(messages, f, flags, tools=None, both=(None, 0)):
+    """The prompt as src/zzplain.s writes it, both: the texts and flags of the tools."""
+    offer_, way = both
     def say(text, bit): return text.strip() if flags & bit else text
     ms = [m for m in messages if not (flags & NONE and m["role"] == "system" and not m["content"])]
     ends = bool(ms) and ms[-1] is messages[-1]          # (one that is as if it were not there is the last message all the same)
@@ -367,7 +474,14 @@ def written(messages, f, flags):
         if n or ms:
             ms[:n + 1] = [{**m, "content": "\n".join([x["content"] for x in ms[:n]] + ([] if m["content"] is None else [m["content"]]))}]
     tail = ms.pop(0)["content"] if flags & TAIL and ms and ms[0]["role"] == "system" else None
-    if ms and ms[0]["role"] == "system" and tail is None:
+    if tools:
+        begins, own = f["user"], [shown(tools)]
+        if ms and ms[0]["role"] == "system":
+            own.insert(bool(way & AHEAD), say(ms.pop(0)["content"], TRIM_SYSTEM))
+            out += offer_["head"] + offer_["list"].join(own) + offer_["tail"]
+        else:
+            out += offer_["bare"] + own[0] + offer_["bared"]
+    elif ms and ms[0]["role"] == "system" and tail is None:
         out += f["system"] + say(ms.pop(0)["content"], TRIM_SYSTEM)
         begins, close = f["system_user"], f["system_end"]
     else:
@@ -380,10 +494,19 @@ def written(messages, f, flags):
         if role == "user" or role == "system" and flags & AS_USER:
             own = say(tail, TRIM_SYSTEM) + f["system_user"] if tail is not None and ends and n == len(ms) - 1 else ""
             out += begins + own + say(text, TRIM_USER) + f["user_end"]
+        elif role == "tool":
+            again = n and ms[n - 1]["role"] == "tool"
+            out += ("" if again else close + offer_["gave"]) + text + offer_["gave_next" if ms[n + 1:] and ms[n + 1]["role"] == "tool" else "gave_end"]
         elif role == "system":
             out += close + f["later"] + say(text, TRIM_LATER) + f["later_end"]
         else:
-            out += close + answer(m, f, flags, n > asked, ends and n == len(ms) - 1) + f["answer_end"]
+            before, bare, own = answer(m, f, flags, n > asked, ends and n == len(ms) - 1)
+            some = bare if way & CUT else text if way & SENT else own
+            own = before + own
+            for c in m.get("tool_calls") or ():
+                own += "\n" * bool(some) + HERMES_CALL[0] + c["function"]["name"] + HERMES_CALL[1] + json.dumps(c["function"]["arguments"], ensure_ascii=False) + HERMES_CALL[2]
+                some = True
+            out += close + own + f["answer_end"]
         begins, close = f["user"], ""
     if flags & TIGHT and ends and ms and ms[-1]["role"] == "assistant":
         out = out[:-1]
@@ -391,7 +514,7 @@ def written(messages, f, flags):
 
 
 def answer(m, f, flags, behind, last):
-    """An earlier answer: what stands before its text, and that."""
+    """An earlier answer: what stands before its text, that without its reasoning, and that as it is written."""
     text, why = m["content"], m.get("reasoning_content") if flags & FIELD else None
     found, whole = isinstance(why, str), flags & UNCUT and last
     if not found:
@@ -401,15 +524,15 @@ def answer(m, f, flags, behind, last):
             text = text.split("</think>")[-1]
             text, found = text.lstrip("\n"), True
     if flags & LEFT and not why and any(x in text for x in MARKS):
-        return f["answer"] + text
-    has = found if flags & FOUND else why
+        return f["answer"], text, text
+    bare, has = text, found if flags & FOUND else why
     why = why.strip() if flags & BARE else why.strip("\n") if flags & INNER else why
     shown = flags & FIELD and (behind or not flags & BEHIND) and (has or flags & LAST and last and behind)
     if flags & TRIM_ANSWER:
         text = text.strip()
     elif flags & FEEDS and not whole or flags & SHOWN and shown:
         text = text.lstrip("\n")
-    return f["answer"] + (f["reason"] + why + f["reasoned"] if shown else f["none"]) + text
+    return f["answer"] + (f["reason"] + why + f["reasoned"] if shown else f["none"]), bare, text
 
 
 def key(raw):
@@ -424,7 +547,8 @@ def load():
     if not DATA.exists():
         return {}
     d = json.loads(DATA.read_text())
-    return {int(k, 16): (tuple((tuple(d["forms"][n][0]), d["forms"][n][1]) for n in both), loads, name) for k, *both, loads, name in d["templates"]}
+    tools = [None, *((tuple(x), way) for x, way in d["tools"])]
+    return {int(k, 16): (tuple((tuple(d["forms"][n][0]), d["forms"][n][1], tools[d["forms"][n][2]]) for n in both), loads, name) for k, *both, loads, name in d["templates"]}
 
 
 def known_forms():
@@ -451,28 +575,40 @@ def table(files):
     for source in ASIDE:
         assert (f := form(source))
         known[key(source.encode())] = f, 0, "tests/dnchat_check.py: long texts"
-    forms = sorted({f for both, _, _ in known.values() for f in both})
-    DATA.write_text("{\"forms\": [\n" + ",\n".join(json.dumps(f, ensure_ascii=False) for f in forms) + "\n], \"templates\": [\n"
+    from dntool_check import HEAVY, PLAIN
+    for name, source in (PLAIN | HEAVY).items():
+        assert (f := form(source)) and f[0][2], name
+        known[key(source.encode())] = f, 0, f"tests/dntool_check.py: {name}"
+    forms = sorted({f for both, _, _ in known.values() for f in both}, key=order)
+    tools = [None, *sorted({f[2] for f in forms if f[2]})]
+    DATA.write_text("{\"tools\": [\n" + ",\n".join(json.dumps(x, ensure_ascii=False) for x in tools[1:]) + "\n], \"forms\": [\n"
+                    + ",\n".join(json.dumps([*f[:2], tools.index(f[2])], ensure_ascii=False) for f in forms) + "\n], \"templates\": [\n"
                     + ",\n".join(json.dumps([f"{k:012x}", *map(forms.index, both), n, name]) for k, (both, n, name) in sorted(known.items())) + "\n]}\n")
     assemble(known)
-    print(len(fresh), "templates looked at,", len(known), "in the table,", len(forms), "forms")
+    print(len(fresh), "templates looked at,", len(known), "in the table,", len(forms), "forms,", sum(bool(both[0][2]) for both, _, _ in known.values()), "with tools,", len(tools) - 1, "forms of those")
+
+
+def order(form_):
+    return form_[:2], form_[2] or ()
 
 
 def assemble(known):
-    pairs = sorted({x for both, _, _ in known.values() for x in (both, (both[1], both[1]))})
+    pairs = sorted({x for both, _, _ in known.values() for x in (both, (both[1], both[1]))}, key=lambda x: (*map(order, x),))
+    tools = [None, *sorted({f[2] for f, _ in pairs if f[2]})]
     pool, at = [""], {}
-    for (f, _), _ in pairs:
-        pool += [s for s in f if s not in pool]
+    for f in [f for f, _ in pairs] + tools[1:]:
+        pool += [s for s in f[0] if s not in pool]
     n = 0
     for s in pool:
         at[s] = n
         n += len(s.encode()) + 1
-    out = [f"# The plain chat templates (src/zzplain.s, D143), written by tools/plain_templates.py from tools/plain_templates.json:",
-           f"# {len(known)} hashes of 48 bits, each with the number of its form; {len(pairs)} forms, each the places of its {len(STRINGS)} texts, its flags",
-           "# and the number of the form for a prompt without reasoning; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.", "pl_rows:"]
+    out = [f"# The plain chat templates (src/zzplain.s, D143, D146 and D147), written by tools/plain_templates.py from tools/plain_templates.json:",
+           f"# {len(known)} hashes of 48 bits, each with the number of its form; {len(pairs)} forms, each the places of its {len(STRINGS)} texts, its flags,",
+           f"# the number of the form for a prompt without reasoning and that of its tools, 0 without; {len(tools) - 1} of tools, each the places of {len(OFFER)} texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.", "pl_rows:"]
     for k, (f, n, name) in sorted(known.items()):       # (a sign in the middle of a line begins no comment on AArch64)
         out += [f"# {name}"] * (not n or n >= 100000) + [f"    .quad 0x{k:012x}{pairs.index(f):04x}"]
-    out += ["pl_rend:", "pl_forms:"] + ["    .long " + ", ".join(str(at[s]) for s in f) + f", {flags}, {pairs.index((off, off))}" for (f, flags), off in pairs] + ["pl_texts:"]
+    out += ["pl_rend:", "pl_forms:"] + ["    .long " + ", ".join(str(at[s]) for s in f) + f", {flags}, {pairs.index((off, off))}, {tools.index(own)}" for (f, flags, own), off in pairs]
+    out += ["pl_tools:"] + ["    .long " + ", ".join(str(at[s]) for s in f) + f", {flags}" for f, flags in tools[1:]] + ["pl_texts:"]
     for s in pool:
         raw = s.encode()
         parts = [raw[i:i + 100] for i in range(0, len(raw), 100)] or [b""]
@@ -482,7 +618,7 @@ def assemble(known):
 
 def prompt(t, form_, messages):
     """The prompt that the template t, with the names of its tokens, gives, or None.  Where it has no place for a system text, one alone is a question, and several at the beginning are joined."""
-    f, flags = form_
+    f, flags, _ = form_
     if not (flags & JOIN and all(x["role"] == "system" for x in messages[:2])):
         return t.render(messages)
     return written(messages, {k: s.replace(BOS, t.names["bos_token"]).replace(EOS, t.names["eos_token"]) for k, s in zip(STRINGS, f)}, flags)
@@ -504,11 +640,15 @@ def compare(job):
             return 0, [(name, str(e))]
         with s:
             for on, t, one_ in zip((True, False), sides, both):
-                for talk, messages in talks().items():
-                    want = prompt(t, one_, messages)
+                asks = [(talk, messages, messages, None) for talk, messages in talks().items()]
+                if one_[2]:
+                    from dntool_check import KITS, TALKS
+                    asks += [(f"{talk}, {kit}", TALKS[talk], messages, tools) for kit, tools in KITS.items() for talk, messages in tool_talks().items()]
+                for talk, sent, messages, tools in asks:
+                    want = t.render(messages, tools=tools) if one_[2] else prompt(t, one_, messages)
                     if want is None:
                         continue
-                    status, _ = s.chat(messages, max_tokens=1, enable_thinking=on)
+                    status, _ = s.chat(sent, max_tokens=1, enable_thinking=on, **({"tools": tools} if tools else {}))
                     have = D.text_of(m, s.ids()).decode(errors="replace") if status == 200 else status
                     n += 1
                     if have != want:
