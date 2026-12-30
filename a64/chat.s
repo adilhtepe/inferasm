@@ -235,6 +235,7 @@ def_top_k:
 .globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut // zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice // zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop // zzchat.s
+.globl tcall, tc_p, cpy_cstr        // zzmtool.s
 .globl schema_type, keybuf, in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments, m_function // zztool.s
 .globl k_parameters, k_properties   // zzcall.s
 .globl k_effort, k_nested_effort, k_reasoning, th_tab // zzchat.s
@@ -1956,7 +1957,7 @@ tf_emit:
     ldr rbx, [t0, :lo12:tmp]
     mov rdi, rbx
     LA rsi, j_tc_id
-    bl cpy_cstr
+    bl mt_idhead                    // cpy_cstr, but for Mistral's (zzmtool.s)
     adrp t0, call_ctr
     ldr rax, [t0, :lo12:call_ctr]
     add rax, rax, #1
@@ -1965,7 +1966,7 @@ tf_emit:
     adrp t1, created
     ldr t0, [t1, :lo12:created]
     add rax, rax, t0
-    bl fmt_u64
+    bl mt_idnum                     // fmt_u64
     LA rsi, j_tc_fn
     bl cpy_cstr
     mov rsi, r12

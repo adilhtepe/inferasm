@@ -166,6 +166,7 @@ def_top_k:  .long 20
 .globl k_ctk, th_end, fl_reason, flush_content, ct_p, stop_len, stop_s, ct_sent, stop_hold, ct_split, n_new, utf8_cut       # zzchat.s
 .globl def_temp, def_top_p, def_min_p, def_top_k, n_resumed, k_tools, k_role, k_content, k_type, k_text, k_tool_calls, k_tool_choice          # zzchat.s
 .globl k_reasoning_content, n_tc, fr_stop              # zzchat.s
+.globl tcall, tc_p, cpy_cstr         # zzmtool.s
 .globl schema_type, keybuf, in_tool, n_tc, argj, tf_emit, tool_finish, tool_expect, k_function, k_name, k_arguments, m_function     # zztool.s
 .globl k_parameters, k_properties    # zzcall.s
 .globl k_effort, k_nested_effort, k_reasoning, th_tab          # zzchat.s
@@ -1602,12 +1603,12 @@ tf_emit:
     mov rbx, [rip+tmp]              # the object without its braces, in tmp
     mov rdi, rbx
     lea rsi, [rip+j_tc_id]
-    call cpy_cstr
+    call mt_idhead                  # cpy_cstr, but for Mistral's (zzmtool.s)
     mov rax, [rip+call_ctr]
     inc rax
     mov [rip+call_ctr], rax
     add rax, [rip+created]
-    call fmt_u64
+    call mt_idnum                   # fmt_u64
     lea rsi, [rip+j_tc_fn]
     call cpy_cstr
     mov rsi, r12

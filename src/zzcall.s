@@ -14,6 +14,8 @@
 # Llama 3's calls (form 6, zzllama.s) are the same with "parameters" for "arguments", without marks: JT_START comes
 # before an answer, and TS_LN is 1 until the text can be nothing but a call, which is where the name begins.  "type":
 # "function" may stand before the name (TS_VPOS 3, and then TS_NL 1).
+# Mistral's (forms 7 to 9, zzmtool.s) have states of their own before and between the objects.  Nemo's calls stand in an array
+# and have an "id" behind the arguments (TS_VPOS 4, and 5 when it is there); in the others the arguments are the only object.
 #
 #   jt_begin    dh_begin        what the table of tg_build does not say, or no grammar
 #   jt_tok, jt_take, jt_first   dnc_tgt, dnc_take, dnc_first     in the place of tg_*, which they
@@ -25,16 +27,18 @@
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
+.globl jt_zero, jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
 .weak gn_end, gn_nend                           # (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:      .asciz "name\""
 jt_k2:      .asciz "arguments\""
 jt_k3:      .asciz "parameters\""
+jt_ki:      .asciz "id\""
 jt_kt:      .asciz "type\""
 jt_kf:      .asciz "function\""
 jt_kadd:    .asciz "additionalProperties"
-jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty: "
+jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty, "
+            .ascii "or, with Mistral's templates, one with a [ or a blank at an end: "
             .ascii "the calls of this answer are not held to the list\n"
 .equ JT_M1, .-jt_m1
 .balign 16
@@ -43,7 +47,7 @@ jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an 
 jt_json:
     mov rax, [rip+dh_form]
     cmp rax, 6
-    je 1f
+    jae 1f
     dec rax
     cmp rax, 2
     ret
@@ -53,7 +57,7 @@ jt_json:
 # Behind tg_build, for a request with tools: whether a tool takes other keys than its parameters
 # goes to the table, and a parameter that the list has twice is one there.  A name that JSON writes in
 # another way (with a quotation mark, a backslash or a control character), or that is no UTF-8, cannot
-# be compared byte by byte: then, or when a tool has an empty name, the calls are held to nothing, and a line
+# be compared byte by byte: then, or when a tool has an empty name or one that mt_named refuses, the calls are held to nothing, and a line
 # says so, once a request.
 # Clobbers all caller-saved registers.
 jt_begin:
@@ -74,6 +78,9 @@ jt_begin:
     je 7f
     mov rax, r12
     call jt_plain
+    jne 7f
+    mov rax, r12
+    call mt_named
     jne 7f
     call jt_once
     jne 7f
@@ -292,6 +299,12 @@ jt_open:
     mov qword ptr [rip+tg_st+TS_ST], JT_OPEN
     mov qword ptr [rip+tg_st+TS_WS], 0
     mov qword ptr [rip+tg_st+TS_LN], 0
+    cmp qword ptr [rip+dh_form], 6
+    jbe 9f
+    push r8
+    lea r8, [rip+tg_st]
+    call mt_state
+    pop r8
 9:  ret
 
 # And it goes on with the text from rsi to rdi.  Clobbers all caller-saved registers but rdi.
@@ -319,8 +332,16 @@ jt_given:
 jt_tok:
     call jt_json
     jae dh_tok
-    cmp qword ptr [rip+tg_st+TS_ST], JT_OPEN
+    cmp qword ptr [rip+tg_st+TS_ST], TG_AFTER
+    ja 1f
     jb tg_tok                       # (outside a call, where <tool_call> may be looked at there)
+    cmp qword ptr [rip+dh_form], 7  # behind Nemo's array comes no other
+    jne tg_tok
+    cmp edi, [rip+id_tc]
+    jne tg_tok
+    xor eax, eax
+    ret
+1:
     push rdi
     lea rsi, [rip+tg_st]
     lea rdi, [rip+tg_tmp]
@@ -355,7 +376,10 @@ jt_feed:
     mov qword ptr [r8+TS_ST], JT_OPEN
     mov qword ptr [r8+TS_WS], 0
     mov qword ptr [r8+TS_LN], 0
-    clc
+    cmp qword ptr [rip+dh_form], 6
+    jbe 12f
+    call mt_state
+12: clc
 9:  ret
 1:  cmp edi, [rip+id_etc]
     jne 2f
@@ -370,9 +394,20 @@ jt_feed:
     je 8f
     cmp rax, [rip+jc_end2]
     je 8f
-    cmp rax, [rip+jc_spec]
+    cmp qword ptr [rip+dh_form], 8  # two of Mistral's marks stand in a call, and are read as their letters
+    jb 22f
+    cmp rax, [rip+mt_marks+6*8]
+    je 21f
+    cmp rax, [rip+mt_marks+7*8]
+    jne 22f
+21: mov rcx, [r8+TS_ST]
+    cmp rcx, JT_NAME
+    je 23f
+    cmp rcx, JT_ID
+    je 23f
+22: cmp rax, [rip+jc_spec]
     jae 8f
-    call tok_piece
+23: call tok_piece
     test rdx, rdx
     jz 8f
     push r12
@@ -471,6 +506,8 @@ jt_byte:
 jt_one:
     movzx r11d, al
     mov rcx, [r8+TS_ST]
+    cmp rcx, JT_NAME
+    jae mt_one
     cmp rcx, JT_IN
     je 5f
     cmp rcx, JT_OPEN
@@ -533,6 +570,8 @@ jt_one:
     jne .Lt_bad
     cmp qword ptr [r8+TS_VPOS], 3
     je 21f
+    cmp qword ptr [r8+TS_VPOS], 4
+    je 22f
     cmp qword ptr [r8+TS_VPOS], 0
     jne .Lt_bad
     mov qword ptr [r8+TS_NLEN], 0
@@ -540,6 +579,8 @@ jt_one:
     jmp .Lt_good
 21: lea rax, [rip+jt_kf]            # "type" has one value
     mov [r8+TS_LP], rax
+    jmp .Lt_good
+22: mov qword ptr [r8+TS_NLEN], 0   # "id" is a string
     jmp .Lt_good
 3:  lea rax, [rbx-JM_STR]
     cmp rax, JM_UTF-JM_STR
@@ -550,9 +591,15 @@ jt_one:
     je 4f
     cmp qword ptr [r8+TS_VPOS], 1
     je .Lt_good
-    ja .Lt_bad
+    ja 31f
     cmp qword ptr [r8+TS_NL], 0     # (behind "type")
     je .Lt_bad
+    jmp .Lt_good
+31: cmp qword ptr [r8+TS_VPOS], 2   # (Nemo's: "id" behind the arguments)
+    jne .Lt_bad
+    cmp qword ptr [rip+dh_form], 7
+    jne .Lt_bad
+    mov qword ptr [r8+TS_VPOS], 4
     jmp .Lt_good
 4:  call jt_left
     jz .Lt_bad
@@ -618,10 +665,21 @@ jt_one:
     cmp rdx, rcx
     jne .Lt_bad
     mov qword ptr [r8+TS_VPOS], 2
+    cmp qword ptr [rip+dh_form], 8  # there no object stands around them: the call has ended
+    jb .Lt_good
+    mov qword ptr [r8+TS_ST], TG_AFTER
+    mov qword ptr [r8+TS_WS], 0
     jmp .Lt_good
-1:  cmp qword ptr [r8+TS_VPOS], 2   # the call
+1:  cmp qword ptr [rip+dh_form], 7  # the call
+    je 2f
+    cmp qword ptr [r8+TS_VPOS], 2
     jne .Lt_bad
     mov qword ptr [r8+TS_ST], JT_TAIL
+    mov qword ptr [r8+TS_WS], 0
+    jmp .Lt_good
+2:  cmp qword ptr [r8+TS_VPOS], 5   # Nemo's has an id
+    jne .Lt_bad
+    mov qword ptr [r8+TS_ST], JT_NEXT
     mov qword ptr [r8+TS_WS], 0
     jmp .Lt_good
 
@@ -635,6 +693,9 @@ jt_one:
     cmove rcx, rdx
     cmp qword ptr [r8+TS_VPOS], 0
     cmovne rax, rcx
+    lea rcx, [rip+jt_ki]
+    cmp qword ptr [r8+TS_VPOS], 4
+    cmove rax, rcx
     mov [r8+TS_LP], rax
     jmp .Lt_good
 1:  call jt_left
@@ -701,6 +762,8 @@ jt_one:
     jne .Lt_good
     cmp qword ptr [r8+TS_VPOS], 3
     je 7f
+    cmp qword ptr [r8+TS_VPOS], 4
+    je 8f
     cmp r11b, '"'
     jne 6f
     mov r11, -1
@@ -724,6 +787,18 @@ jt_one:
     cmp r11b, '"'
     jne .Lt_good
     mov qword ptr [r8+TS_VPOS], 0
+    jmp .Lt_good
+8:  cmp r11b, '"'                   # the id: nine letters or digits
+    je 81f
+    call mt_letter
+    jc .Lt_bad
+    inc qword ptr [r8+TS_NLEN]
+    cmp qword ptr [r8+TS_NLEN], 9
+    ja .Lt_bad
+    jmp .Lt_good
+81: cmp qword ptr [r8+TS_NLEN], 9
+    jne .Lt_bad
+    mov qword ptr [r8+TS_VPOS], 5
     jmp .Lt_good
 
 # May the arguments have one more key?  -> ZF set: no.  Clobbers rax, rcx, rdx.

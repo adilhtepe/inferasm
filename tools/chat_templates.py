@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
-(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133, D135, D136): the table src/zztpl.inc.
+(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133, D135, D136, D137): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
@@ -9,7 +9,7 @@
 A template is a program in Jinja, and the engine has no interpreter for it: it writes eight forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
-know.  Those of ChatML, Granite, Qwen3.5 and Llama 3 with its two dates are compared once more with tools (src/zztool.s) on the
+know.  Those of ChatML, Granite, Qwen3.5, Mistral and Llama 3 with its two dates are compared once more with tools (src/zztool.s) on the
 conversations of tests/dntool_check.py.  The default system text of a ChatML template is left out of the hash, since that is what most
 fine-tuned models change; that of Mistral's too, which may be empty: then the template has a second row.  FILE is a JSON object {template: {"repos": [[name, downloads], ...]}}.
 
@@ -37,6 +37,7 @@ KEEPS, MERGES, SAYS, VALUES = BLANK, DATE, TODAY, PLAIN      # with OPENED: ever
 DEEP = LLAMA3 | BARE             # DeepSeek-R1's: DATE: the mark of an answer stands behind the question, and the system texts are joined; TODAY: once more behind a later one
 MISTRAL = LLAMA3 | SMOL          # Mistral's, with
 MARKED, SPACED, NONEMPTY, UNSAID, UNENDED = BLANK, DATE, TODAY, PLAIN, HOLDS     # the system text between marks of its own; a blank behind the marks; an empty system text is none; the default text is not used; an answer before every question has no end (Unsloth's)
+KIND = {k: TOOLS | (1 << 9) * (k & 3) | (1 << 13) * (k >> 2) for k in range(8)}      # with MISTRAL: its tools, one of eight ways (MT_* of src/zzmtool.s)
 CODER, WAY, HELP = SMOL, 1 << 2, PLAIN       # without THINK: Qwen3-Coder's tools; the lowest of two bits, what of a schema is shown (src/zzcoder.s); another default text
 TAGS, HEADS = 1 << 8, 1 << 9     # with GRANITE: asked to reason, the marks of 3.3 or the headings of 3.2
 # With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
@@ -323,26 +324,72 @@ def deep(messages, flags):
     return out + ("" if asked else "<｜Assistant｜>") + ("<think>\n" if flags & ALWAYS else "")
 
 
-def mistral(messages, flags, template, now):
-    """Mistral's.  Without marks for it the system text stands in the last question, when that is the last message."""
+def mistral(messages, flags, template, now, tools=None):
+    """Mistral's.  Without marks for it the system text stands in the last question, when that is the last message.  The tools stand there
+    once, where the server writes them: some templates write them again before an equal question (once() below)."""
+    from dntool_check import SAYS_HOW
+    kind = next((k for k, bits in KIND.items() if flags & KIND[7] == bits), None)
+    nemo = kind is not None and kind > 5
     gap = " " if flags & SPACED else ""
     parts = None if flags & UNSAID else spoken(template.encode())
     head = [text(m) for m in messages if m["role"] == "system"]
-    unended = messages[messages[0]["role"] == "system":][:1] if flags & UNENDED else []
+    unended = messages[messages[0]["role"] == "system":][:1] if flags & UNENDED and not tools else []
+    def last9(i):
+        return i if kind in (5, 7) else i[-9:]
+    def function(f):
+        return '{"type": "function", "function": {' + ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else tojson(v)) for k, v in f.items() if k != "return") + "}}"
+    def called(m):
+        calls = [(c["function"]["name"], tojson(c["function"]["arguments"]), last9(c["id"])) for c in m["tool_calls"]]
+        if nemo:
+            return "[TOOL_CALLS][" + ", ".join(f'{{"name": {tojson(n)}, "arguments": {a}, "id": "{i}"}}' for n, a, i in calls) + "]</s>"
+        return (text(m) if kind in (0, 1, 2, 5) else "") + "".join(f"[TOOL_CALLS]{n}" + (f"[CALL_ID]{i}" if kind > 2 else "") + f"[ARGS]{a}" for n, a, i in calls) + ("" if unended and m is unended[0] else "</s>")
+    def gave(m):
+        i = last9(m["tool_call_id"])
+        return "[TOOL_RESULTS]" + (f'{{"content": {text(m)}, "call_id": "{i}"}}' if nemo else (f"{i}[TOOL_CONTENT]" if kind > 2 else "") + text(m)) + "[/TOOL_RESULTS]"
     out = ""
     if flags & MARKED:
         if messages[0]["role"] != "system" and parts:
             raw = template.encode()
             messages = [{"role": "system", "content": "".join(literal(raw[a:b].decode()) + ((now - datetime.timedelta(DAYS[name])).strftime("%Y-%m-%d") if name else "") for a, b, name in parts)}, *messages]
+    kit, at = "", None
+    if tools:
+        kit = "[AVAILABLE_TOOLS]" + ("[" + ", ".join(function(t["function"]) for t in tools) + "]" if nemo else "".join(map(tojson, tools)) if kind in (1, 2) else tojson(tools)) + "[/AVAILABLE_TOOLS]"
+        asked = [n for n, m in enumerate(messages) if m["role"] == "user"]
+        at = asked[-1] if asked else None
+        if kind < 3:
+            at = int(messages[0]["role"] == "system")
+        elif kind == 5 and messages[-1]["role"] != "user":      # behind the last answer, or before the question; else behind the first message, if it is an answer
+            first = int(messages[0]["role"] == "system")
+            answers = [n + 1 for n, m in enumerate(messages) if m["role"] == "assistant" and not m.get("tool_calls") and n > first]
+            at = None if messages[-1]["role"] != "tool" else answers[-1] if answers else at
+            if at is None and messages[first:] and messages[first]["role"] == "assistant" and not messages[first].get("tool_calls"):
+                at = first + 1
     for n, m in enumerate(messages):
-        if m["role"] == "user":
+        if n == at:
+            out += kit
+        if m.get("tool_calls"):
+            out += called(m)
+        elif m["role"] == "tool":
+            out += gave(m)
+        elif m["role"] == "user":
             own = "".join(t + "\n\n" for t in head) if not flags & MARKED and n == len(messages) - 1 else ""
             out += f"[INST]{gap}{own}{text(m)}[/INST]"
         elif m["role"] == "assistant":
             out += f"{gap}{text(m)}" + ("" if unended and m is unended[0] else "</s>")
         elif flags & MARKED and not (flags & NONEMPTY and not text(m)):
-            out += f"[SYSTEM_PROMPT]{gap}{text(m)}[/SYSTEM_PROMPT]"
-    return out
+            out += f"[SYSTEM_PROMPT]{gap}{text(m)}{SAYS_HOW[kind - 1] if n == 0 and tools and kind in (1, 2) else ''}[/SYSTEM_PROMPT]"
+    return out + (kit if at == len(messages) else "")
+
+
+def calls_first(messages):
+    """Does the conversation begin with calls?  There Unsloth's templates have the tools between the text of the answer and its calls, and the server does not."""
+    return bool(messages[messages[0]["role"] == "system":][:1] and messages[messages[0]["role"] == "system"].get("tool_calls"))
+
+
+def once(prompt):
+    """A prompt of Mistral's with the last list of its tools alone."""
+    first, *more = prompt.split("[AVAILABLE_TOOLS]")
+    return first + "".join(x.split("[/AVAILABLE_TOOLS]", 1)[1] for x in more[:-1]) + ("[AVAILABLE_TOOLS]" + more[-1] if more else "")
 
 
 def granite(messages, flags, now, think=False, tools=None):
@@ -486,6 +533,7 @@ def environment(now):
 
     def refuse(message):
         raise jinja2.TemplateError(message)
+    e.filters["safe"] = str             # (as llama.cpp has it; jinja2's escapes what stands before it for HTML)
     e.globals |= {"raise_exception": refuse, "strftime_now": now.strftime}
     return e
 
@@ -525,12 +573,39 @@ def prompts(template, end, bos=BOS_TEXT, about=None, tools=None, now=None, **mor
 def tooled(template):
     """-> ({name: conversation}, {name: list of tools or None}) of tests/dntool_check.py, as a template gets them: arguments are objects."""
     talks()
-    from dntool_check import KITS, SCHEMAS, TALKS, plain
+    from dntool_check import KITS, LONG_ID, ODD_TOOL, SCHEMAS, TALKS, TURNS, nine, plain
+    if "[INST]" in template:            # (their ids have nine characters)
+        return {name: plain(m) for name, m in (nine(TALKS | TURNS) | LONG_ID).items()}, KITS | {"an odd tool": [ODD_TOOL]}
     return {name: plain(m) for name, m in TALKS.items()}, KITS | (SCHEMAS if "<parameters>" in template or "Environment: ipython" in template else {})     # (what Qwen3-Coder's show of a schema, and the lines of Llama 3's)
+
+
+def tools_of_mistral(template, end, flags):
+    """The same for Mistral's.  They refuse much that the server takes (roles that do not alternate, ids of another length): such a conversation
+    is not compared, but the usual ones must be there."""
+    about, kits = tooled(template)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    want = {(kit, *k): w for kit, tools in kits.items() for k, w in prompts(template, end, about=about, tools=tools).items()}
+    if any(want[kit, name, None] is None for kit in kits for name in ("a question", "a system text", "a call and what it gave", "with an answer", "four calls, with names in what they gave", "it ends with a call")):
+        return 0
+    for kit, tools in kits.items():
+        ends, first = prompts(template, "<|other|>", about=about, tools=tools), prompts(template, end, "<|first|>", about=about, tools=tools)
+        for k in ends:
+            w = want[(kit, *k)]
+            if w is not None and (not flags & EOS and ends[k] != w or first[k] != ("<|first|>" + w[len(BOS_TEXT):] if flags & BOS else w)):
+                return 0
+    for kind in range(6) if flags & MARKED else (6, 7):
+        if flags & SPACED or any((w is None) != (kind in (3, 6)) for k, w in want.items() if k[1] == "a longer id") and kind > 2:
+            continue
+        if all(w is None or once(w) == (BOS_TEXT if flags & BOS else "") + mistral(about[k[1]], flags | KIND[kind], template, now, kits[k[0]])
+               for k, w in want.items() if not (kind == 5 and k[0] != "no tools" and calls_first(about[k[1]]))):
+            return KIND[kind]
+    return 0
 
 
 def tools_of(template, end, flags):
     """The flags of a template of a known form for tools: those of src/zztool.s, or 0."""
+    if is_mistral(flags):
+        return tools_of_mistral(template, end, flags)
     if flags & SMOL or is_deep(flags) or flags & LLAMA3 and not flags & DATE or flags & GRANITE and flags & (TAGS | HEADS):
         return 0
     about, kits = tooled(template)
@@ -706,7 +781,7 @@ def table(files):
         was = known.get(k)
         if was and flags & GRANITE and was[0] == flags & ~(TAGS | HEADS):  # (a row from before D127: the reasoning is new)
             was = known[k] = flags, was[1], was[2]
-        if was and flags & TOOLS and was[0] == flags & ~(TOOLS | VALUES if flags & OPENED else TOOLS if flags & (GRANITE | BARE | LLAMA3) else TOOLS | CODER | 3 * WAY | HELP | OWN if is_coder(flags) else TOOLS | DOUBLED | OWN):     # (one from before D129, D130 or D132)
+        if was and flags & TOOLS and was[0] == flags & ~(KIND[7] if is_mistral(flags) else TOOLS | VALUES if flags & OPENED else TOOLS if flags & (GRANITE | BARE | LLAMA3) else TOOLS | CODER | 3 * WAY | HELP | OWN if is_coder(flags) else TOOLS | DOUBLED | OWN):     # (one from before D129, D130, D132 or D137)
             was = known[k] = flags, was[1], was[2]
         assert was is None or was[0] == flags, (name, was, flags)
         if was is None or was[1]:       # (of a row that was there the name stays)
@@ -720,7 +795,9 @@ def table(files):
         for (name, t), (flags, _) in zip(pairs, pool.map(flags_of, [t for _, t in pairs])):
             counts["fits, turned" if flags is not None else "does not, turned"] += 1
             if flags is not None:
-                assert known.setdefault(key(t.encode()), (flags, 0, name))[0] == flags, name
+                was = known.setdefault(key(t.encode()), (flags, 0, name))
+                assert was[0] in (flags, flags & ~KIND[7]), name
+                known[key(t.encode())] = flags, *was[1:]        # (one from before D137)
     for k, (flags, loads, name) in sorted(known.items()):
         lines.append(f"    .quad 0x{k:012x}{flags:04x}" + (f"  # {name}" if name and (loads == 0 or loads >= 100000) else ""))
     TABLE.write_text(f"""# The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
@@ -760,11 +837,17 @@ def compare(job):
                     wrong.append((path, name, "other tokens", s.ids(), want))
             if flags & TOOLS:
                 about, kits = tooled(template)
-                from dntool_check import TALKS as sent
+                from dntool_check import LONG_ID, TALKS as sent, TURNS, nine
+                if is_mistral(flags):
+                    sent = nine(sent | TURNS) | LONG_ID
                 for kit, tools in kits.items():
                     for (name, think), want in prompts(template, end, about=about, tools=tools).items():
                         if want is None or closes(flags) and think is None:     # (None: the template refuses it)
                             continue
+                        if is_mistral(flags):
+                            want = once(want)
+                            if flags & KIND[7] == KIND[5] and tools and calls_first(about[name]):
+                                continue
                         status, _ = s.chat(sent[name], max_tokens=1, **({} if think is None else {"enable_thinking": think}), **({"tools": tools} if tools else {}))
                         if not flags & (GRANITE | OPENED | LLAMA3) and flags & OWN and tools and sent[name][0]["role"] != "system":
                             have, want = status, 400
@@ -773,7 +856,7 @@ def compare(job):
                         n += 1
                         if have != want:
                             wrong.append((path, kit, name, think, have, want))
-            for effort in [] if is_deep(flags) else ["low"] if flags & BARE else ["low", "medium"] if flags & OPENED and flags & SAYS else []:
+            for effort in [] if is_deep(flags) else ["low"] if flags & BARE else ["low", "medium"] if flags & OPENED and flags & SAYS and not is_mistral(flags) else []:
                 for (name, think), want in prompts(template, end, reasoning_effort=effort).items():
                     if think and want is not None and name not in parts():
                         status, _ = s.chat(talks()[name], max_tokens=1, reasoning_effort=effort)

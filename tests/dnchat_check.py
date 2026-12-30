@@ -65,7 +65,8 @@ MERGES = [b"t h", b"th e", b"\xc4\x8a \xc4\x8a"]    # the last: two line feeds, 
 MARKS = [b"<|endoftext|>", b"<|im_start|>", b"<|im_end|>", b"<think>", b"</think>", b"<tool_call>", b"</tool_call>", b"<|begin_of_text|>", b"<|start_header_id|>",
          b"<|end_header_id|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|start_of_role|>", b"<|end_of_role|>", b"<|end_of_text|>",
          *(t.encode() for t in ("<｜User｜>", "<｜Assistant｜>", "<｜end▁of▁sentence｜>")),
-         b"[INST]", b"[/INST]", b"[SYSTEM_PROMPT]", b"[/SYSTEM_PROMPT]", b"</s>"]
+         b"[INST]", b"[/INST]", b"[SYSTEM_PROMPT]", b"[/SYSTEM_PROMPT]", b"</s>",
+         b"[AVAILABLE_TOOLS]", b"[/AVAILABLE_TOOLS]", b"[TOOL_CALLS]", b"[TOOL_RESULTS]", b"[/TOOL_RESULTS]", b"[TOOL_CONTENT]", b"[CALL_ID]", b"[ARGS]", b"[THINK]", b"[/THINK]"]
 FIRST = 300                             # the ids of the marks: the last ones
 TOKENS = [bytes([b]) for b in range(256)] + [b"th", b"the", b"\n\n"] + [b"w%d" % n for n in range(259, FIRST)] + MARKS
 ID = {t: n for n, t in enumerate(TOKENS)}
@@ -758,7 +759,7 @@ def answers(binary, folder, forms):
         m = FORMS[form]
         path = folder / f"form{list(FORMS).index(form)}.gguf"
         m.write(path)
-        ends = {ID[t] for t in (b"<|endoftext|>", b"<|im_end|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|end_of_text|>")}
+        ends = {ID[t] for t in (b"<|endoftext|>", b"<|im_end|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|end_of_text|>", *([b"</s>"] if form == "Mistral" else []))}
 
         def right(s, what, messages, new=6, least=None, most=None, shown=True, **more):
             nonlocal n
@@ -777,7 +778,7 @@ def answers(binary, folder, forms):
                 out.append(int(first))
             n += len(out)
             u = r["usage"]
-            want = whole(b"".join(m.names[t] for t in out if t not in (ID[b"<think>"], ID[b"</think>"]) or not form.startswith(("Qwen3", "SmolLM3", "Granite 4.2")))).decode("utf-8", "replace")
+            want = whole(b"".join(m.names[t] for t in out if t not in ((ID[b"[THINK]"], ID[b"[/THINK]"]) if form == "Mistral" else (ID[b"<think>"], ID[b"</think>"]) if form.startswith(("Qwen3", "SmolLM3", "Granite 4.2")) else ()))).decode("utf-8", "replace")
             choice = r["choices"][0]
             one = lambda t: re.sub("\ufffd+", "\ufffd", t)     # (how many marks stand for bytes that are no text is free)
             check(not shown or clear and choice["message"].keys() == {"role", "content"} and one(choice["message"]["content"]) == one(want) and choice["finish_reason"] == finish
@@ -1632,7 +1633,7 @@ def main():
         refusals(binary, folder)
         edges(binary, folder)
         c1, b1, n = side_by_side([(prompts, binary, folder, [form]) for form in FORMS])
-        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2")])
+        c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral")])
         checks, bad = checks + c1 + c2, bad + b1 + b2
         for part in (sampling, places, ends, in_letters, left, behaviour, opened, unended, queued):
             part(binary, folder)

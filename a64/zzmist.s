@@ -15,9 +15,10 @@
 #
 # mi_default  dc_template     finds that text, and gives the template to be hashed
 # mi_known    dc_template     the row of the template
-# mi_tokens   dc_tokens       the marks of the system text
+# mi_tokens   dc_tokens       the marks of the system text, and of the reasoning
 # mi_prompt   dnc_prompt      the prompt of a conversation,
 # mi_decide   dnc_prompt      and that of a decision
+# Tools (D137): zzmtool.s.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
 .include "defs.inc"
@@ -45,6 +46,10 @@ mi_t_sys:
     .asciz "[SYSTEM_PROMPT]"
 mi_t_esys:
     .asciz "[/SYSTEM_PROMPT]"
+mi_t_think:
+    .asciz "[THINK]"
+mi_t_ethink:
+    .asciz "[/THINK]"
 mi_t_said:
     .asciz "default_system_message = "
 mi_nl2:
@@ -247,7 +252,7 @@ mi_known:
     ldr rax, [t0, :lo12:mi_said]
     adrp t0, dnc_sys
     str rax, [t0, :lo12:dnc_sys]
-1:  ret
+1:  b mt_known
 
 # The marks of the system text, -1 where the file has none: Nemo's tokenizer, with a later template,
 # reads them as text.  Clobbers all caller-saved registers.
@@ -263,7 +268,33 @@ mi_tokens:
     bl tok_find
     adrp t0, mi_esys
     str rax, [t0, :lo12:mi_esys]
-    POP x30
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
+    b.ne 9f
+    LA rsi, mi_t_think              // the marks of the reasoning: a model whose vocabulary has them may reason, whatever
+    bl cstr_len                     // its template says of it, and what it puts between them at the beginning of an answer
+    bl tok_find                     // is that.  No template opens it, and that of an earlier answer is left out.
+    cmn rax, #1
+    b.eq 9f
+    PUSH rax
+    LA rsi, mi_t_ethink
+    bl cstr_len
+    bl tok_find
+    POP rcx
+    cmn rax, #1
+    b.eq 9f
+    adrp t0, id_think
+    str ecx, [t0, :lo12:id_think]
+    adrp t0, id_ethink
+    str eax, [t0, :lo12:id_ethink]
+    mov t0, #1
+    adrp t1, dnc_think
+    str t0, [t1, :lo12:dnc_think]
+    mov t0, #1
+    adrp t1, dnc_plain
+    str t0, [t1, :lo12:dnc_plain]
+9:  POP x30
     ret
 
 # A turn of the system or of the user begins (its text follows), and ends.  Clobber rax, rcx, rsi.
@@ -364,7 +395,8 @@ mi_prompt:
     bl js_next
 12: adrp t0, mi_bare
     str rax, [t0, :lo12:mi_bare]
-13: adrp t1, mi_bits
+13: bl mt_begin                     // where the tools stand
+    adrp t1, mi_bits
     ldr t0w, [t1, :lo12:mi_bits]
     tbz t0w, #2, 1f
     bl dc_role
@@ -380,11 +412,22 @@ mi_prompt:
     tbnz t0w, #4, 1f
 11: bl mi_osys                      // no system turn: the one of the template
     bl mi_own
+    bl mt_say
     bl mi_csys
 1:  adrp t1, pb_over
     ldr t0, [t1, :lo12:pb_over]
     cbnz t0, dc_long
-    bl dc_role
+    bl mt_here
+    bl mt_turn                      // calls, or what a tool gave
+    b.ne 14f
+    cmp eax, #2
+    b.ne 7f
+    adrp t1, mi_bare
+    ldr t0, [t1, :lo12:mi_bare]
+    cmp rbx, t0
+    b.eq 7f
+    b 41f
+14: bl dc_role
     b.eq 5f
     cmp eax, #2
     b.eq 4f
@@ -416,7 +459,7 @@ mi_prompt:
     ldr t0, [t1, :lo12:mi_bare]
     cmp rbx, t0
     b.eq 7f
-    adrp t0, id_im_end
+41: adrp t0, id_im_end
     ldr eax, [t0, :lo12:id_im_end]
     bl pb_special
     b 7f
@@ -434,11 +477,15 @@ mi_prompt:
     tbz t0w, #4, 6f
     mov r15, r12                    // an empty one: as if it were not there
     b 7f
-6:  bl mi_csys
+6:  cmp rbx, r14
+    b.ne 61f
+    bl mt_say
+61: bl mi_csys
 7:  mov rsi, rbx
     bl js_next
     mov rbx, rax
     cbnz rax, 1b
+    bl mt_rest
     b dc_ready
 
 # That of a decision: what is asked is the system text, the text the question.

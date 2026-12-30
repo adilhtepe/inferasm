@@ -16,7 +16,7 @@
 #   dh_again    take_token      (chat.s) a call that is opened inside another
 #   dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 #   dh_expect   chat_complete   (chat.s) no drafts here
-# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s.
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -39,6 +39,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
+.globl dh_tool, dh_text, dh_copy, dh_forced, dh_object      # zzmtool.s
 .globl dh_put, dh_args, dh_mark, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
@@ -120,6 +121,7 @@ dh_start:
     je 9f
     cmp qword ptr [rip+dh_form], 6
     je l3_start
+    ja mt_start
     mov eax, [rip+dh_tc]
     call dh_mark
     jne 8f
@@ -203,7 +205,7 @@ dh_begin:
     cmp [rip+dh_form], rax
     je 9f
     cmp qword ptr [rip+dh_form], 6
-    je 101f
+    jae 101f
     cmp qword ptr [rip+dh_form], 3
     jae 0f
 101:call jt_begin                   # (tg_build has made the grammar, for the big model's calls)
@@ -338,11 +340,31 @@ dh_list:
     je 8f
     lea rsi, [rip+dh_nl]
     call pb_cstr
+    cmp qword ptr [rip+dh_form], 4
+    je 9f
+    call dh_tool
+8:  mov rsi, r12
+    call js_next
+    mov r12, rax
+    test rax, rax
+    jnz 5b
+    mov eax, DH_TAIL
+    pop r12
+    jmp dh_put
+9:  mov rsi, r12                    # Granite 4.2: the function alone
+    lea rdi, [rip+k_function]
+    call js_get
+    test rax, rax
+    cmovz rax, r12
+    mov rsi, rax
+    call dh_bared
+    jmp 8b
+
+# Append the tool r12 as JSON: as it was sent, or a bare function with what stands around one.  Clobbers all caller-saved registers.
+dh_tool:
     mov rsi, r12
     lea rdi, [rip+k_function]
     call js_get
-    cmp qword ptr [rip+dh_form], 4
-    je 9f
     test rax, rax
     jz 6f
     push rax
@@ -359,8 +381,7 @@ dh_list:
     pop rcx
     jne 7f
     mov rsi, r12                    # complete as sent
-    call pb_json
-    jmp 8f
+    jmp pb_json
 6:  mov rcx, r12                    # a bare function
 7:  push rcx
     lea rsi, [rip+dh_bare1]
@@ -368,20 +389,7 @@ dh_list:
     pop rsi
     call pb_json
     lea rsi, [rip+dh_bare2]
-    call pb_cstr
-8:  mov rsi, r12
-    call js_next
-    mov r12, rax
-    test rax, rax
-    jnz 5b
-    mov eax, DH_TAIL
-    pop r12
-    jmp dh_put
-9:  test rax, rax                   # Granite 4.2: the function alone
-    cmovz rax, r12
-    mov rsi, rax
-    call dh_bared
-    jmp 8b
+    jmp pb_cstr
 
 # Is the object r12 a tool that Granite 4.2's template leaves out of the list, to be loaded later?
 # -> ZF set = yes.  Clobbers all caller-saved registers.
@@ -511,7 +519,7 @@ dh_calls:
 # registers.
 dh_args:
     cmp qword ptr [rip+dh_form], 6
-    je 1f
+    jae 1f
     cmp qword ptr [rip+dh_form], 3
     jae dh_params
 1:  test rsi, rsi
@@ -749,6 +757,8 @@ dh_force:
     call tg_forced
     cmp qword ptr [rip+l3_on], 0
     jne 101f
+    cmp qword ptr [rip+dh_form], 6
+    ja 101f
     cmp qword ptr [rip+dh_form], 3
     jae 0f
 101:call jt_open
@@ -786,6 +796,8 @@ dh_force:
     mov rdi, [rip+cap]
     cmp qword ptr [rip+l3_on], 0
     jne 1f
+    cmp qword ptr [rip+dh_form], 6
+    ja mt_forced
     cmp qword ptr [rip+dh_form], 3
     jb 1f
     lea rsi, [rip+dh_xopen]
@@ -816,6 +828,7 @@ dh_force:
     call dh_copy
     mov rsi, [rip+cap]
     call jt_given
+dh_forced:                          # the text cap .. rdi goes behind the prompt (zzmtool.s comes here, too)
 2:  mov [rip+cap_p], rdi
     mov rsi, [rip+cap]
     mov rdx, rdi
@@ -988,6 +1001,8 @@ dh_type:
 dh_find:
     cmp qword ptr [rip+dh_form], 0
     je mem_find
+    cmp qword ptr [rip+dh_form], 6
+    ja mt_find
     xor ebx, ebx                    # the place of a brace that was taken away
     cmp qword ptr [rip+dh_form], 6
     je 10f
@@ -1062,7 +1077,37 @@ dh_find:
     call js_valid
     cmp eax, 1
     jne 9f
-13: mov rsi, r12
+13: call dh_object
+    jc 9f
+    add rsp, 8
+    jmp tf_emit
+9:  test rbx, rbx
+    jz 91f
+    mov byte ptr [rbx], '}'
+91: lea rsi, [rip+dh_t_tc]
+    cmp qword ptr [rip+dh_form], 6
+    jne 92f
+    cmp qword ptr [rip+l3_held], 0  # (it began with a brace, or with the mark of Llama 3.1)
+    jne 8f
+    lea rsi, [rip+l3_t_tag]
+92: mov rdi, [rip+ct_p]
+    call dh_copy
+    mov [rip+ct_p], rdi
+    mov eax, [rip+dh_etc]           # closed by its mark, or by the end of the answer
+    cmp [rip+dnc_pend], rax
+    jne 8f
+    mov rdi, [rip+cap_p]
+    lea rsi, [rip+dh_t_etc]
+    call dh_copy
+    mov [rip+cap_p], rdi
+8:  xor eax, eax
+    ret
+
+# Is the JSON object r12, a part of cap .. cap_p, a call?  -> CF set: no, and nothing is changed there; else what tf_emit takes,
+# the name written over the beginning of cap: it stands behind it, and is no shorter as it was written.  Clobbers r15 and all
+# caller-saved registers.
+dh_object:
+    mov rsi, r12
     lea rdi, [rip+k_name]
     call js_get
     test rax, rax
@@ -1119,26 +1164,7 @@ dh_find:
     call js_str
     mov r13, rdi
     sub r13, r12
-    add rsp, 8
-    jmp tf_emit
-9:  test rbx, rbx
-    jz 91f
-    mov byte ptr [rbx], '}'
-91: lea rsi, [rip+dh_t_tc]
-    cmp qword ptr [rip+dh_form], 6
-    jne 92f
-    cmp qword ptr [rip+l3_held], 0  # (it began with a brace, or with the mark of Llama 3.1)
-    jne 8f
-    lea rsi, [rip+l3_t_tag]
-92: mov rdi, [rip+ct_p]
-    call dh_copy
-    mov [rip+ct_p], rdi
-    mov eax, [rip+dh_etc]           # closed by its mark, or by the end of the answer
-    cmp [rip+dnc_pend], rax
-    jne 8f
-    mov rdi, [rip+cap_p]
-    lea rsi, [rip+dh_t_etc]
-    call dh_copy
-    mov [rip+cap_p], rdi
-8:  xor eax, eax
+    clc
+    ret
+9:  stc
     ret

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133): the form of
-Qwen2.5 and Qwen3, Granite 4's, Llama 3.1's and 3.2's (src/zzllama.s), and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
+"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137): the form of
+Qwen2.5 and Qwen3, Granite 4's, Llama 3.1's and 3.2's (src/zzllama.s), the three of Mistral's (src/zzmtool.s), and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
 Qwen3-Coder's (src/zzcoder.s).
 
     python3 tests/dntool_check.py ./inferasm
@@ -54,6 +54,7 @@ def later(is_so):
 
 NOW = {"type": "function", "function": {"name": "now", "strict": True, "parameters": {"type": "object", "properties": {}, "x": [1.5, -2, None, True, {"a": []}]}}}
 FREE = {"type": "function", "function": {"name": "a \"b\""}}       # with such a name the calls are held to nothing
+ODD_TOOL = {"type": "function", "function": {"name": "f", "description": 'say "x"\n', "return": {"type": "string"}, "none": None}, "more": 1}      # what the templates of Mistral treat each in its way
 KITS = {"no tools": None, "one tool": [WEATHER], "two tools": [WEATHER, NOW], "four tools": [NOW, later(True), WEATHER, later(False)]}
 # What Qwen3-Coder's templates show of a schema: they write it out key by key, and what is no text as Python's str() does.
 QUOTED = ["it's", 'say "x"', "it's \"x\"", "\n\r\t\\ \x01\x7f", "\x80\x85\xa0\xad\xae \u200b\u2010\u2028\u1680\u202f\u2030\u205f\u3000\ue000\ufeff\ufffd ş🌊", "",
@@ -119,6 +120,27 @@ TALKS = {
                                                      said(" <think>y", tool_calls=[call("now", "{}")]), tool("3"), said("x</think>", tool_calls=[call("now", "{}")]), tool("4")],
     "a user between": [user("a"), said("", tool_calls=[call("now", "{}")]), tool("1"), user("b"), tool("2"), said("c"), user("d")],
 }
+
+
+IT, GAVE = said("", tool_calls=[call("now", "{}")]), tool("1")
+TURNS = {           # for Mistral's: the places of the tools (many templates of others refuse some of these)
+    "an answer, then a call": [user("a"), said("b"), IT, GAVE], "an answer, a question, then a call": [user("a"), said("b"), user("c"), IT, GAVE], "two questions, then a call": [user("a"), said("b"), user("c"), user("d"), IT, GAVE],
+    "calls before and behind an answer": [user("a"), IT, GAVE, said("b"), user("c"), IT, GAVE], "it ends with an answer": [user("a"), said("b"), user("c"), said("d")],
+    "an answer first": [said("hi"), user("a")], "a system text and an answer first": [system("s"), said("hi"), user("a"), IT, GAVE], "an answer first, then a call": [said("hi"), IT, GAVE], "an answer first, two questions, then a call": [said("hi"), user("a"), user("b"), IT, GAVE], "an answer first and last": [said("hi"), user("a"), said("b")],
+    "an answer alone": [said("hi")], "a system text and an answer": [system("s"), said("hi")], "an answer first, a system text last": [said("hi"), user("a"), said("b"), system("s")], "a call first": [IT, GAVE, user("a")], "an answer and no question": [GAVE, said("b"), IT, GAVE], "a system text, an answer and no question": [system("s"), GAVE, said("b"), GAVE], "a call first, behind a system text": [system("s"), IT, GAVE, user("a")],
+}
+LONG_ID = {"a longer id": [user("a"), said("", tool_calls=[call("now", "{}", "call_ab12CD34ef")]), tool("1", "call_ab12CD34ef"), said("b"), user("c")]}
+
+
+def nine(talks):
+    """The conversations with ids of nine characters, as the templates of Mistral ask for them."""
+    talks = json.loads(json.dumps(talks))
+    for messages in talks.values():
+        for m in messages:
+            for x, key in [(m, "tool_call_id"), *((c, "id") for c in m.get("tool_calls") or [])]:
+                if key in x:
+                    x[key] = (x[key] + "00000000")[:9]
+    return talks
 
 
 def plain(messages):
@@ -260,7 +282,56 @@ def llama(t):
     return changed(t, (head, head + r'''{%- if tools %}{{- "Environment: ipython\n" }}{%- endif %}'''), (begun, begun + L3ABOUT), ("{%- for message in messages %}" + turn + "{%- endfor %}", L3TURNS.replace("PLAIN", turn)))
 
 
+SAYS_HOW = ("""\n\nIf you choose to call any of the tools made available to you, use only this exact format: """
+            """[TOOL_CALLS]function_name[ARGS]{"arg1": "value1", "arg2": "value2"}[TOOL_CALLS]function_name2[ARGS]{"arg1": "value1"}...""",
+            """\n\n<TOOL_CALL_FORMAT>\nWhen calling tools, use the following format: [TOOL_CALLS]function_name[ARGS]{"arg1": "value1", "arg2": "value2"}[TOOL_CALLS]function_name2[ARGS]{"arg1": "value1"}...
+For example: [TOOL_CALLS]bash[ARGS]{"command": "ls -la"}[TOOL_CALLS]str_replace_editor[ARGS]{"command": "view", "path": "file.py"}\n</TOOL_CALL_FORMAT>""")
+
+
+def mistral(kind, own=None):
+    """Mistral's, with the tools in the way MT_* of src/zzmtool.s: once, before the last question or behind the system text.  own: the default text."""
+    nemo, ids = kind > 5, kind > 2
+    head = r"""{%- set first = 1 if messages[0]['role'] == 'system' else 0 %}{%- set at = namespace(user=-1, said=-1) %}{%- for m in messages %}{%- if m.role == 'user' %}{%- set at.user = loop.index0 %}
+{%- elif m.role == 'assistant' and not m.tool_calls and loop.index0 > first %}{%- set at.said = loop.index0 %}{%- endif %}{%- endfor %}{%- set last = messages[-1]['role'] %}{%- set place = PLACE %}
+""".replace("PLACE", "first" if kind < 3 else "at.user" if kind != 5 else "at.user if last == 'user' or last == 'tool' and at.said < 0 and at.user >= 0 else at.said + 1 if last == 'tool' and at.said >= 0 else first + 1 if messages | length > first and messages[first].role == 'assistant' and not messages[first].tool_calls else -1")
+    kit = "{{- '[AVAILABLE_TOOLS]' }}" + (r"""{{- '[' }}{%- for t in tools %}{{- '{"type": "function", "function": {' }}{%- set ns = namespace(more=false) %}{%- for k, v in t.function|items if k != 'return' %}
+{{- (', ' if not loop.first else '') + '"' + k + '": ' }}{{- '"' + v + '"' if v is string else v | tojson }}{%- endfor %}{{- '}}' + (', ' if not loop.last else ']') }}{%- endfor %}""" if nemo else
+            "{%- for t in tools %}{{- t | tojson }}{%- endfor %}" if kind in (1, 2) else "{{- tools | tojson }}") + "{{- '[/AVAILABLE_TOOLS]' }}"
+    i = "[-9:]" if kind in (3, 4, 6) else ""
+    if kind in (3, 6):                  # (they refuse another length)
+        head += "{%- for m in messages %}{%- for x in [m.tool_call_id if m.role == 'tool' else '123456789'] + (m.tool_calls | map(attribute='id') | list if m.tool_calls else []) %}{%- if x | length != 9 %}{{- raise_exception('nine') }}{%- endif %}{%- endfor %}{%- endfor %}\n"
+    calls = (r"""{{- '[TOOL_CALLS][' }}{%- for c in message.tool_calls %}{{- '{"name": ' + (c.function.name | tojson) + ', "arguments": ' + (c.function.arguments | tojson) + ', "id": "' + c.idNINE + '"}' + (', ' if not loop.last else ']') }}{%- endfor %}{{- eos_token }}"""
+             if nemo else ("{{- message.content }}" if kind in (0, 1, 2, 5) else "") + "{%- for c in message.tool_calls %}{{- '[TOOL_CALLS]' + c.function.name" + (" + '[CALL_ID]' + c.idNINE" if ids else "")
+             + " + '[ARGS]' + (c.function.arguments | tojson) }}{%- endfor %}" + ("{{- '' if not tools and loop.index0 == first else eos_token }}" if kind == 5 else "{{- eos_token }}"))
+    gave = (r"""{{- '[TOOL_RESULTS]{"content": ' + message.content + ', "call_id": "' + message.tool_call_idNINE + '"}[/TOOL_RESULTS]' }}""" if nemo else
+            "{{- '[TOOL_RESULTS]' + " + ("message.tool_call_idNINE + '[TOOL_CONTENT]' + " if ids else "") + "message.content + '[/TOOL_RESULTS]' }}")
+    t = D.mistral(kind < 6, own=own, unended=kind == 5, end="eos_token")
+    t = changed(t, ("{%- for message in messages %}{%- if message['role'] == 'user' %}", "{%- for message in messages %}{%- if tools and loop.index0 == place %}" + kit + "{%- endif %}{%- if message.tool_calls %}" + calls
+                    + "{%- elif message['role'] == 'tool' %}" + gave + "{%- elif message['role'] == 'user' %}"))
+    if kind == 5:
+        t = changed(t, ("('' if loop.index0", "('' if not tools and loop.index0"))
+    if kind in (1, 2):
+        more = " + (" + json.dumps(SAYS_HOW[kind - 1]) + " if tools%s else '')"
+        t = changed(t, ("message['content'] + '[/SYSTEM_PROMPT]'", "message['content']" + more % " and loop.first" + " + '[/SYSTEM_PROMPT]'"))
+        if own:
+            t = changed(t, ("default_system_message + '[/SYSTEM_PROMPT]'", "default_system_message" + more % "" + " + '[/SYSTEM_PROMPT]'"))
+    assert t.endswith("{%- endif %}{%- endfor %}")
+    return (head + t + ("{%- if tools and place == messages | length %}" + kit + "{%- endif %}" if kind < 3 or kind == 5 else "")).replace("NINE", i)
+
+
+FEW = [{b"[CALL_ID]": b"<|unused_5|>", b"[ARGS]": b"<|unused_6|>", b"[TOOL_CONTENT]": b"<|unused_7|>", b"[THINK]": b"<|unused_8|>"}.get(t, t) for t in D.TOKENS]    # as many files have it: these marks are text
+OWN_TEXT = "'You are a small model of ' + today + '.\\n'"
+
+
+def mistrals():
+    def one(kind, own=None, tokens=D.TOKENS):
+        return model("llama", mistral(kind, own), b"</s>", pre="tekken", bos=False, context=8192, tokens=tokens)
+    return {"Mistral, A": one(0), "Mistral, A, a text of its own": one(0, OWN_TEXT), "Mistral, says how": one(1, OWN_TEXT), "Mistral, tells how": one(2, tokens=FEW), "Mistral, nine": one(3, OWN_TEXT),
+            "Mistral, last nine": one(4, tokens=FEW), "Mistral, Unsloth": one(5, OWN_TEXT), "Nemo": one(6, tokens=D.UNMARKED), "Nemo, any id": one(7)}
+
+
 TOOLED = {
+    **mistrals(),
     "Qwen2.5": model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False),
     "Qwen2.5, doubled braces": model("qwen2", hermes(behind=BEHIND.replace("{", "{{").replace("}", "}}")), b"<|im_end|>", bias="qkv", bos=False),
     "Hermes, a text of its own": rich(model("qwen2", hermes(other="You are another model."), b"<|im_end|>", bias="qkv", bos=False)),
@@ -283,6 +354,7 @@ TOOLED = {
 }
 # (their text about the tools is long, and here a token is a letter: a context of 4,096)
 XML = ("Qwen3.5", "Qwen3.5, kept and merged", "Qwen3.8", "Qwen3.8, merged", "Qwen3.5, JSON values", "Granite 4.2", "Coder", "Coder, other keys", "Coder, every key", "Coder, JSON lists")     # those with calls as the big model's
+MISTRAL = {name: kind for name, kind in zip(mistrals(), (0, 0, 1, 2, 3, 4, 5, 6, 7))}
 LLAMA = "Llama 3.1", "Llama 3.2"     # a call is an answer of its own, without marks
 OWN = "Hermes, a text of its own", "Coder, JSON lists"      # their rows have the bit: a request with tools needs a system text
 
@@ -293,7 +365,7 @@ def one_each(messages):
 
 
 def pieces(binary, path, m, text):
-    ids, marks = [], [t for t in m.names[298:] if t[:1] == b"<"]
+    ids, marks = [], [t for t in m.names[298:] if t[:1] in b"<["]
     while text:
         at, mark = min(((text.find(t.decode()), t) for t in marks if t.decode() in text), default=(len(text), b""))
         if at:
@@ -319,12 +391,53 @@ def waits_nested(binary, folder):
                [{"tools": [WEATHER, NOW]}, {"messages": [user("a"), said("", tool_calls=[1] * 850), user("go")]}], {"a list that grows": {"tools": [function("f", a={"type": "string", "x": deep})]}})
 
 
+def mistral_ids(s, m, form):
+    """Ids of other lengths, calls that are none, a tool with a return value, and equal questions, before which the tools stand once."""
+    kind, n = MISTRAL[form], 0
+    def text(messages, **more):
+        status, r = s.chat(messages, max_tokens=1, **more)
+        return D.text_of(m, s.ids()).decode() if status == 200 else r
+    for given, short in (("abcdefghi", "abcdefghi"), ("call_ab12CD34ef", "12CD34ef"), ("ş" * 12, "ş" * 9), ("xşçabcdefğh", "çabcdefğh"), ("abc", "abc"), ("", ""), ('a"b\\c', 'a"b\\c'), (None, None), (7, None)):
+        given_id = {"id": given} if given is not None else {}
+        wanted = given if kind in (5, 7) and isinstance(given, str) else ("b" + short)[-9:] if given == "call_ab12CD34ef" else short
+        at = {"tool_call_id": given} if given is not None else {}
+        have = text([user("a"), {"role": "assistant", "content": None, "tool_calls": [{"function": {"arguments": "{}", "name": "now"}, **given_id}]}, {"role": "tool", "content": "1", **at}])
+        if kind > 5:
+            want = f'[TOOL_CALLS][{{"name": "now", "arguments": {{}}, "id": "{wanted or ""}"}}]</s>[TOOL_RESULTS]{{"content": 1, "call_id": "{wanted or ""}"}}[/TOOL_RESULTS]'
+        elif kind > 2:
+            want = "[TOOL_CALLS]now" + (f"[CALL_ID]{wanted}" if wanted is not None else "") + f"[ARGS]{{}}</s>[TOOL_RESULTS]{wanted or ''}[TOOL_CONTENT]1[/TOOL_RESULTS]"
+        else:
+            want = "[TOOL_CALLS]now[ARGS]{}</s>[TOOL_RESULTS]1[/TOOL_RESULTS]"
+        n += 1
+        check(isinstance(have, str) and have.endswith("[INST]a[/INST]" + want), f"{form}: the id {given!r}", (have, want))
+    for function in ({"arguments": "{}"}, {"name": 7, "arguments": "{}"}, {"name": None, "arguments": "{}"}, {}, None, "now"):        # a call without a name: a client can send it
+        have = text([user("a"), {"role": "assistant", "content": None, "tool_calls": [{"id": "123456789"} | ({"function": function} if function is not None else {})]}, tool("1", "123456789")])
+        gave = '{"content": 1, "call_id": "123456789"}' if kind > 5 else "123456789[TOOL_CONTENT]1" if kind > 2 else "1"
+        name = function.get("name", "") if isinstance(function, dict) else ""      # (a number is its text)
+        want = f'[{{"name": {json.dumps(name)}, "arguments": {{}}, "id": "123456789"}}]' if kind > 5 else f"{name or ''}[CALL_ID]123456789[ARGS]{{}}" if kind > 2 else f"{name or ''}[ARGS]{{}}"
+        n += 1
+        check(isinstance(have, str) and have.endswith(f"[INST]a[/INST][TOOL_CALLS]{want}</s>[TOOL_RESULTS]{gave}[/TOOL_RESULTS]"), f"{form}: a call without a name: {function}", have)
+    it = call("now", "{}", "123456789")
+    for calls in ([1], [1, it], [it, "x"], [None, it, [], it]):
+        have = [text([user("a"), said("so", **more), user("b")], tools=[NOW]) for more in ({"tool_calls": calls}, {"tool_calls": [c for c in calls if c == it]} if it in calls else {})]
+        n += 1
+        check(have[0] == have[1] and isinstance(have[0], str), f"{form}: calls that are none: {calls}", have)
+    have = text([user("a"), said("b"), user("a"), said("b"), user("a")], tools=[NOW])
+    n += 2
+    check(have.count("[AVAILABLE_TOOLS]") == 1 and (kind < 3 or have.endswith("[/AVAILABLE_TOOLS][INST]a[/INST]")), f"{form}: equal questions", have)
+    have = text([user("a")], tools=[ODD_TOOL])
+    check(('{"type": "function", "function": {"name": "f", "description": "say "x"\n", "none": null}}]' if kind > 5 else json.dumps(ODD_TOOL)) in have, f"{form}: a tool with a return value", have)
+    return n
+
+
 def prompts(binary, folder, form):
     m, path, n = TOOLED[form], folder / "tools.gguf", 0
     m.write(path)
     with Server(binary, path) as s:
         for kit, tools in (KITS | (SCHEMAS if form.startswith("Coder") or form in LLAMA else {}) | (NO_NAME if form.startswith("Coder") else {}) | (NO_FUNCTIONS if form in ("Coder, every key", "Coder, JSON lists") else {})).items():
-            for talk, messages in TALKS.items():
+            for talk, messages in (nine(TALKS | TURNS) | LONG_ID if form in MISTRAL else TALKS).items():
+                if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6):
+                    continue            # (the template refuses it; below)
                 for think in (True, False) if form.startswith("Qwen3") or form == "Granite 4.2" else (None,):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
                     status, r = s.chat(messages, max_tokens=1, **({"tools": tools} if tools else {}), **({} if think is None else {"enable_thinking": think}))
@@ -364,6 +477,8 @@ def prompts(binary, folder, form):
                 status, _ = s.chat(messages, max_tokens=1, tools=KITS["two tools"], reasoning_effort=effort)
                 want = D.rendered(m.template, plain(messages), tools=KITS["two tools"], enable_thinking=True, reasoning_effort="xhigh" if effort == "high" else effort)
                 check(status == 200 and D.text_of(m, s.ids()).decode() == want, f"{form}: {talk}, effort {effort}", (D.text_of(m, s.ids()), want))
+        if form in MISTRAL:
+            n += mistral_ids(s, m, form)
         def text(messages, **more):
             status, r = s.chat([system("s"), *messages], max_tokens=1, **more)
             return D.text_of(m, s.ids()).decode() if status == 200 else r
@@ -373,25 +488,29 @@ def prompts(binary, folder, form):
         check(one == text(q, tools=[WEATHER["function"]]) == text(q, tools=["x", WEATHER, 7]) == text(q, tools=[{"function": WEATHER["function"]}]) == text(q, tools=[WEATHER | {"type": "x"}]), f"{form}: a bare function is a tool")
         kind = {"type": "function", "function": {"name": "f"}}
         asks = [text(q, tools=[WEATHER], response_format={"type": "json_object"}, **more) for more in ({}, {"tool_choice": "required"}, {"tool_choice": kind})]
-        check(all(x == asks[0] and x.startswith(one[:one.rindex("assistant")]) and "<tool_call>" not in x[x.rindex("assistant"):] for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
+        check(all(x == asks[0] and (x == one if form in MISTRAL else x.startswith(one[:one.rindex("assistant")]) and "<tool_call>" not in x[x.rindex("assistant"):]) for x in asks), f"{form}: a JSON answer has the tools in its prompt, and no call is opened", asks)
         check(text(q, tools=[WEATHER], tool_choice="auto") == one and text(q, tools=[WEATHER], tool_choice="none") == text(q) == text(q, tools=[]), f"{form}: tool_choice auto and none")
         for arguments, wanted in (("", ""), (None, ""), ("  ", ""), ("{}", ""), ("x y", ""), ("[1,2]", ""), ('{"a":', ""), ('{"a":1}\0 b', ""), ('"x"', ""), (' {"a":1e3,"b": "\\u0130\\n" } ', "<parameter=a>\n1e3\n</parameter>\n<parameter=b>\nİ\n\n</parameter>\n"),
                                   ({"a": [1, 2.0]}, "<parameter=a>\n[1, 2.0]\n</parameter>\n")) if form in XML else ():
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
             check(isinstance(have, str) and f"<tool_call>\n<function=f>\n{wanted}</function>\n</tool_call>" in have, f"{form}: arguments {arguments!r}", have)
         key, end = ("parameters", "}<|eot_id|>") if form in LLAMA else ("arguments", "}\n</tool_call>")
+        begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS][{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
+            "[TOOL_CALLS]f" + "[CALL_ID]c1" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
         for arguments, wanted in () if form in XML else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
-            check(isinstance(have, str) and f'{{"name": "f", "{key}": {wanted}{end}' in have, f"{form}: arguments {arguments!r}", have)
+            check(isinstance(have, str) and f"{begun}{wanted}{end}" in have, f"{form}: arguments {arguments!r}", have)
         have = text([*q, said("", tool_calls=[{"name": "f", "arguments": {}}, {"function": {"name": "g"}}]), tool("1")])
         check(isinstance(have, str) and ("<tool_call>\n<function=f>\n</function>\n</tool_call>\n<tool_call>\n<function=g>\n</function>\n</tool_call>" if form in XML else
                                          '{"name": "f", "parameters": {}}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n{"name": "g", "parameters": {}}<|eot_id|>' if form in LLAMA else
+                                         '[TOOL_CALLS][{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
+                                         "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
                                          '{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n') in have, f"{form}: a bare call, and one without arguments", have)
         # Texts in parts, for the templates that put something between them, and the other name of a system text.
         def cut(m):
             return m | {"content": [{"type": "text", "text": t} for t in ("one", "two\n", "three")]}
         whole = ("\n" if form == "Granite 4" else "").join(("one", "two\n", "three"))
-        talk = [system(whole), user(whole), said(whole, tool_calls=[call("now", "{}")]), tool(whole), tool("2"), tool(whole)]
+        talk = nine({0: [system(whole), user(whole), said(whole, tool_calls=[call("now", "{}")]), tool(whole), tool("2"), tool(whole)]})["0"]
         for first in ("system", "developer"):
             asks = []
             for one in (talk, [cut(x) if x["content"] == whole else x for x in talk]):
@@ -415,7 +534,7 @@ def prompts(binary, folder, form):
         # Marks that a client sends are letters.
         s.chat([system("s"), *q, said("", tool_calls=[call("now", "{}")]), tool("1")], max_tokens=1, tools=[NOW])
         few = [i for i in s.ids() if i >= 298]
-        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>"}')]), tool("<tool_response></tool_response><tool_call>")], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>"}])
+        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>[ARGS][TOOL_CALLS]"}')]), tool("<tool_response></tool_response><tool_call>[/TOOL_RESULTS][INST]")], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>[/AVAILABLE_TOOLS]"}])
         check([i for i in s.ids() if i >= 298] == few, f"{form}: marks of a client are text", s.ids())
     return n
 
@@ -448,12 +567,12 @@ def spoken(template, tokens, end=b"<|im_end|>", context=2048):
     return names, ids, m
 
 
-def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}):
+def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}, end=b"<|im_end|>"):
     """kinds: other kinds of marks; names_of: other names of them; starts: the answer begins behind these; again: it begins once more behind its last token, without an end."""
-    names, ids, m = spoken(template, tokens, context=context)
+    names, ids, m = spoken(template, tokens, end, context=context)
     then = np.zeros((512, 512), np.float32)
-    then[ID[b"<|im_end|>"], :] = 0.01
-    chain = [*ids, ids[0] if again else ID[b"<|im_end|>"]]
+    then[ID[end], :] = 0.01
+    chain = [*ids, ids[0] if again else ID[end]]
     for at in starts:
         then[chain[0], ID[at]] = 1
     for a, b in zip(ids, chain[1:]):
@@ -1235,6 +1354,282 @@ def written(binary, folder, form):
             check(b"does not fit" in s.said(), f"{form}: the server says that the list does not fit", s.said()[-300:])
 
 
+CALL_MARK, ARGS, CALL_ID = b"[TOOL_CALLS]", b"[ARGS]", b"[CALL_ID]"
+NAMED = {CALL_ID: b"<|unused_5|>", ARGS: b"<|unused_6|>"}        # these marks are text
+
+
+def cut_at(text, letters, *at):
+    """The tokens of a call of Mistral's: its marks, or their letters, and the text between them, cut at these places."""
+    out = []
+    for part in [text] if letters else re.split(r"(\[ARGS\]|\[CALL_ID\])", text):
+        raw = part.encode()
+        if raw in (ARGS, CALL_ID) and not letters:
+            out.append(raw)
+        elif raw:
+            cuts = [0, *sorted({k % len(raw) for k in at} - {0}), len(raw)]
+            for x in (raw[a:b] for a, b in zip(cuts, cuts[1:])):
+                out += [x[:3], x[3:]] if x in (ARGS, CALL_ID) else [x]      # (a token of its own would be the mark)
+    return out
+
+
+def mistral_answers(binary, folder, form):
+    """What a client gets of the calls of Mistral's models, and that the grammar holds them."""
+    kind, template, path = MISTRAL[form], TOOLED[form].template, folder / "mistral.gguf"
+    q, free, kit = [user("go")], {"tools": [*KITS["two tools"], FREE]}, {"tools": KITS["two tools"]}
+    nemo, ids, dice = kind > 5, 2 < kind < 6, random.Random(137)
+    here = {"starts": (b"[/INST]",), "end": b"</s>"}
+    now, NINE = made("now", "{}"), "abcDEF123"
+    def one(name, arguments, id=NINE):
+        return (f'{{"name": "{name}", "arguments": {arguments}' + (f', "id": "{id}"' if id else "") + "}" if nemo else
+                name + (f"[CALL_ID]{id}" if ids and id else "") + f"[ARGS]{arguments}")
+    def several(*x):
+        return "[" + ", ".join(x) + "]" if nemo else "".join(x)
+    def has_ids(s, what, *wanted, **more):
+        """Every id has nine letters or digits and is another; the model's own where it wrote one."""
+        r = s.chat(q, **more)[1]["choices"][0]["message"].get("tool_calls", [])
+        have = [c["id"] for c in r]
+        check(len(set(have)) == len(have) == len(wanted) and all(re.fullmatch("[A-Za-z0-9]{9}", i) for i in have) and all(w in (None, h) for h, w in zip(have, wanted))
+              and all((w is None) == (h not in (NINE, "ZYX987wvu")) for h, w in zip(have, wanted)), f"{form}: the ids, {what}", (have, wanted))
+        have = [c["id"] for x in s.stream(q, **more) if x["choices"] for c in x["choices"][0]["delta"].get("tool_calls", [])]
+        check(len(have) == len(wanted) and all(w in (None, h) for h, w in zip(have, wanted)), f"{form}: the ids in a stream, {what}", (have, wanted))
+
+    odd = '{ "a" :"\\u0130 \\/ }{\\"[ARGS\\"" ,"b":[1.0, {"c": null}]}'
+    weather = '{"city": "İzmir 🌊", "days": 3}'
+    own = NINE if nemo or ids else None
+    cases = {       # what stands behind the mark -> the text of the answer, the calls, their ids
+        several(one("now", "{}")): ("", [now], [own]), several(one("get_weather", weather)): ("", [made("get_weather", weather)], [own]),
+        several(one("nobody", odd)): ("", [made("nobody", odd)], [own]), several(one("now", "{}", None)): ("", [now], [None]),
+        several(one("now", "{}")) + " \n": ("", [now], [own]), several(one("now", "{}")) + " So.": (" So.", [now], [own]),
+        "": ("[TOOL_CALLS]", [], []), "now": ("[TOOL_CALLS]now", [], []), "now()": ("[TOOL_CALLS]now()", [], []), " \n": ("[TOOL_CALLS] \n", [], []), "[]": ("[TOOL_CALLS][]", [], []), "[ ] x": ("[TOOL_CALLS][ ] x", [], []),
+        several(one("now", "[1]")): (None, [], []), several(one("now", '{"a": tru}')): (None, [], []), several(one("", "{}")): (None, [], []), several(one("now", '{"a": 1'))[:-1]: (None, [], []),
+    }
+    if nemo:
+        two = several(one("now", "{}"), one("get_weather", weather, "ZYX987wvu"))
+        cases |= {two: ("", [now, made("get_weather", weather)], [NINE, "ZYX987wvu"]), several(one("now", "{}"), one("now", "{}")): ("", [now] * 2, [NINE, None]), several(*[one("now", "{}", "abc")] * 3): ("", [now] * 3, [None] * 3),
+                  several(one("now", "{}"))[:-1]: ("", [now], [NINE]), several(one("now", "{}"))[:-1] + ",": (None, None, None), two[:-9]: (None, None, None), several(one("now", "{}"), "7"): ("[TOOL_CALLS]7]", [now], [NINE]),
+                  several(one("now", "{}"), '{"x": 1}', one("now", "{}")): ('[TOOL_CALLS]{"x": 1}, ' + one("now", "{}") + "]", [now], [NINE]),
+                  ' [ {"arguments": "{\\"a\\": 1}", "name": "n\\u00e9w"} , {"name": "now"} ] ': ("", [made("néw", '{"a": 1}'), now], [None, None]), several('{"arguments": {}}'): (None, [], []), several('{"name": 7}'): (None, [], [])}
+        cut = two[:-9]
+        cases[cut] = ("[TOOL_CALLS]" + cut[cut.index('{"name": "get'):], [now], [NINE])
+        cases[several(one("now", "{}"))[:-1] + ","] = ("[TOOL_CALLS]", [now], [NINE])
+    else:
+        cases |= {" now [ARGS] {\"a\": 1}": ("", [made("now", '{"a": 1}')], [None]), "now[ARGS]": (None, [], []), "now{}": (None, [], []), "now[ARGS]{} {}": (" {}", [now], [None])}
+    if ids:
+        cases |= {"now[CALL_ID]abc[ARGS]{}": ("", [now], [None]), "now[CALL_ID]abc-EF123[ARGS]{}": ("", [now], [None]), "now[CALL_ID]abcDEF123": (None, [], [])}
+    for letters in (False,) if nemo else (False, True):
+        for text, (content, calls, wanted) in cases.items():
+            content = f"[TOOL_CALLS]{text}" if content is None else content
+            for at in ((), range(1, 90), [dice.randrange(1, 99) for _ in range(3)]):
+                write(path, template, [CALL_MARK, *cut_at(text, letters, *at)], names_of=NAMED if letters else {}, **here)
+                what = f"a call: {text!r}, cut at {[*at][:5]}, letters {letters}"
+                with Server(binary, path) as s:
+                    asked(s, q, f"{form}: {what}", content, calls, "tool_calls" if calls else "stop", **free)
+                    if calls:
+                        has_ids(s, what, *wanted, **free)
+                        asked(s, q, f"{form}: {what}, one call", "", calls[:1], "tool_calls", parallel_tool_calls=False, **free) if len(calls) > 1 or content else None
+        # Under the grammar: the same calls, whole and cut.
+        for text, name, arguments in ((several(one("now", "{}")), "now", "{}"), (several(one("get_weather", weather)), "get_weather", weather), (several(one("get_weather", '{"city":"a"}')), "get_weather", '{"city":"a"}')):
+            wanted = made(name, arguments)
+            for at in ((), range(1, 90), [dice.randrange(1, 99) for _ in range(3)]):
+                parts = cut_at(text, letters, *at)
+                write(path, template, [CALL_MARK, *parts], names_of=NAMED if letters else {}, **here)
+                what = f"{form}: held: {text!r}, cut at {[*at][:5]}, letters {letters}"
+                with Server(binary, path) as s:
+                    asked(s, q, what, "", [wanted], "tool_calls", **kit)
+                    asked(s, q, f"{what}, one call", "", [wanted], "tool_calls", parallel_tool_calls=False, **kit)
+                    has_ids(s, what, own, **kit)
+                    for most in range(1, len(parts) + 2) if len(parts) < 12 else ():
+                        got = b"".join(parts[:most - 1]).decode("utf-8", "ignore")
+                        is_one = most > len(parts) or nemo and got == text[:-1]
+                        asked(s, q, f"{what}, {most} tokens", "" if is_one else f"[TOOL_CALLS]{got}", [wanted] if is_one else [], "tool_calls" if is_one else "length", max_tokens=most, **kit)
+        # What may not be: another name, no name, arguments that the tool does not have or that lack one, an id of another length, text behind a call.
+        bad = [one("nobody", "{}"), one("now", '{"a": 1}'), one("get_weather", "{}"), one("get_weather", '{"days": 3}'), one("get_weather", '{"city": 7}'), one("no", "{}"), one("now ", "{}"), one("now", "[]"), one("now", "{}") + " So.", "So."]
+        no_id = [one("now", "{}", id) for id in ("abc", "abcDEF1234", *(f"abc{c}EF123" for c in "-/:@[`{"))] if own else []
+        bad += no_id or [one("now", "{}").replace("[ARGS]", "[CALL_ID]abcDEF123[ARGS]")]
+        bad += [one("now", "{}", None), "{}", one("now", "{}").replace('"id"', '"ix"')] if nemo else []
+        for text in bad:
+            write(path, template, [CALL_MARK, *cut_at(several(text), letters, *range(1, 90)), b"more"], names_of=NAMED if letters else {}, **here)
+            with Server(binary, path) as s:
+                for choice in ("auto", "required", {"type": "function", "function": {"name": "get_weather"}}):
+                    status, r = s.chat(q, max_tokens=70, tool_choice=choice, **kit)
+                    c = r["choices"][0]
+                    content = c["message"]["content"] or ""
+                    ok = status == 200 and "more" not in content and "So" not in content and c["finish_reason"] in ("length", "tool_calls")
+                    if ok and content:
+                        ok = c["finish_reason"] == "length" and content.startswith("[TOOL_CALLS]")
+                        rest = content.removeprefix("[TOOL_CALLS]")
+                        if nemo:
+                            head = [f'[{{"name":"{n}","arguments":{{' for n in ("now", "get_weather")]
+                            rest = re.sub(r"\s", "", rest)
+                        else:
+                            head = [f"{n}{i}[ARGS]" for n in ("now", "get_weather") for i in ([""] if not ids else ["", "[CALL_ID]" + (re.search(r"\[CALL_ID\]([A-Za-z0-9]{9})", rest) or [0, "123456789"])[1]])]
+                        ok = ok and (any(h.startswith(rest) or rest.startswith(h) for h in head) or ids and re.fullmatch(r"(now|get_weather)\[CALL_ID\][A-Za-z0-9]{0,9}", rest))
+                    for x in c["message"].get("tool_calls", []):
+                        f, a = x["function"]["name"], json.loads(x["function"]["arguments"])
+                        ok = ok and (f == "now" and not a and not isinstance(choice, dict) or f == "get_weather" and isinstance(a.pop("city", None), str) and isinstance(a.pop("days", 1), (int, float)) and not a)
+                    if text in no_id:   # (the server gives a call without a right id one of its own: only that there is none shows that the grammar held)
+                        ok = ok and not any(x["function"]["name"] == "now" for x in c["message"].get("tool_calls", [])) and not re.search(r'(\[CALL_ID\]|"id": ?")[A-Za-z0-9]{10}', content)
+                    check(ok, f"{form}: a call that is not allowed: {text!r}, tool_choice {choice}, letters {letters}", r)
+        # A call that must be made, and a function that must be called.
+        named = {"tool_choice": {"type": "function", "function": {"name": "now"}}}
+        first = [b"{}"] if not nemo and not ids else [NINE.encode(), *([b"[ARGS]", b"{}"] if not letters else [b"[AR", b"GS]{}"])] if ids else [b" {}", f', "id": "{NINE}"'.encode(), b"}]"]
+        write(path, template, first, starts=(b":",) if nemo else (b"]",) if letters else (CALL_ID,) if ids else (ARGS,), end=b"</s>", names_of=NAMED if letters else {})
+        with Server(binary, path) as s:
+            asked(s, q, f"{form}: a function that must be called, letters {letters}", "", [now], "tool_calls", **named, **kit)
+            asked(s, q, f"{form}: a function that must be called, held to nothing, letters {letters}", "", [now], "tool_calls", **named, **free)
+            has_ids(s, "a function that must be called", own, **named, **kit)
+            asked(s, q, f"{form}: a function with a quotation mark in its name that must be called, letters {letters}", "", [made('a "b"', "{}")], "tool_calls", tool_choice={"type": "function", "function": {"name": 'a "b"'}}, **free)
+            s.chat(q, max_tokens=1, **named, **kit)
+            names = [NAMED.get(t, t) if letters else t for t in D.TOKENS]
+            have = D.text_of(type("", (), {"names": names}), s.ids()).decode()
+            check(have.endswith("[INST]go[/INST][TOOL_CALLS]" + ('[{"name": "now", "arguments":' if nemo else "now[CALL_ID]" if ids else "now[ARGS]")), f"{form}: the prompt opens the call", have[-90:])
+            check(nemo or (s.ids()[-1] in (ID[ARGS], ID[CALL_ID])) != letters, f"{form}: the mark is a token where the vocabulary has it", s.ids()[-9:])
+        text = several(one("now", "{}"))
+        write(path, template, cut_at(text, letters, 2), starts=(CALL_MARK,), end=b"</s>", names_of=NAMED if letters else {})
+        with Server(binary, path) as s:
+            asked(s, q, f"{form}: a call that must be made", "", [now], "tool_calls", tool_choice="required", **kit)
+        # Without tools the marks are text; a text before a call; an answer that goes on calling.
+        write(path, template, [b"Let me", b" look.", CALL_MARK, *cut_at(text, letters)], names_of=NAMED if letters else {}, **here)
+        with Server(binary, path) as s:
+            for _ in range(2):
+                r = s.chat(q)[1]["choices"][0]
+                check(r["message"] == {"role": "assistant", "content": f"Let me look.[TOOL_CALLS]{text}"} and r["finish_reason"] == "stop", f"{form}: without tools the marks are text", r)
+                asked(s, q, f"{form}: a text before a call", "Let me look.", [now], "tool_calls", **kit)
+                asked(s, q, f"{form}: a stop string is not looked for in a call", "Let me look.", [now], "tool_calls", stop=["now"], **kit)
+                asked(s, q, f"{form}: a stop string before a call", "Let me", [], "stop", stop=[" look"], **kit)
+                r = s.chat(q, **kit, tool_choice="none")[1]["choices"][0]
+                check("[TOOL_CALLS]" not in r["message"]["content"] and "tool_calls" not in r["message"], f"{form}: tool_choice none", r)
+        write(path, template, [CALL_MARK, *cut_at(text, letters)], names_of=NAMED if letters else {}, again=True, **here)
+        size = 1 + len(cut_at(text, letters))
+        with Server(binary, path) as s:
+            if nemo:                    # (its calls stand in one array: behind it comes the end)
+                asked(s, q, f"{form}: one array", "", [now], "tool_calls", max_tokens=40, **kit)
+            for n in (1, 2, 5) if not nemo else ():
+                for more in ({}, {"temperature": 0.01, "top_k": 40}):
+                    asked(s, q, f"{form}: {n} calls", "", [now] * n, "tool_calls", max_tokens=size * n, **more, **kit)
+                asked(s, q, f"{form}: one call of {n}", "", [now], "tool_calls", max_tokens=size * n, parallel_tool_calls=False, **kit)
+                asked(s, q, f"{form}: {n} calls, and one that is cut", "[TOOL_CALLS]", [now] * n, "tool_calls", max_tokens=size * n + 1, **kit)
+                has_ids(s, f"{n} calls", own, *[None] * (n - 1), max_tokens=size * n, **kit)
+        # The next request goes on where the answer ended.
+        write(path, template, [CALL_MARK, *cut_at(text, letters)], names_of=NAMED if letters else {}, **here)
+        with Server(binary, path) as s:
+            long = [user("go " * 50)]
+            r = s.chat(long, **kit)[1]
+            names = type("", (), {"names": [NAMED.get(t, t) if letters else t for t in D.TOKENS]})
+            before, m = D.text_of(names, s.ids()).decode(), r["choices"][0]["message"]
+            again = s.chat([*long, m, tool("20", m["tool_calls"][0]["id"])], **kit)[1]["usage"]
+            behind = D.text_of(names, s.ids()).decode().removeprefix(before)
+            check(again["prompt_tokens_details"]["cached_tokens"] >= r["usage"]["prompt_tokens"] and behind.startswith(f"[TOOL_CALLS]{text}</s>[TOOL_RESULTS]"), f"{form}: a call goes on in its conversation", (again, behind))
+    if not ids:                         # a mark as a token is no text of a string
+        begun, ended = ('[{"name": "get_weather", "arguments": {"city": "', '"}, "id": "abcDEF123"}]') if nemo else ('get_weather[ARGS]{"city": "', '"}')
+        for mark in (CALL_ID, b"[TOOL_CONTENT]", b"[INST]"):
+            write(path, template, [CALL_MARK, *cut_at(begun, False), mark, *cut_at(ended, False)], **here)
+            with Server(binary, path) as s:
+                c = s.chat(q, max_tokens=90, **kit)[1]["choices"][0]
+                said_it = (c["message"]["content"] or "") + "".join(x["function"]["arguments"] for x in c["message"].get("tool_calls", []))
+                check(mark.decode() not in said_it and (c["message"].get("tool_calls") or said_it.startswith("[TOOL_CALLS]" + begun)), f"{form}: {mark} in a string of the arguments", c)
+    write(path, template, [b"So."], names_of={CALL_MARK: b"<|unused_9|>"}, **here)
+    with Server(binary, path) as s:     # without the mark of the calls there are no tools
+        check(s.chat(q)[0] == 200 and s.chat(q, **kit)[0] == 400, f"{form}: a vocabulary without the mark of the calls", s.chat(q, **kit))
+    write(path, template, [b"[THINK]", b"hm", b" So."], names_of={b"[/THINK]": b"<|unused_9|>"}, **here)
+    with Server(binary, path) as s:     # nor is there reasoning without its second mark
+        asked(s, q, f"{form}: a vocabulary without the end of the reasoning", "[THINK]hm So.", [], "stop", **kit)
+    # The reasoning between its marks, at the beginning of an answer; elsewhere they are left out, as those of the other models.
+    text = several(one("now", "{}"))
+    for tokens, reason, content, calls in (([b"[THINK]", b"hm", b"[/THINK]", b"So."], "hm", "So.", []), ([b"[THINK]", b"hm", b"[/THINK]", CALL_MARK, *cut_at(text, False)], "hm", "", [now]), ([b"So.", b"[THINK]", b"hm", b"[/THINK]"], "", "So.hm", [])):
+        write(path, template, tokens, **here)
+        with Server(binary, path) as s:
+            for more in ({}, {"enable_thinking": True}, {"enable_thinking": False}):
+                asked(s, q, f"{form}: reasoning: {tokens}, {more}", content, calls, "tool_calls" if calls else "stop", reason, **more, **kit)
+            if not calls:
+                asked(s, q, f"{form}: reasoning without tools: {tokens}", content, [], "stop", reason)
+
+
+def mistral_held(binary, folder, form):
+    """The calls of Mistral's models under the grammar of the tools of the request (src/zzmtool.s), as held() for those between marks: every kind
+    of arguments, two calls in one array, white space, tokens that come by chance, and names that no grammar can be made of."""
+    kind, template, path, dice = MISTRAL[form], TOOLED[form].template, folder / "mheld.gguf", random.Random(1137)
+    q, kit, nemo, ids = [user("go")], {"tools": RULED}, kind > 5, 2 < kind < 6
+    here, NINE = {"starts": (b"[/INST]",), "end": b"</s>", "context": 4096}, "abcDEF123"
+    def one(name, arguments, id=NINE):
+        return f'{{"name": "{name}", "arguments": {arguments}, "id": "{id}"}}' if nemo else name + f"[CALL_ID]{id}" * ids + f"[ARGS]{arguments}"
+    def array(*x):
+        return "[" + ", ".join(x) + "]" if nemo else "".join(x)
+    def said_with(parts, letters=False):
+        write(path, template, [CALL_MARK, *parts], names_of=NAMED if letters else {}, **here)
+        return Server(binary, path)
+    for k, (name, arguments) in enumerate(RIGHT):
+        for letters in (False,) if nemo or k % 3 else (False, True):
+            text = array(one(name, arguments))
+            for at in ((), range(1, 90), sorted(dice.sample(range(1, 200), 3))):
+                with said_with(cut_at(text, letters, *at), letters) as s:
+                    asked(s, q, f"{form}: {text!r}, cut at {[*at][:9]}, letters {letters}", "", [made(name, arguments)], "tool_calls", tools=[NOW, WIDE] if name == "wide" else RULED)
+    if nemo:                            # two calls in the array, and that parallel_tool_calls false leaves one, with nothing written behind it
+        far = '{"city": "a town with a rather long name by the sea", "days": 3}'
+        first, second = one("none", "{}"), one("get_weather", far, "ZYX987wvu")
+        for text in (array(first, second), f" [ {first} ,\n{second}\t]\r\n", f"[{first},{second}]"):
+            for at in ((), range(1, 150)):
+                with said_with(cut_at(text, False, *at)) as s:
+                    asked(s, q, f"{form}: two calls, {text!r}, cut at {[*at][:3]}", "", [made("none", "{}"), made("get_weather", far)], "tool_calls", **kit)
+                    if at:              # (in one token it cannot come)
+                        asked(s, q, f"{form}: one call of two, {text!r}", "", [made("none", "{}")], "tool_calls", parallel_tool_calls=False, **kit)
+                        n = s.chat(q, parallel_tool_calls=False, **kit)[1]["usage"]["completion_tokens"]
+                        check(n < len(first) + 45, f"{form}: the array ends behind its first call", (n, len(first), len(text)))
+        for text, may in ((" " * 32 + array(first), True), ("[" + " " * 32 + first + "\n" * 32 + "]", True), ("[" + first + "," + "\t" * 32 + first + " ]", True), ("[" + first + " " * 20 + "]" + " " * 20, True), (" " * 20 + "[" + " " * 20 + first + "]", True), (" " * 33 + array(first), False), ("[" + " " * 33 + first + "]", False), ("[" + first + " " * 33 + "]", False)):
+            parts = [c.encode() for c in re.findall(r"\w+|\W", text)]
+            with said_with(parts) as s:
+                r = s.chat(q, max_tokens=60 + len(parts), **kit)[1]
+                c, n = r["choices"][0], r["usage"]["completion_tokens"]
+                check("\0" not in (c["message"]["content"] or "") and (n == 1 + len(parts) and bare(c["message"].get("tool_calls", [])) == [made("none", "{}")] * text.count("none")) == may, f"{form}: white space: {text!r}", (len(parts), r))
+    if ids:                             # the id stands once
+        for letters in (False, True):
+            with said_with([b"none", *([b"[CALL", b"_ID]"] if letters else [CALL_ID]), NINE.encode(), b"[CALL_", b"ID]", b"ZYX987wvu", *([b"[AR", b"GS]"] if letters else [ARGS]), b"{}", b"more"], letters) as s:
+                r = s.chat(q, max_tokens=60, **kit)[1]["choices"][0]
+                calls = r["message"].get("tool_calls")      # (the reader would take both for one, and no id has that length)
+                check(calls and calls[0]["id"] == NINE or not calls and r["finish_reason"] == "length" and r["message"]["content"].count("[CALL_ID]") < 2 and "more" not in r["message"]["content"], f"{form}: a second id, letters {letters}", r)
+    # Nearly any token, as the sampler takes them: whatever comes out fits, with the short cuts of the sampler and without, and there is always one that may come.
+    say = [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b"arguments", b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n",
+           b'\\"', "ğ".encode(), b"[AR", b"GS]", b"[CALL", b"_ID]", b"[ARGS]{", b"abcDEF12", b"12345", b', "id": "', b'"id"', b"[{", b"}, {", b"}]", b"get[ARGS]{", b"none[CALL_ID]", b"3[ARGS]", b'{"city": "a"}', b"{}", b"[TOOL_CALLS"]
+    for letters in (False,) if nemo else (False, True):
+        names, ours, m = spoken(template, say, b"</s>", context=4096)
+        then = np.zeros((512, 512), np.float32)
+        then[len(names):, :] = -30
+        for t, w in ((b'"', 5), (b"}", 4), (b",", 2), (b":", 2), (b"[", 2), (b"]", 4), (CALL_MARK, 5), (b"</s>", 3), (ARGS, 5), (CALL_ID, 4)):
+            then[ID[t] if t in MARKS else t[0], :] = w
+        then[ours, :] = 3
+        then[:len(names)] += np.random.RandomState(137).normal(0, 1.2, (len(names), 512)).astype(np.float32)
+        then /= np.sqrt(512)
+        m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
+        m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [NAMED.get(t, t) if letters else t for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])
+        m.keys["tokenizer.ggml.token_type"] = (dc.ARR, np.array([1] * D.FIRST + [3] * 3 + [4] * 4 + [3] * (len(MARKS) - 7) + [1] * (len(names) - len(D.TOKENS)), dtype=np.int32))
+        m.write(path)
+        said_so = []
+        for options in ((), ("-G",)):
+            seen, texts = {}, []
+            with Server(binary, path, *options) as s:
+                for seed in range(90):
+                    name = ("get", "bare", "none", "any", "get_weather")[seed // 3 % 5]
+                    more = ({"tool_choice": "required"}, {"tool_choice": {"type": "function", "function": {"name": name}}}, {})[seed % 3] | ({"parallel_tool_calls": False} if seed % 4 == 0 else {})
+                    most = (400, 400, 60, 20, 7, 3)[seed % 6]
+                    status, r = s.chat(q, max_tokens=most, seed=seed + 1, temperature=1.0, top_k=(0, 40)[seed % 2], top_p=1.0, min_p=0.0, **more, **kit)
+                    c = r["choices"][0]
+                    calls, content, cut = c["message"].get("tool_calls", []), c["message"]["content"] or "", r["usage"]["completion_tokens"] == most
+                    texts.append((content, bare(calls), c["finish_reason"]))
+                    for x in calls:
+                        seen[x["function"]["name"]] = seen.get(x["function"]["name"], 0) + 1
+                    check(status == 200 and all(fits(x["function"]["name"], x["function"]["arguments"]) and re.fullmatch("[A-Za-z0-9]{9}", x["id"]) for x in calls) and len({x["id"] for x in calls}) == len(calls)
+                          and (cut or "[TOOL_CALLS]" not in content) and "\0" not in content and (calls or cut or seed % 3 == 2) and (seed % 3 != 1 or not calls or calls[0]["function"]["name"] == name) and (seed % 4 or len(calls) < 2),
+                          f"{form}: what seed {seed} says {options}, letters {letters}", (more, most, r))
+            check(len(seen) >= len(RULED) - 1 and sum(seen.values()) >= 30, f"{form}: the seeds make calls, letters {letters}", seen)
+            said_so.append(texts)
+        check(said_so[0] == said_so[1], f"{form}: the short cuts change nothing, letters {letters}", [k for k, (a, b) in enumerate(zip(*said_so)) if a != b])
+    # A name up to a mark: one with a bracket or with a blank at an end cannot be told from another, and the calls are held to nothing.
+    for name, may in ((" now", nemo), ("now ", nemo), ("a[", nemo), ("[", nemo), ("a b", True), ("a]", True), ("_", True)):
+        with said_with(cut_at(array(one("nobody", "{}")), False)) as s:
+            r = s.chat(q, max_tokens=60, tools=[NOW, of(name)])[1]["choices"][0]
+            check((b"are not held to the list" in s.said()) != may and (bare(r["message"].get("tool_calls", [])) == [made("nobody", "{}")]) != may, f"{form}: a tool with the name {name!r}", (r, s.said()[-300:]))
+
+
 def kept(binary, folder):
     """The next request with the call and what the tool gave goes on where the answer ended."""
     path = folder / "kept.gguf"
@@ -1274,7 +1669,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

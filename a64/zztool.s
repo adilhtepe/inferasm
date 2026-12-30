@@ -19,7 +19,7 @@
 # dh_again    take_token      (chat.s) a call that is opened inside another
 # dh_find     tool_finish     (chat.s) the text of a call, read as JSON
 # dh_expect   chat_complete   (chat.s) no drafts here
-# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s.
+# Since D133 Llama 3.1's and 3.2's, whose call has no marks: zzllama.s; since D137 Mistral's: zzmtool.s.
 #
 # The answer is taken apart by chat.s as with the big model: id_tc and id_etc are the two
 # marks while a request has tools, and -1 for every other, where the marks are text.
@@ -41,6 +41,7 @@
 .equ DH_ROOM, 1400                  // tokens of the beginning of a forced call at most
 
 .section zcode,"ax",@progbits
+.globl dh_tool, dh_text, dh_copy, dh_forced, dh_object // zzmtool.s
 .globl dh_put, dh_args, dh_mark, dh_tok, dh_vend, dh_type, dh_start, dh_begin, dh_system, dh_list, dh_calls, dh_past, dh_results, dh_force, dh_again, dh_find, dh_expect
 # A program without the model (tests/serve_stub.s) links this file too.
 .weak dn_ctx
@@ -169,6 +170,10 @@ dh_start:
     POP x30
     b l3_start
 199:
+    b.ls 199f
+    POP x30
+    b mt_start
+199:
     adrp t0, dh_tc
     ldr eax, [t0, :lo12:dh_tc]
     bl dh_mark
@@ -279,7 +284,7 @@ dh_begin:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #6
-    b.eq 101f
+    b.hs 101f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
@@ -477,13 +482,33 @@ dh_list:
     b.eq 8f
     LA rsi, dh_nl
     bl pb_cstr
-    mov rsi, r12
-    LA rdi, k_function
-    bl js_get
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #4
     b.eq 9f
+    bl dh_tool
+8:  mov rsi, r12
+    bl js_next
+    mov r12, rax
+    cbnz rax, 5b
+    mov eax, #DH_TAIL
+    POP r12
+    b .Ldh_put_in
+9:  mov rsi, r12                    // Granite 4.2: the function alone
+    LA rdi, k_function
+    bl js_get
+    cmp rax, #0
+    csel rax, r12, rax, eq
+    mov rsi, rax
+    bl dh_bared
+    b 8b
+
+# Append the tool r12 as JSON: as it was sent, or a bare function with what stands around one.  Clobbers all caller-saved registers.
+dh_tool:
+    PUSH x30
+    mov rsi, r12
+    LA rdi, k_function
+    bl js_get
     cbz rax, 6f
     PUSH rax
     mov rsi, r12
@@ -499,8 +524,8 @@ dh_list:
     POP rcx
     b.ne 7f
     mov rsi, r12                    // complete as sent
-    bl pb_json
-    b 8f
+    POP x30
+    b pb_json
 6:  mov rcx, r12                    // a bare function
 7:  PUSH rcx
     LA rsi, dh_bare1
@@ -508,19 +533,8 @@ dh_list:
     POP rsi
     bl pb_json
     LA rsi, dh_bare2
-    bl pb_cstr
-8:  mov rsi, r12
-    bl js_next
-    mov r12, rax
-    cbnz rax, 5b
-    mov eax, #DH_TAIL
-    POP r12
-    b .Ldh_put_in
-9:  cmp rax, #0                     // Granite 4.2: the function alone
-    csel rax, r12, rax, eq
-    mov rsi, rax
-    bl dh_bared
-    b 8b
+    POP x30
+    b pb_cstr
 
 # Is the object r12 a tool that Granite 4.2's template leaves out of the list, to be loaded later?
 # -> ZF set = yes.  Clobbers all caller-saved registers.
@@ -674,7 +688,7 @@ dh_args:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #6
-    b.eq 1f
+    b.hs 1f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
@@ -963,6 +977,10 @@ dh_force:
     cbnz t0, 101f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.hi 101f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.hs 0f
 101:
@@ -1006,6 +1024,10 @@ dh_force:
     cbnz t0, 1f
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.hi mt_forced
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.lo 1f
     LA rsi, dh_xopen
@@ -1042,6 +1064,8 @@ dh_force:
     adrp t0, cap
     ldr rsi, [t0, :lo12:cap]
     bl jt_given
+dh_forced:
+                                    // the text cap .. rdi goes behind the prompt (zzmtool.s comes here, too)
 2:  adrp t0, cap_p
     str rdi, [t0, :lo12:cap_p]
     adrp t0, cap
@@ -1298,6 +1322,13 @@ dh_find:
     POP x30
     b mem_find
 199:
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ls 199f
+    POP x30
+    b mt_find
+199:
     mov ebx, #0                     // the place of a brace that was taken away
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
@@ -1391,7 +1422,49 @@ dh_find:
     bl js_valid
     cmp eax, #1
     b.ne 9f
-13: mov rsi, r12
+13: bl dh_object
+    b.lo 9f
+    add sp, sp, #16
+    b tf_emit
+9:  cbz rbx, 91f
+    mov t0w, #'}'
+    strb t0w, [rbx]
+91: LA rsi, dh_t_tc
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #6
+    b.ne 92f
+    adrp t1, l3_held                // (it began with a brace, or with the mark of Llama 3.1)
+    ldr t0, [t1, :lo12:l3_held]
+    cbnz t0, 8f
+    LA rsi, l3_t_tag
+92: adrp t0, ct_p
+    ldr rdi, [t0, :lo12:ct_p]
+    bl dh_copy
+    adrp t0, ct_p
+    str rdi, [t0, :lo12:ct_p]
+    adrp t0, dh_etc                 // closed by its mark, or by the end of the answer
+    ldr eax, [t0, :lo12:dh_etc]
+    adrp t1, dnc_pend
+    ldr t0, [t1, :lo12:dnc_pend]
+    cmp t0, rax
+    b.ne 8f
+    adrp t0, cap_p
+    ldr rdi, [t0, :lo12:cap_p]
+    LA rsi, dh_t_etc
+    bl dh_copy
+    adrp t0, cap_p
+    str rdi, [t0, :lo12:cap_p]
+8:  mov eax, #0
+    POP x30
+    ret
+
+# Is the JSON object r12, a part of cap .. cap_p, a call?  -> CF set: no, and nothing is changed there; else what tf_emit takes,
+# the name written over the beginning of cap: it stands behind it, and is no shorter as it was written.  Clobbers r15 and all
+# caller-saved registers.
+dh_object:
+    PUSH x30
+    mov rsi, r12
     LA rdi, k_name
     bl js_get
     cbz rax, 9f
@@ -1460,37 +1533,9 @@ dh_find:
     bl js_str
     mov r13, rdi
     sub r13, r13, r12
-    add sp, sp, #16
-    b tf_emit
-9:  cbz rbx, 91f
-    mov t0w, #'}'
-    strb t0w, [rbx]
-91: LA rsi, dh_t_tc
-    adrp t1, dh_form
-    ldr t0, [t1, :lo12:dh_form]
-    cmp t0, #6
-    b.ne 92f
-    adrp t1, l3_held                // (it began with a brace, or with the mark of Llama 3.1)
-    ldr t0, [t1, :lo12:l3_held]
-    cbnz t0, 8f
-    LA rsi, l3_t_tag
-92: adrp t0, ct_p
-    ldr rdi, [t0, :lo12:ct_p]
-    bl dh_copy
-    adrp t0, ct_p
-    str rdi, [t0, :lo12:ct_p]
-    adrp t0, dh_etc                 // closed by its mark, or by the end of the answer
-    ldr eax, [t0, :lo12:dh_etc]
-    adrp t1, dnc_pend
-    ldr t0, [t1, :lo12:dnc_pend]
-    cmp t0, rax
-    b.ne 8f
-    adrp t0, cap_p
-    ldr rdi, [t0, :lo12:cap_p]
-    LA rsi, dh_t_etc
-    bl dh_copy
-    adrp t0, cap_p
-    str rdi, [t0, :lo12:cap_p]
-8:  mov eax, #0
+    cmp xzr, xzr
+    POP x30
+    ret
+9:  cmn xzr, xzr
     POP x30
     ret

@@ -230,6 +230,12 @@
 .equ JT_TAIL, 13                    # behind it: white space, then the token </tool_call>
 .equ JT_START, 14                   # before an answer that may be a call without a mark (Llama 3's): TS_LN 1 in the states
                                     # behind it, as long as the text may still be any other
+                                    # Those of Mistral's calls (zzmtool.s):
+.equ JT_NAME, 15                    # the name of the tool, behind the mark
+.equ JT_MARK, 16                    # the letters of [ARGS] or [CALL_ID]
+.equ JT_ID, 17                      # the id
+.equ JT_ARR, 18                     # Nemo's: before the bracket that opens the array,
+.equ JT_NEXT, 19                    # and behind one of its calls
 .equ JT_ANY, 24                     # in the entry of a tool: the types of what other keys give, 0: none may come
 
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.

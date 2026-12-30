@@ -192,7 +192,7 @@ dnc_held:
     .skip 32                        // and these
 dh_form:
     .skip 8                         // tools (zztool.s): 1 the form of Qwen2.5 and Qwen3, 2 Granite 4's, 3 Qwen3.5's,
-# 4 Granite 4.2's, 5 Qwen3-Coder's, 0 none
+# 4 Granite 4.2's, 5 Qwen3-Coder's, 6 Llama 3's, 7 to 9 Mistral's, 0 none
 dh_way:
     .skip 8                         // Qwen3-Coder's: what of a schema is shown, and how (zzcoder.s)
 dh_help:
@@ -233,6 +233,20 @@ mi_bare:
     .skip 8                         // the message whose answer has no end, or 0,
 mi_ago:
     .skip 8                         // and for dc_today: 1 the day before today
+mt_kind:
+    .skip 8                         // the tools of Mistral's (zzmtool.s): which of its forms,
+mt_marks:
+    .skip 8*8                       // the tokens of its marks, -1 = text,
+mt_at:
+    .skip 8                         // the message before which the tools stand, 0: behind the last,
+mt_due:
+    .skip 8                         // 1: they are still to be written,
+mt_idn:
+    .skip 8                         // 1: the call in work has an id of its own,
+mt_idb:
+    .skip 24                        // and this is it,
+mt_made:
+    .skip 8                         // calls of the array so far
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -252,6 +266,7 @@ dnc_slots:
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long // zzmist.s
+.globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole

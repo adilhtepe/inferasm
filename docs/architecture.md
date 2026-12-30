@@ -499,6 +499,11 @@ the first message. An answer that begins with a brace is kept back as the text o
 for that, too: before the name of a tool begins every byte is let through, and one that is not that of a call makes the answer free text; from there on the call is held to the tools. More than 32 bytes of white space in a row before the name end that, too. A line for each value makes up to sixteen times as many bytes of a list,
 so `l3_fits` counts the tools of a request that waits sixteen times before it makes the promise of `sv_fits`, and the rest once.
 
+Mistral's templates since Nemo ([D137](decisions.md#d137), [`src/zzmtool.s`](../src/zzmtool.s)) have a mark before a call and none behind it, so a call ends where the next one or the answer does. There are three forms: an array of objects with an `id` in each (Nemo), name, id and
+arguments with a mark between them (Mistral Small 3.2), and name and arguments (the others). Three more bits of the row say what differs within a form: where the tools stand, what the system text says of them, and which ids there are. The answer goes through the same places as every other: `dh_find` hands the text to `mt_find`, which
+gives the calls one by one to `tf_emit`, and the grammar of `zzcall.s` has five states more, for the name, the mark behind it, the id, and the brackets and commas of the array. The files of many of these models have no name for the marks of the id and the arguments; there they are read and written as letters. An id has nine letters or digits: `tf_emit`
+asks `mt_idhead` and `mt_idnum`, which take the one the model wrote or make one from the number that the other forms put behind `call_`. The reasoning of Magistral stands between two marks of its own, `[THINK]` and `[/THINK]`: `mi_tokens` puts them in the place of `<think>` and `</think>`.
+
 <a id="an-embedding"></a>**An embedding** ([usage.md](usage.md#embeddings)) is one more reading of the same pass. A
 file that says `pooling_type` 3 is an embedding model: the text is tokenized, the end token
 of the file is put behind it, the tokens go through `dn_batch`, and the
