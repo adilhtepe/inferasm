@@ -461,6 +461,13 @@ were still ended by the guard after 13 and 7 minutes: a desktop session of the m
 swap (`full` at 34 and 35%). T-SRV of the build that is published was ended there too, by
 another container (70%). The service was started again at 12:05:52, after 1 h 7 min.
 
+The build of D125 as published (`2ebc0744db9b2f05`) runs in the service since 12:08:49. In the three minutes before, the build of
+D116 gave the service's own 26 short answers at 107.5 tokens a second by the sum of its lines, and five answers of 248 to 979
+tokens at 54.0. No request came in the first five minutes after. So the order of the 199 answers was sent to the service itself, once
+(12:13:46 to 12:15:59), nothing else beside it: 1,735 tokens in 7,395 ms, 234.6 tokens a second; an answer 29 ms in the middle and
+144 at the longest, a prompt 625 ms in the middle; for the client 0.66 s in the middle for the whole request, 0.84 for nine in ten.
+The answers are those of the runs above.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

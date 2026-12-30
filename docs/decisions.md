@@ -5621,7 +5621,7 @@ that begins with the whole of the expected answer was taken as the longer one; n
 prompt first as free text and then as JSON, where kept logits must not stand for the end; and four places in
 the documents. Left as it is: T-WHOLE does not call `am_wide` (T-STUB does, through `pf_feed`).
 
-**Not done.** The build is not installed in the service: that is the user's decision each time.
+**Installed** with [D125](#d125), whose build has it in it; not by itself.
 
 <a id="d123"></a>**D123 - The models trained for decisions: the architecture `qwen35` (2026-12-29, on request: make the engine run Karar-4B and its kind).**
 [D120](#d120) left the small models poor at decisions and those trained for them out of reach. Karar-4B, Deem-4B and Wähler-4B
@@ -5793,7 +5793,8 @@ another request came right behind the batch that passed a multiple of 256; T-PAR
 leaves between two such batches; and a bound in T-STUB was looser than it had to be. Left as it is: that the draft head's state is
 filled behind each of these batches cannot be seen with the stub; T-PART and T-SPEC compare it with the model.
 
-**Not done.** The build is not installed in the service: that is the user's decision each time.
+**Installed** in the service on 2026-12-30 at 12:08:49, on the owner's word, as published (`2ebc0744db9b2f05`). The order of the 199 answers
+sent to the service itself: 234.6 tokens a second by the sum of its lines, the answers those of the runs above.
 
 <a id="d126"></a>**D126 - Granite 4.2 (2026-12-29, on request: go on with the open topics).**
 What [D124](#d124) left open: the files of Granite 4.2 were the most downloaded whose template the server did not know.

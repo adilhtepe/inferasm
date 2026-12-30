@@ -472,7 +472,8 @@ In the order they were made, each kept only after the same checks passed:
     object is guessed without a position in the batch. Measured there only, three
     pairs with the build of step 55 and the service stopped
     ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)): 235, 235
-    and 235 tokens a second by the same sum where it gives 180, 183 and 182. The text is the same, token for token.
+    and 235 tokens a second by the same sum where it gives 180, 183 and 182. Installed in the service
+    on 2026-12-30, which gives the same 235. The text is the same, token for token.
 
 ## What did not help
 

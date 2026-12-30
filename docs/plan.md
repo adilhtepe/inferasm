@@ -42,12 +42,12 @@ in ten ([the record of the machine](machines/ryzen7950x.md#the-fourth-time-2026-
 the prompt committed and one short pass: in the order of those 199 answers, beside other work that kept the
 machine busy, 121 tokens a second at the middle of each kind of answer where the build of D114 gives 82
 ([the record of the machine](machines/ryzen7950x.md#the-fifth-time-2026-12-28-d116)); with the build that is
-published, a night later, 133 where that build gives 83. The service runs it since 2026-12-29, 04:51. By the sum
+published, a night later, 133 where that build gives 83. The service ran it from 2026-12-29, 04:51, to 2026-12-30. By the sum
 of the server's lines, no answer left out, that build writes the order at 106 to 123; since
 [D122](decisions.md#d122) one pass brings either of the service's two answers, and the order is written at 179 to
 182 (three pairs of four; 118.5 in the one other work held up). With
 [D125](decisions.md#d125) the prompt's batches leave room for the answer and its closing token needs no position:
-235 (three pairs, 180 to 183 with the build before).
+235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
