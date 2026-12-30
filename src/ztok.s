@@ -42,6 +42,8 @@ tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, z
 # expression (tk_gpt2).  "granite-docling", of the files of Granite 4.2, is "refact" without
 # its cuts at every digit.
 # "qwen35" has the expression of "qwen4" and merges every piece, as "qwen2" does.
+# "tekken", of Mistral's files since Nemo, takes a whole piece as "qwen4" does and has an
+# expression of its own, in which a capital letter behind a small one begins a piece (tk_tek).
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
 tk_cls:
@@ -58,6 +60,8 @@ tk_cls:
 tk_whole:
     test qword ptr [rip+tk_kind], ~TK_LLAMA     # ("qwen4" is 0)
     jz tok_find
+    cmp qword ptr [rip+tk_kind], TK_TEKKEN
+    je tok_find
     mov rax, -1
     ret
 
@@ -69,6 +73,8 @@ tk_len:
     je tk_gpt2
     cmp qword ptr [rip+tk_kind], TK_GPT2
     je tk_gpt2
+    cmp qword ptr [rip+tk_kind], TK_TEKKEN
+    je tk_tek
     call pretok_len
     cmp qword ptr [rip+tk_kind], TK_LLAMA
     jb 3f
@@ -173,6 +179,97 @@ tk_gpt2:
     mov rax, r9
     sub rax, r12
     ret
+
+# The length of a piece for "tekken", with the input and output of pretok_len.  With C = a letter
+# or a mark that is none of a to z, and S = one that is none of A to Z:
+#   [^\r\n L N]? C* S+ | [^\r\n L N]? C+ S* | N | " "? [^ \s L N]+ [\r\n/]* | \s* [\r\n]+ |
+#   \s+ (?!\S) | \s+
+# That is llama.cpp's; the tokenizer of the model has the capital and the small letters of all
+# alphabets in the place of A to Z and a to z.  The tokens differ only where a small letter meets a
+# capital one inside a word and the vocabulary joins the first with a part of the second, as with
+# some pairs of Cyrillic, Armenian and Vietnamese letters (D136).
+tk_tek:
+    mov r8, r12
+    call cls_at
+    test dl, 4                      # CL_N
+    jnz 8f
+    test dl, 1                      # CL_L: no character before the letters
+    jnz 3f
+    cmp eax, 10
+    je pretok_len
+    cmp eax, 13
+    je pretok_len
+    push rdx
+    add r8, rcx                     # one character, and letters behind it
+    call .Ltk_case
+    pop rdx
+    test r9, r9
+    jnz 7f
+    test dl, 2                      # CL_M: a mark, by itself
+    jnz 3f
+    cmp r8, rsi
+    jne 6f
+    mov r8, r12                     # neither: a blank, and what is no letter, number or white space
+    cmp byte ptr [r12], ' '
+    jne 1f
+    inc r8
+1:  call cls_at
+    test dl, 1 | 4 | 8 | 128        # CL_SP, CL_END
+    jnz pretok_len                  # (white space at r12)
+2:  add r8, rcx
+    call cls_at
+    test dl, 1 | 4 | 8 | 128
+    jz 2b
+21: cmp r8, r13
+    jae 6f
+    mov al, [r8]
+    cmp al, 10
+    je 22f
+    cmp al, 13
+    je 22f
+    cmp al, '/'
+    jne 6f
+22: inc r8
+    jmp 21b
+3:  mov r8, r12
+    call .Ltk_case
+    test r9, r9
+    jnz 7f
+6:  mov rax, r8
+    sub rax, r12
+    ret
+7:  mov rax, r9
+    sub rax, r12
+    ret
+8:  mov eax, ecx
+    ret
+
+# r8 = where letters may begin -> rsi = the same; r9 = the end of C* S+ from there, or 0 when it does
+# not fit; r8 = without it the end of C+, rsi when there is none.  Clobbers rax, rcx, rdx, r10, r11.
+.Ltk_case:
+    mov rsi, r8
+    xor r9d, r9d                    # (the end of the last one that is both C and S)
+1:  call cls_at
+    test dl, 1 | 2
+    jz 4f
+    cmp eax, 'a'
+    jb 2f
+    cmp eax, 'z'
+    jbe 3f
+2:  add r8, rcx
+    cmp eax, 0x80
+    cmovae r9, r8
+    jmp 1b
+3:  add r8, rcx                     # a small letter: S as far as it goes
+    call cls_at
+    test dl, 1 | 2
+    jz 31f
+    cmp eax, 'A'
+    jb 3b
+    cmp eax, 'Z'
+    ja 3b
+31: mov r9, r8
+4:  ret
 .text
 
 # Reached by a jump from tok_init when the array of tokens (tok_none) or of merges

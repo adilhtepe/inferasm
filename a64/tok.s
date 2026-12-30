@@ -631,7 +631,8 @@ cls_at:
 // as "qwen4" does, and up to three digits are one piece, not each its own.  "smaug-bpe"
 // splits as "llama-bpe" does and merges a piece that is a token; so does "refact", which has
 // an expression of its own (tk_gpt2), and "granite-docling" is "refact" without its cuts at
-// every digit.  "qwen35" has the expression of "qwen4" and merges every piece.  tok_init sets
+// every digit.  "qwen35" has the expression of "qwen4" and merges every piece.  "tekken" takes
+// a whole piece as "qwen4" does and has an expression of its own (tk_tek).  tok_init sets
 // tk_kind from tokenizer.ggml.pre.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
@@ -652,6 +653,8 @@ tk_whole:
     ldr t0, [t0]
     tst t0, #~TK_LLAMA              // ("qwen4" is 0)
     b.eq tok_find
+    cmp t0, #TK_TEKKEN
+    b.eq tok_find
     mov rax, #-1
     ret
 // tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe" and
@@ -664,6 +667,8 @@ tk_len:
     b.eq tk_gpt2
     cmp t0, #TK_GPT2
     b.eq tk_gpt2
+    cmp t0, #TK_TEKKEN
+    b.eq tk_tek
     stp x30, rbx, [sp, #-32]!
     bl pretok_len
     LA t0, tk_kind
@@ -782,6 +787,97 @@ tk_gpt2:
     b.eq 9b
     sub rax, r9, r12
 13: ldr x30, [sp], #16
+    ret
+
+// The length of a piece for "tekken", with the input and output of pretok_len.  With C = a letter
+// or a mark that is none of a to z, and S = one that is none of A to Z:
+//   [^\r\n L N]? C* S+ | [^\r\n L N]? C+ S* | N | " "? [^ \s L N]+ [\r\n/]* | \s* [\r\n]+ |
+//   \s+ (?!\S) | \s+
+// (src/ztok.s says where it comes from.)
+tk_tek:
+    str x30, [sp, #-16]!
+    mov r8, r12
+    bl cls_at
+    tst edx, #CL_N
+    b.ne 8f
+    tst edx, #CL_L                  // no character before the letters
+    b.ne 3f
+    cmp eax, #10
+    b.eq 9f
+    cmp eax, #13
+    b.eq 9f
+    str rdx, [sp, #8]
+    add r8, r8, rcx                 // one character, and letters behind it
+    bl tk_case
+    ldr rdx, [sp, #8]
+    cbnz r9, 7f
+    tst edx, #CL_M                  // a mark, by itself
+    b.ne 3f
+    cmp r8, t4
+    b.ne 6f
+    mov r8, r12                     // neither: a blank, and what is no letter, number or white space
+    ldrb eax, [r12]
+    cmp eax, #' '
+    b.ne 1f
+    add r8, r8, #1
+1:  bl cls_at
+    mov t0w, #CL_L | CL_N | CL_SP | CL_END
+    tst edx, t0w
+    b.ne 9f                         // (white space at r12)
+2:  add r8, r8, rcx
+    bl cls_at
+    mov t0w, #CL_L | CL_N | CL_SP | CL_END
+    tst edx, t0w
+    b.eq 2b
+4:  cmp r8, r13
+    b.hs 6f
+    ldrb eax, [r8]
+    cmp eax, #10
+    b.eq 5f
+    cmp eax, #13
+    b.eq 5f
+    cmp eax, #'/'
+    b.ne 6f
+5:  add r8, r8, #1
+    b 4b
+3:  mov r8, r12
+    bl tk_case
+    cbnz r9, 7f
+6:  sub rax, r8, r12
+    b 10f
+7:  sub rax, r9, r12
+    b 10f
+8:  mov rax, rcx
+10: ldr x30, [sp], #16
+    ret
+9:  ldr x30, [sp], #16
+    b pretok_len
+
+// r8 = where letters may begin -> t4 = the same; r9 = the end of C* S+ from there, or 0 when it does
+// not fit; r8 = without it the end of C+, t4 when there is none.  Clobbers what cls_at does, rax, rcx, rdx.
+tk_case:
+    str x30, [sp, #-16]!
+    mov t4, r8
+    mov r9, #0                      // (the end of the last one that is both C and S)
+1:  bl cls_at
+    tst edx, #CL_L | CL_M
+    b.eq 4f
+    sub t0w, eax, #'a'
+    cmp t0w, #'z' - 'a'
+    b.ls 3f
+    add r8, r8, rcx
+    cmp eax, #0x80
+    csel r9, r8, r9, hs
+    b 1b
+3:  add r8, r8, rcx                 // a small letter: S as far as it goes
+    bl cls_at
+    tst edx, #CL_L | CL_M
+    b.eq 2f
+    sub t0w, eax, #'A'
+    cmp t0w, #'Z' - 'A'
+    b.hi 3b
+2:  mov r9, r8
+4:  ldr x30, [sp], #16
     ret
 
 pretok_len:

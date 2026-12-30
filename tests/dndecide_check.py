@@ -58,7 +58,7 @@ def prompt(binary, path, m, state, question):
         return None
     messages = [chat.system(asked(question)), chat.user(about(state))]
     closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True)) else ""      # (a decision has no reasoning, also where the template opens one)
-    return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False) + closed)
+    return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False) + closed, [t for t in chat.MARKS if t in m.names])
 
 
 def right(m, ids, question, got):
@@ -111,6 +111,12 @@ def forms(binary, folder, names):
                         s0 = ids
                     wrong = right(m, ids, question, got)
                     check(not wrong, f"{what}: the answer", wrong)
+                    if form.startswith(("Mistral", "Nemo")):    # (Nemo's question stands behind the only mark, before the text: all of it is read again)
+                        fixed = ids.index(chat.ID[b"[INST]"])
+                        check(r["usage"]["cached_tokens"] == fixed if t else r["usage"]["cached_tokens"] <= fixed, f"{what}: the text alone is read again", (r["usage"], fixed))
+                        check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
+                        alone[t, name] = got
+                        continue
                     start = ids[[i for i, x in enumerate(ids) if x >= chat.FIRST and x != chat.ID[b"<|begin_of_text|>"]][0]]
                     fixed = [i for i, x in enumerate(ids) if x == start][0 if form.startswith("DeepSeek") else 1]     # (no mark stands before that one's system text)
                     # three questions in turn, and four places: the fixed part of each is still there

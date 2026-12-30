@@ -102,8 +102,11 @@ def cls(cp):
 def code(ch, kind="qwen4"):
     """One character for the expression below: ASCII letters, ', blank, CR and LF as they
     are; another letter a, a mark \\x01, a number 0, other whitespace a tab, the rest #.
-    kind: the tokenizer; a mark is of the rest for all but "qwen4"."""
+    kind: the tokenizer; a mark is of the rest for all but "qwen4", "qwen35" and "tekken",
+    for which a letter that is not of ASCII is \\x02 and a slash stands for itself."""
     c = cls(ord(ch))
+    if kind == "tekken" and (ch == "/" or c & 3 and ord(ch) >= 128):
+        return ch if ch == "/" else "\x02" if c & 1 else "\x01"
     if ch in "' \r\n":
         return ch
     assert not c & 16, ch
@@ -127,10 +130,15 @@ PIECE_LLAMA = re.compile(PIECE.pattern.replace("|0|", "|0{1,3}|"), re.S)     # "
 assert PIECE_LLAMA.pattern != PIECE.pattern
 # "refact": cut before and behind every number, then what lies between by the expression of GPT-2
 PIECE_GPT2 = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?0+| ?[^\sA-Za-z0]+|\s+(?!\S)|\s+")     # (alone it is "granite-docling")
+# "tekken" (Mistral), in the order of llama.cpp's expression: a small letter does not go before a capital one
+# of ASCII, all other letters and the marks go with both; numbers one by one; slashes with the line feeds.
+TEKKEN = (r"[^\r\nA-Za-z\x020]?[A-Z\x01\x02]*[a-z\x01\x02]+", r"[^\r\nA-Za-z\x020]?[A-Z\x01\x02]+[a-z\x01\x02]*", "0",
+          r" ?[^\sA-Za-z\x020]+[\r\n/]*", r"\s*[\r\n]+", r"\s+(?!\S)", r"\s+")
+PIECE_TEKKEN = re.compile("|".join(TEKKEN))
 
 
-def pieces(text, kind="qwen4"):
-    kind = "smaug-bpe" if kind == "dbrx" else kind       # (one tokenizer under two names)
+def pieces(text, kind="qwen4", expression=None):
+    kind = {"dbrx": "smaug-bpe", "pixtral": "tekken"}.get(kind, kind)       # (one tokenizer under two names)
     coded, at, out = "".join(code(ch, kind) for ch in text), 0, []
     if kind == "refact":
         for part in re.split("(0)", coded):
@@ -139,7 +147,8 @@ def pieces(text, kind="qwen4"):
                 at += len(piece)
         assert at == len(text)
         return out
-    expression = PIECE_LLAMA if kind in ("llama-bpe", "smaug-bpe") else PIECE_GPT2 if kind == "granite-docling" else PIECE
+    expression = expression or {"llama-bpe": PIECE_LLAMA, "smaug-bpe": PIECE_LLAMA, "granite-docling": PIECE_GPT2,
+                                "tekken": PIECE_TEKKEN}.get(kind, PIECE)
     while at < len(text):
         end = expression.match(coded, at).end()
         out.append(text[at:end].encode())
@@ -185,7 +194,7 @@ def merged_fast(part, ranks):
 
 
 def bpe(piece, tokens, ranks, kind="qwen4"):
-    if piece in tokens and kind in ("qwen4", "llama-bpe"):  # the rule of these two: such a piece is not merged
+    if piece in tokens and kind in ("qwen4", "llama-bpe", "tekken", "pixtral"):    # the rule of these: it is not merged
         return [tokens[piece]]
     syms = merged_fast(piece, ranks)
     if len(piece) <= SLOW:
@@ -199,8 +208,8 @@ def bpe(piece, tokens, ranks, kind="qwen4"):
     return out
 
 
-def encode(text, tokens, ranks, kind="qwen4"):
-    return [i for piece in pieces(text, kind) for i in bpe(piece, tokens, ranks, kind)]
+def encode(text, tokens, ranks, kind="qwen4", expression=None):
+    return [i for piece in pieces(text, kind, expression) for i in bpe(piece, tokens, ranks, kind)]
 
 
 # The byte-to-character encoding of GPT-2: the printable bytes are their own code points,
@@ -598,6 +607,7 @@ def main():
         # "refact" (Granite): pieces of its own, merged as with "qwen2".
         # "granite-docling" (Granite 4.2): the same without its cuts at every number.
         # "qwen35" (Qwen3.5): a mark is a letter, a piece that is a token is merged.
+        # "tekken", "pixtral" (Mistral): pieces of its own (TEKKEN), and one that is a token is taken whole.
         marked = f"{MARKED} x{MARKED}x {MARKED}{MARKED}"
         numbers = ("1 12 123 1234 12345 123456 1234567 x12y123z1234 -123.4567 \u00b2\u00b31 \u0661\u0662\u0663\u0664 "
                    "1\u03012345 12 345\n6789\t1\r\n\u216712\u216b\u00bd4 0")
@@ -636,13 +646,45 @@ def main():
             wrong = [rest] if parts[-1] != "z" else [wide + wide[:2], wide[2:], b"z"]
             assert encode(text, tokens, ranks, "refact") != [i for p in (b"x", *wrong) for i in bpe(p, tokens, ranks, "refact")], text
         blanks += ["".join(parts) for parts in cuts]
-        for kind in ("qwen2", "deepseek-r1-qwen", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "qwen35"):
+        # The pieces of "tekken", each text cut by hand.  Every two that meet are a token together, and so is every
+        # piece, so a cut in another place gives other tokens.
+        cases = [["a", "Bc"], ["ABc"], ["ab", "CDef", "GH"], ["a", "B"], ["a", "A"], ["a", "Z"], ["z", "I"], ["x", " Ab"], ["x", " AB"], [" ab", " Cd"], ["A\u00e9b"],
+                 ["b\u00e9", "RIC"], ["\u00c9", "RIC"], ["\u00c9ric"], ["\u4e2d", "A"], ["\u4e2da"], ["A\u4e2d", "BC"], ["AB\u4e2d"],
+                 ["A\u0331b"], ["\u0331", "A"], ["\u0331a"], ["#\u0331", "A"], ["#\u0331\u0331b"], ["##\u0331", "b"], [" \u0331", "B"],
+                 ["#\u0331", "1"], ["\u0331", "1"], ["\n", "\u0331"], ["#Ab"], ["##", "Ab"], ["#a", "B"], ["\tab", "C"],
+                 ["1", "2", "3"], ["x", " ", "1"], [" #//"], [" #\n/", "a"], ["#\n/\r/\n", "a"], ["#/\n", " #"], ["/\n/", "1"], ["\n", "/\n"],
+                 [" \n", " a"], ["x", "  ", " a"], ["x", "  "], ["\n\n", "a"], ["x", " \r\n\n", "\t", " a"], ["a", "'S"],
+                 ["a", "'s"], ["a", "\u3000", "1"], ["\u3000b"], ["#", " \u3000", " #"], ["\u00b2", "\u0663", "A"], ["\r", "a"], ["#\r", "a"]]
+        together = {}
+        for parts in cases:
+            assert pieces("".join(parts), "tekken") == [p.encode() for p in parts], (parts, pieces("".join(parts), "tekken"))
+            for t in parts + [a + b for a, b in zip(parts, parts[1:])]:
+                if t.encode() not in tokens:
+                    together.setdefault(t.encode())
+        tekken_tokens = file_tokens + [mapped(t) for t in together]
+        tekken = tokens | {t: len(file_tokens) + n for n, t in enumerate(together)}
+        cased = ["".join(parts) for parts in cases]
+        # Each of these expressions is wrong in one thing, and the texts show it.  (The small letters of the second
+        # alternative are not among them: where one follows, the first alternative has taken it.)
+        first, second, number, rest, lines_, before, blank = TEKKEN
+        for wrong in ([PIECE.pattern.replace("A-Za-z", "A-Za-z\\x02")], [first.replace("A-Z\\x01\\x02]*", "A-Za-z\\x01\\x02]*"), *TEKKEN[1:]],
+                      [first.replace("]*[a-z\\x01\\x02]", "]*[a-z]"), *TEKKEN[1:]], [first.replace("*[a-z\\x01", "*[a-z"), *TEKKEN[1:]],
+                      [first[first.index("?") + 1:], *TEKKEN[1:]],
+                      [first, second[second.index("?") + 1:], *TEKKEN[2:]], [first, second, "0+", *TEKKEN[3:]],
+                      [first, second, number, rest.replace("/", ""), *TEKKEN[4:]], [first, second, number, rest[2:], *TEKKEN[4:]],
+                      [first, second, number, rest.replace("0]", "0\\x01]"), *TEKKEN[4:]], [first, second, number, rest, before, lines_, blank],
+                      [first, second, number, rest, lines_, blank]):
+            wrong = re.compile("|".join(wrong) + "|.", re.S)
+            assert any(encode(t, tekken, ranks, "tekken", wrong) != encode(t, tekken, ranks, "tekken") for t in cased), wrong.pattern
+        for kind in ("qwen2", "deepseek-r1-qwen", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "qwen35", "tekken", "pixtral"):
+            if kind == "tekken":
+                file_tokens, raw, tokens, blanks = tekken_tokens, raw + list(together), tekken, blanks + cased
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
                     + strings("tokenizer.ggml.merges", lines)
                     + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))
             path.write_bytes(body + bytes(-len(body) % 32))
             assert tokens[MARKED.encode()] in encode(marked, tokens, ranks)
-            assert (tokens[MARKED.encode()] in encode(marked, tokens, ranks, kind)) == (kind == "qwen35")
+            assert (tokens[MARKED.encode()] in encode(marked, tokens, ranks, kind)) == (kind in ("qwen35", "tekken", "pixtral"))
             other = 0
             for n, text in enumerate(texts + [marked, numbers, numbers[:-1] + "12", numbers[:-1] + "123", *blanks]):
                 if not isinstance(text, str):

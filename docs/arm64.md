@@ -148,7 +148,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama` and the table `zztpl.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist` and the table `zztpl.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
@@ -171,7 +171,9 @@ nobody looks at the upper half. The comments come along. Three things are for a 
   assembler needs nothing but it, and the checks compare what it computes.
 
 So a change to `src/` is: change it, run `port.py`, look at what it says and at the difference in
-`a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done.
+`a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done. A file whose
+counterpart is written by hand (`tests/port_check.py` names them) is carried over by hand; there T-PORT
+sees only a constant of `src/defs.inc` that the counterpart has not.
 
 ## Building and running
 
@@ -192,7 +194,7 @@ machine it cannot be built, and the checksums of its output that the Makefile re
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
 has, and the port must write the bits of each. The checks with a part in assembly (T-HC,
-T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-STUB) take the objects of the port, and `port.py --driver`
+T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
 translates that part (`tests/objtools.py`).
 
 With a model, any check runs on the port with `Q`: `make check-srv Q=build/a64/run`. `make check-a64` runs nothing of the

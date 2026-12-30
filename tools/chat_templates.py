@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
-(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133, D135): the table src/zztpl.inc.
+(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133, D135, D136): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
     python3 tools/chat_templates.py check PROGRAM FILE...  every one of them through the program
 
-A template is a program in Jinja, and the engine has no interpreter for it: it writes seven forms
+A template is a program in Jinja, and the engine has no interpreter for it: it writes eight forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
 know.  Those of ChatML, Granite, Qwen3.5 and Llama 3 with its two dates are compared once more with tools (src/zztool.s) on the
 conversations of tests/dntool_check.py.  The default system text of a ChatML template is left out of the hash, since that is what most
-fine-tuned models change.  FILE is a JSON object {template: {"repos": [[name, downloads], ...]}}.
+fine-tuned models change; that of Mistral's too, which may be empty: then the template has a second row.  FILE is a JSON object {template: {"repos": [[name, downloads], ...]}}.
 
 Needs jinja2; `check` also what tests/dnchat_check.py needs.
 """
@@ -35,6 +35,8 @@ LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL,
 DOUBLED, OWN = DATE, TODAY       # with TOOLS and ChatML's form: doubled braces behind the tools; a default system text of the tools' branch alone
 KEEPS, MERGES, SAYS, VALUES = BLANK, DATE, TODAY, PLAIN      # with OPENED: every earlier answer has the marks; system texts are joined; the effort is said; JSON in a call
 DEEP = LLAMA3 | BARE             # DeepSeek-R1's: DATE: the mark of an answer stands behind the question, and the system texts are joined; TODAY: once more behind a later one
+MISTRAL = LLAMA3 | SMOL          # Mistral's, with
+MARKED, SPACED, NONEMPTY, UNSAID, UNENDED = BLANK, DATE, TODAY, PLAIN, HOLDS     # the system text between marks of its own; a blank behind the marks; an empty system text is none; the default text is not used; an answer before every question has no end (Unsloth's)
 CODER, WAY, HELP = SMOL, 1 << 2, PLAIN       # without THINK: Qwen3-Coder's tools; the lowest of two bits, what of a schema is shown (src/zzcoder.s); another default text
 TAGS, HEADS = 1 << 8, 1 << 9     # with GRANITE: asked to reason, the marks of 3.3 or the headings of 3.2
 # With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
@@ -81,9 +83,64 @@ def default(raw):
     return None
 
 
+DAYS = {b"today": 0, b"today_date": 0, b"yesterday": 1, b"yesterday_date": 1}      # the names of dates in Mistral's default texts
+SAID = b"default_system_message = "
+
+
+def taken(raw):
+    """Has a template of Mistral's one of the bytes that stand for its default text, or 0?  Then it is none of those known."""
+    return b"[INST]" in raw and bool(set(raw) & {0, 1, 2})
+
+
+def spoken(raw):
+    """The default system text of a template of Mistral's: literals with names of dates between them -> [(from, to, the name behind it or None), ...], or None.
+    mi_default (src/zzmist.s) is the same."""
+    at = raw.find(SAID)
+    if at < 0 or b"[INST]" not in raw or taken(raw) or default(raw):
+        return None
+    at, out = at + len(SAID), []
+    while True:
+        quote = raw[at:at + 1]
+        if quote not in (b"'", b'"') or not quote:
+            return None
+        at = a = at + 1
+        while raw[at:at + 1] != quote:
+            if at >= len(raw) or raw[at] in b"\r\xff" or raw[at] == 92 and raw[at + 1:at + 2] not in (b"n", b"'", b'"', b"\\"):
+                return None
+            at += 1 + (raw[at] == 92)
+        more = re.compile(rb" \+ ([a-z_]+) \+ ").match(raw, at + 1)
+        if not more:
+            return [*out, (a, at, None)] if re.compile(rb" ?-?%}").match(raw, at + 1) else None
+        if more[1] not in DAYS:
+            return None
+        out.append((a, at, more[1]))
+        at = more.end()
+
+
+def empty(parts):
+    return len(parts) == 1 and parts[0][0] == parts[0][1]
+
+
+def turned(template):
+    """A template of Mistral's without its default text, or with one that has no date where its own is empty; None when it has none."""
+    raw = template.encode()
+    if parts := spoken(raw):
+        return (raw[:parts[0][0] - 1] + (b"'Be brief.'" if empty(parts) else b"''") + raw[parts[-1][1] + 1:]).decode()
+
+
+def literal(text):
+    return re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], text)
+
+
 def key(raw):
-    """The hash of a template: FNV-1a without the lowest 16 bits, a byte 1 in the place of the default system text."""
-    if where := default(raw):
+    """The hash of a template: FNV-1a without the lowest 16 bits, a byte 1 in the place of the default system text; in Mistral's
+    of each literal of it with its quotes, or a byte 2 when the text is empty, since a template may ask whether it is."""
+    if taken(raw) and not default(raw):
+        raw = b""
+    elif parts := spoken(raw):
+        ends = [0, *(x for a, b, _ in parts for x in (a - 1, b + 1)), len(raw)]
+        raw = (b"\2" if empty(parts) else b"\1").join(raw[a:b] for a, b in zip(ends[::2], ends[1::2]))
+    elif where := default(raw):
         text = raw[where[0]:where[1]]
         if LONG <= len(text) <= MUCH and not set(text) & set(b"'\""):
             raw = raw.replace(text, b"\1")
@@ -101,7 +158,7 @@ def said(raw):
     if where is None:
         return None
     text = raw[where[0]:where[1]].decode()
-    return re.sub(r"\\(.)", lambda m: "\n" if m[1] == "n" else m[1], text) if where[2] else text
+    return literal(text) if where[2] else text
 
 
 # ---- the forms, as src/zzchat.s writes them ----
@@ -266,6 +323,28 @@ def deep(messages, flags):
     return out + ("" if asked else "<｜Assistant｜>") + ("<think>\n" if flags & ALWAYS else "")
 
 
+def mistral(messages, flags, template, now):
+    """Mistral's.  Without marks for it the system text stands in the last question, when that is the last message."""
+    gap = " " if flags & SPACED else ""
+    parts = None if flags & UNSAID else spoken(template.encode())
+    head = [text(m) for m in messages if m["role"] == "system"]
+    unended = messages[messages[0]["role"] == "system":][:1] if flags & UNENDED else []
+    out = ""
+    if flags & MARKED:
+        if messages[0]["role"] != "system" and parts:
+            raw = template.encode()
+            messages = [{"role": "system", "content": "".join(literal(raw[a:b].decode()) + ((now - datetime.timedelta(DAYS[name])).strftime("%Y-%m-%d") if name else "") for a, b, name in parts)}, *messages]
+    for n, m in enumerate(messages):
+        if m["role"] == "user":
+            own = "".join(t + "\n\n" for t in head) if not flags & MARKED and n == len(messages) - 1 else ""
+            out += f"[INST]{gap}{own}{text(m)}[/INST]"
+        elif m["role"] == "assistant":
+            out += f"{gap}{text(m)}" + ("" if unended and m is unended[0] else "</s>")
+        elif flags & MARKED and not (flags & NONEMPTY and not text(m)):
+            out += f"[SYSTEM_PROMPT]{gap}{text(m)}[/SYSTEM_PROMPT]"
+    return out
+
+
 def granite(messages, flags, now, think=False, tools=None):
     from dnchat_check import GRANITES, THOUGHTS
     default = GRANITES[flags // TEXT & 7]
@@ -424,10 +503,10 @@ def parts():
     return PARTS
 
 
-def prompts(template, end, bos=BOS_TEXT, about=None, tools=None, **more):
+def prompts(template, end, bos=BOS_TEXT, about=None, tools=None, now=None, **more):
     """about: the conversations; more: other settings of the template.
     -> {(talk, enable_thinking): the prompt, None where the template refuses the talk}, or None when it is no template."""
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = now or datetime.datetime.now(datetime.timezone.utc)
     try:
         t = environment(now).from_string(template)
     except Exception:
@@ -509,13 +588,17 @@ def is_deep(flags):
     return flags & DEEP == DEEP and not flags & GRANITE
 
 
+def is_mistral(flags):
+    return flags & MISTRAL == MISTRAL and not flags & GRANITE
+
+
 def is_coder(flags):
     return bool(flags & CODER and not flags & (THINK | GRANITE | LLAMA3))
 
 
 def flags_of(template):
     """-> (the flags with which every prompt is the form's, or None, how many differed at the best)."""
-    form, end = ((DEEP, "<｜end▁of▁sentence｜>") if "<｜User｜>" in template else (0, "<|im_end|>") if "<|im_start|>" in template else (GRANITE, "<|end_of_text|>") if "<|start_of_role|>" in template else
+    form, end = ((MISTRAL, "</s>") if "[INST]" in template else (DEEP, "<｜end▁of▁sentence｜>") if "<｜User｜>" in template else (0, "<|im_end|>") if "<|im_start|>" in template else (GRANITE, "<|end_of_text|>") if "<|start_of_role|>" in template else
                  (LLAMA3, "<|eot_id|>"))
     want = prompts(template, end)
     if want is None or any(want[name, None] is None for name in NEEDED if name != "a system text"):
@@ -525,11 +608,12 @@ def flags_of(template):
     system = None if form else said(template.encode())
     best = None
     tried = {DEEP: [DEEP | THINK | a | b for a in (PLAIN, ALWAYS) for b in (0, DATE, DATE | TODAY)],
+             MISTRAL: [MISTRAL | a | b | c | d | e for e in (0, UNENDED) for a in (MARKED, 0) for b in (0, SPACED) for c in (0, NONEMPTY) for d in (0, UNSAID) if a or not c | d | e],
              LLAMA3: [LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY],
              GRANITE: [GRANITE | n * TEXT | s | e | t for t in (TAGS, HEADS, 0) for n in range(6) if n or not t for s in (0, SPACE) for e in (0, EMPTY)],
              0: [0, *(THINK | OPENED | a | b | c for a in (0, KEEPS) for b in (0, MERGES) for c in (0, SAYS)), *(THINK | a | b | c for a in (0, PLAIN, CLOSED, ALWAYS) for b in (0, BLANK) for c in (0, HOLDS)), THINK | SMOL, THINK | BARE]}
     def written(messages, flags, think):
-        return (granite(messages, flags, now, think) if flags & GRANITE else deep(messages, flags) if is_deep(flags) else llama3(messages, flags, day) if flags & LLAMA3 else
+        return (granite(messages, flags, now, think) if flags & GRANITE else deep(messages, flags) if is_deep(flags) else mistral(messages, flags, template, now) if is_mistral(flags) else llama3(messages, flags, day) if flags & LLAMA3 else
                 smol(messages, flags, now, think) if flags & SMOL else bare(messages, think) if flags & BARE else
                 qwen35(messages, flags, think) if flags & OPENED else chatml(messages, flags, system, think))
     for flags in tried[form]:
@@ -548,6 +632,10 @@ def flags_of(template):
                 low, high = (prompts(template, end, reasoning_effort=e) for e in ("low", "high"))
                 if system is not None or high != want or any(low[name, True] != bare(messages, True, True) for name, messages in talks().items() if name not in parts()):
                     return None, []
+            if not wrong and is_mistral(flags) and flags & MARKED and not flags & UNSAID:       # the dates of other days: some templates work out yesterday themselves
+                for other in ((2024, 3, 1), (2026, 1, 1), (2025, 3, 1), (2028, 2, 29), (2100, 3, 1), (2026, 8, 1), (2026, 10, 10), (2026, 12, 31)):
+                    other = datetime.datetime(*other, 12, tzinfo=datetime.timezone.utc)
+                    wrong += [k for k, w in prompts(template, end, now=other).items() if w is not None and k[0] not in parts() and w != (BOS_TEXT if bos else "") + mistral(talks()[k[0]], flags, template, other)]
             if not wrong and flags & OPENED and flags & SAYS:      # the other efforts
                 for effort in ("low", "medium", "xhigh"):
                     asked = prompts(template, end, reasoning_effort=effort)
@@ -623,6 +711,16 @@ def table(files):
         assert was is None or was[0] == flags, (name, was, flags)
         if was is None or was[1]:       # (of a row that was there the name stays)
             known[k] = flags, sum(r[1] for r in repos) + (was[1] if was else 0), was[2] if was else name
+    # Who changes the default text of a template of Mistral's may leave it empty, fill an empty one, or write one without a date
+    # where one was: these are rows of their own.
+    pairs = [(f"tests/dnchat_check.py: {name}, its text turned", m.template) for name, m in FORMS.items()]
+    pairs += [(f"{max(repos, key=lambda r: r[1])[0]}, its text turned", t) for (t, repos), (flags, _) in zip(fresh.items(), found) if flags is not None]
+    pairs = [(name, o) for name, t in pairs if (first := turned(t)) for o in (first, turned(first))]
+    with concurrent.futures.ProcessPoolExecutor(8) as pool:
+        for (name, t), (flags, _) in zip(pairs, pool.map(flags_of, [t for _, t in pairs])):
+            counts["fits, turned" if flags is not None else "does not, turned"] += 1
+            if flags is not None:
+                assert known.setdefault(key(t.encode()), (flags, 0, name))[0] == flags, name
     for k, (flags, loads, name) in sorted(known.items()):
         lines.append(f"    .quad 0x{k:012x}{flags:04x}" + (f"  # {name}" if name and (loads == 0 or loads >= 100000) else ""))
     TABLE.write_text(f"""# The chat templates the server knows (src/zzchat.s, D113), written by tools/chat_templates.py:
@@ -637,8 +735,8 @@ def compare(job):
     """One template through the program: the prompt the server saves against jinja2's."""
     program, path, template, flags = job
     import dnchat_check as D
-    end = "<|end_of_text|>" if flags & GRANITE else "<｜end▁of▁sentence｜>" if is_deep(flags) else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
-    m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False, context=8192)   # (some have a long system text)
+    end = "<|end_of_text|>" if flags & GRANITE else "<｜end▁of▁sentence｜>" if is_deep(flags) else "</s>" if is_mistral(flags) else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
+    m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "tekken" if is_mistral(flags) else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False, context=8192)   # (some have a long system text)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
         m.write(file)

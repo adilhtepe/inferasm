@@ -25,7 +25,7 @@ from emit import *
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GEN = ('zzpart zzdnlin zzdnmul blas model gen fiber chat http json main zzchat zzdense zreq znum zserve zzwhole zzwith zpark '
-       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama').split()
+       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist').split()
 HAND = 'io util gguf math math2 vec dequant tok thread lora qdot qdotf page hand'.split()
 CODE = ('.text', 'zcode')
 DATA = ('.ascii', '.asciz', '.string', '.byte', '.short', '.word', '.hword', '.long', '.int', '.quad', '.float',
@@ -406,6 +406,13 @@ class Port(Program):
                 v = eval(m.group(2), {'__builtins__': {}}, dict(s.consts))
                 if v != s.consts[m.group(1)]:
                     raise PortError(f'a64/defs.inc: {m.group(1)} is {v}, in src/defs.inc {s.consts[m.group(1)]}')
+        for name, f in s.files.items():         # a constant in data stays a name: as an unknown one it would be a symbol
+            dirs = [it[1] for it in f.items if it[0] == 'dir']
+            own = {m.group(1) for t in dirs if (m := re.match(r'\.(?:equ|set)\s+(\w+)', t))}
+            for t in dirs:
+                if t.split()[0] in DATA and not t.startswith(('.asci', '.string')):
+                    for w in sorted((set(re.findall(r'[A-Za-z_]\w*', t)) & set(s.consts)) - known - own):
+                        raise PortError(f'{name}: {t.split()[0]} has {w} of src/defs.inc, which a64/defs.inc has not')
         if s.driver:
             words |= list(s.files.values())[-1].globals
         s.labels()

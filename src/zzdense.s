@@ -2092,7 +2092,9 @@ dn_adds_bos:
     ret
 1:  xor eax, eax
     cmp qword ptr [rip+tk_kind], TK_LLAMA
-    sete al
+    je 2f
+    cmp qword ptr [rip+tk_kind], TK_TEKKEN
+2:  sete al
     ret
 
 # rsi = a key of the metadata -> rax = the id it holds, a u32 or an i32, or -1 without one

@@ -431,6 +431,7 @@ t7w .req w17
 .equ TK_REFACT, 4        // "refact"
 .equ TK_QWEN35, 5        // "qwen35"
 .equ TK_GPT2, 6          // "granite-docling"
+.equ TK_TEKKEN, 7        // "tekken"
 .equ MAX_KVS, 1024
 
 # ggml tensor types used by the model

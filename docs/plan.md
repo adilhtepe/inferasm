@@ -967,8 +967,8 @@ makes each step useful by itself. Every step is made in both builds.
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
    `model.s` by name. Files with another tokenizer are refused by name.
 3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
-   [D117](decisions.md#d117): the chat templates of 265 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130), those of DeepSeek-R1's distillations with [D135](decisions.md#d135)), tools for 129 of them ([D129](decisions.md#d129), [D130](decisions.md#d130), [D132](decisions.md#d132), [D133](decisions.md#d133)), whose calls a grammar holds to the request ([D131](decisions.md#d131)),
-   the sampler and the kept conversations, with the request path of the language model. Open: other templates (those of Mistral above all; an interpreter for Jinja would take all, and the tools with them); the tools of other templates than the 129 that have them,
+   [D117](decisions.md#d117): the chat templates of 299 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130), those of DeepSeek-R1's distillations with [D135](decisions.md#d135), Mistral's since Nemo with [D136](decisions.md#d136)), tools for 129 of them ([D129](decisions.md#d129), [D130](decisions.md#d130), [D132](decisions.md#d132), [D133](decisions.md#d133)), whose calls a grammar holds to the request ([D131](decisions.md#d131)),
+   the sampler and the kept conversations, with the request path of the language model. Open: other templates (an interpreter for Jinja would take all, and the tools with them); the tools of Mistral's (`[AVAILABLE_TOOLS]`) and the reasoning of Magistral (`[THINK]`), which is text in an answer; the tools of other templates than the 129 that have them,
    two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.
 4. Speed. Done with [D115](decisions.md#d115): the weights in the private forms that `model_localize` writes, on both memory
@@ -977,9 +977,9 @@ makes each step useful by itself. Every step is made in both builds.
 5. Rows of more than 8,192 values, for Qwen2.5 from 1.5B on, Qwen3 from 4B on and the 8B models. Done with [D118](decisions.md#d118): a
    vector takes up to four of the slots that `blas.s` has for the quantized activation of a token.
 6. More architectures. Done with [D119](decisions.md#d119): `smollm3` and `granite` with a flag each, and with experts `qwen2moe`,
-   `qwen3moe`, `granitemoe` and `llama`; the tokenizers `smaug-bpe` and `refact`, and `granite-docling` with [D126](decisions.md#d126). `qwen35` with [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)). Open: architectures whose blocks have another form (norms
+   `qwen3moe`, `granitemoe` and `llama`; the tokenizers `smaug-bpe` and `refact`, `granite-docling` with [D126](decisions.md#d126) and `tekken` with [D136](decisions.md#d136). `qwen35` with [D123](decisions.md#d123) ([`src/zzdnlin.s`](../src/zzdnlin.s)). Open: architectures whose blocks have another form (norms
    behind the halves of a block as in `gemma3` and `olmo2`, one matrix for q, k and v as in `phi3`, sliding windows, `deepseek2` with its
-   compressed keys); the tokenizers of the SPM kind, which Mixtral and Mistral files have; experts whose width is no multiple of 8;
+   compressed keys); the tokenizers of the SPM kind, which the files of Mixtral, Mistral 7B and Mistral Small 22B have (those since Nemo have `tekken`); experts whose width is no multiple of 8;
    drafts for any of these models.
 
 ### Embeddings

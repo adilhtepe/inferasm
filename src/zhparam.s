@@ -153,6 +153,10 @@ hp_pres:                                # tokenizer.ggml.pre of the tokenizers o
     .ascii "deepseek-r1-qwen"
     .byte 9, TK_LLAMA
     .ascii "llama-bpe"
+    .byte 6, TK_TEKKEN
+    .ascii "tekken"
+    .byte 7, TK_TEKKEN                  # (Pixtral) the same rules
+    .ascii "pixtral"
     .byte 9, TK_SMAUG
     .ascii "smaug-bpe"
     .byte 6, TK_REFACT

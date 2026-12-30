@@ -2663,7 +2663,11 @@ dn_adds_bos:
     LA t1, tk_kind
     ldr t0, [t1]
     cmp t0, #TK_LLAMA
-    cset t0w, eq
+    b.eq 2f
+    LA t1, tk_kind
+    ldr t0, [t1]
+    cmp t0, #TK_TEKKEN
+2:  cset t0w, eq
     bfi rax, t0, #0, #8
     POP x30
     ret

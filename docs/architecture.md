@@ -431,6 +431,7 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | `smaug-bpe` (SmolLM3), `dbrx` (Granite 4) | no | merged like any other | up to 3 |
 | `refact` (Granite 3) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
 | `granite-docling` (Granite 4.2) | no | merged like any other | all of them, with a blank before them: the expression of GPT-2 |
+| `tekken` (Mistral since Nemo; `pixtral` is the same) | no | taken whole | 1; a word ends before a capital letter that follows a small one, as in llama.cpp's expression ([D136](decisions.md#d136)) |
 
 `tok.s` lies before the kernels and has the size it had: nine of its calls go to
 [`src/ztok.s`](../src/ztok.s). For the same reason the dequantizers of Q5_0 and Q5_1 are in a
@@ -465,7 +466,7 @@ table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](.
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
 (the dates, the reasoning, the token before a text). The forms are ChatML with and without Qwen3's reasoning, Llama 3's,
-since [D124](decisions.md#d124) Granite's and SmolLM3's, since [D126](decisions.md#d126) that of Granite 4.2, and since [D130](decisions.md#d130) what later templates changed in Qwen3.5's (`dc_sys35`): four bits that mean something else with the other forms. DeepSeek-R1's ([D135](decisions.md#d135), `.Ldc_deep`) has the bits of Llama 3's and Granite 4.2's together, which no other form has: a system text without a mark, so that the text of a decision begins at the only mark of a turn and not at the second one, and an end of an answer that `gn_end` gets although the file may name another. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
+since [D124](decisions.md#d124) Granite's and SmolLM3's, since [D126](decisions.md#d126) that of Granite 4.2, and since [D130](decisions.md#d130) what later templates changed in Qwen3.5's (`dc_sys35`): four bits that mean something else with the other forms. DeepSeek-R1's ([D135](decisions.md#d135), `.Ldc_deep`) has the bits of Llama 3's and Granite 4.2's together, which no other form has: a system text without a mark, so that the text of a decision begins at the only mark of a turn and not at the second one, and an end of an answer that `gn_end` gets although the file may name another. Mistral's ([D136](decisions.md#d136), [`src/zzmist.s`](../src/zzmist.s)) has the bits of Llama 3's and SmolLM3's together; its default system text is an expression with today's date and yesterday's in it, which is kept as a text with ten bytes 1 or 2 in the place of a date and written at each request. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
 (`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
 the program at the start: a prompt in another form than the one a model was trained on gives worse
 answers and no message.

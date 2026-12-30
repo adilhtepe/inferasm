@@ -105,6 +105,7 @@
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
 .equ DT_DEEP, 5
+.equ DT_MISTRAL, 6                  // Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
 .equ DT_MOST, 1 << 16               // bytes of a template
 .equ DT_MUCH, 4096                  // the longest default system text that is left out more than once
 .equ DC_MARK, 64                    // bytes of the longest mark in it
@@ -132,7 +133,7 @@ dnc_tpl:
 dnc_think:
     .skip 8                         // 1: with Qwen3's reasoning
 dnc_date:
-    .skip 8                         // Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3
+    .skip 8                         // Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3, 5 Mistral
 dnc_bos:
     .skip 8                         // the token before a prompt, -1 = none
 dnc_eh:
@@ -220,6 +221,18 @@ l3_on:
     .skip 8                         // Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
 l3_held:
     .skip 8                         // 1: the call in work began with a brace, not with the mark
+mi_bits:
+    .skip 8                         // Mistral's (zzmist.s): the row of the template,
+mi_said:
+    .skip 8                         // its default system text, or 0,
+mi_sys:
+    .skip 8                         // the tokens [SYSTEM_PROMPT] and [/SYSTEM_PROMPT], -1 = none,
+mi_esys:
+    .skip 8
+mi_bare:
+    .skip 8                         // the message whose answer has no end, or 0,
+mi_ago:
+    .skip 8                         // and for dc_today: 1 the day before today
 dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
@@ -238,6 +251,7 @@ dnc_slots:
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
+.globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long // zzmist.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -429,6 +443,8 @@ dc_m_first:
     .asciz "with the chat template of this model a request with tools must have a message behind its system message"
 dc_m_none:
     .asciz "messages must have at least one message"
+dc_m_empty:
+    .asciz "the chat template of this model writes nothing for these messages"
 dc_m_role:
     .asciz "every message must be an object with the role system, user, assistant or, where the model has tools, tool"
 dc_m_long:
@@ -613,6 +629,7 @@ dc_template:
     add r12, rax, #8                // the template: r12 .. r13
     add r13, r13, r12
     bl dc_default                   // r14 .. rbx = its default system text, r15 = the quote around it
+    bl mi_default                   // (Mistral's: r12 .. r13 without it)
     movz r8, #0x2325                // the hash: FNV-1a, with a byte 1 for that text
     movk r8, #0x8422, lsl #16
     movk r8, #0x9ce4, lsl #32
@@ -684,6 +701,10 @@ dc_template:
     b.ne 7b
     tbnz ecx, #12, 10f
     mov eax, ecx
+    mov t0w, #(DT_LLAMA3 | 1 << DTB_SMOL)
+    and eax, eax, t0w
+    cmp eax, #(DT_LLAMA3 | 1 << DTB_SMOL)
+    b.eq 12f
     and eax, eax, #DT_LLAMA3
     adrp t0, dnc_tpl
     str rax, [t0, :lo12:dnc_tpl]
@@ -864,6 +885,8 @@ dc_template:
     str rax, [t0, :lo12:dnc_bos]
 9:  POP x30
     ret
+12: bl mi_known                     // Mistral's (the other bits say something else here)
+    b 72b
 11: mov t0, #5                      // Qwen3-Coder's (the other bits say something else here)
     adrp t1, dh_form
     str t0, [t1, :lo12:dh_form]
@@ -1181,6 +1204,13 @@ dc_tokens:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
     b.eq 10f
+    LA rsi, mi_t_inst               // (and that of a question's end, behind which the answer begins, here)
+    LA rbx, mi_t_einst
+    LA r12, mi_t_eos
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
+    b.eq 10f
     POP r12
     POP rbx
     b 1f
@@ -1202,7 +1232,10 @@ dc_tokens:
     adrp t1, dnc_tpl                // into the list of what ends an answer, by which dnc_next and the
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
-    b.ne 1f                         // grammars go (dm_ends has the marks of the other forms)
+    b.lo 1f                         // grammars go (dm_ends has the marks of the other forms)
+    bl mi_tokens
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
     adrp t0, gn_nend
     ldr rcx, [t0, :lo12:gn_nend]
     cmp rcx, #DN_NEND
@@ -1511,7 +1544,9 @@ dnc_begin:
 
 # In sy_valid (zzsys.s), for a request in the queue, in the place of js_valid: rsi = its
 # document -> eax = 1 when it is one that dnc_prompt does not refuse: only then it may be sent
-# the head of a stream before its turn.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# the head of a stream before its turn.  Whether a prompt has no token (dc_ready) shows when it is
+# written; of Mistral's templates, in a file without a token before a text, a question gives one, and
+# without a question the answer here is 0.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dnc_valid:
     PUSH x30
     adrp t1, dnc_on
@@ -1525,11 +1560,35 @@ dnc_valid:
     POP rsi
     cmp eax, #1
     b.ne 9f
+    PUSH rbx
+    mov rbx, rsi
     bl dc_refuse
     mov eax, #0
-    cmp rcx, #0
-    cset t0w, eq
-    bfi rax, t0, #0, #8
+    cbnz rcx, 8f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
+    b.ne 7f
+    adrp t1, dnc_bos
+    ldr t0, [t1, :lo12:dnc_bos]
+    cmn t0, #1
+    b.ne 7f
+    mov rsi, rbx
+    bl js_ws
+    LA rdi, k_messages
+    bl js_get
+    mov rsi, rax
+    bl js_first
+1:  cbz rax, 8f
+    mov rbx, rax
+    bl dc_role
+    cmp eax, #1                     // the user
+    b.eq 8f
+    mov rsi, rbx
+    bl js_next
+    b 1b
+7:  mov eax, #1
+8:  POP rbx
 9:  POP x30
     ret
 
@@ -1940,6 +1999,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
     b.eq .Ldc_deep
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
+    b.eq mi_prompt
 
     mov eax, #0                     // ---- ChatML, and Qwen3's
     adrp t0, dh_first
@@ -2459,6 +2522,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
     b.eq 7f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_MISTRAL
+    b.eq mi_decide
     mov eax, #0
     bl dc_open
     mov r12, r15
@@ -2534,6 +2601,7 @@ dnc_prompt:
     bl sy_about
     b .Ldc_turnd
 
+dc_ready:
 .Ldc_ready:
                                     // ---- its tokens
     adrp t1, pb_over
@@ -2545,15 +2613,18 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dn_ctx]
     cmp rax, t0
     b.hs .Ldc_long
+    LA rcx, dc_m_empty
+                                    // (Nemo's form writes nothing for a system text alone, and the
+    cbz rax, .Ldc_no                // file may name no token to stand before a text)
     bl dc_match
     mov rbx, rax                    // rbx = the tokens that need not be read again
     bl rq_save                      // -L (n_shared is set)
     bl rq_cached
     mov edx, #2
-    adrp t1, dnc_tpl
+    adrp t1, dnc_tpl                // (and Mistral's)
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
-    b.ne 0f
+    b.lo 0f
     sub edx, edx, #1
 0:  bl sy_begun                     // (a decision: where its text begins)
     mov r14, #-1                    // r14 = with linear attention the place its states are put
@@ -2631,6 +2702,7 @@ dnc_prompt:
     str rax, [t0, :lo12:t_prompt]
     bl log_request
     b .Ldc_out
+dc_long:
 .Ldc_long:
     LA rcx, dc_m_long
 .Ldc_no:
@@ -4094,7 +4166,7 @@ dc_head:
     b pb_special
 
 # "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
-# program without a clock; Granite's "December 28, 2026" and SmolLM3's "28 December 2026".  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# program without a clock; Granite's "December 28, 2026", SmolLM3's "28 December 2026" and Mistral's "2026-12-28", or the day before that.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 dc_today:
     PUSH x30
     adrp t1, dnc_date
@@ -4111,6 +4183,9 @@ dc_today:
     movz ecx, #0x5180
     movk ecx, #0x1, lsl #16
     udiv rax, rax, rcx
+    adrp t1, mi_ago
+    ldr t0, [t1, :lo12:mi_ago]
+    sub rax, rax, t0
     add r8, rax, #716800            // days since 0000-03-01
     add r8, r8, #2668
     mov rax, r8
@@ -4209,7 +4284,11 @@ dc_today:
     add sp, sp, #32
     POP x30
     ret
-2:  uxtb ecx, edx                   // the month with its whole name (at the most 18 bytes and a 0)
+2:  adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #5
+    b.eq 7f
+    uxtb ecx, edx                   // the month with its whole name (at the most 18 bytes and a 0)
     lsl ecx, ecx, #8
     bfi ecx, eax, #0, #8            // cx = the two digits of the day
     LA rsi, dc_longm
@@ -4246,6 +4325,35 @@ dc_today:
     strh t0w, [rdi, #2]
     add rdi, rdi, #4
     b 11b
+7:  strb eax, [sp, #8]              // 2026-12-30, as Mistral's have it
+    strb edx, [sp, #9]
+    strb wzr, [sp, #10]
+    mov rax, r9                     // (four digits)
+    mov rdi, sp
+    PUSH r8
+    bl fmt_u64
+    POP r8
+    mov t0w, #'-'
+    strb t0w, [sp, #4]
+    add rax, r8, #1
+    mov edx, #0
+    mov ecx, #10
+    udiv t0, rax, rcx
+    msub rdx, t0, rcx, rax
+    mov rax, t0
+    add t0w, eax, #'0'
+    bfi rax, t0, #0, #8
+    add t0w, edx, #'0'
+    bfi rdx, t0, #0, #8
+    strb eax, [sp, #5]
+    strb edx, [sp, #6]
+    mov t0w, #'-'
+    strb t0w, [sp, #7]
+    mov rsi, sp
+    bl pb_cstr
+    add sp, sp, #32
+    POP x30
+    ret
 
 # The answer of an earlier turn, as Qwen3's template gives it back: the text from r12 to
 # r15, rbx = its message, r14 = the last question.  Its reasoning is reasoning_content, or
@@ -4598,10 +4706,10 @@ dc_match:
     ldr rsi, [t0, :lo12:ids]
     adrp t0, id_im_start
     ldr edx, [t0, :lo12:id_im_start]
-    adrp t1, dnc_tpl                // (an answer has another mark there than a question)
+    adrp t1, dnc_tpl                // (an answer has another mark there than a question, as with Mistral's)
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_DEEP
-    b.ne 9f
+    b.lo 9f
     adrp t0, dnc_eh
     ldr edx, [t0, :lo12:dnc_eh]
 9:  ldr t0w, [rsi, rax, lsl #2]

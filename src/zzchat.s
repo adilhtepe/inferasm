@@ -102,6 +102,7 @@
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
 .equ DT_DEEP, 5
+.equ DT_MISTRAL, 6                  # Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
 .equ DT_MOST, 1 << 16               # bytes of a template
 .equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
 .equ DC_MARK, 64                    # bytes of the longest mark in it
@@ -125,7 +126,7 @@ dnc_vars:
 dnc_on:     .skip 8                 # 1: this server runs
 dnc_tpl:    .skip 8                 # the form of the prompt
 dnc_think:  .skip 8                 # 1: with Qwen3's reasoning
-dnc_date:   .skip 8                 # Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3
+dnc_date:   .skip 8                 # Llama 3: 1 the dates, 2 with that of today; 3 Granite, 4 SmolLM3, 5 Mistral
 dnc_bos:    .skip 8                 # the token before a prompt, -1 = none
 dnc_eh:     .skip 8                 # <|end_header_id|>
 dnc_sys:    .skip 8                 # the system text of the template, 0 = none
@@ -170,6 +171,12 @@ dh_first:   .skip 8                 # the message whose turn no template opens w
 dh_t:       .skip 7*16              # the fixed texts: address and length
 l3_on:      .skip 8                 # Llama 3's calls (zzllama.s), 1: the answer may be one, 2: it has begun and is none
 l3_held:    .skip 8                 # 1: the call in work began with a brace, not with the mark
+mi_bits:    .skip 8                 # Mistral's (zzmist.s): the row of the template,
+mi_said:    .skip 8                 # its default system text, or 0,
+mi_sys:     .skip 8                 # the tokens [SYSTEM_PROMPT] and [/SYSTEM_PROMPT], -1 = none,
+mi_esys:    .skip 8
+mi_bare:    .skip 8                 # the message whose answer has no end, or 0,
+mi_ago:     .skip 8                 # and for dc_today: 1 the day before today
 dnc_slots:  .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         # a whole page, as zzdense.s has it
 
@@ -188,6 +195,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend     # zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
+.globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long     # zzmist.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -317,6 +325,7 @@ dc_m_tools: .asciz "tools are not built for the chat template of this model"
 dc_m_own:   .asciz "with the chat template of this model a request with tools must begin with a system message"
 dc_m_first: .asciz "with the chat template of this model a request with tools must have a message behind its system message"
 dc_m_none:  .asciz "messages must have at least one message"
+dc_m_empty: .asciz "the chat template of this model writes nothing for these messages"
 dc_m_role:  .asciz "every message must be an object with the role system, user, assistant or, where the model has tools, tool"
 dc_m_long:  .asciz "the prompt does not fit the context of this engine\",\"code\":\"context_length_exceeded"
 
@@ -435,6 +444,7 @@ dc_template:
     lea r12, [rax+8]                # the template: r12 .. r13
     add r13, r12
     call dc_default                 # r14 .. rbx = its default system text, r15 = the quote around it
+    call mi_default                 # (Mistral's: r12 .. r13 without it)
     mov r8, 0xcbf29ce484222325      # the hash: FNV-1a, with a byte 1 for that text
     mov r9, 0x100000001b3
     mov rsi, r12
@@ -498,6 +508,9 @@ dc_template:
     bt ecx, DTB_GRANITE
     jc 10f
     mov eax, ecx
+    and eax, DT_LLAMA3 | 1 << DTB_SMOL
+    cmp eax, DT_LLAMA3 | 1 << DTB_SMOL
+    je 12f
     and eax, DT_LLAMA3
     mov [rip+dnc_tpl], rax
     bt ecx, DTB_SMOL
@@ -582,6 +595,8 @@ dc_template:
     call dn_tokid
     mov [rip+dnc_bos], rax
 9:  ret
+12: call mi_known                   # Mistral's (the other bits say something else here)
+    jmp 72b
 11: mov qword ptr [rip+dh_form], 5  # Qwen3-Coder's (the other bits say something else here)
     mov eax, ecx
     shr eax, DCB_WAY
@@ -833,6 +848,11 @@ dc_tokens:
     lea r12, [rip+dc_t_eos]
     cmp qword ptr [rip+dnc_tpl], DT_DEEP
     je 10f
+    lea rsi, [rip+mi_t_inst]        # (and that of a question's end, behind which the answer begins, here)
+    lea rbx, [rip+mi_t_einst]
+    lea r12, [rip+mi_t_eos]
+    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
+    je 10f
     pop r12
     pop rbx
     jmp 1f
@@ -849,7 +869,9 @@ dc_tokens:
     call .Ldc_find
     mov [rip+id_im_end], eax
     cmp qword ptr [rip+dnc_tpl], DT_DEEP    # into the list of what ends an answer, by which dnc_next and the
-    jne 1f                          # grammars go (dm_ends has the marks of the other forms)
+    jb 1f                           # grammars go (dm_ends has the marks of the other forms)
+    call mi_tokens
+    mov eax, [rip+id_im_end]
     mov rcx, [rip+gn_nend]
     cmp rcx, DN_NEND
     jae 1f
@@ -1083,7 +1105,9 @@ dnc_begin:
 
 # In sy_valid (zzsys.s), for a request in the queue, in the place of js_valid: rsi = its
 # document -> eax = 1 when it is one that dnc_prompt does not refuse: only then it may be sent
-# the head of a stream before its turn.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
+# the head of a stream before its turn.  Whether a prompt has no token (dc_ready) shows when it is
+# written; of Mistral's templates, in a file without a token before a text, a question gives one, and
+# without a question the answer here is 0.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dnc_valid:
     cmp qword ptr [rip+dnc_on], 0
     je js_valid
@@ -1092,10 +1116,33 @@ dnc_valid:
     pop rsi
     cmp eax, 1
     jne 9f
+    push rbx
+    mov rbx, rsi
     call dc_refuse
     xor eax, eax
     test rcx, rcx
-    sete al
+    jnz 8f
+    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
+    jne 7f
+    cmp qword ptr [rip+dnc_bos], -1
+    jne 7f
+    mov rsi, rbx
+    call js_ws
+    lea rdi, [rip+k_messages]
+    call js_get
+    mov rsi, rax
+    call js_first
+1:  test rax, rax
+    jz 8f
+    mov rbx, rax
+    call dc_role
+    cmp eax, 1                      # the user
+    je 8f
+    mov rsi, rbx
+    call js_next
+    jmp 1b
+7:  mov eax, 1
+8:  pop rbx
 9:  ret
 
 # In jc_ok (gen.s), in the place of its call of jc_tok: may token edi come next in a JSON
@@ -1363,6 +1410,8 @@ dnc_prompt:
     je .Ldc_bare
     cmp qword ptr [rip+dnc_tpl], DT_DEEP
     je .Ldc_deep
+    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
+    je mi_prompt
 
     xor eax, eax                    # ---- ChatML, and Qwen3's
     mov [rip+dh_first], rax
@@ -1810,6 +1859,8 @@ dnc_prompt:
     je 6f
     cmp qword ptr [rip+dnc_tpl], DT_DEEP
     je 7f
+    cmp qword ptr [rip+dnc_tpl], DT_MISTRAL
+    je mi_decide
     xor eax, eax
     call dc_open
     mov r12, r15
@@ -1881,6 +1932,7 @@ dnc_prompt:
     call sy_about
     jmp .Ldc_turnd
 
+dc_ready:
 .Ldc_ready:                         # ---- its tokens
     cmp qword ptr [rip+pb_over], 0
     jne .Ldc_long
@@ -1888,13 +1940,16 @@ dnc_prompt:
     call dh_force
     cmp rax, [rip+dn_ctx]
     jae .Ldc_long
+    lea rcx, [rip+dc_m_empty]
+    test rax, rax                   # (Nemo's form writes nothing for a system text alone, and the
+    jz .Ldc_no                      # file may name no token to stand before a text)
     call dc_match
     mov rbx, rax                    # rbx = the tokens that need not be read again
     call rq_save                    # -L (n_shared is set)
     call rq_cached
     mov edx, 2
-    cmp qword ptr [rip+dnc_tpl], DT_DEEP
-    jne 0f
+    cmp qword ptr [rip+dnc_tpl], DT_DEEP    # (and Mistral's)
+    jb 0f
     dec edx
 0:  call sy_begun                   # (a decision: where its text begins)
     mov r14, -1                     # r14 = with linear attention the place its states are put
@@ -1956,6 +2011,7 @@ dnc_prompt:
     mov [rip+t_prompt], rax
     call log_request
     jmp .Ldc_out
+dc_long:
 .Ldc_long:
     lea rcx, [rip+dc_m_long]
 .Ldc_no:                            # rcx = what is wrong: status 400
@@ -3166,7 +3222,7 @@ dc_head:
     jmp pb_special
 
 # "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
-# program without a clock; Granite's "December 28, 2026" and SmolLM3's "28 December 2026".  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# program without a clock; Granite's "December 28, 2026", SmolLM3's "28 December 2026" and Mistral's "2026-12-28", or the day before that.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 dc_today:
     cmp qword ptr [rip+dnc_date], 2
     lea rsi, [rip+dc_date2]
@@ -3175,6 +3231,7 @@ dc_today:
     xor edx, edx
     mov ecx, 86400
     div rcx
+    sub rax, [rip+mi_ago]
     lea r8, [rax+719468]            # days since 0000-03-01
     mov rax, r8
     xor edx, edx
@@ -3256,7 +3313,9 @@ dc_today:
     call pb_cstr
     add rsp, 24
     ret
-2:  movzx ecx, dl                   # the month with its whole name (at the most 18 bytes and a 0)
+2:  cmp qword ptr [rip+dnc_date], 5
+    je 7f
+    movzx ecx, dl                   # the month with its whole name (at the most 18 bytes and a 0)
     shl ecx, 8
     mov cl, al                      # cx = the two digits of the day
     lea rsi, [rip+dc_longm]
@@ -3288,6 +3347,28 @@ dc_today:
     mov word ptr [rdi+2], 0x202c    # ", "
     add rdi, 4
     jmp 11b
+7:  mov [rsp+8], al                 # 2026-12-30, as Mistral's have it
+    mov [rsp+9], dl
+    mov byte ptr [rsp+10], 0
+    mov rax, r9                     # (four digits)
+    mov rdi, rsp
+    push r8
+    call fmt_u64
+    pop r8
+    mov byte ptr [rsp+4], '-'
+    lea rax, [r8+1]
+    xor edx, edx
+    mov ecx, 10
+    div rcx
+    add al, '0'
+    add dl, '0'
+    mov [rsp+5], al
+    mov [rsp+6], dl
+    mov byte ptr [rsp+7], '-'
+    mov rsi, rsp
+    call pb_cstr
+    add rsp, 24
+    ret
 
 # The answer of an earlier turn, as Qwen3's template gives it back: the text from r12 to
 # r15, rbx = its message, r14 = the last question.  Its reasoning is reasoning_content, or
@@ -3584,8 +3665,8 @@ dc_match:
     mov [rip+dn_past], r13
     mov rsi, [rip+ids]              # the last message mark: the answer's turn
     mov edx, [rip+id_im_start]
-    cmp qword ptr [rip+dnc_tpl], DT_DEEP    # (an answer has another mark there than a question)
-    jne 9f
+    cmp qword ptr [rip+dnc_tpl], DT_DEEP    # (an answer has another mark there than a question, as with Mistral's)
+    jb 9f
     mov edx, [rip+dnc_eh]
 9:  cmp [rsi+rax*4], edx
     je 10f
