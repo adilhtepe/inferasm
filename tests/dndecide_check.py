@@ -57,7 +57,7 @@ def prompt(binary, path, m, state, question):
     if state is EVIL:           # (pieces() takes a mark in a text for one of the template)
         return None
     messages = [chat.system(asked(question)), chat.user(about(state))]
-    closed = "\n</think>\n\n" if m.template == chat.QWEN3O else ""      # (a decision has no reasoning, also where the template opens one)
+    closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True)) else ""      # (a decision has no reasoning, also where the template opens one)
     return chat.pieces(binary, path, chat.rendered(m.template, messages, enable_thinking=False) + closed)
 
 
@@ -112,7 +112,7 @@ def forms(binary, folder, names):
                     wrong = right(m, ids, question, got)
                     check(not wrong, f"{what}: the answer", wrong)
                     start = ids[[i for i, x in enumerate(ids) if x >= chat.FIRST and x != chat.ID[b"<|begin_of_text|>"]][0]]
-                    fixed = [i for i, x in enumerate(ids) if x == start][1]
+                    fixed = [i for i, x in enumerate(ids) if x == start][0 if form.startswith("DeepSeek") else 1]     # (no mark stands before that one's system text)
                     # three questions in turn, and four places: the fixed part of each is still there
                     cached = r["usage"]["cached_tokens"]
                     check(cached == fixed if t else cached < fixed, f"{what}: the text alone is read again", (cached, fixed, len(ids)))

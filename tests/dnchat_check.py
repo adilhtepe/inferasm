@@ -63,7 +63,8 @@ def check(ok, what, note=""):
 
 MERGES = [b"t h", b"th e", b"\xc4\x8a \xc4\x8a"]    # the last: two line feeds, as the byte-level form writes them
 MARKS = [b"<|endoftext|>", b"<|im_start|>", b"<|im_end|>", b"<think>", b"</think>", b"<tool_call>", b"</tool_call>", b"<|begin_of_text|>", b"<|start_header_id|>",
-         b"<|end_header_id|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|start_of_role|>", b"<|end_of_role|>", b"<|end_of_text|>"]
+         b"<|end_header_id|>", b"<|eot_id|>", b"<|fim_pad|>", b"<|start_of_role|>", b"<|end_of_role|>", b"<|end_of_text|>",
+         *(t.encode() for t in ("<｜User｜>", "<｜Assistant｜>", "<｜end▁of▁sentence｜>"))]
 FIRST = 300                             # the ids of the marks: the last ones
 TOKENS = [bytes([b]) for b in range(256)] + [b"th", b"the", b"\n\n"] + [b"w%d" % n for n in range(259, FIRST)] + MARKS
 ID = {t: n for n, t in enumerate(TOKENS)}
@@ -284,6 +285,23 @@ assert QWEN3O.count("enable") == 0 and "'<think>\\n' }}" in QWEN3O
 
 
 # A vocabulary without the marks of the reasoning, as Granite 3 has it: there they are letters.
+
+
+def deep(joins=False, again=False, opens=False):
+    """DeepSeek-R1's, what they are without tools: the last system text alone, wherever it stands, and the mark of an answer before it.
+    joins: R1-0528's: all system texts, and the mark behind the question; again: as Unsloth writes that one, with the mark once more when a
+    system text stands behind the question; opens: the prompt opens the reasoning."""
+    a, q, e = "<｜Assistant｜>", "<｜User｜>", "<｜end▁of▁sentence｜>"
+    texts = "{%- if ns.first %}{% set ns.first = false %}{%- else %}{% set ns.text = ns.text + '\\n\\n' %}{%- endif %}{% set ns.text = ns.text + message['content'] %}" if joins else "{% set ns.text = message['content'] %}"
+    return ("{% set ns = namespace(first=true, text='', asked=false) %}{%- for message in messages %}{%- if message['role'] == 'system' %}" + texts + "{%- endif %}{%- endfor %}{{ bos_token }}{{ ns.text }}"
+            "{%- for message in messages %}{%- if message['role'] == 'user' %}{{ '" + q + "' + message['content'] }}" + ("{{ '" + a + "' }}{% set ns.asked = true %}" if joins else "") + "{%- endif %}"
+            "{%- if message['role'] == 'assistant' %}{% set content = message['content'] %}{% if '</think>' in content %}{% set content = content.split('</think>')[-1] %}{% endif %}"
+            "{{ '" + ("" if joins else a) + "' + content + '" + e + "' }}{% set ns.asked = false %}{%- endif %}" + ("{%- if message['role'] == 'system' %}{% set ns.asked = false %}{%- endif %}" if again else "")
+            + "{%- endfor -%}{% if add_generation_prompt and not ns.asked %}{{ '" + a + ("<think>\\n" if opens else "") + "' }}{% endif %}")
+
+
+DEEP_END = "<｜end▁of▁sentence｜>".encode()
+assert deep(True).count("asked = false") == 1 and deep(True, True).count("asked = false") == 2 and "<think>" not in deep() and deep(opens=True).count("<think>\\n' }}") == 1
 LETTERS = [{b"<think>": b"<|unused_1|>", b"</think>": b"<|unused_2|>"}.get(t, t) for t in TOKENS]
 
 
@@ -378,8 +396,8 @@ class Server:
         self.p.stdout.close()
 
     def said(self):
-        self.log.seek(0)
-        return self.log.read()
+        fd = self.log.fileno()      # (not by seek: the server writes at the same position)
+        return os.pread(fd, os.fstat(fd).st_size, 0)
 
     def open(self, method, route, body=None):
         c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=180 * SLOW)
@@ -534,6 +552,10 @@ FORMS = {
     "Granite 3.2, no date": model("granite", granite(5, thinks=2), b"<|end_of_text|>", pre="refact", bos=False, tokens=LETTERS, scales=GS),
     "SmolLM3": model("smollm3", SMOL, b"<|im_end|>", pre="smaug-bpe", bos=False),
     "Granite 4.2": model("granite", GRANITE42, b"<|im_end|>", pre="granite-docling", bos=False, scales=GS),
+    "DeepSeek-R1": model("qwen2", deep(), DEEP_END, pre="deepseek-r1-qwen", bias="qkv", bos=True),
+    "DeepSeek-R1, opened": model("llama", deep(opens=True), DEEP_END, pre="llama-bpe", bos=True),
+    "DeepSeek-R1-0528": model("qwen3", deep(True), DEEP_END, KL=32, qknorm=True, bos=False),
+    "DeepSeek-R1-0528, Unsloth's": model("qwen3", deep(True, True), DEEP_END, KL=32, qknorm=True, bos=False),
     "Qwen3, opened": model("qwen3", QWEN3O, b"<|im_end|>", KL=32, qknorm=True, bos=False),
     "Qwen3, experts": model("qwen3moe", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, experts=8, used=2, width=48),
     "ChatML, experts": model("qwen2moe", CHATML, b"<|im_end|>", bias="qkv", bos=False, experts=6, used=3, width=48, shared=96),
@@ -567,7 +589,7 @@ def pieces(binary, path, text, marks=MARKS, known={}):
             ids += known[path, part]
         if at[1]:
             ids.append(ID[at[1]])
-        text = text[at[0] + len(at[1]):]
+        text = text[at[0] + len(at[1].decode()):]
     return ids
 
 
@@ -831,98 +853,103 @@ def sampling(binary, folder):
 def places(binary, folder):
     """The kept conversations, by the tokens that were not read again.  The model says abab... without an end."""
     path = folder / "places.gguf"
-    listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, CHATML).write(path)
 
     def turn(s, messages, new=1):
         status, r = s.chat(messages, max_tokens=new)
         if status != 200:
-            check(False, "a kept conversation", (status, r))
+            check(False, f"{name}: a kept conversation", (status, r))
             return "", 0, 0
         return r["choices"][0]["message"]["content"], r["usage"]["prompt_tokens"], r["usage"]["prompt_tokens_details"]["cached_tokens"]
 
-    with Server(binary, path, "-c", "16") as s:
-        first = [user("Hi")]                    # a short question: all but two tokens of its prompt are every prompt's
-        a, p, _ = turn(s, first, 100)
-        turn(s, [user("Something else, and longer")], 5)
-        _, _, cached = turn(s, [*first, said(a), user("and?")])
-        check(cached == p + 99, "a conversation with a short question is kept when another begins", (cached, p))
-        check(b"17 conversations are kept, of up to 32768 tokens" in s.said(), "what is kept is said at the start", s.said())
-    with Server(binary, path, "-c", "1") as s:
-        one, two, three = [system("one " * 30), user("x")], [system("two " * 30), user("y")], [system("six " * 30), user("z")]
-        a, p1, _ = turn(s, one, 60)
-        b, p2, _ = turn(s, two, 60)
-        _, _, cached = turn(s, [*one, said(a), user("more of it")], 5)
-        check(cached == p1 + 59, "a conversation goes on", (cached, p1))
-        _, _, cached = turn(s, [*two, said(b), user("more of it")], 5)
-        check(cached == p2 + 59, "with every place in use that takes no other conversation's place", (cached, p2))
-        _, _, cached = turn(s, three)           # the first is the oldest now
-        check(cached < 30, "a new conversation", cached)
-        _, _, cached = turn(s, [*two, said(b), user("more of it")], 5)
-        check(cached >= p2 + 59, "the newer one of two is still there", (cached, p2))
-        _, _, cached = turn(s, [*one, said(a), user("more of it")], 5)
-        check(cached < 30, "the oldest one is not", cached)
-    with Server(binary, path, "-c", "2") as s:  # a copy of the beginning, and both go on
-        rules = system("the rules " * 40)
-        a, p1, _ = turn(s, [rules, user("x" * 30)], 40)
-        b, p2, cached = turn(s, [rules, user("y" * 30)], 40)
-        check(cached >= p1 - 45, "two conversations with one beginning", (cached, p1))
-        for what, text, answer, p in (("first", "x" * 30, a, p1), ("second", "y" * 30, b, p2)):
-            _, _, cached = turn(s, [rules, user(text), said(answer), user("go on")], 5)
-            check(cached == p + 39, f"the {what} of them goes on", (cached, p))
-    for options in ([], ["-c", "16"]):          # its first question asked again, twice: the longer conversation stays whole
-        with Server(binary, path, *options) as s:
-            q = [system("rules " * 20), user("the first")]
-            a, p, _ = turn(s, q, 20)
+    asst = "<｜Assistant｜>".encode()     # (DeepSeek-R1's has a mark for the question and another for the answer)
+    for name, template, end, begins in (("ChatML", CHATML, b"<|im_end|>", b"\n"), ("DeepSeek-R1", deep(), DEEP_END, asst), ("DeepSeek-R1-0528", deep(True), DEEP_END, asst)):
+        listed({begins: b"a", b"a": b"b", b"b": b"a"}, template, end=end).write(path)
+        with Server(binary, path, "-c", "16") as s:
+            first = [user("Hi")]                    # a short question: all but two tokens of its prompt are every prompt's
+            a, p, _ = turn(s, first, 100)
+            turn(s, [user("Something else, and longer")], 5)
+            _, _, cached = turn(s, [*first, said(a), user("and?")])
+            check(cached == p + 99, f"{name}: a conversation with a short question is kept when another begins", (cached, p))
+            check(b"17 conversations are kept, of up to 32768 tokens" in s.said(), "what is kept is said at the start", s.said())
+        with Server(binary, path, "-c", "1") as s:
+            one, two, three = [system("one " * 30), user("x")], [system("two " * 30), user("y")], [system("six " * 30), user("z")]
+            a, p1, _ = turn(s, one, 60)
+            b, p2, _ = turn(s, two, 60)
+            _, _, cached = turn(s, [*one, said(a), user("more of it")], 5)
+            check(cached == p1 + 59, f"{name}: a conversation goes on", (cached, p1))
+            _, _, cached = turn(s, [*two, said(b), user("more of it")], 5)
+            check(cached == p2 + 59, f"{name}: with every place in use that takes no other conversation's place", (cached, p2))
+            _, _, cached = turn(s, three)           # the first is the oldest now
+            check(cached < 30, f"{name}: a new conversation", cached)
+            _, _, cached = turn(s, [*two, said(b), user("more of it")], 5)
+            check(cached >= p2 + 59, f"{name}: the newer one of two is still there", (cached, p2))
+            _, _, cached = turn(s, [*one, said(a), user("more of it")], 5)
+            check(cached < 30, f"{name}: the oldest one is not", cached)
+        with Server(binary, path, "-c", "2") as s:  # a copy of the beginning, and both go on
+            rules = system("the rules " * 40)
+            a, p1, _ = turn(s, [rules, user("x" * 30)], 40)
+            b, p2, cached = turn(s, [rules, user("y" * 30)], 40)
+            check(cached >= p1 - 45, f"{name}: two conversations with one beginning", (cached, p1))
+            for what, text, answer, p in (("first", "x" * 30, a, p1), ("second", "y" * 30, b, p2)):
+                _, _, cached = turn(s, [rules, user(text), said(answer), user("go on")], 5)
+                check(cached == p + 39, f"{name}: the {what} of them goes on", (cached, p))
+        for options in ([], ["-c", "16"]):          # its first question asked again, twice: the longer conversation stays whole
+            with Server(binary, path, *options) as s:
+                q = [system("rules " * 20), user("the first")]
+                a, p, _ = turn(s, q, 20)
+                longer = [*q, said(a), user("more " * 40)]
+                b, p2, _ = turn(s, longer, 20)
+                turn(s, [system("two"), user("x")])
+                turn(s, [system("six"), user("y")])
+                for _ in range(2 if not options else 18):
+                    _, _, cached = turn(s, q)
+                    check(cached == p - 1, f"{name}: the first question again", (cached, p))
+                _, _, cached = turn(s, [*longer, said(b), user("go on")])
+                check(cached == p2 + 19, f"{name}: the conversation that went on from it", (cached, p2))
+        for options in ([], ["-c", "1"], ["-c", "16"]):
+            n = 1 + (int(options[1]) if options else 3)
+            with Server(binary, path, *options) as s:   # the oldest gives way, also where all share a long system text
+                rules = system("the rules " * 40)
+                for k in range(n):
+                    turn(s, [rules, user(f"question {k}")])
+                q = [rules, user("x" * 150)]
+                a, p, _ = turn(s, q, 60)
+                turn(s, [rules, user("a title")])
+                _, _, cached = turn(s, [*q, said(a), user("go on")])
+                check(cached == p + 59, f"{name}: the newest conversation but one, {n} places", (cached, p))
+            with Server(binary, path, *options) as s:   # and a longer one is not cut for a prompt that leaves it early
+                q = [system("rules " * 6), user("one")]
+                a, p, _ = turn(s, q, 60)
+                longer = [*q, said(a), user("more " * 20)]
+                b, p2, _ = turn(s, longer, 60)
+                for k in range(n - 2):
+                    turn(s, [system(f"{k} other"), user("z")])
+                turn(s, [*q, said(a), user("less")])
+                _, _, cached = turn(s, [*longer, said(b), user("go on")])
+                check(cached == p2 + 59, f"{name}: the longer of two that part, {n} places", (cached, p2))
+    # Those whose next prompt is without the reasoning, or the marks of none: Qwen3's, and one that opens it
+    for name, model_file in (("Qwen3", listed({b"\n\n": b"a", b"a": b"b", b"b": b"a"})),
+                             ("DeepSeek-R1, opened", listed({b"\n": b"</think>", b"</think>": b"a", b"a": b"b", b"b": b"a"}, deep(opens=True), end=DEEP_END))):
+        model_file.write(path)
+        with Server(binary, path, "-c", "2") as s:  # of two that share as much, the one that ends where the prompt parts gives its place
+            q, other = [user("the question")], [system("two"), user("z")]
+            turn(s, other)                          # (the first one takes the last place, the next ones the first two)
+            a, _, _ = turn(s, q, 20)
             longer = [*q, said(a), user("more " * 40)]
             b, p2, _ = turn(s, longer, 20)
-            turn(s, [system("two"), user("x")])
-            turn(s, [system("six"), user("y")])
-            for _ in range(2 if not options else 18):
-                _, _, cached = turn(s, q)
-                check(cached == p - 1, "the first question again", (cached, p))
+            turn(s, q, 20)
+            turn(s, other)                          # (so that the longer one is the oldest)
+            turn(s, [*q, said("zz"), user("w")])
             _, _, cached = turn(s, [*longer, said(b), user("go on")])
-            check(cached == p2 + 19, "the conversation that went on from it", (cached, p2))
-    for options in ([], ["-c", "1"], ["-c", "16"]):
-        n = 1 + (int(options[1]) if options else 3)
-        with Server(binary, path, *options) as s:   # the oldest gives way, also where all share a long system text
-            rules = system("the rules " * 40)
-            for k in range(n):
-                turn(s, [rules, user(f"question {k}")])
-            q = [rules, user("x" * 150)]
-            a, p, _ = turn(s, q, 60)
-            turn(s, [rules, user("a title")])
-            _, _, cached = turn(s, [*q, said(a), user("go on")])
-            check(cached == p + 59, f"the newest conversation but one, {n} places", (cached, p))
-        with Server(binary, path, *options) as s:   # and a longer one is not cut for a prompt that leaves it early
-            q = [system("rules " * 6), user("one")]
-            a, p, _ = turn(s, q, 60)
-            longer = [*q, said(a), user("more " * 20)]
-            b, p2, _ = turn(s, longer, 60)
-            for k in range(n - 2):
-                turn(s, [system(f"{k} other"), user("z")])
-            turn(s, [*q, said(a), user("less")])
-            _, _, cached = turn(s, [*longer, said(b), user("go on")])
-            check(cached == p2 + 59, f"the longer of two that part, {n} places", (cached, p2))
-    listed({b"\n\n": b"a", b"a": b"b", b"b": b"a"}).write(path)    # Qwen3's: the next prompt is without the closed reasoning
-    with Server(binary, path, "-c", "2") as s:  # of two that share as much, the one that ends where the prompt parts gives its place
-        q, other = [user("the question")], [system("two"), user("z")]
-        turn(s, other)                          # (the first one takes the last place, the next ones the first two)
-        a, _, _ = turn(s, q, 20)
-        longer = [*q, said(a), user("more " * 40)]
-        b, p2, _ = turn(s, longer, 20)
-        turn(s, q, 20)
-        turn(s, other)                          # (so that the longer one is the oldest)
-        turn(s, [*q, said("zz"), user("w")])
-        _, _, cached = turn(s, [*longer, said(b), user("go on")])
-        check(p2 - 8 <= cached < p2, "another answer to its first question leaves the longer one", (cached, p2))
-    with Server(binary, path, "-c", "1") as s:
-        one, two = [user("Hi")], [system("two " * 30), user("y")]
-        a, p1, _ = turn(s, one, 100)
-        b, p2, _ = turn(s, two, 200)
-        _, _, cached = turn(s, [*two, said(b), user("and?")])       # the newer one of the two
-        check(p2 - 8 <= cached < p2, "it goes on from where the answer's turn began", (cached, p2))
-        _, _, cached = turn(s, [*one, said(a), user("and?")])
-        check(p1 - 8 <= cached < p1, "in its own place", (cached, p1))
+            check(p2 - 8 <= cached < p2, f"{name}: another answer to its first question leaves the longer one", (cached, p2))
+        with Server(binary, path, "-c", "1") as s:
+            one, two = [user("Hi")], [system("two " * 30), user("y")]
+            a, p1, _ = turn(s, one, 100)
+            b, p2, _ = turn(s, two, 200)
+            _, _, cached = turn(s, [*two, said(b), user("and?")])       # the newer one of the two
+            check(p2 - 8 <= cached < p2, f"{name}: it goes on from where the answer's turn began", (cached, p2))
+            _, _, cached = turn(s, [*one, said(a), user("and?")])
+            check(p1 - 8 <= cached < p1, f"{name}: in its own place", (cached, p1))
 
 
 def ends(binary, folder):
@@ -965,6 +992,33 @@ def ends(binary, folder):
         r = s.chat([user("go")], response_format={"type": "json_object"}, max_tokens=20)[1]["choices"][0]
         check(r["message"]["content"].startswith("{") and "reasoning_content" not in r["message"], "opened: a JSON answer without it", r)
         check(s.ids()[-2:] == [ID[b"</think>"], ID[b"\n\n"]], "opened: whose prompt closes it", s.ids()[-6:])
+    # DeepSeek-R1's: the model opens the reasoning, or the prompt does; an answer ends with its own mark also in a file that names another
+    mark = "<｜Assistant｜>".encode()
+    for template, first, opened in ((deep(), {mark: b"<think>", b"<think>": b"a"}, False), (deep(True), {mark: b"<think>", b"<think>": b"a"}, False), (deep(opens=True), {b"\n": b"a"}, True)):
+        for eos in (DEEP_END, b"<|endoftext|>"):
+            listed({**first, b"a": b"</think>", b"</think>": b"O", b"O": b"k", b"k": DEEP_END, DEEP_END: b"k"}, template, end=eos).write(path)
+            with Server(binary, path) as s:
+                for more in ({}, {"enable_thinking": True}, {"enable_thinking": False}):
+                    r = s.chat([user("go")], max_tokens=20, **more)[1]["choices"][0]
+                    check(r["message"] == {"role": "assistant", "content": "Ok", "reasoning_content": "a"} and r["finish_reason"] == "stop", f"DeepSeek-R1, opened {opened}, {eos}: {more}", r)
+                    check(s.ids()[-3:] == [ID[mark], ID[b"<think>"], ID[b"\n"]] if opened else s.ids()[-1] == ID[mark], f"DeepSeek-R1, opened {opened}: the prompt's end", s.ids()[-6:])
+                    chunks = s.stream([user("go")], max_tokens=20, **more)
+                    check(joined(chunks) == "Ok" and joined(chunks, "reasoning_content") == "a", f"DeepSeek-R1, opened {opened}, {eos}: {more}, in a stream", chunks)
+                r = s.chat([user("go")], response_format={"type": "json_object"}, max_tokens=20)[1]["choices"][0]
+                check(r["message"]["content"].startswith("{") and "reasoning_content" not in r["message"], f"DeepSeek-R1, opened {opened}: a JSON answer without reasoning", r)
+                behind = [ID[t] for t in (mark, b"<think>", b"\n\n", b"</think>", b"\n\n")][:None if opened else 1]
+                check(s.ids()[-len(behind):] == behind, f"DeepSeek-R1, opened {opened}: whose prompt closes it, or has none", s.ids()[-6:])
+                again = [user("go"), said("Ok"), user("on")]
+                r = s.chat(again, max_tokens=20)[1]
+                check(r["choices"][0]["message"].get("content") == "Ok" and r["usage"]["prompt_tokens_details"]["cached_tokens"] >= 1, f"DeepSeek-R1, opened {opened}: a second question", r)
+    listed({mark: b"O", b"O": b"k", b"k": b"<|fim_pad|>", b"<|fim_pad|>": b"k"}, deep(), end=b"<|endoftext|>").write(path)
+    with Server(binary, path) as s:             # (its own mark takes the place of none of the others)
+        r = s.chat([user("go")], max_tokens=6)[1]["choices"][0]
+        check(r["message"]["content"] == "Ok" and r["finish_reason"] == "stop", "DeepSeek-R1: the other tokens that end an answer", r)
+    listed({mark: b"O", b"O": b"k", b"k": DEEP_END}, deep(), end=DEEP_END).write(path)
+    with Server(binary, path) as s:
+        r = s.chat([user("go")], enable_thinking=True)[1]["choices"][0]
+        check(r["message"] == {"role": "assistant", "content": "Ok"}, "DeepSeek-R1: an answer that does not begin with its reasoning has none", r)
     # SmolLM3: the system text has the last word
     listed({b"\n": b"<think>", b"<think>": b"a", b"a": b"</think>", b"</think>": b"O", b"O": b"k"}, SMOL).write(path)
     with Server(binary, path) as s:
@@ -1380,6 +1434,8 @@ OTHERS = [
     ("reasoning that is kept", "qwen3", changed(QWEN3, "loop.index0 > ns.last and ", "")),
     ("Llama 3 with another date", "llama", changed(LLAMA31, "26 Jul 2024", "26 July 2024")),
     ("Llama 3 with blanks", "llama", changed(LLAMA3, "<|end_header_id|>\n\n' + message", "<|end_header_id|> ' + message")),
+    ("DeepSeek-R1 with a line feed behind the question", "llama", changed(deep(), "message['content'] }}{%- endif %}", "message['content'] + '\\n' }}{%- endif %}")),
+    ("DeepSeek-R1 whose answers keep their reasoning", "qwen2", changed(deep(opens=True), "[-1]", "[0]")),
     ("a default text that ends its literal", "qwen2", changed(CHATML, SMALL, "You are ' + 'small.")),
     ("a default text with an expression", "qwen2", changed(CHATML, SMALL, "You are ' + name + '.")),
     ("a default text outside a tag with an expression", "qwen2", changed(RAW, "a small model", "{{ name }}")),
@@ -1437,7 +1493,8 @@ def refusals(binary, folder):
             ("no token for a mark", model("qwen2", CHATML, im, tokens=renamed), [], b"no token for a mark"),
             ("no token for a mark of the reasoning", model("qwen3", QWEN3, im, tokens=nothink, KL=32, qknorm=True), [], b"no token for a mark"),
             ("no token for a mark of Llama 3", model("llama", LLAMA3, im, tokens=TOKENS[:TOKENS.index(b"<|end_header_id|>")]), [], b"no token for a mark"),
-            ("no token for a mark of Granite", model("llama", granite(4, empty=True), im, tokens=TOKENS[:-1]), [], b"no token for a mark"),
+            ("no token for a mark of Granite", model("llama", granite(4, empty=True), im, tokens=[b"<|other|>" if t == b"<|end_of_text|>" else t for t in TOKENS]), [], b"no token for a mark"),
+            ("no token for a mark of DeepSeek-R1", model("qwen2", deep(), im, tokens=[b"<|other|>" if t == "<｜Assistant｜>".encode() else t for t in TOKENS]), [], b"no token for a mark"),
             ("more tokens than rows", model("qwen2", CHATML, im, rows=len(TOKENS) - 1), [], b"more tokens than"),
             ("a file for conversations", model("qwen2", CHATML, im), ["-k", folder / "kept"], b"(-k)"),
             ("a tiny context", model("qwen2", CHATML, im, context=1), [], b"context_length")):

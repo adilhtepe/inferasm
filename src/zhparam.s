@@ -149,6 +149,8 @@ hp_ttab2:                               # of a file whose tokenizer.ggml.pre is 
 hp_pres:                                # tokenizer.ggml.pre of the tokenizers of other models:
     .byte 5, TK_QWEN2                   # its length, the kind, the name
     .ascii "qwen2"
+    .byte 16, TK_QWEN2                  # (DeepSeek-R1's distillations of Qwen) the same rules
+    .ascii "deepseek-r1-qwen"
     .byte 9, TK_LLAMA
     .ascii "llama-bpe"
     .byte 9, TK_SMAUG

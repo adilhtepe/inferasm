@@ -592,6 +592,7 @@ def main():
                     print(f"T-TOKFILE: {label}: not the ids of {args[0]}")
         # The same vocabulary in a file that names another tokenizer.  "qwen2" (the Qwen2 and Qwen3
         # files): a mark is no letter, and a piece that is a token is merged like any other.
+        # "deepseek-r1-qwen" (DeepSeek-R1's distillations of Qwen): the same under another name.
         # "llama-bpe" (Llama 3): a mark is no letter, and up to three numbers are one piece.
         # "smaug-bpe" (SmolLM3): pieces as with "llama-bpe", merged as with "qwen2".
         # "refact" (Granite): pieces of its own, merged as with "qwen2".
@@ -635,7 +636,7 @@ def main():
             wrong = [rest] if parts[-1] != "z" else [wide + wide[:2], wide[2:], b"z"]
             assert encode(text, tokens, ranks, "refact") != [i for p in (b"x", *wrong) for i in bpe(p, tokens, ranks, "refact")], text
         blanks += ["".join(parts) for parts in cuts]
-        for kind in ("qwen2", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "qwen35"):
+        for kind in ("qwen2", "deepseek-r1-qwen", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "qwen35"):
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
                     + strings("tokenizer.ggml.merges", lines)
                     + string(b"tokenizer.ggml.pre") + struct.pack("<I", 8) + string(kind.encode()))

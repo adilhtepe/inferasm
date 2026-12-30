@@ -1257,7 +1257,8 @@ def refusals(binary, folder):
     no_kinds = model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)
     no_kinds.keys.pop("tokenizer.ggml.token_type", None)
     for what, m in (("no kinds of tokens", no_kinds), ("another form", model("qwen2", D.CHATML, b"<|im_end|>", bias="qkv", bos=False)), ("no such token", model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False, tokens=names)),
-                    ("a token that is no mark", kinds)):
+                    ("a token that is no mark", kinds), ("DeepSeek-R1", model("qwen2", D.deep(), D.DEEP_END, bias="qkv", bos=False)),
+                    ("DeepSeek-R1-0528", model("qwen3", D.deep(True), D.DEEP_END, KL=32, qknorm=True, bos=False))):
         m.write(path)
         with Server(binary, path) as s:
             for body in ({"messages": q, **kit}, {"messages": q, **kit, "tool_choice": "required"}, {"messages": [*q, said("", tool_calls=[call("f", "{}")])]}, {"messages": [*q, tool("x")]}):

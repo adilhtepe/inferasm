@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """The chat templates that `inferasm serve` knows for the architectures of src/dense.inc
-(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133): the table src/zztpl.inc.
+(docs/decisions.md, D113, D124, D126, D129, D130, D132, D133, D135): the table src/zztpl.inc.
 
     python3 tools/chat_templates.py fetch FILE             collect the templates of public GGUF files
     python3 tools/chat_templates.py table FILE...          write src/zztpl.inc: what it has, and those of the files
     python3 tools/chat_templates.py check PROGRAM FILE...  every one of them through the program
 
-A template is a program in Jinja, and the engine has no interpreter for it: it writes six forms
+A template is a program in Jinja, and the engine has no interpreter for it: it writes seven forms
 itself.  `table` runs every template with jinja2 on the conversations of tests/dnchat_check.py, and
 one whose prompts all are those of a form comes into the table: its hash, and what the form needs to
 know.  Those of ChatML, Granite, Qwen3.5 and Llama 3 with its two dates are compared once more with tools (src/zztool.s) on the
@@ -34,6 +34,7 @@ TABLE = ROOT / "src" / "zztpl.inc"
 LLAMA3, THINK, BLANK, DATE, TODAY, BOS, EOS, PLAIN, HOLDS, CLOSED, OPENED, SMOL, GRANITE, ALWAYS, BARE, TOOLS = (1 << n for n in range(16))
 DOUBLED, OWN = DATE, TODAY       # with TOOLS and ChatML's form: doubled braces behind the tools; a default system text of the tools' branch alone
 KEEPS, MERGES, SAYS, VALUES = BLANK, DATE, TODAY, PLAIN      # with OPENED: every earlier answer has the marks; system texts are joined; the effort is said; JSON in a call
+DEEP = LLAMA3 | BARE             # DeepSeek-R1's: DATE: the mark of an answer stands behind the question, and the system texts are joined; TODAY: once more behind a later one
 CODER, WAY, HELP = SMOL, 1 << 2, PLAIN       # without THINK: Qwen3-Coder's tools; the lowest of two bits, what of a schema is shown (src/zzcoder.s); another default text
 TAGS, HEADS = 1 << 8, 1 << 9     # with GRANITE: asked to reason, the marks of 3.3 or the headings of 3.2
 # With GRANITE: the lowest of three bits, the number of its system text; a blank behind a turn; an empty system text is none.
@@ -249,6 +250,22 @@ def llama3(messages, flags, day, tools=None):
     return out + head("assistant")
 
 
+def deep(messages, flags):
+    """DeepSeek-R1's.  Without tools: three of the four templates do not show them, and the server has no form for those of Unsloth's R1-0528."""
+    texts = [text(m) for m in messages if m["role"] == "system"]
+    out, asked = "\n\n".join(texts) if flags & DATE else "".join(texts[-1:]), False
+    for m in messages:
+        if m["role"] == "user":
+            asked = bool(flags & DATE)
+            out += "<｜User｜>" + text(m) + ("<｜Assistant｜>" if asked else "")
+        elif m["role"] == "assistant":
+            asked = False
+            out += ("" if flags & DATE else "<｜Assistant｜>") + text(m).split("</think>")[-1] + "<｜end▁of▁sentence｜>"
+        elif flags & TODAY:
+            asked = False
+    return out + ("" if asked else "<｜Assistant｜>") + ("<think>\n" if flags & ALWAYS else "")
+
+
 def granite(messages, flags, now, think=False, tools=None):
     from dnchat_check import GRANITES, THOUGHTS
     default = GRANITES[flags // TEXT & 7]
@@ -435,7 +452,7 @@ def tooled(template):
 
 def tools_of(template, end, flags):
     """The flags of a template of a known form for tools: those of src/zztool.s, or 0."""
-    if flags & SMOL or flags & LLAMA3 and not flags & DATE or flags & GRANITE and flags & (TAGS | HEADS):
+    if flags & SMOL or is_deep(flags) or flags & LLAMA3 and not flags & DATE or flags & GRANITE and flags & (TAGS | HEADS):
         return 0
     about, kits = tooled(template)
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -488,13 +505,17 @@ def closes(flags):
     return bool(not flags & GRANITE and flags & THINK and (flags & OPENED or not flags & (PLAIN | CLOSED | ALWAYS)))
 
 
+def is_deep(flags):
+    return flags & DEEP == DEEP and not flags & GRANITE
+
+
 def is_coder(flags):
     return bool(flags & CODER and not flags & (THINK | GRANITE | LLAMA3))
 
 
 def flags_of(template):
     """-> (the flags with which every prompt is the form's, or None, how many differed at the best)."""
-    form, end = ((0, "<|im_end|>") if "<|im_start|>" in template else (GRANITE, "<|end_of_text|>") if "<|start_of_role|>" in template else
+    form, end = ((DEEP, "<｜end▁of▁sentence｜>") if "<｜User｜>" in template else (0, "<|im_end|>") if "<|im_start|>" in template else (GRANITE, "<|end_of_text|>") if "<|start_of_role|>" in template else
                  (LLAMA3, "<|eot_id|>"))
     want = prompts(template, end)
     if want is None or any(want[name, None] is None for name in NEEDED if name != "a system text"):
@@ -503,11 +524,12 @@ def flags_of(template):
     day = now.strftime("%d %b %Y")
     system = None if form else said(template.encode())
     best = None
-    tried = {LLAMA3: [LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY],
+    tried = {DEEP: [DEEP | THINK | a | b for a in (PLAIN, ALWAYS) for b in (0, DATE, DATE | TODAY)],
+             LLAMA3: [LLAMA3, LLAMA3 | DATE, LLAMA3 | DATE | TODAY],
              GRANITE: [GRANITE | n * TEXT | s | e | t for t in (TAGS, HEADS, 0) for n in range(6) if n or not t for s in (0, SPACE) for e in (0, EMPTY)],
              0: [0, *(THINK | OPENED | a | b | c for a in (0, KEEPS) for b in (0, MERGES) for c in (0, SAYS)), *(THINK | a | b | c for a in (0, PLAIN, CLOSED, ALWAYS) for b in (0, BLANK) for c in (0, HOLDS)), THINK | SMOL, THINK | BARE]}
     def written(messages, flags, think):
-        return (granite(messages, flags, now, think) if flags & GRANITE else llama3(messages, flags, day) if flags & LLAMA3 else
+        return (granite(messages, flags, now, think) if flags & GRANITE else deep(messages, flags) if is_deep(flags) else llama3(messages, flags, day) if flags & LLAMA3 else
                 smol(messages, flags, now, think) if flags & SMOL else bare(messages, think) if flags & BARE else
                 qwen35(messages, flags, think) if flags & OPENED else chatml(messages, flags, system, think))
     for flags in tried[form]:
@@ -522,7 +544,7 @@ def flags_of(template):
             if not wrong and flags & GRANITE and flags & (TAGS | HEADS):    # the text was there, and "thinking" is what brings it
                 asked, other = (prompts(template, end, **{name: True}) for name in ("thinking", "enable_thinking"))
                 wrong = [k for k in want if want["one question", True] is None or k[1] is None and (asked[k] != want[k[0], True] or other[k] != want[k])]
-            if not wrong and flags & BARE:  # it says when the effort is low, and only then, and the server writes no default text
+            if not wrong and flags & BARE and not is_deep(flags):  # it says when the effort is low, and only then, and the server writes no default text
                 low, high = (prompts(template, end, reasoning_effort=e) for e in ("low", "high"))
                 if system is not None or high != want or any(low[name, True] != bare(messages, True, True) for name, messages in talks().items() if name not in parts()):
                     return None, []
@@ -615,7 +637,7 @@ def compare(job):
     """One template through the program: the prompt the server saves against jinja2's."""
     program, path, template, flags = job
     import dnchat_check as D
-    end = "<|end_of_text|>" if flags & GRANITE else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
+    end = "<|end_of_text|>" if flags & GRANITE else "<｜end▁of▁sentence｜>" if is_deep(flags) else "<|eot_id|>" if flags & LLAMA3 else "<|im_end|>"
     m = D.model("llama", template, end.encode(), pre="refact" if flags & GRANITE else "llama-bpe" if flags & LLAMA3 else "qwen2", bos=False, context=8192)   # (some have a long system text)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
@@ -653,7 +675,7 @@ def compare(job):
                         n += 1
                         if have != want:
                             wrong.append((path, kit, name, think, have, want))
-            for effort in ["low"] if flags & BARE else ["low", "medium"] if flags & OPENED and flags & SAYS else []:
+            for effort in [] if is_deep(flags) else ["low"] if flags & BARE else ["low", "medium"] if flags & OPENED and flags & SAYS else []:
                 for (name, think), want in prompts(template, end, reasoning_effort=effort).items():
                     if think and want is not None and name not in parts():
                         status, _ = s.chat(talks()[name], max_tokens=1, reasoning_effort=effort)

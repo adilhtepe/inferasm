@@ -92,7 +92,9 @@
 .equ DGB_TAGS, 8                    // asked to reason, it ends the system text with dc_gthink, and
 .equ DGB_HEADS, 9                   // the answer has <think> and <response>, or two headings
 .equ DTB_ALWAYS, 13                 // the template opens the reasoning, whatever is asked
-.equ DTB_BARE, 14                   // Granite 4.2's form, with DTB_THINK
+.equ DTB_BARE, 14                   // Granite 4.2's form, with DTB_THINK; with DT_LLAMA3 as well that of DeepSeek-R1:
+# with DTB_DATE the mark of an answer stands behind the question and the
+# system texts are joined, with DTB_TODAY one behind it brings the mark once more
 .equ DTB_TOOLS, 15                  // tools in a form of zztool.s; with that of Qwen2.5 and Qwen3
 .equ DTB_TWICE, 3                   // with doubled braces in the text behind them, and
 .equ DTB_OWN, 4                     // with another default system text than without tools
@@ -102,6 +104,7 @@
 .equ DT_SMOL, 2                     // (dnc_tpl of the three)
 .equ DT_GRANITE, 3
 .equ DT_BARE, 4
+.equ DT_DEEP, 5
 .equ DT_MOST, 1 << 16               // bytes of a template
 .equ DT_MUCH, 4096                  // the longest default system text that is left out more than once
 .equ DC_MARK, 64                    // bytes of the longest mark in it
@@ -274,6 +277,12 @@ dc_t_eor:
     .asciz "<|end_of_role|>"
 dc_t_eotx:
     .asciz "<|end_of_text|>"
+dc_t_user:
+    .asciz "<｜User｜>"               // DeepSeek-R1's
+dc_t_asst:
+    .asciz "<｜Assistant｜>"
+dc_t_eos:
+    .asciz "<｜end▁of▁sentence｜>"
 dc_t_yes:
     .asciz "/think"                 // in a system text of SmolLM3's
 dc_t_no:
@@ -688,6 +697,10 @@ dc_template:
     str t0, [t1, :lo12:dnc_date]
 71: tbz ecx, #14, 73f
     mov t0, #DT_BARE
+    adrp t1, dnc_tpl
+    str t0, [t1, :lo12:dnc_tpl]
+    tbz ecx, #0, 73f
+    mov t0, #DT_DEEP                // (dnc_date: 0 to 2, its DTB_DATE and DTB_TODAY)
     adrp t1, dnc_tpl
     str t0, [t1, :lo12:dnc_tpl]
 73: ubfx t0w, ecx, #DTB_ALWAYS, #1
@@ -1161,6 +1174,13 @@ dc_tokens:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_GRANITE
     b.eq 10f
+    LA rsi, dc_t_user               // (dnc_eh is the mark of an answer here)
+    LA rbx, dc_t_asst
+    LA r12, dc_t_eos
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.eq 10f
     POP r12
     POP rbx
     b 1f
@@ -1179,6 +1199,21 @@ dc_tokens:
     bl .Ldc_find
     adrp t0, id_im_end
     str eax, [t0, :lo12:id_im_end]
+    adrp t1, dnc_tpl                // into the list of what ends an answer, by which dnc_next and the
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.ne 1f                         // grammars go (dm_ends has the marks of the other forms)
+    adrp t0, gn_nend
+    ldr rcx, [t0, :lo12:gn_nend]
+    cmp rcx, #DN_NEND
+    b.hs 1f
+    LA rdx, gn_end
+    str eax, [rdx, rcx, lsl #2]
+    adrp t1, gn_nend
+    ldr t0, [t1, :lo12:gn_nend]
+    add t0, t0, #1
+    adrp t2, gn_nend
+    str t0, [t2, :lo12:gn_nend]
 1:  adrp t1, id_im_start
     ldr t0w, [t1, :lo12:id_im_start]
     cmn t0w, #1
@@ -1901,6 +1936,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_BARE
     b.eq .Ldc_bare
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.eq .Ldc_deep
 
     mov eax, #0                     // ---- ChatML, and Qwen3's
     adrp t0, dh_first
@@ -1999,6 +2038,7 @@ dnc_prompt:
 .Ldc_turn:
     mov eax, #2                     // the answer begins
     bl dc_open
+.Ldc_begun:
     adrp t1, dnc_think
     ldr t0, [t1, :lo12:dnc_think]
     cbz t0, .Ldc_ready
@@ -2286,6 +2326,97 @@ dnc_prompt:
 6:  bl pb_special
     b .Ldc_ready
 
+.Ldc_deep:
+                                    // ---- DeepSeek-R1's: no text is trimmed, no turn has a line feed
+    mov r12, rbx
+    mov r13d, #0                    // the system text, wherever it stands: the last one, or all of
+1:  bl dc_role                      // them with an empty line between two
+    b.ne 3f
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cbz t0, 2f
+    cbz r13, 11f
+    LA rsi, dc_nl2
+    bl pb_cstr
+11: bl dc_content
+2:  mov r13, rbx
+3:  mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    cbnz rax, 1b
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cbnz t0, 4f
+    cbz r13, 4f
+    mov rbx, r13
+    bl dc_content
+4:  mov rbx, r12
+    mov r14d, #0                    // 1: the mark of the answer that is asked for is there
+5:  adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    bl dc_role
+    b.ne 6f
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #2
+    b.ne 8f
+    mov r14d, #0
+    b 8f
+6:  cmp eax, #2
+    b.eq 7f
+    adrp t0, id_im_start
+    ldr eax, [t0, :lo12:id_im_start]
+    bl pb_special
+    bl dc_content
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cbz t0, 8f
+    adrp t0, dnc_eh
+    ldr eax, [t0, :lo12:dnc_eh]
+    bl pb_special
+    mov r14d, #1
+    b 8f
+7:  mov r14d, #0
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cbnz t0, 71f
+    adrp t0, dnc_eh
+    ldr eax, [t0, :lo12:dnc_eh]
+    bl pb_special
+71: mov r12, r15                    // of an answer what lies behind its last </think>
+    bl dc_content
+    adrp t1, pb_over
+    ldr t0, [t1, :lo12:pb_over]
+    cbnz t0, .Ldc_long
+    mov r13, r12
+72: mov rsi, r13
+    mov rdx, r15
+    LA rdi, dc_t_ethink
+    bl mem_find
+    cbz rax, 73f
+    add r13, rax, #8
+    b 72b
+73: mov rsi, r13
+    mov rcx, r15
+    sub rcx, rcx, r13
+    mov rdi, r12
+    REP_MOVSB
+    mov r15, rdi
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    bl pb_special
+8:  mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    cbnz rax, 5b
+    cbnz r14d, .Ldc_begun
+.Ldc_turnd:
+    adrp t0, dnc_eh
+    ldr eax, [t0, :lo12:dnc_eh]
+    bl pb_special
+    b .Ldc_begun
+
 # A decision: the prompt the template gives for a system turn (what is asked, and the
 # options) and a user turn (the text), without reasoning, up to where the answer begins.
 .Ldc_decide:
@@ -2324,6 +2455,10 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_BARE
     b.eq 6f
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.eq 7f
     mov eax, #0
     bl dc_open
     mov r12, r15
@@ -2392,6 +2527,12 @@ dnc_prompt:
     bl sy_about
     bl dc_close
     b .Ldc_turnb
+7:  bl sy_ask
+    adrp t0, id_im_start
+    ldr eax, [t0, :lo12:id_im_start]
+    bl pb_special
+    bl sy_about
+    b .Ldc_turnd
 
 .Ldc_ready:
                                     // ---- its tokens
@@ -2408,7 +2549,13 @@ dnc_prompt:
     mov rbx, rax                    // rbx = the tokens that need not be read again
     bl rq_save                      // -L (n_shared is set)
     bl rq_cached
-    bl sy_begun                     // (a decision: where its text begins)
+    mov edx, #2
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.ne 0f
+    sub edx, edx, #1
+0:  bl sy_begun                     // (a decision: where its text begins)
     mov r14, #-1                    // r14 = with linear attention the place its states are put
     adrp t1, dl_n                   // aside at, where a batch has to end
     ldr t0, [t1, :lo12:dl_n]
@@ -4451,6 +4598,12 @@ dc_match:
     ldr rsi, [t0, :lo12:ids]
     adrp t0, id_im_start
     ldr edx, [t0, :lo12:id_im_start]
+    adrp t1, dnc_tpl                // (an answer has another mark there than a question)
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_DEEP
+    b.ne 9f
+    adrp t0, dnc_eh
+    ldr edx, [t0, :lo12:dnc_eh]
 9:  ldr t0w, [rsi, rax, lsl #2]
     cmp t0w, edx
     b.eq 10f

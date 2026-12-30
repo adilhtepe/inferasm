@@ -313,7 +313,8 @@ sy_pin:
 
 # In dnc_prompt (zzchat.s), what sy_pin does for the big model: rbx = the tokens the prompt goes
 # on from.  For a decision they are noted, and where its text begins: at the second of the
-# three marks that begin a turn.  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
+# three marks that begin a turn (edx = 2), or at the only one, where the system text has none
+# (edx = 1).  -> rcx = that place, or -1.  Clobbers rax, rdx, rsi.
 sy_begun:
     call sy_is
     mov rcx, -1
@@ -326,12 +327,11 @@ sy_begun:
     cmp qword ptr [rip+dnc_bos], -1
     jne 0f
     mov rcx, -1
-0:  mov edx, 2
-1:  inc rcx
+0:  inc rcx
     cmp [rsi+rcx*4], eax
-    jne 1b
+    jne 0b
     dec edx
-    jnz 1b
+    jnz 0b
     mov [rbp+SY_F], rcx
 2:  ret
 

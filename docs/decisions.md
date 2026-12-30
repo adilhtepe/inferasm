@@ -5943,3 +5943,34 @@ the same bits. T-KFILE, T-LINEAR and T-DENSE find the recorded checksums of the 
 this step with [D131](#d131): passed in 972 s. A run before it, with a second suite on the same two cores, had missed cases of T-STUB, a check of the server's times that does not call these kernels; by itself it passed.
 
 **Not done.** The 9B model was not timed again. More than two cores, `i8mm` and SVE: no such machine. The x86 engine is not touched.
+
+<a id="d135"></a>**D135 - The distillations of DeepSeek-R1 (2026-12-30, on request: go on with the open topics).**
+DeepSeek-R1-Distill-Qwen, DeepSeek-R1-Distill-Llama and DeepSeek-R1-0528-Qwen3-8B are models of the architectures `qwen2`, `llama` and `qwen3`, which the engine has had since [D110](#d110). `serve` refused their files all the same: for the chat template, and those of Qwen for the name of the tokenizer as well.
+Of the templates that public files have and the table lacked, those of these three were downloaded about 4.3 million times.
+
+*What is different.* The system text has no mark: it stands behind the token that begins every text, wherever in the conversation it was sent. A turn is `<｜User｜>` or `<｜Assistant｜>` and the text, neither trimmed nor followed by a line feed, and only an answer has an end, `<｜end▁of▁sentence｜>`. Of an earlier answer only what lies behind its last `</think>` stays. There are four versions:
+
+| | System texts | `<｜Assistant｜>` | The end of the prompt |
+|---|---|---|---|
+| Distill, as Unsloth has it for Qwen | the last one | before the answer | `<｜Assistant｜>`; the model opens its reasoning |
+| Distill, the later one | the last one | before the answer | `<｜Assistant｜><think>` and a line feed |
+| R1-0528-Qwen3-8B | all, an empty line between two | behind the question | as it stands, or `<｜Assistant｜>` when the last message is no question |
+| the same, Unsloth's | the same | the same, and once more when a system text follows the question | the same |
+
+*What was built.*
+
+- **The form** (`.Ldc_deep` in `src/zzchat.s`), the seventh, with two of its bits for the versions. The 16 bits of a row in the table were all taken, so the form is said by two that exclude each other elsewhere, that of Llama 3 and that of Granite 4.2.
+- **The end of an answer.** `<｜end▁of▁sentence｜>` is in the list of the tokens that end one, by which the grammars go too, also where the file names another (`tokenizer.ggml.eos_token_id`).
+- **Decisions.** The text of a decision began at the second mark of a turn. Here the question before it has none, so it begins at the first.
+- **Kept conversations.** Where the turn of an answer begins was found by the last mark that opens a turn. A question and an answer have different ones here, so the server looks for that of the answer.
+- **The tokenizer** `deepseek-r1-qwen` has the rules of `qwen2`; llama.cpp gives both the same expression.
+
+Six published templates came into the table, which knows 265 now.
+
+**Review:** three independent readers, and for each another who tried to refute what was found. One fault stood: the place where an answer's turn begins was looked for with the mark of a question, so a new question took the place of a kept conversation although others were free. The answers were right, but two clients that took turns had nearly all of their prompts read again. It is mended; T-DNCHAT's checks of kept conversations, which knew ChatML only, run with two of these forms as well, and 18 of them fail with the program from before.
+One reader compared more than 5,000 random conversations with jinja2, on the six templates and the four of the tests, and found no difference but one that was known: an earlier answer whose `content` is null is an empty answer here, and these templates leave it out. Another put 32 faults into the engine, one at a time. The tests missed two that matter, both in the list of the tokens that end an answer; the one that changes an answer has a check now, and for the other no request was found that shows it.
+
+**Verified:** the prompts of the six templates through the program against jinja2, 900 of them: no difference. `make check-nomodel` passes on the x86 server, all 37 parts: T-DNCHAT 6,391 checks with 3,970 prompts of 37 templates, T-DNTOOL 13,702, T-DNDECIDE 3,118. The suite of the port passes on a Neoverse-N1. T-DNCHAT failed there at first, with 2 of 6,389 checks, and the fault was the test's: it read the server's log with `seek(0)`, and a file handed to a child process has one position for both, so the server wrote its next line over the first. It reads with `pread` now; that check and those behind it, which `make` had not come to, were then run on the same build.
+DeepSeek-R1-Distill-Qwen 1.5B in 4 bits, through the server beside `llama-server`: the prompts of eight conversations have the same tokens. Of eight greedy answers of 40 tokens one is the same; the other seven part where llama.cpp itself gives the two tokens nearly the same chance (0.02 to 0.38 apart in the logarithm, and each time the token taken here is the second there), which is put down to rounding, as with the models compared before. The reasoning came in `reasoning_content` and the answer in `content`, at once and in a stream; a JSON answer had none.
+
+**Not done.** Tools: three of the four templates do not show them to the model, and that of Unsloth's R1-0528, which does, has a form of its own (about 0.16 million downloads); a request with some is refused. Templates of this family that do something else (TinyR1, DeepSeek-Prover, some with a default text or without the cut at `</think>`) are not in the table. DeepSeek's own large models have another architecture. The speed was not timed.
