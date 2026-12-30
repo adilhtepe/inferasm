@@ -58,7 +58,7 @@ def prompt(binary, path, m, state, question):
         return None
     messages = [chat.system(asked(question)), chat.user(about(state))]
     text = chat.asked_for(m, messages, enable_thinking=False)
-    closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True), chat.OPENS) else "\n\n</think>\n\n" if m.template == chat.OPENS2 else ""      # (a decision has no reasoning, also where the template opens one)
+    closed = "\n</think>\n\n" if m.template in (chat.QWEN3O, chat.deep(opens=True), chat.OPENS, chat.TAKEN) else "\n\n</think>\n\n" if m.template == chat.OPENS2 else ""      # (a decision has no reasoning, also where the template opens one)
     return chat.pieces(binary, path, text + closed, [t for t in chat.MARKS if t in m.names])
 
 
@@ -148,6 +148,10 @@ def forms(binary, folder, names):
                 plain, words = ({"type": "noul", "instructions": f"Is it an and{w} case?"} for w in ("", "/think"))
                 a, b = ((decide(s, STATES[0], {"q": q}), s.ids())[1] for q in (plain, words))
                 check(a == b and chat.text_of(m, a).endswith(b"<|im_start|>assistant\n<think>\n\n</think>\n"), f"{form}: /think in a question", (chat.text_of(m, a), chat.text_of(m, b)))
+            if form == "plain: reasoning of nothing":       # (its prompt without reasoning ends otherwise than that with it)
+                a, _, end, b = (f() for f in (lambda: (decide(s, STATES[0], {"asks": QUESTIONS["asks"]}), s.ids())[1], lambda: s.chat([chat.user("a")], max_tokens=1, enable_thinking=True),
+                                              lambda: chat.text_of(m, s.ids()), lambda: (decide(s, STATES[0], {"asks": QUESTIONS["asks"]}), s.ids())[1]))
+                check(end.endswith(b"bot\n") and a == b, f"{form}: a decision behind a conversation with reasoning", (end, chat.text_of(m, b)))
         r = command(binary, folder, path, {"state": STATES[1], "questions": QUESTIONS})
         check(r.returncode == 0, f"{form}: decide", r.stderr[-300:])
         if r.returncode:

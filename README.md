@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 748 KB.**
+libc, one static binary of 778 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -20,7 +20,7 @@ F16C, and a port runs on 64-bit ARM.
   DeepSeek-R1, with experts and without. [Models](#models) says which, and what each was
   checked against.
 - **Chat.** `/v1/chat/completions` with streaming, tool calls, JSON answers, reasoning on
-  request and the usual sampling parameters. The server knows 517 published chat templates and
+  request and the usual sampling parameters. The server knows 598 published chat templates and
   writes the prompt of each itself.
 - **Decisions.** A text, a question and its options in; a probability for every option out,
   from one reading of the prompt and without generating text.
@@ -83,10 +83,10 @@ that reads its sizes from the file, so the two do not offer the same:
 | Decisions | Yes | Yes |
 | Embeddings | No | With a model trained for them |
 
-**Chat templates.** The template in a file is not run. The server knows 517 published ones,
+**Chat templates.** The template in a file is not run. The server knows 598 published ones,
 those of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations,
 Mistral, Vicuna and Zephyr among them, and refuses a file with another
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143)). Tools work with the templates
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Tools work with the templates
 of Qwen2.5, Qwen3, Qwen3.5 to 3.8, Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo,
 Small 3.2, Ministral 3, Magistral and Devstral; a grammar holds the calls to the tools of the
 request ([D129](docs/decisions.md#d129) to [D133](docs/decisions.md#d133),
@@ -288,7 +288,7 @@ drafter for this model was not tried.
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 56,000 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 56,900 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
 tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.
@@ -360,7 +360,7 @@ the exceptions, which that model does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was begun, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55 |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 35, a long text at 34 to 55 |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
@@ -477,7 +477,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D145) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D146) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

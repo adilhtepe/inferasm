@@ -488,12 +488,12 @@ since [D124](decisions.md#d124) Granite's and SmolLM3's, since [D126](decisions.
 the program at the start: a prompt in another form than the one a model was trained on gives worse
 answers and no message.
 
-Most of the other templates only put texts around the messages, each its own ([D143](decisions.md#d143)). For them the form is data: thirteen texts (before and behind a system text, a
-question and an answer, where the answer begins, what stands there without a system text) and eight flags (which roles' texts are trimmed, what becomes of a
-later system text). `dc_template` goes on to `pl_known` ([`src/zzplain.s`](../src/zzplain.s)) with a hash that it has not found, this time of every byte, and [`src/zzplain.inc`](../src/zzplain.inc) has 225
-templates in 195 forms. [`tools/plain_templates.py`](../tools/plain_templates.py) wrote it: it runs a template on messages of a word each, cuts the prompt at the words, and takes the template if the
+Most of the other templates only put texts around the messages, each its own ([D143](decisions.md#d143)). For them the form is data: sixteen texts (before and behind a system text, a
+question, an answer and its reasoning, where the answer begins, what stands there without a system text) and twenty-two flags (which roles' texts are trimmed, what becomes of a
+later system text and of the reasoning of an earlier answer, [D146](decisions.md#d146)). A template has two forms, one for a prompt with reasoning and one without, which may be the same; `pl_pick` takes that of the request. `dc_template` goes on to `pl_known` ([`src/zzplain.s`](../src/zzplain.s)) with a hash that it has not found, this time of every byte, and [`src/zzplain.inc`](../src/zzplain.inc) has 317
+templates in 292 forms. [`tools/plain_templates.py`](../tools/plain_templates.py) wrote it: it runs a template on messages of a word each, cuts the prompt at the words, and takes the template if the
 form then writes the prompts of all conversations of T-DNCHAT, on three days, and those with every literal of the template in the messages, with many messages and with long ones. At the start `pl_tokens` turns the marks in the texts into tokens, takes
-the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a request that surely fits the context, by what the texts add to each message (a stream that waits for its turn gets the head of its answer early only below that). `pl_ready`, for every form, looks whether the text of the answer begins with a blank that is not
+the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a request that surely fits the context, by what the texts of either form add to each message (a stream that waits for its turn gets the head of its answer early only below that). `pl_ready`, for every form, looks whether the text of the answer begins with a blank that is not
 of it: SPM puts one behind a mark, and Vicuna's template between `ASSISTANT:` and the text. `stop_first` leaves it out, so that the next request, where the template puts it there again, goes on behind the kept tokens.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For

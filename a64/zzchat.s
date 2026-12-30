@@ -268,7 +268,7 @@ dnc_slots:
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long // zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
-.globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dc_ready, dc_long // zzplain.s
+.globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr // zzplain.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole

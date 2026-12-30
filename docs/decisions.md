@@ -6283,9 +6283,7 @@ These are counts of a model of the rule for one afternoon with 60 requests, not 
 
 **Review.** An independent reviewer read the code and ran both files with broken versions of the rules. In `src/zpark.s` no defect was found. In `src/zzwhole.s` there was one: a request that ended before its answer began, because it gave way or its client had left, handed the beginning of its prompt on to the next request of the same fiber, so that one was guessed, and its answer noted, as the wrong kind. The beginning is now taken from the prompt itself and always when an answer begins; a prompt below 64 tokens whose answer had come with it no longer gets one either. T-WHOLE has such requests now. Three changes to the rule of the conversations that no case had seen were pointed out; two have cases now. The third, a sequence below 256 tokens that would be compared beyond its end, can only be kept by a decision, and T-KEEP does not make one. T-STUB asks more of the round in which a place is lost. Left as it is: `am_wide` ([D122](#d122)) looks at all kept answers for the second one it makes room for, so with two kinds of longer answers it may take the other kind's, which costs a pass. A second reviewer read the correction and found it right. They found one more thing, older than this step: such an interrupted request also makes the server forget the order of the last answers. It is in the [plan](plan.md#any-machine-without-the-model).
 
-**With the model, the same evening.** The user had the service stopped for it. T-AGAIN, T-DECIDE, T-PART, T-SPEC, T-SRV and T-TWO pass on the Ryzen 9 7950X. The afternoon's order with invented texts: the short answers at 61 to 63 tokens a second where the build before gives 35, 8 of 14 read from the start with four places and 2 with `-c 8`, where it was 10; for the client such a request takes 1.3 s in the middle with `-c 8`, 5.1 before. Longer answers are as fast as before; their prompts take 2 to 8 % longer with `-c 8`. On the user's word the service runs this build with `-c 8` since 21:17 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
-
-**Not done.** The service's own requests with this build are not measured. The orders of requests [D93](#d93) was decided on were not at hand, so the rule was not played on them; `tools/keep_sim.py` has it as `begin`.
+**Not done.** Nothing was run with the model and no speed was measured: on this machine an engine beside the service is not allowed, and the service was not touched. T-AGAIN, T-SPEC, T-SRV, T-TWO and T-DECIDE have to pass with the model before the build goes into the service. The orders of requests [D93](#d93) was decided on were not at hand, so the rule was not played on them; `tools/keep_sim.py` has it as `begin`.
 
 <a id="d143"></a>**D143 - Plain chat templates: Zephyr, Vicuna, Alpaca, Mistral 7B and 200 more (2026-12-30, on request: go on with the open topics).**
 With [D140](#d140) the program read the files of Mistral 7B, Mixtral, TinyLlama and Yi, and the server refused nearly all of them for their chat templates. The eight forms of the prompt that the server had are each a routine in assembly for a family whose templates are long and nearly alike. What was left is the other way round: many short templates, each a little different, that do no more than put texts around the messages.
@@ -6450,3 +6448,40 @@ in the build before too; every other check with the model passed with them, some
 
 **Not measured.** What 4 bits cost in the answers against 8, and the speed of the one against the other: build, quantization and tables changed at once,
 at another load. Four short questions after the start were answered rightly, 239 tokens at 43.5 tokens a second.
+
+<a id="d146"></a>**D146 - Plain chat templates that have a place for reasoning: MiniCPM5, QwQ, MiMo's distillation and 78 more (2026-12-30, on request: go on with the open topics).**
+After [D143](#d143) 377 of the 889 templates collected were still unknown. Many of them are plain but for one thing: they do something with the reasoning of an earlier answer. They cut it out, keep it behind the last question only, or write it between marks of their own spacing. And many know `enable_thinking`, so that one template writes two kinds of prompt.
+
+*The choice.* A form of its own for each family, as Qwen3's is, would have been a dozen routines for templates that differ in a line feed. The form of D143 grew instead: sixteen texts in the place of thirteen, and twenty-two flags in the place of eight. A template has **two forms**, one for a prompt with reasoning and one without, which are the same where it has no switch.
+
+| | |
+|---|---|
+| The new texts | before and behind the reasoning of an earlier answer; what stands there when it has none to show |
+| Where the reasoning is | before `</think>` in the text of the answer; in `reasoning_content`; reasoning of nothing counts as some, or not |
+| Which is written | all; that behind the last question; that of the last message, also when it is empty. What a tool gave is no question, with some |
+| How | without the line feeds around it, or without all white space; the text behind it with or without its first line feeds; the last message untouched; a text with one mark alone left as it is |
+| Two other habits | the system text stands in the last question (Mistral Small 2409); an answer that is the last message has no line feed behind it (Tulu 3, Falcon 3) |
+
+*What a request gets.* Reasoning is off unless the request asks for it, as with every other form of the server. Of the 26 templates with a switch 17 would ask for reasoning when nobody says anything, and 8 would leave it to the model; the server takes the form without for them too. A JSON answer, a call that must be made and a decision have the form without. Where the vocabulary lacks one of the two marks as a token there is no reasoning to tell apart, and the form without is the only one used.
+
+*What was built.*
+
+- **The finder** ([`tools/plain_templates.py`](../tools/plain_templates.py)) renders a template with the switch on and off, tries every combination of the flags that the words in the prompt allow, and takes what then writes the prompts of jinja2, with the switch each way. The tries of `faithful` have reasoning in them too: literals of the template inside it, long ones, and up to 1,000 answers that have some.
+- **The table** ([`src/zzplain.inc`](../src/zzplain.inc)): 317 templates in 292 forms, 286 of them published, 81 more than before, with 6.5 million downloads together. 41 of the 81 have none: they are the templates of models themselves, not of a GGUF file, and whoever converts such a model gets them.
+- **The prompt** ([`src/zzplain.s`](../src/zzplain.s)). `pl_pick` takes the form of the request, `pl_scan` looks for the last question and the last message, and `pl_said` writes an earlier answer. The bound for what surely fits the context is that of the form that adds more.
+
+*Checks.* Every published template of the table was compared with jinja2 by hand (`tools/plain_templates.py check`): 286 templates, 31,932 prompts with the reasoning on and off, none different. T-DNCHAT (11,880 comparisons) has eight forms more, one for each new flag and four with two forms, seven conversations more, which go through every other form of the server too, and nine templates more that must not be taken; T-DNDECIDE has 6,597. T-ABS takes the table for data now: two of the hashes read as an instruction that it looks for. All 40 checks of `make check-nomodel` passed on the development server; no check with the weights of the big model was run for this change, whose code only a file with a plain template reaches. The AArch64 port is written from the same source and T-PORT holds it to that; its checks were **not run** for this change, since the machine for them was in use.
+
+60 wrong versions of the assembly were built, one fault each, and the tests see 59. The other takes away the limit of 12 MB for one message, which no test reaches.
+
+**Review.** Five fresh reviewers in two rounds, and a second reader who tried to refute each finding. Closed, each with a test or a try of the finder that fails without it:
+
+- *Four templates were in the table that their form does not write exactly.* One writes the reasoning of every answer where a conversation has no question, two read it from a field of another name, and one writes it for a question that has some. They are out.
+- *The end of the last answer lost a byte of a token* where the vocabulary has the line feed as a mark. The text is cut before its marks are looked up now. No published file with such a vocabulary was found.
+- *The finder took templates that it should not,* none of them published: with a mark cut out of the reasoning, a date beside it, two questions in a row that are joined, a system text at both ends.
+
+The reviewers sent 238,800 random conversations of the table through `written` and jinja2, 83,700 through the program, 25,758 decisions before and behind conversations with reasoning, and 22,000 mixed requests with the reasoning on, off and not named, some two at a time. Nothing was wrong but what is above, and no request got the head of a stream and then an error that it does not fit.
+
+**Not taken**, each for a habit of its own: a distillation of Qwen3.8 with words in the text that switch the reasoning (1.9 million downloads), a template of 222 KB (1.4 million; the table takes 64 KB), SmolVLM, the harmony family of llm-jp-4, Behemoth and Skyfall, which look for a word in the system text, Hermes 4, which refuses an earlier answer without reasoning, and Reka Flash 3. Two more that fitted at first are out again, beside the four of the review, since a conversation added to the test told them from their form: one writes an empty reasoning before an answer that begins with a line feed, one takes an empty `reasoning_content` for none.
+
+**Not done.** Tools are refused with every plain template, also where the template has them (MiniCPM5's own XML, the JSON of QwQ, Mistral Small 2409). No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.

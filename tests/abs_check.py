@@ -21,7 +21,7 @@ Not failures, counted in the line of each directory and listed with -v:
   the form with 32 bits, and a value that does not fit there is an error).  These are
   constants that lie in .text, which objdump reads as instructions;
 - an operand under a symbol listed in DATA_IN_TEXT below, for data in .text that objdump
-  reads as an instruction of the failing form.  The list is empty: nothing needs it yet.
+  reads as an instruction of the failing form: the table of the plain chat templates.
 
 A second look does not go by what objdump reads as instructions, because objdump starts
 anew only at a symbol: code that follows data in .text with no named label between (a
@@ -56,7 +56,11 @@ import tempfile
 
 # (object, symbol) of data in .text that objdump reads as an instruction of the failing
 # form, for example ("gen.o", "gn_tau").  Each entry needs the reason beside it.
-DATA_IN_TEXT = set()
+DATA_IN_TEXT = {
+    ("zzplain.o", "pl_rows"),       # the table of src/zzplain.inc: hashes of templates and numbers of forms, a named label behind each part
+    ("zzplain.o", "pl_forms"),
+    ("zzplain.o", "pl_texts"),
+}
 
 SECTION = re.compile(r"^Disassembly of section (.+):$")
 HEAD = re.compile(r"^([0-9a-f]+) <(.+)>:$")

@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 748 KB'lık tek bir statik program.**
+libc yok, 778 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -19,7 +19,7 @@ uydurur; 64 bit ARM için de bir taşıması vardır.
 - **Birçok model.** Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı
   ya da uzmansız. Hangilerinin neye karşı sınandığı [Modeller](#modeller) bölümündedir.
 - **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse
-  akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 517 sohbet şablonunu tanır ve
+  akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 598 sohbet şablonunu tanır ve
   her birinin istemini kendisi yazar.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
   üretilmeden her seçenek için bir olasılık çıkar.
@@ -87,10 +87,10 @@ boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi
 | Kararlar | Var | Var |
 | Embedding'ler | Yok | Bunun için eğitilmiş bir modelle |
 
-**Sohbet şablonları.** Dosyadaki şablon çalıştırılmaz. Sunucu yayımlanmış 517 şablonu tanır;
+**Sohbet şablonları.** Dosyadaki şablon çalıştırılmaz. Sunucu yayımlanmış 598 şablonu tanır;
 Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, Vicuna ve
 Zephyr'inkiler bunların arasındadır. Şablonu bunlardan biri olmayan dosyayı reddeder
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143)). Araçlar Qwen2.5, Qwen3,
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Araçlar Qwen2.5, Qwen3,
 Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small 3.2, Ministral 3,
 Magistral ve Devstral şablonlarında çalışır; bir gramer çağrıları isteğin araçlarına bağlar
 ([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
@@ -293,7 +293,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-56.000 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+56.900 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
@@ -364,7 +364,7 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | Makine | Durum |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
-| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 62 ([D141](docs/decisions.md#d141)), uzun metin 34 ile 55 |
+| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 35, uzun metin 34 ile 55 |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 
@@ -480,7 +480,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D145 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D146 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

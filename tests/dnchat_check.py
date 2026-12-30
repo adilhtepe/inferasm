@@ -588,9 +588,17 @@ TALKS = {
     "a long text": [system("the " * 700), user("th" * 300)],
     "nothing but line feeds": [user("\n" * 1500)],              # (the next one's prompt is written over it)
     "an answer of nothing but line feeds": [user("a"), said("\n\n"), user("b")],
+    "line feeds at the begin of an earlier and of the last answer": [user("a"), said("\n\nb"), user("c"), said("\n\n<think>r</think>\nd")],
+    "reasoning of its own in every answer, no question": [system("s"), {**said("a"), "reasoning_content": "r"}, {**said("b"), "reasoning_content": "q"}],
+    "two questions in a row": [user("a"), user("b"), said("c"), user("d"), user("e")],
+    "a system text at both ends": [system("s"), user("a"), said("b"), system("t")],
+    "an empty reasoning beside a text with its marks": [user("a"), {**said("x</think>y"), "reasoning_content": ""}, user("b"), {**said("<think>z"), "reasoning_content": ""}],
+    "an empty system text behind the last answer": [user("a"), said("<think>r</think>b"), system("")],
+    "and behind one without reasoning": [user("a"), said("\nb"), system("")],
 }
 # Those of which Qwen3's templates leave a mark in an answer.
-LEFT = ("a mark the template leaves", "two ends of reasoning", "one mark alone in earlier answers", "a mark in an answer that has reasoning of its own")
+LEFT = ("a mark the template leaves", "two ends of reasoning", "one mark alone in earlier answers", "a mark in an answer that has reasoning of its own",
+        "an empty reasoning beside a text with its marks")
 # A text in parts, for the templates that put something between them (Granite 4's).
 def part(t): return {"type": "text", "text": t}
 
@@ -633,9 +641,41 @@ EVERY = """{{ bos_token }}{% if not (messages and messages[0].role == 'system') 
 DEFAULT = "{{ bos_token }}{{ 'A default text.\\n' }}{% for m in messages %}{% if m.role == 'user' %}{{ '[Q] ' + m.content + '\\n' }}{% elif m.role == 'assistant' %}{{ '[A]' + m.content|trim + eos_token + '\\n' }}{% else %}{{ raise_exception('no such role') }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '[A]' }}{% endif %}"
 ASKS = "{% for m in messages %}{% if m.role == 'assistant' %}{{ ' ' + m.content + '<|im_end|>\\n' }}{% elif m.role == 'system' and loop.first %}{{ '[INST] ' + m.content|trim + '\\n\\n' }}{% else %}{% if not (loop.index0 == 1 and messages[0].role == 'system') %}{{ '[INST] ' }}{% endif %}{{ m.content + ' [/INST]' }}{% endif %}{% endfor %}"
 LATER = "{% for m in messages %}{{ '<|im_start|>' + m.role + '\\n' + (m.content|trim if m.role == 'system' and not loop.first else m.content) + '<|im_end|>\\n' }}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>bot\\n' }}{% endif %}"
+# Templates that also have a place for the reasoning of an earlier answer: the flags of tools/plain_templates.py, one by one.
+def thinks(begin, closed="", shown=True, behind=False, last=False, found=False, wrapped=False, strip="", text="", trim="", whole=False, left=False, none="", system="", head=""):
+    """begin, closed: where the answer begins, with enable_thinking and without; strip, text, trim: what is done to a reasoning, to the text of an answer and to that of a question."""
+    out = head + "{% set ns = namespace(more=true, last=messages|length - 1) %}{% for m in messages[::-1] %}{% set c = m.content" + trim + " %}{% if ns.more and m.role == 'user'"
+    out += (" and not (c.startswith('<tool_response>') and c.endswith('</tool_response>'))" if wrapped else "") + " %}{% set ns.more = false %}{% set ns.last = messages|length - 1 - loop.index0 %}{% endif %}{% endfor %}"
+    out += "{% for m in messages %}{% if m.role == 'user' %}{{ '<|im_start|>user\n' + m.content" + trim + " + '<|im_end|>\n' }}{% elif m.role != 'assistant' %}" + (system or "{{ '<|im_start|>system\n' + m.content + '<|im_end|>\n' }}")
+    out += "{% else %}{% set c = m.content %}{% set r = '' %}{% set has = false %}{% if false %}{% elif " + ("m.reasoning_content is string %}{% set r = m.reasoning_content %}{% set has = true %}{% elif " if shown else "")
+    out += "'</think>' in c" + (" and not loop.last" if whole else "") + " %}{% set r = c.split('</think>')[0].rstrip('\n').split('<think>')[-1].lstrip('\n') %}{% set c = c.split('</think>')[-1].lstrip('\n') %}{% set has = true %}{% endif %}"
+    out += "{{ '<|im_start|>bot\n' }}" + ("{% if not r and ('<think>' in c or '</think>' in c) %}{{ c }}{% else %}" if left else "")
+    if shown:
+        out += "{% if " + ("loop.index0 > ns.last and " if behind else "") + "(" + ("has" if found else "r") + (" or loop.last and loop.index0 > ns.last" if last else "") + ") %}{{ '<think>\n' + r" + strip + " + '\n</think>\n\n' + c" + (text or ".lstrip('\n')")
+        out += " }}{% else %}{{ '" + none + "' + c" + text + " }}{% endif %}"
+    else:
+        out += "{{ " + ("c if loop.last else " if whole else "") + "c" + text + " }}"
+    return (out + ("{% endif %}" if left else "") + "{{ '<|im_end|>\n' }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>bot\n' }}"
+            + ("{% if enable_thinking is defined and enable_thinking %}{{ '" + begin + "' }}{% else %}{{ '" + closed + "' }}{% endif %}" if begin != closed else "{{ '" + begin + "' }}") + "{% endif %}")
+
+
+CLOSED = "<think>\\n\\n</think>\\n\\n"
+LASTLY = thinks("<think>\\n", CLOSED, behind=True, last=True, wrapped=True, strip=".strip('\\n')")
+ALWAYS = thinks("<think>\\n", CLOSED, strip=".strip('\\n')", text=".lstrip('\\n')", left=True, none=CLOSED)
+TAKEN = thinks("<think>\\n", "<think>\\n", shown=False, text=".lstrip('\\n')", whole=True)
+TRIMMED = thinks("", "", behind=True, wrapped=True, found=True, strip="|trim", text="|trim", trim="|trim")
+FOUND = thinks("", CLOSED, last=True, found=True, strip=".strip('\\n')", system="{% if m.content %}{{ '<|im_start|>system\\n' + m.content + '<|im_end|>\\n' }}{% endif %}")
+TOLD = thinks("", "", behind=True, head="{% if not messages or messages[0].role != 'system' %}{{ '<|im_start|>system\\n' + ('Think first.' if enable_thinking is defined and enable_thinking else 'Be brief.') + '<|im_end|>\\n' }}{% endif %}")
+# Mistral Small's of 2024: the system text stands in the last question, when that is the last message.  Tulu's: the last answer has no line feed behind it.
+TAIL = "{{ bos_token }}{% if messages and messages[0].role == 'system' %}{% set s = messages[0].content %}{% set messages = messages[1:] %}{% endif %}{% for m in messages %}{% if m.role == 'assistant' %}{{ ' ' + m.content|trim + eos_token }}{% else %}{{ '[Q] ' + (s|trim + '\n\n' if loop.last and s is defined else '') + m.content + ' [/Q]' }}{% endif %}{% endfor %}"
+TIGHT = "{% for m in messages %}{% if m.role == 'assistant' %}{{ '<|bot|>\n' + m.content + eos_token + ('' if loop.last else '\n') }}{% elif m.role != 'system' or m.content %}{{ '<|' + m.role + '|>\n' + m.content + '\n' }}{% endif %}{% endfor %}{% if add_generation_prompt %}{{ '<|bot|>\n' }}{% endif %}"
 LONG = roles("one " * 1000 + "%s" + " two" * 1000, "%s%e", "%s", "three")      # (`crowded`; in the table, but too long for the other checks)
 HEAVY = "{% if not (messages and messages[0].role == 'system') %}{{ '" + "x" * 4000 + "' }}{% endif %}" + roles("[Q]%s", "[A]%s%e", "[S]%s", "[A]")     # (as LONG, for `queued`, and the next too)
 ROOMY = roles("[Q]%s", "[A]%s%e", "x" * 2000 + "%s" + "x" * 2000, "[A]")
+SPARED = thinks("", "", none="x" * 4000)
+HEAVY_ON, HEAVY_OFF = (HEAVY.replace("{{ '" + "x" * 4000 + "' }}", "{% if enable_thinking is defined and enable_thinking %}{{ '" + on + "' }}{% else %}{{ '" + off + "' }}{% endif %}")
+                       for on, off in (("x" * 4000, "y"), ("y", "x" * 4000)))
+ASIDE = LONG, HEAVY, ROOMY, SPARED, HEAVY_ON, HEAVY_OFF          # what no form of FORMS has, for tools/plain_templates.py
 LITERAL = roles("<s>user\\n%s@\\n", "<s>bot\\n%s@\\n", "<s>system\\n%s@\\n", "<s>bot\\n").replace("@", "<|end_header_id|>")     # (an end that no file names as one)
 
 
@@ -716,6 +756,14 @@ FORMS = {
     "plain: no system text, a default one": model("qwen2", DEFAULT, b"</s>", bos=True),
     "plain: a later system text is a question": model("qwen2", ASKS, b"<|im_end|>", bias="qkv", bos=False),
     "plain: later system texts are trimmed": model("qwen2", LATER, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: reasoning behind the last question": model("qwen3", LASTLY, b"<|im_end|>", KL=32, qknorm=True, bos=False),
+    "plain: reasoning in every answer": model("qwen2", ALWAYS, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: reasoning is taken away": model("qwen2", TAKEN, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: reasoning, all of it trimmed": model("qwen2", TRIMMED, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: reasoning of nothing": model("qwen2", FOUND, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: reasoning, another default text": model("qwen2", TOLD, b"<|im_end|>", bias="qkv", bos=False),
+    "plain: the system text in the last question": model("llama", TAIL, b"</s>", pre="llama-bpe"),
+    "plain: the last answer has no line feed": model("qwen2", TIGHT, b"<|im_end|>", bias="qkv", bos=False),
     "plain: anyone": model("qwen2", ANYONE, b"<|im_end|>", bias="qkv", bos=True),
     "plain: the begin token is a mark of the template": model("qwen2", ANYONE, b"<|im_end|>", bias="qkv", bos=True),
     "ChatML, experts": model("qwen2moe", CHATML, b"<|im_end|>", bias="qkv", bos=False, experts=6, used=3, width=48, shared=96),
@@ -741,7 +789,8 @@ def asked_for(m, messages, known={}, **more):
     if m.template not in known:
         known[m.template] = pt.form(m.template)
     bos = token(m, "bos")
-    text = pt.prompt(pt.Template(m.template, bos=bos, eos=token(m, "eos")), known[m.template], messages)
+    on = bool(more.get("enable_thinking"))
+    text = pt.prompt(pt.Template(m.template, bos=bos, eos=token(m, "eos"), on=on), known[m.template][not on], messages)
     adds = m.keys.get("tokenizer.ggml.add_bos_token", (BOOL, hasattr(m, "spm") or m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"))[1]
     return text if text is None or not adds or text.startswith(bos) else bos + text         # (one, also where the template begins its first turn with it)
 
@@ -797,7 +846,7 @@ def prompts(binary, folder, forms):
         marks = [t for t in MARKS if t in m.names]
         with Server(binary, path) as s:
             for talk, messages in (TALKS | PARTS if "part.type" in m.template else TALKS).items():
-                for think in (None, True, False) if form.startswith(("Qwen3", "SmolLM3", "Granite 4.2", "Granite 3.2", "Granite 3.3")) else (None,):
+                for think in (None, True, False) if form.startswith(("Qwen3", "SmolLM3", "Granite 4.2", "Granite 3.2", "Granite 3.3", "plain: reasoning")) else (None,):
                     what = f"{form}: {talk}" + ("" if think is None else f", enable_thinking {think}")
                     more = {} if think is None else {"enable_thinking": think}
                     day = today()
@@ -1478,8 +1527,14 @@ def queued(binary, folder):
               {"a prompt that is too long with a plain template's own system text": {"messages": [user("x" * 30000)]}}),
              ("queue8.gguf", lambda path: listed({b"]": b"a", b"a": b"b", b"b": b"a"}, ROOMY, b"</s>").write(path), 3, [],
               {"a prompt that is too long with what the template puts around later system texts": {"messages": [user("a"), *[system("")] * 9, user("b")]}}),
+             ("queue9.gguf", lambda path: listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, SPARED).write(path), 3, [],
+              {"a prompt that is too long with what stands in place of a reasoning": {"messages": [user("a"), *[said("")] * 9, user("b")]}}),
+             ("queue10.gguf", lambda path: listed({b"]": b"a", b"a": b"b", b"b": b"a"}, HEAVY_ON, b"</s>").write(path), 3, [],
+              {"a prompt that is too long with the system text for reasoning": {"messages": [user("x" * 30000)], "enable_thinking": True}}),
+             ("queue11.gguf", lambda path: listed({b"]": b"a", b"a": b"b", b"b": b"a"}, HEAVY_OFF, b"</s>").write(path), 3, [],
+              {"a prompt that is too long with the system text without reasoning": {"messages": [user("x" * 30000)]}}),
              ("queue4.gguf", quiet, 3, [], {"a prompt of no token, of a plain template": {"messages": [system("")]}})]
-    with ThreadPoolExecutor(8) as pool:         # (side by side: each waits for ten seconds)
+    with ThreadPoolExecutor(11) as pool:        # (side by side: each waits for ten seconds)
         for done in [pool.submit(in_queue, binary, folder, *part) for part in parts]:
             done.result()
 
@@ -1641,6 +1696,23 @@ def opened_plain(binary, folder):
             status, r = s.chat([user("go")], response_format={"type": "json_object"})
             end = text_of(FORMS["plain: opened"], s.ids()[-8:])
             check(status == 200 and r["choices"][0]["message"] == {"role": "assistant", "content": "{}"} and end.endswith(b"<think>\n\n</think>\n\n"), "and closes it before JSON", (r, end))
+    # Two forms: it reasons when it is asked to, whether the prompt opens that or the model.
+    tail = {b"h": b"m", b"m": b"</think>", b"</think>": b"\n\n", b"\n\n": b"{", b"{": b"}", b"}": b"<|im_end|>"}
+    for template, chain, asked, closed in (LASTLY, {b"\n": b"h"}, b"<think>\n", b"</think>\n\n"), (TOLD, {b"\n": b"<think>", b"<think>": b"h"}, b"bot\n", None):
+        listed(chain | tail, template).write(path)
+        with Server(binary, path) as s:
+            for more, on in ({}, False), ({"enable_thinking": True}, True), ({"enable_thinking": False}, False), ({"reasoning_effort": "low"}, True), ({"chat_template_kwargs": {"enable_thinking": True}}, True), \
+                    ({"enable_thinking": True, "response_format": {"type": "json_object"}}, False), ({"enable_thinking": True}, True):
+                status, r = s.chat([user("go")], **more)
+                end = text_of(FORMS["plain: opened"], s.ids())
+                check(status == 200 and end.endswith(asked if on else closed or asked), f"a plain template with two forms: {more}: the prompt", end)
+                if on:
+                    check(r["choices"][0]["message"] == {"role": "assistant", "content": "{}", "reasoning_content": "hm"}, f"a plain template with two forms: {more}", r)
+                    check((b"Think first." in end) == (closed is None), f"a plain template with two forms: {more}: the default text", end)
+                elif closed or "response_format" in more:
+                    check(r["choices"][0]["message"] == {"role": "assistant", "content": "{}"} if closed else "reasoning_content" not in r["choices"][0]["message"], f"a plain template with two forms, without reasoning: {more}", r)
+                if not on:
+                    check((b"Be brief." in end) == (closed is None), f"a plain template with two forms: {more}: the default text", end)
 
 
 def leading(binary, folder):
@@ -1681,7 +1753,7 @@ def leading(binary, folder):
 def crowded(binary, folder):
     """A plain template puts its texts around every message, also an empty one: a request of few bytes can be a long prompt."""
     path = folder / "crowded.gguf"
-    for form in "plain: Vicuna", "plain: Zephyr, SPM", "long texts":
+    for form in "plain: Vicuna", "plain: Zephyr, SPM", "plain: reasoning in every answer", "long texts":
         (FORMS.get(form) or model("qwen2", LONG, b"</s>", bos=False, context=16384)).write(path)
         with Server(binary, path) as s:
             if form == "long texts":        # 8 KB for each empty question: more than there is room for, in a request of a megabyte
@@ -1704,6 +1776,13 @@ def finder(binary, folder):
     base = "%s{%% for m in messages %%}%s{{ '<|im_start|>' + m.role + '\\n' + m.content + '<|im_end|>\\n' }}{%% endfor %%}{%% if add_generation_prompt %%}{{ '<|im_start|>bot\\n' }}{%% endif %%}"
     each, begin = (lambda s: base % ("", s)), (lambda s: base % (s, ""))
     check(pt.form(each("")), "a plain template is taken")
+    two = pt.form(begin("{% if thinking is defined and thinking %}{{ 'T' }}{% endif %}"))
+    check(two and two[0] != two[1], "a plain template with two forms is taken", two)
+    used = 0
+    for form in (f for f in FORMS if f.startswith("plain: ")):
+        for _, flags in pt.form(FORMS[form].template) or ():
+            used |= flags
+    check(used == 2 * pt.TIGHT - 1, "every flag of a form is one of these forms'", bin(used))
     for what, template in {
             "a long text": each("{% if m.content|length > 4000 %}{{ 'LONG' }}{% endif %}"),
             "a longer one than is tried anyway": each("{% if m.content|length > 90000 %}{{ 'LONG' }}{% endif %}"),
@@ -1724,7 +1803,14 @@ def finder(binary, folder):
             "a number as text": each("{% if m.content.isdigit() %}{{ 'N' }}{% endif %}"), "a word twice": each("{% if m.content.count('/x') > 1 %}{{ 'TWO' }}{% endif %}"),
             "two words": each("{% if '<a>' in m.content and '</a>' in m.content %}{{ 'TWO' }}{% endif %}"),
             "an escape": each("{% if '\\x23#' in m.content %}{{ 'E' }}{% endif %}"), "another": each("{% if '\\t#' in m.content %}{{ 'E' }}{% endif %}"),
-            "whether to reason": begin("{% if thinking is defined and thinking %}{{ 'T' }}{% endif %}"), "how much": begin("{% if reasoning_effort is defined %}{{ 'E' }}{% endif %}"),
+            "another end of an answer without reasoning": each("").replace("<|im_end|>\\n' }}", "' + ('<|im_end|>' if enable_thinking else '</s>') + '\\n' }}"),
+            "a prompt without reasoning that opens it": each("").replace("'<|im_start|>bot\\n'", "'<|im_start|>bot\\n' + ('' if enable_thinking else '<think>\\n')"),
+            "a word in a reasoning": thinks("", "").replace("+ r +", "+ (r|replace('so that', 'S')) +"), "a mark in a reasoning": thinks("", "").replace("+ r +", "+ (r|replace('<think>', '')) +"), "another field for the reasoning": thinks("", "").replace("{% if false %}", "{% if m.reasoning is string %}{% set r = m.reasoning %}"),
+            "two questions in a row": each("").replace("{% for m in messages %}", "{% for m in messages %}{% if loop.previtem is defined and loop.previtem.role == m.role %}{{ '+' }}{% endif %}", 1),
+            "the year of a reasoning": thinks("", "").replace("'\n</think>", "strftime_now('%Y') + '\n</think>"),
+            "a long reasoning": thinks("", "").replace("+ r +", "+ r[:4000] +"),
+            "a reasoning that is not the first": thinks("", "").replace("(r)", "(r and loop.index0 != 9)"), "reasoning in the text alone": thinks("", "").replace("m.reasoning_content is string", "m.reasoning_content is string and m.reasoning_content != '#q'"),
+            "how much": begin("{% if reasoning_effort is defined %}{{ 'E' }}{% endif %}"),
             "eos_token in a text": each("").replace("m.content", "m.content|replace(eos_token, '')"),
             "an empty answer at the end": each("{% if loop.last and m.role == 'assistant' and not m.content %}{{ 'E' }}{% endif %}"),
             "an empty later system text": each("{% if m.role == 'system' and not loop.first and not m.content %}{{ 'E' }}{% endif %}"),
@@ -1748,6 +1834,20 @@ def closing(binary, folder):
         for _ in range(2):
             status, r = s.chat([user("go")], max_tokens=9)
             check(status == 200 and r["choices"][0]["message"]["content"] == "a" and r["choices"][0]["finish_reason"] == "stop", "the end that a plain template names", r)
+
+
+def tight(binary, folder):
+    """The last answer has no line feed behind it, also where the vocabulary has that as a mark."""
+    path = folder / "tight.gguf"
+    for kind in 1, 4:
+        m = model("qwen2", TIGHT, b"<|im_end|>", bias="qkv", bos=False)
+        m.keys["tokenizer.ggml.token_type"][1][10] = kind
+        m.write(path)
+        with Server(binary, path) as s:
+            for messages in [user("a"), said("b")], [user("a"), said("b"), user("c")]:
+                status, _ = s.chat(messages, max_tokens=1)
+                want = asked_for(m, messages).encode()
+                check(status == 200 and text_of(m, s.ids()) == want, f"an answer without its last line feed, a token of kind {kind}", (text_of(m, s.ids()), want))
 
 
 def unended(binary, folder):
@@ -1916,7 +2016,7 @@ def main():
         c1, b1, n = side_by_side([(prompts, binary, folder, [form]) for form in FORMS])
         c2, b2, tokens = side_by_side([(answers, binary, folder, [form]) for form in ("Qwen3", "Llama 3.2", "ChatML", "SmolLM3", "Granite 3.1", "Qwen3.5", "Granite 4.2", "Mistral", "ChatML, SPM", "plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")])
         checks, bad = checks + c1 + c2, bad + b1 + b2
-        for part in (sampling, places, ends, in_letters, left, behaviour, opened, opened_plain, leading, crowded, finder, closing, unended, queued):
+        for part in (sampling, places, ends, in_letters, left, behaviour, opened, opened_plain, leading, crowded, finder, closing, tight, unended, queued):
             part(binary, folder)
     if bad:
         sys.exit(f"T-DNCHAT: {bad} of {checks} checks failed")

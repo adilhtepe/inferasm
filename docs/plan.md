@@ -50,10 +50,7 @@ of the server's lines, no answer left out, that build writes the order at 106 to
 235 (three pairs, 180 to 183 with the build before); the service runs it since 2026-12-30, 12:08, and gives the same for the same order. Its own requests of that afternoon were
 few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at 54.9
 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). What held those up is
-corrected with [D141](decisions.md#d141): the same order with invented texts gives such answers at 61 to 63 where it gave 35,
-and with `-c 8` a short request takes 1.3 s in the middle where it took 5.1. The service runs that build with `-c 8` since
-2026-12-30, 21:17. Longer answers are what they were, and no option makes them faster by more than 2% without loss
-([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
+corrected with [D141](decisions.md#d141), in the repository only: not measured, not in the service.
 
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
 tokens a second with a small model, because its main thread waited for one cpu. Since
@@ -570,12 +567,9 @@ takes the machine while it runs
 
 To be measured:
 
-- [D141](decisions.md#d141) with `-c 8` in the service of the Ryzen 9 7950X: the speed of its own requests,
-  read from its log, and why the prompts of the longer ones take 2 to 8% more time with 8 places.
-- On the same machine, while its service is stopped, for longer answers
-  ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): the draft block of
-  [D85](decisions.md#d85), whose file is not there; and the pauses between two products, in which the memory
-  gives 58 GB/s where single products get 68 to 72.
+- [D141](decisions.md#d141) (kept conversations and short answers by what a prompt begins with): the
+  checks with the model and the speed of the service's own requests, on the Ryzen 9 7950X while its
+  service is stopped; and `-c 8` there.
 
 Defects:
 
@@ -1009,7 +1003,7 @@ makes each step useful by itself. Every step is made in both builds.
    file of the pass (`dn_gen`), greedy, without a chat template; `gen.s` and its sampler still call
    `model.s` by name. Files with another tokenizer are refused by name. The tokenizer SPM with [D140](decisions.md#d140).
 3. The server. Done with [D113](decisions.md#d113) and in the AArch64 build with
-   [D117](decisions.md#d117): the chat templates of 517 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130), those of DeepSeek-R1's distillations with [D135](decisions.md#d135), Mistral's since Nemo with [D136](decisions.md#d136), 205 that only put texts around the messages with [D143](decisions.md#d143)), tools for 155 of them ([D129](decisions.md#d129), [D130](decisions.md#d130), [D132](decisions.md#d132), [D133](decisions.md#d133), [D137](decisions.md#d137)), whose calls a grammar holds to the request ([D131](decisions.md#d131)),
+   [D117](decisions.md#d117): the chat templates of 598 published models (those of SmolLM3 and Granite with [D124](decisions.md#d124), Granite 4.2's with [D126](decisions.md#d126), the reasoning of Granite 3.2 and 3.3 with [D127](decisions.md#d127), those that came after Qwen3.5's with [D130](decisions.md#d130), those of DeepSeek-R1's distillations with [D135](decisions.md#d135), Mistral's since Nemo with [D136](decisions.md#d136), 286 that only put texts around the messages with [D143](decisions.md#d143) and [D146](decisions.md#d146)), tools for 155 of them ([D129](decisions.md#d129), [D130](decisions.md#d130), [D132](decisions.md#d132), [D133](decisions.md#d133), [D137](decisions.md#d137)), whose calls a grammar holds to the request ([D131](decisions.md#d131)),
    the sampler and the kept conversations, with the request path of the language model. Open: other templates (an interpreter for Jinja would take all, and the tools with them); the tools of other templates than the 155 that have them,
    two requests at a time; conversations in a file (`-k`); a context of more than
    32,768 tokens; `deploy/install` for such a model.
