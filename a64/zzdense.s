@@ -2825,7 +2825,7 @@ dn_lscale:
 9:  ret
 
 # Does the file put a token before every text?  Its key says so; without one a "llama-bpe",
-# a "tekken" and an SPM file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
+# a "falcon3", a "tekken" and an SPM file does and no other (as llama.cpp has it).  -> eax = 1 or 0.
 # Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dn_adds_bos:
     PUSH x30
@@ -2848,7 +2848,11 @@ dn_adds_bos:
     b.eq 2f
     LA t1, tk_kind
     ldr t0, [t1]
-    cmp t0, #8
+    cmp t0, #TK_FALCON
+    b.eq 2f
+    LA t1, tk_kind
+    ldr t0, [t1]
+    cmp t0, #TK_SPM
     b.eq 2f
     LA t1, tk_kind
     ldr t0, [t1]
@@ -2882,7 +2886,7 @@ dn_tokid:
     ret
 3:  LA t1, tk_kind
     ldr t0, [t1]
-    cmp t0, #8
+    cmp t0, #TK_SPM
     b.ne 1b
     ldr ecx, [rsi, #15]             // (behind "tokenizer.ggml.")
     mov eax, #1

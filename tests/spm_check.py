@@ -284,7 +284,7 @@ def refusals(binaries, path):
         "another kind": (voc, {"change": {"tokenizer.ggml.model": struct.pack("<I", STR) + string(b"llam")}}, b"tokenizer.ggml.model"),
         "a longer name of a kind": (voc, {"change": {"tokenizer.ggml.model": struct.pack("<I", STR) + string(b"llama3")}}, b"tokenizer.ggml.model"),
     }
-    cases |= {f"without the byte {b}": (byte(b, None), {}, b"has no token for one of the 256 bytes") for b in (0, 10, 0x80, 0xe2, 0xf4)}
+    cases |= {f"without the byte {b}": (byte(b, None), {}, b"has no token for one of the 256 bytes") for b in (0, 1, 10, 31, 0x80, 0xe2, 0xf2, 0xf4)}
     cases |= {f"a byte as {name.decode()}": (named(name), {}, b"has no token for one of the 256 bytes") for name in (b"<0x0a>", b"<0x0G>", b"<0x:A>", b"<0x0@>", b"<0X0A>", b"[0x0A>", b"<0x0A]", b"<0x0A", b"<0x0A> ", b"<0x0/>")}
     for what, (v, more, message) in cases.items():
         write(path, v, **more)

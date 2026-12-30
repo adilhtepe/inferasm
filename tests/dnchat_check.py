@@ -681,7 +681,7 @@ LITERAL = roles("<s>user\\n%s@\\n", "<s>bot\\n%s@\\n", "<s>system\\n%s@\\n", "<s
 
 FORMS = {
     "ChatML": model("qwen2", CHATML, b"<|im_end|>", bias="qkv", bos=False),
-    "ChatML, plain": model("llama", PLAIN, b"<|im_end|>", pre="llama-bpe"),
+    "ChatML, plain": model("llama", PLAIN, b"<|im_end|>", pre="falcon3"),
     "Qwen3": model("qwen3", QWEN3, b"<|im_end|>", KL=32, qknorm=True, bos=False, name='A "small" model'),
     "Qwen3, white reasoning": model("qwen3", QWEN3B, b"<|im_end|>", KL=32, qknorm=True, bos=False),
     "Qwen3, not closed": model("qwen3", QWEN3P, b"<|im_end|>", KL=32, qknorm=True, bos=False),

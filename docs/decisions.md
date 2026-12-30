@@ -6585,3 +6585,43 @@ The first runs found two faults. The reader cut an object at a `</parameter>` in
 In that vocabulary `/think` and `/no_think` are marks, too, so they are letters where a client types them.
 
 **Not done.** Llama 3's templates with the tools in the question, Mistral Small 2409, IQuest-Coder's. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.
+
+<a id="d150"></a>**D150 - The tokenizers of SmolLM2, Falcon 3, Seed-Coder and five more names (2026-12-31, on request: go on with the open topics).**
+[D149](#d149) found that a file whose chat template the server knows need not load: its tokenizer may be one the engine does not have. So for each of the 602 known templates the head of one published file was read. 29 of them, with 0.9 million downloads, stand in files that failed for a name in `tokenizer.ggml.pre` that is a tokenizer of the engine or nearly one:
+
+| `tokenizer.ggml.pre` | Templates | Downloads | What it is |
+|---|---:|---:|---|
+| `smollm` (SmolLM2, SmolVLM2) | 9 | 645,000 | `refact` |
+| `falcon3` | 2 | 139,000 | `llama-bpe`, and a tab is a piece by itself |
+| `seed-coder` | 2 | 70,000 | `qwen2`, and line feeds behind other characters are no part of their piece |
+| `gpt-2` | 13 | 35,000 | `granite-docling` |
+| `trillion` | 1 | 7,600 | `granite-docling` |
+| `megrez` | 1 | 3,900 | `qwen2` |
+| `llama3`, `llama-v3` | 1 | 0 | `llama-bpe`; llama.cpp takes both names |
+
+*What was built.* Eight names in the table of `hp_tok` and two rules in `tk_len`. In llama.cpp Falcon 3 has the expression of Llama 3, but its files have the tab and the line feed as added tokens, and llama.cpp cuts a text at those before anything else. A line feed is alone in either case, since no merge of the file has one. A tab is not: with Llama 3's expression it belongs to the word behind it. A file that says nothing of a begin token gets one with `falcon3`, `llama3` and `llama-v3`, as in llama.cpp.
+
+*A vocabulary may lack control characters.* The files of SmolLM2 have no token for six of them and none for F2, those of Falcon 3 none for three; the engine refused both. Now any of the bytes below the blank may be missing but tab, line feed and carriage return, and F2, which begins characters of planes without any. A text loses such a byte, as in llama.cpp. (Falcon 3 has its tab and its line feed as the added tokens.) A file with the tokenizer SPM is held to every byte as before, for there llama.cpp ends at one that has no token.
+
+*Compared with llama.cpp*, 1,673 or 1,675 texts for each (the repository's own files in parts, and 1,500 random mixtures of white space, digits, letters of many scripts and marks), every token:
+
+| Vocabulary of | Tokens | Different |
+|---|---:|---:|
+| SmolLM2 135M | 407,728 | 0 |
+| Falcon 3 10B | 418,328 | 0 |
+| Seed-Coder 8B | 370,602 | 0 |
+| a file with `gpt-2` | 334,965 | 0 |
+| a file with `trillion` | 351,996 | 0 |
+| Megrez 3B | 365,909 | 0 |
+
+`llama3` and `llama-v3` are held by T-TOKFILE only, which has the two as other names of `llama-bpe`.
+
+SmolLM2 135M Instruct was run with its own weights. The F16 file as floats beside llama.cpp: 39 of 39 texts have the same tokens, 253 tokens have the same most likely next one with a cosine of at least 0.9999995, and five texts go on alike for 48 tokens. The Q8_0 file answered over the server.
+
+*Checks.* T-TOKFILE runs the eight names against its tokenizer in Python and leaves the control characters out of a vocabulary. One model of T-DNCHAT has `falcon3`. T-DNGEN has five models more, which hold whether a file that does not say so gets a begin token. T-SPM leaves out three bytes more. All 41 checks of `make check-nomodel` passed on the server. The AArch64 port has the same change, written by hand (`a64/tok.s`). It was neither assembled nor run, since the machine for it was in use.
+
+**Faults put in on purpose.** 33 wrong versions of the changed code, one at a time. 29 were seen at first. The others let a tab, a carriage return or a blank be missing, and gave Falcon 3 no begin token; each is seen with the cases added since.
+
+**Review.** One fresh reviewer, who compared some 2,200 random texts with llama.cpp over again and found no other token. One finding in the code, a fault this change had made: `tok_ready` serves SPM files too, so one without a control character or F2 was read, and a text lost the byte without a word. T-SPM saw it; it had not been run yet. The rest were the gaps above, the begin token of the names that have none by default, and sentences that said too little of F1, F2 and SPM. All are closed.
+
+**Not done.** 51,000 downloads of files without `tokenizer.ggml.pre`, and those with `chatglm-bpe`, `deepseek-llm`, `deepseek-coder` and two made for Turkish models (24,000 together). For 24 templates (2,900 downloads) no file could be read. Falcon 3, Seed-Coder and the others were compared by their vocabulary only. Nothing was timed.

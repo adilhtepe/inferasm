@@ -48,6 +48,8 @@ tk_ntypes:  .skip 8                 # and their number; 0 with "qwen4" and where
 # expression of its own, in which a capital letter behind a small one begins a piece (tk_tek).
 # "minicpm5", of the MiniCPM5 files, is "llama-bpe" with the text cut before and behind every
 # three digits first: whitespace before a digit is whitespace at an end.
+# "seed-coder" is "qwen2", but a line feed behind other characters is no part of their piece.
+# "falcon3" is "llama-bpe", but a tab is a piece by itself: the file has it as an added token.
 #
 # In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
 tk_cls:
@@ -68,6 +70,8 @@ tk_whole:
     jz 1f
     cmp qword ptr [rip+tk_kind], TK_TEKKEN
     je 1f
+    cmp qword ptr [rip+tk_kind], TK_FALCON
+    je 1f
     cmp qword ptr [rip+tk_kind], TK_MINI
     jne 3f
 1:  call tok_find
@@ -83,7 +87,7 @@ tk_whole:
     ret
 
 # In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:
-# with "llama-bpe", "smaug-bpe" and "minicpm5" a piece that begins with a digit gets up to two more.
+# with "llama-bpe", "smaug-bpe", "minicpm5" and "falcon3" a piece that begins with a digit gets up to two more.
 # (No other piece has a digit in it, so only the first character has to be looked at.)
 tk_len:
     cmp qword ptr [rip+tk_kind], TK_REFACT
@@ -94,6 +98,10 @@ tk_len:
     je tk_tek
     cmp qword ptr [rip+tk_kind], TK_MINI
     je 5f
+    cmp qword ptr [rip+tk_kind], TK_SEED
+    je 9f
+    cmp qword ptr [rip+tk_kind], TK_FALCON
+    je 15f
     call pretok_len
     cmp qword ptr [rip+tk_kind], TK_LLAMA
     jb 3f
@@ -133,6 +141,27 @@ tk_len:
     jnz 3b
 8:  call pretok_len
     jmp 4b
+9:  call pretok_len
+    push rax
+    mov r8, r12
+    cmp byte ptr [r8], ' '
+    jne 10f
+    inc r8
+10: call tk_cls
+    pop rax
+    test dl, 8                      # CL_SP: whitespace alone: with its line feeds
+    jnz 3b
+13: mov cl, [r12+rax-1]             # (the first character is none)
+    cmp cl, 10
+    je 14f
+    cmp cl, 13
+    jne 3b
+14: dec rax
+    jmp 13b
+15: cmp byte ptr [r12], 9
+    jne 8b
+    mov eax, 1
+    ret
 
 # The length of a piece for "granite-docling" and "refact", with the input and output of
 # pretok_len: the expression of GPT-2,
@@ -317,9 +346,13 @@ mrg_none:
 
 # The end of tok_init.  Each byte that a character of Unicode has must be a token: bpe_piece
 # writes a symbol that is no token as its bytes, and a byte without a token would be lost
-# without a word.  C0, C1 and F5 to FF are in no UTF-8 text, and F1 begins characters of the
-# planes 4 to 7, where there are none: the files of Granite have no tokens for these, and a
-# text that is no UTF-8 and has such a byte loses it (llama.cpp puts U+FFFD in its place).
+# without a word.  C0, C1 and F5 to FF are in no UTF-8 text, and F1 and F2 begin characters of the
+# planes 4 to 11, where there are none: the files of Granite have no tokens for the first and F1,
+# that of SmolLM2 none for F2 either, and a text with such a byte loses it (where the text is no
+# UTF-8, llama.cpp puts U+FFFD in its place).  The files of SmolLM2 and Falcon 3 lack some control
+# characters below the blank, too: a text loses them, as in llama.cpp.  Tab, line feed and carriage
+# return are not among those.  With the tokenizer SPM llama.cpp ends at a byte without a token, so
+# there the file is refused for F2 and the control characters.
 # Then the tables of bpe_piece are those of tok.s.  No input, no output; stops the
 # program when a byte has no token.  Clobbers rax, rcx, rdx, rsi, rdi, r8-r11.
 tok_ready:
@@ -336,7 +369,16 @@ tok_ready:
     jae 3f
     cmp ebx, 0xf1
     je 3f
-    mov eax, ebx
+    cmp qword ptr [rip+tk_kind], TK_SPM
+    je 4f
+    cmp ebx, 0xf2
+    je 3f
+    cmp ebx, ' '
+    jae 4f
+    mov eax, 1 << 9 | 1 << 10 | 1 << 13
+    bt eax, ebx
+    jnc 3f
+4:  mov eax, ebx
     and eax, -2
     cmp eax, 0xc0
     jne 2f

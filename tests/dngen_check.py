@@ -110,6 +110,11 @@ def main():
     MODELS = {                          # the model, the token before every text
         "qwen3": (model("qwen3", "qwen2", KL=32, qknorm=True), None),
         "llama, no key": (model("llama", "llama-bpe", freqs=True, base=500000.0), 301),
+        "llama, falcon3, no key": (model("llama", "falcon3", freqs=True), 301),
+        "llama, seed-coder, no key": (model("llama", "seed-coder", freqs=True), None),
+        "llama, smollm, no key": (model("llama", "smollm", freqs=True), None),
+        "llama, trillion, no key": (model("llama", "trillion", freqs=True), None),
+        "llama, minicpm5, no key": (model("llama", "minicpm5", freqs=True), None),
         "llama, not before": (model("llama", "llama-bpe", keys={"add_bos_token": (BOOL, False)}, kinds={"": "q8"}, FF=160), None),
         "llama, tekken, no key": (model("llama", "tekken", freqs=True), 301),
         "mistral3": (model("mistral3", "tekken", keys={"add_bos_token": (BOOL, True)}, KL=32, own_output=False, base=1e6,
@@ -131,8 +136,8 @@ def main():
                 ids = ([] if before is None else [before]) + [int(x) for x in r.stdout.split()]
                 check(r.returncode == 0 and len(ids) > (before is not None), f"{what}: tokenize", r.stderr[-200:])
                 if n == 0:
-                    check(hasattr(m, "spm") or (259 in ids) == (m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"),
-                          f"{what}: 123 is one token with llama-bpe alone", ids)
+                    check(hasattr(m, "spm") or (259 in ids) == (m.keys["tokenizer.ggml.pre"][1] in ("llama-bpe", "falcon3", "minicpm5", "trillion")),
+                          f"{what}: 123 is one token where the expression takes digits together", ids)
                 if hasattr(m, "spm"):
                     check(ids[before is not None:] == m.spm.encode(text), f"{what}: the tokens of the definition of SPM", ids)
                 new = greedy(m, ids, NEW)

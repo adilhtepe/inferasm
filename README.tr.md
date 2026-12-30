@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 832 KB'lık tek bir statik program.**
+libc yok, 839 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -61,6 +61,7 @@ logit'ler, üretilen metin ya da vektörlerdir:
 | Llama 3 ile 3.3 arası | `llama` | Llama 3.2 1B ve 3B |
 | DeepSeek-R1 damıtmaları | `qwen2`, `qwen3`, `llama` | DeepSeek-R1-Distill-Qwen 1.5B |
 | SmolLM3 | `smollm3` | SmolLM3 3B |
+| SmolLM2, Falcon 3, Seed-Coder | `llama` | SmolLM2 135M |
 | Granite 3 ve 4 | `granite`, `granitemoe` | Granite 3.1 2B ve 1B-A400M, Granite 4.2 3B |
 | Uzmanlı Qwen2 ve Qwen3 | `qwen2moe`, `qwen3moe` | Dört Qwen3 0.6B'den oluşan bir karışım |
 | Mistral 7B, Mixtral, Nemo, Small 3 ile 3.2 arası, Magistral, Devstral; TinyLlama, Yi | `llama` | Kendi ağırlıklarıyla henüz yok |
@@ -298,7 +299,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-58.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+58.500 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
@@ -486,7 +487,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D149 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D150 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

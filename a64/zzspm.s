@@ -179,7 +179,7 @@ tok_init:
     PUSH r14
     PUSH r15
     sub sp, sp, #32                 // [rsp] = the kinds, [rsp+8] = the scores, [rsp+16] = the strings
-    mov t0, #8
+    mov t0, #TK_SPM
     LA t1, tk_kind
     str t0, [t1]
     LA rsi, sp_ktokens
@@ -530,7 +530,7 @@ tok_on:
 .Ltok_on_in:
     LA t1, tk_kind
     ldr t0, [t1]
-    cmp t0, #8
+    cmp t0, #TK_SPM
     b.eq 199f
     POP x30
     b tok_bpe
@@ -542,7 +542,7 @@ tok_on:
 sp_marked:
     LA t1, tk_kind
     ldr t0, [t1]
-    cmp t0, #8
+    cmp t0, #TK_SPM
     b.ne 9f
     adrp t1, sp_first
     ldr t0, [t1, :lo12:sp_first]
@@ -614,7 +614,7 @@ tok_encode:
 .Ltok_encode_in:
     LA t1, tk_kind
     ldr t0, [t1]
-    cmp t0, #8
+    cmp t0, #TK_SPM
     b.eq 199f
     POP x30
     b tok_bpe

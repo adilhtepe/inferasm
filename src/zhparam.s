@@ -151,8 +151,14 @@ hp_pres:                                # tokenizer.ggml.pre of the tokenizers o
     .ascii "qwen2"
     .byte 16, TK_QWEN2                  # (DeepSeek-R1's distillations of Qwen) the same rules
     .ascii "deepseek-r1-qwen"
+    .byte 6, TK_QWEN2                   # (Megrez)
+    .ascii "megrez"
     .byte 9, TK_LLAMA
     .ascii "llama-bpe"
+    .byte 6, TK_LLAMA                   # the same rules under two older names
+    .ascii "llama3"
+    .byte 8, TK_LLAMA
+    .ascii "llama-v3"
     .byte 6, TK_TEKKEN
     .ascii "tekken"
     .byte 7, TK_TEKKEN                  # (Pixtral) the same rules
@@ -161,14 +167,24 @@ hp_pres:                                # tokenizer.ggml.pre of the tokenizers o
     .ascii "smaug-bpe"
     .byte 6, TK_REFACT
     .ascii "refact"
+    .byte 6, TK_REFACT                  # (SmolLM2) the same rules
+    .ascii "smollm"
     .byte 4, TK_SMAUG                   # (Granite 4.0) the same rules under another name
     .ascii "dbrx"
     .byte 6, TK_QWEN35
     .ascii "qwen35"
     .byte 15, TK_GPT2                   # (Granite 4.2) the expression of GPT-2
     .ascii "granite-docling"
+    .byte 5, TK_GPT2                    # the same rules
+    .ascii "gpt-2"
+    .byte 8, TK_GPT2                    # (Trillion) and once more
+    .ascii "trillion"
     .byte 8, TK_MINI                    # (MiniCPM5)
     .ascii "minicpm5"
+    .byte 7, TK_FALCON
+    .ascii "falcon3"
+    .byte 10, TK_SEED
+    .ascii "seed-coder"
     .byte 0
 hp_kpre:    .asciz "tokenizer.ggml.pre"
 hp_ktypes:  .asciz "tokenizer.ggml.token_type"

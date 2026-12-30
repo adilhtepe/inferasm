@@ -332,7 +332,7 @@ tok_bpe_init:
 # The routines from here to mrg_hash are those of src/ztok.s (there in a file of their
 # own, for the place of the code).
 
-# The end of tok_init.  Each of the 256 bytes must be a token: bpe_piece writes a symbol
+# The end of tok_init.  Each byte that a text may have must be a token: bpe_piece writes a symbol
 # that is no token as its bytes, and a byte without a token would be lost without a word.
 # Then the tables of bpe_piece are those of this file.  No input, no output; stops the
 # program when a byte has no token.  Clobbers rax, rcx, rdx, rsi, rdi, r8-r11, t0-t2.
@@ -351,7 +351,21 @@ tok_ready:
     b.hs 3f
     cmp ebx, #0xf1
     b.eq 3f
-    and eax, ebx, #0xfffffffe
+    LA t0, tk_kind
+    ldr t0, [t0]
+    cmp t0, #TK_SPM
+    b.eq 4f
+    cmp ebx, #0xf2
+    b.eq 3f
+    cmp ebx, #' '
+    b.hs 4f
+    cmp ebx, #9
+    b.eq 4f
+    cmp ebx, #10
+    b.eq 4f
+    cmp ebx, #13
+    b.ne 3f
+4:  and eax, ebx, #0xfffffffe
     cmp eax, #0xc0
     b.ne 2f
 3:  add ebx, ebx, #1
@@ -637,7 +651,9 @@ cls_at:
 // every digit.  "qwen35" has the expression of "qwen4" and merges every piece.  "tekken" takes
 // a whole piece as "qwen4" does and has an expression of its own (tk_tek).  "minicpm5" is
 // "llama-bpe" with the text cut before and behind every three digits first: whitespace before
-// a digit is whitespace at an end.  tok_init sets tk_kind from tokenizer.ggml.pre.
+// a digit is whitespace at an end.  "seed-coder" is "qwen2", but a line feed behind other
+// characters is no part of their piece; "falcon3" is "llama-bpe", but a tab is a piece by
+// itself.  tok_init sets tk_kind from tokenizer.ggml.pre.
 // tk_cls: cls_at for pretok_len, with its input and output.
 tk_cls:
     str x30, [sp, #-16]!
@@ -660,6 +676,8 @@ tk_whole:
     b.eq 1f
     cmp t0, #TK_TEKKEN
     b.eq 1f
+    cmp t0, #TK_FALCON
+    b.eq 1f
     cmp t0, #TK_MINI
     b.ne 3f
 1:  str x30, [sp, #-16]!
@@ -678,8 +696,8 @@ tk_whole:
 2:  ret
 3:  mov rax, #-1
     ret
-// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe", "smaug-bpe"
-// and "minicpm5" a piece that begins with a digit gets up to two more.  (No other piece has a
+// tk_len: pretok_len for tok_encode, with its input and output: with "llama-bpe", "smaug-bpe",
+// "minicpm5" and "falcon3" a piece that begins with a digit gets up to two more.  (No other piece has a
 // digit in it, so only the first character has to be looked at.)
 tk_len:
     LA t0, tk_kind
@@ -693,6 +711,10 @@ tk_len:
     stp x30, rbx, [sp, #-32]!
     cmp t0, #TK_MINI
     b.eq 5f
+    cmp t0, #TK_SEED
+    b.eq 9f
+    cmp t0, #TK_FALCON
+    b.eq 15f
     bl pretok_len
     LA t0, tk_kind
     ldr t0, [t0]
@@ -731,6 +753,30 @@ tk_len:
     b.ne 3b
 8:  bl pretok_len
     b 4b
+9:  bl pretok_len
+    str rax, [sp, #16]
+    mov r8, r12
+    ldrb ecx, [r8]
+    cmp ecx, #' '
+    b.ne 10f
+    add r8, r8, #1
+10: bl tk_cls
+    ldr rax, [sp, #16]
+    tst edx, #CL_SP                 // whitespace alone: with its line feeds
+    b.ne 3b
+    sub t0, r12, #1
+11: ldrb ecx, [t0, rax]             // (the first character is none)
+    cmp ecx, #10
+    b.eq 12f
+    cmp ecx, #13
+    b.ne 3b
+12: sub rax, rax, #1
+    b 11b
+15: ldrb ecx, [r12]                 // ("falcon3": a tab is a piece by itself)
+    cmp ecx, #9
+    b.ne 8b
+    mov rax, #1
+    b 3b
 
 // The length of a piece for "granite-docling" and "refact", with the input and output of
 // pretok_len: the expression of GPT-2,

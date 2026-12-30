@@ -27,10 +27,10 @@ number bits must agree with the Unicode database of Python, and above ASCII thei
 whitespace bit with `str.isspace`.
 
 A symbol that is no token is written as its bytes, so a vocabulary without a token for
-one of the bytes would lose input: the same file without the first byte, without `~`,
-and without one of six bytes at the edges of what UTF-8 has must stop each binary with its message and status 1. Without the
-fourteen bytes that no character of Unicode has, as in the files of Granite, it is read; a
-text that is no UTF-8 and has one of them loses it.
+one of the bytes would lose input: the same file without the tab, the line feed, the carriage return,
+the blank or `~`, and without one of six bytes at the edges of what UTF-8 has must stop each binary with
+its message and status 1. Without the bytes that no character of Unicode has and without the other
+control characters, as in the files of Granite, SmolLM2 and Falcon 3, it is read; a text with one of them loses it.
 
 Texts that are no UTF-8 have no such reference: the binaries are compared with each
 other, and the outputs of all texts with a checksum. `--bits <sha256>` asks for the
@@ -54,8 +54,8 @@ HERE = Path(__file__).resolve().parent
 SLOW = 1500                 # bytes of the longest piece merged by the definition as it stands
 MAX_SYM = 65536             # symbols of the engine's own tables: a longer piece gets others
 NO_BYTE = b"has no token for one of the 256 bytes"
-MISSED = (0, ord("~"), 0x80, 0xbf, 0xc2, 0xf0, 0xf2, 0xf4)    # left out one at a time
-NO_TEXT = {0xc0, 0xc1, 0xf1, *range(0xf5, 0x100)}   # bytes that no character of Unicode has
+MISSED = (9, 10, 13, 32, ord("~"), 0x80, 0xbf, 0xc2, 0xf0, 0xf3, 0xf4)    # left out one at a time
+NO_TEXT = {0xc0, 0xc1, 0xf1, 0xf2, *range(0xf5, 0x100), *(set(range(32)) - {9, 10, 13})}      # bytes that no character of Unicode has, and the control characters that a file may lack
 
 
 def lcg(seed):
@@ -135,11 +135,16 @@ PIECE_GPT2 = re.compile(r"'s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?0+| ?[^\sA-Za-z0
 TEKKEN = (r"[^\r\nA-Za-z\x020]?[A-Z\x01\x02]*[a-z\x01\x02]+", r"[^\r\nA-Za-z\x020]?[A-Z\x01\x02]+[a-z\x01\x02]*", "0",
           r" ?[^\sA-Za-z\x020]+[\r\n/]*", r"\s*[\r\n]+", r"\s+(?!\S)", r"\s+")
 PIECE_TEKKEN = re.compile("|".join(TEKKEN))
+# "seed-coder": as "qwen2", but the line feeds behind other characters are a piece of their own
+PIECE_SEED = re.compile(PIECE.pattern.replace("\\x010]+[\\r\\n]*", "\\x010]+"), re.S)
+assert PIECE_SEED.pattern != PIECE.pattern
+SAME = {"dbrx": "smaug-bpe", "pixtral": "tekken", "smollm": "refact", "llama3": "llama-bpe", "llama-v3": "llama-bpe", "gpt-2": "granite-docling",
+        "trillion": "granite-docling", "megrez": "qwen2", "deepseek-r1-qwen": "qwen2"}       # (one tokenizer under two names and more)
 # "minicpm5": cut before and behind every one to three numbers, then what lies between by the expression of "qwen2"
 
 
 def pieces(text, kind="qwen4", expression=None):
-    kind = {"dbrx": "smaug-bpe", "pixtral": "tekken"}.get(kind, kind)       # (one tokenizer under two names)
+    kind = SAME.get(kind, kind)
     coded, at, out = "".join(code(ch, kind) for ch in text), 0, []
     if kind == "refact":
         for part in re.split("(0)", coded):
@@ -155,8 +160,14 @@ def pieces(text, kind="qwen4", expression=None):
                 at += len(piece)
         assert at == len(text)
         return out
+    if kind == "falcon3":       # "llama-bpe", with a tab by itself
+        while at < len(text):
+            end = at + 1 if text[at] == "\t" else PIECE_LLAMA.match(coded, at).end()
+            out.append(text[at:end].encode())
+            at = end
+        return out
     expression = expression or {"llama-bpe": PIECE_LLAMA, "smaug-bpe": PIECE_LLAMA, "granite-docling": PIECE_GPT2,
-                                "tekken": PIECE_TEKKEN}.get(kind, PIECE)
+                                "tekken": PIECE_TEKKEN, "seed-coder": PIECE_SEED}.get(kind, PIECE)
     while at < len(text):
         end = expression.match(coded, at).end()
         out.append(text[at:end].encode())
@@ -201,7 +212,7 @@ def merged_fast(part, ranks):
     return [sym for sym in syms if sym is not None]
 
 
-WHOLE = "qwen4", "llama-bpe", "tekken", "pixtral", "minicpm5"
+WHOLE = "qwen4", "llama-bpe", "tekken", "pixtral", "minicpm5", "falcon3", "llama3", "llama-v3"
 
 
 def bpe(piece, tokens, ranks, kind="qwen4", marks=()):
@@ -620,6 +631,9 @@ def main():
         # "qwen35" (Qwen3.5): a mark is a letter, a piece that is a token is merged.
         # "tekken", "pixtral" (Mistral): pieces of its own (TEKKEN), and one that is a token is taken whole.
         # "minicpm5" (MiniCPM5): as "llama-bpe", with the text cut at the numbers first.
+        # "seed-coder": as "qwen2", but a line feed behind other characters is no part of their piece.
+        # "falcon3": as "llama-bpe", but a tab is a piece by itself.
+        # The others are these under other names (SAME).
         # A token that the file calls a mark (3 control, 4 added) is not taken whole in a text.
         marked = f"{MARKED} x{MARKED}x {MARKED}{MARKED}"
         numbers = ("1 12 123 1234 12345 123456 1234567 x12y123z1234 -123.4567 \u00b2\u00b31 \u0661\u0662\u0663\u0664 "
@@ -637,12 +651,13 @@ def main():
             lines.append(mapped(a) + b" " + mapped(b))
         # And merges over the places where "refact" cuts: two pieces that are taken for one give another
         # token.  The contractions in capitals, a blank before a digit, whitespace other than the blank before
-        # a mark or a letter, and the parts of a whitespace character of three bytes.
+        # a mark or a letter, and the parts of a whitespace character of three bytes; and a line feed behind
+        # another character, where "seed-coder" cuts.
         file_tokens, raw, tokens = list(file_tokens), list(raw), dict(tokens)
         wide = "\u3000".encode()
         for a, b in ((b"'", b"S"), (b"'", b"T"), (b"'", b"M"), (b"'", b"D"), (b"L", b"L"), (b"R", b"E"), (b"V", b"E"),
                      (b"'", b"LL"), (b"'", b"RE"), (b"'", b"VE"), (b" ", b"1"), (b" ", b"\xc2"), (b" \xc2", b"\xb2"),
-                     (b"\t", b"'"), (b"\t", b"a"), (b"\n", b" "), (wide[:1], wide[1:2]), (wide[:2], wide[2:])):
+                     (b"\t", b"'"), (b"\t", b"a"), (b"\n", b" "), (b"!", b"\n"), (b"#", b"\r"), (wide[:1], wide[1:2]), (wide[:2], wide[2:])):
             if (a, b) not in ranks:
                 ranks[a, b] = len(lines)
                 lines.append(mapped(a) + b" " + mapped(b))
@@ -658,7 +673,7 @@ def main():
             rest = "".join(parts[1:]).encode()                       # as one piece, or cut inside the second U+3000
             wrong = [rest] if parts[-1] != "z" else [wide + wide[:2], wide[2:], b"z"]
             assert encode(text, tokens, ranks, "refact") != [i for p in (b"x", *wrong) for i in bpe(p, tokens, ranks, "refact")], text
-        blanks += ["".join(parts) for parts in cuts] + ["x\n 1\n  12 \n 3"]
+        blanks += ["".join(parts) for parts in cuts] + ["x\n 1\n  12 \n 3", "a !\n\n '\r\n  \n#x !\n", "#\r", " #\r\n!\n\u3000\n!!\n", "x\n \n", "!\u0301\r\n", "\u3000!\n"]
         # The pieces of "tekken", each text cut by hand.  Every two that meet are a token together, and so is every
         # piece, so a cut in another place gives other tokens.
         cases = [["a", "Bc"], ["ABc"], ["ab", "CDef", "GH"], ["a", "B"], ["a", "A"], ["a", "Z"], ["z", "I"], ["x", " Ab"], ["x", " AB"], [" ab", " Cd"], ["A\u00e9b"],
@@ -689,7 +704,8 @@ def main():
                       [first, second, number, rest, lines_, blank]):
             wrong = re.compile("|".join(wrong) + "|.", re.S)
             assert any(encode(t, tekken, ranks, "tekken", wrong) != encode(t, tekken, ranks, "tekken") for t in cased), wrong.pattern
-        for kind in ("qwen2", "deepseek-r1-qwen", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "minicpm5", "qwen35", "tekken", "pixtral"):
+        for kind in ("qwen2", "deepseek-r1-qwen", "llama-bpe", "smaug-bpe", "refact", "granite-docling", "dbrx", "minicpm5", "seed-coder", "megrez", "falcon3", "llama3", "llama-v3", "smollm",
+                     "gpt-2", "trillion", "qwen35", "tekken", "pixtral"):
             if kind == "tekken":
                 file_tokens, raw, tokens, blanks = tekken_tokens, raw + list(together), tekken, blanks + cased
             body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", file_tokens)
@@ -745,6 +761,10 @@ def main():
             if kind == "minicpm5":
                 assert pieces("x  1234\n  1", kind) == [b"x", b"  ", b"123", b"4", b"\n", b"  ", b"1"] and sum(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "llama-bpe") for t in (numbers, *blanks)) >= 2
                 assert encode("x\n 1", tokens, ranks, kind)[1:3] == [tokens[b"\n"], tokens[b" "]] and b"\n " in tokens
+            if kind == "seed-coder":
+                assert pieces("a !\n\n '\r\n  \n#x", kind) == [b"a", b" !", b"\n\n", b" '", b"\r\n  \n", b"#x"] and sum(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "qwen2") for t in (*texts, numbers, *blanks) if isinstance(t, str)) >= 2
+            if kind == "falcon3":
+                assert pieces("a\tb\t\t 123", kind) == [b"a", b"\t", b"b", b"\t", b"\t", b" ", b"123"] and sum(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "llama-bpe") for t in (*texts, numbers, *blanks) if isinstance(t, str)) >= 1
             if kind in ("smaug-bpe", "dbrx"):
                 assert any(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "llama-bpe") for t in texts if isinstance(t, str))
             if kind == "refact":
@@ -754,7 +774,7 @@ def main():
                 assert encode("x 1", tokens, ranks, kind)[-1] == tokens[b" 1"] != encode("x 1", tokens, ranks, "refact")[-1]
                 assert sum(encode(t, tokens, ranks, kind) != encode(t, tokens, ranks, "refact") for t in (numbers, *blanks)) >= 3
             kind_note += f"; {other} of them other tokens with the tokenizer {kind}, as in Python"
-        # The same vocabulary without the bytes that no character has.
+        # The same vocabulary without the bytes that no character has and without the control characters.
         fewer = [t for t, r in zip(file_tokens, raw) if not (len(r) == 1 and r[0] in NO_TEXT)]
         assert len(fewer) == len(file_tokens) - len(NO_TEXT)
         body = (struct.pack("<4sIQQ", b"GGUF", 3, 0, 3) + strings("tokenizer.ggml.tokens", fewer)
@@ -764,7 +784,7 @@ def main():
         ids = {}
         for i, t in enumerate(fewer):
             ids.setdefault(raw[file_tokens.index(t)], i)
-        for text in [t for t in texts if isinstance(t, str)] + [*blanks, "񀀀x 񿿿 y"]:
+        for text in [t for t in texts if isinstance(t, str)] + [*blanks, "񀀀x 񿿿 y", "a\x01b\x04\x1f c\x7f\x10"]:
             want = encode(text, ids, ranks, "refact")
             for binary in args:
                 run = subprocess.run([binary, "-t", "1", "tokenize", text.encode(), str(path)], capture_output=True, timeout=120)
@@ -800,7 +820,7 @@ def main():
     assert refused == len(MISSED) * len(args)
     print(f"T-TOKFILE: {len(texts)} texts; {referenced} tokenized as the tokenizer in Python does"
           + (f"; all the same in {len(args)} binaries" if len(args) > 1 else "")
-          + kind_note + "; read without the bytes that no character has; " + f"{len(MISSED)} vocabularies without a byte refused")
+          + kind_note + "; read without the bytes that no character has and the control characters; " + f"{len(MISSED)} vocabularies without a byte refused")
     found = hashlib.sha256(b"".join(outputs)).hexdigest()
     if bits and found != bits:
         print(f"T-TOKFILE: not the ids of the x86 engine (sha256 {found})")

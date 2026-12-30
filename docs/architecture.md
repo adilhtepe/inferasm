@@ -433,13 +433,15 @@ tokenizer is the engine's own with a kind (`tk_kind`, set where `tokenizer.ggml.
 | Kind | Marks among the letters | A piece that is a token | Digits in one piece |
 |---|---|---|---|
 | `qwen4` | yes | taken whole | 1 |
-| `qwen2` (Qwen2, Qwen3) | no | merged like any other | 1 |
-| `llama-bpe` (Llama 3) | no | taken whole | up to 3 |
+| `qwen2` (Qwen2, Qwen3), `megrez` (Megrez) | no | merged like any other | 1 |
+| `llama-bpe` (Llama 3), `llama3`, `llama-v3` | no | taken whole | up to 3 |
 | `qwen35` (Qwen3.5) | yes | merged like any other | 1 |
 | `minicpm5` (MiniCPM5) | no | taken whole | up to 3, and the text is cut before and behind every three digits first, so white space before a number is one piece ([D149](decisions.md#d149)) |
 | `smaug-bpe` (SmolLM3), `dbrx` (Granite 4) | no | merged like any other | up to 3 |
-| `refact` (Granite 3) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
-| `granite-docling` (Granite 4.2) | no | merged like any other | all of them, with a blank before them: the expression of GPT-2 |
+| `refact` (Granite 3), `smollm` (SmolLM2) | no | merged like any other | 1, and the text is cut there first; between two digits the expression of GPT-2 |
+| `granite-docling` (Granite 4.2), `gpt-2`, `trillion` | no | merged like any other | all of them, with a blank before them: the expression of GPT-2 |
+| `falcon3` (Falcon 3) | no | taken whole | up to 3; a tab is a piece by itself ([D150](decisions.md#d150)) |
+| `seed-coder` (Seed-Coder) | no | merged like any other | 1; line feeds behind other characters are a piece of their own |
 | `tekken` (Mistral since Nemo; `pixtral` is the same) | no | taken whole | 1; a word ends before a capital letter that follows a small one, as in llama.cpp's expression ([D136](decisions.md#d136)) |
 
 But with `qwen4`, a piece that is the text of a mark (`tokenizer.ggml.token_type` 3 or 4) is not taken whole: it is merged from its bytes, so that a client's text gives no mark, unless the merges of the file make one ([D149](decisions.md#d149)).
