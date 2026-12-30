@@ -109,7 +109,7 @@ NEED = {
            "floats are 8 wide, integers 16 bytes wide", "an L2 cache of 512 sets", "Kernels of 256 bits", "Kernels of 512 bits",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
-           "with the bits of the x86 engine", "Qwen4-35B-A3B has run in an emulator only", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
+           "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
            "2026-12-07'de koştu; inferasm sütunları sunucunun kendi sayaçlarından, 2026-12-14 tarihlidir",
            "2026-12-07'de art arda ölçüldüğünde inferasm ilk üç istekte saniyede 44,6, 26,3 ve 22,1 token üretti",
@@ -123,7 +123,7 @@ NEED = {
            "ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir", "L2 önbelleği 512 kümeli", "256 bitlik rutinler", "512 bitlik rutinler",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
-           "x86 motoruyla aynı bitlerle", "Qwen4-35B-A3B yalnız öykünücüde çalıştırıldı", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
+           "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
 }
 for lang, words in NEED.items():
     flat = " ".join(README[lang].split())
