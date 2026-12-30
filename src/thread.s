@@ -4,6 +4,7 @@
 # the server the engine was written on (2 x Xeon E5-2697 v2) that is node 0 = cpus 0-11 and
 # their siblings 24-35, node 1 = cpus 12-23 and their siblings 36-47, as it was when the
 # order was fixed in this file.  A machine with one node has all its threads in one memory.
+# Beside other work the threads may leave these cpus for a time (zzroam.s).
 .include "defs.inc"
 
 .equ SYS_clone, 56
@@ -11,7 +12,6 @@
 .equ SYS_setaffinity, 203
 .equ STACK_SIZE, 1 << 20
 .equ PAD_GD, 197
-.equ SPIN, 200000                   # pause iterations before a worker sleeps
 .equ MAX_THREADS, 48
 .equ SHARE_SHIFT, 3                  # fixed shares come in 1 << SHARE_SHIFT parts
 .equ SHARE_SUB, 1 << SHARE_SHIFT
@@ -81,7 +81,7 @@ side_fn:    .skip 8                 # work the main thread does once it has hand
     NAMED e_nthr, "inferasm: thread count must be 1 to 48\n"
 
 .text
-.globl pool_init, pool_run, pool_rows, part_range, pool_pair
+.globl pool_init, pool_run, pool_rows, part_range, pool_pair, wake
 
 # A helper that fetches ahead must still see a hand-out of pool_pair at once.  Clobbers rdx.
 .macro AUX_CHECK
@@ -103,7 +103,7 @@ side_fn:    .skip 8                 # work the main thread does once it has hand
 # the 69 bytes it had when the cpus of the server were computed here, so that the code
 # after it stays where it was measured.
 pin_self:
-    jmp env_pin
+    jmp roam_pin                    # env_pin, with the id of the thread noted (zzroam.s)
     .skip 64, 0xcc
 
 # Start the pool.  rdi = number of threads (1 .. 48).  Call once.
@@ -152,7 +152,7 @@ worker:
     call pin_self
     xor r12d, r12d                  # sequence of the last job seen
     xor r15d, r15d                  # warm_seq of the last target fetched
-1:  mov ecx, SPIN
+1:  call roam_spin                  # ecx = how often it looks before it sleeps (zzroam.s)
 2:  mov eax, [rip+job_seq]
     test al, 1
     jnz 3f
@@ -470,7 +470,7 @@ pool_run:
     mov qword ptr [rip+job_kind], 0
     mov dword ptr [rip+job_done], 0
     lock inc dword ptr [rip+job_seq]
-    call wake
+    call roam_wake                  # wake; now and then a look at the threads (zzroam.s)
     xor edi, edi
     call [rip+job_fn]
     mov rax, [rip+pool_n]
@@ -511,7 +511,7 @@ pool_rows:
     mov [rip+job_fn], rax
     mov qword ptr [rip+job_kind], 1
     lock inc dword ptr [rip+job_seq]
-    call wake
+    call roam_wake                  # wake; now and then a look at the threads (zzroam.s)
     mov rax, [rip+side_fn]          # work of the caller that the job does not wait for
     test rax, rax                   # (the other threads take over the main thread's share
     jz 73f                          # if it is late)

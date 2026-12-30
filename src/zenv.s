@@ -130,6 +130,7 @@ r_nopin:    .asciz "threads are not pinned"
 .balign 16
 .globl env_isa
 .globl env_ahead, env_sall, env_sexp, exp_ahead     # zzwake.s
+.globl env_after, env_eq, env_na, env_nb, env_nnode, env_cpu_a, env_cpu_b   # zzroam.s
 .globl env_policy, env_expcopy, env_fmem, env_ram, env_tl   # zzdnmul.s
 .globl env_start, env_mv_fix, env_act, env_loc_type, env_loc_pick, env_q8copy, env_pin, env_ffn
 .globl env_find_tensor, env_tab_local, env_eq, env_after
@@ -230,7 +231,7 @@ env_start:
     jmp 2b
 32: mov rsi, [r12-8]
     lea rdi, [rip+v_mem]
-    call env_var                    # env_after, under either name of the program (zzname.s)
+    call roam_env                   # INFERASM_CPUS (zzroam.s), then env_var as above
     test rax, rax
     jz 2b
     mov rsi, rax

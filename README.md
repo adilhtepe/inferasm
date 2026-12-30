@@ -8,7 +8,7 @@
 # inferasm
 
 **A language model server written entirely in x86-64 assembly: no libraries, no libc, one
-static binary of 743 KB.**
+static binary of 748 KB.**
 
 inferasm runs Qwen4-35B-A3B, a mixture-of-experts model with 35 billion parameters, on the
 processor alone, and serves it through an OpenAI-compatible API. It was written for a
@@ -227,7 +227,7 @@ choice with its reason and changes nothing; `apply` in its place installs it
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 55,600 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 56,000 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, `gen.s` drives speculative
 decoding, `model.s` is the forward pass, `qdot.s` and `blas.s` are the kernels, `thread.s` is
@@ -324,9 +324,9 @@ the logits.
 make check-nomodel
 ```
 
-runs the thirty-nine checks that need no model: command lines, damaged and hostile model
+runs the forty checks that need no model: command lines, damaged and hostile model
 files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
-model, the installer, the macOS build through a stand-in for its kernel.
+model, the threads on a crowded machine, the installer, the macOS build through a stand-in for its kernel.
 
 ```bash
 make check
@@ -348,11 +348,11 @@ what it proves.
 The engine does what it was built for and runs as a service on its server. The checks with the
 model have passed there on 2026-12-28 with the build that has decisions and embeddings, which
 the service runs since that day ([D109](docs/decisions.md#d109)). They ran with the model files
-named under [Quick start](#quick-start). Since 2026-12-29 the service and the checks there have
-the third version of that model in 8 bits, 61 GB of files, and the checks leave its experts
-in the file; every check that loads it has passed, though not in one run of `make check`
+named under [Quick start](#quick-start). Since 2026-12-29 the checks there have
+the third version of that model in 8 bits, 61 GB of files, and leave its experts
+in the file; the service has the same version in 4 bits since 2026-12-30 ([D145](docs/decisions.md#d145)); every check that loads the 8-bit files has passed, though not in one run of `make check`
 ([D121](docs/decisions.md#d121),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)). The
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). The
 speeds under [Results](#results) are of builds up to 2026-12-20.
 
 What to know before using it:
@@ -408,7 +408,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D143) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D145) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

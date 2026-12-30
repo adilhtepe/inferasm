@@ -52,6 +52,11 @@ few and of another kind: 14 answers of 5 and 6 tokens at 34.9, 45 longer ones at
 ([machines/ryzen7950x.md](machines/ryzen7950x.md#the-seventh-time-2026-12-30-d125)). What held those up is
 corrected with [D141](decisions.md#d141), in the repository only: not measured, not in the service.
 
+The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
+tokens a second with a small model, because its main thread waited for one cpu. Since
+[D144](decisions.md#d144) (2026-12-29) the threads leave such a cpu and idle ones sleep sooner, and the same runs give 10 to 13. The live
+service runs that build since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)).
+
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
 checks that need no llama.cpp tree, state in
@@ -350,6 +355,10 @@ two memory nodes. The rules of the machine:
 
 Robustness:
 
+- What [D144](decisions.md#d144) costs on the quiet server, and whether it ever sets the threads free there,
+  is not measured; nor what it gives with the served model when that is in memory.
+- On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)); the engine does not change
+  their number while it runs.
 - With two groups of cpus each takes half the threads whatever its size, so a mask that
   leaves two cpus of one node and twelve of the other puts seven threads on the two;
   nothing is announced ([usage.md](usage.md#the-machine)).
@@ -404,11 +413,11 @@ Engine code:
 Checks:
 
 - `deploy/install` on a real systemd, the rest of it (T-INSTALL uses stand-ins). `apply
-  --restart` has run twice, on the development server on 2026-12-28 and 2026-12-29
-  ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-29)). Open:
+  --restart` has run three times, on the development server on 2026-12-28, 2026-12-29 and 2026-12-30
+  ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-30)). Open:
   `rollback --restart` and a server made to fail, with the times and the memory of the
   process beside the numbers `plan` printed. The speeds behind its two timeouts (36 MB/s
-  written, where the development server wrote 63 on 2026-12-26, and 200 MB/s read) are assumed ([D94](decisions.md#d94)).
+  written, where the development server wrote 63 on 2026-12-26, and 200 MB/s read, where the start of 2026-12-30 took 342 seconds for 35.3 GiB, about 110) are assumed ([D94](decisions.md#d94)).
 - `gen` with an overlay of `tools/q8_convert.py` against the converted whole file (same ids
   and state checksum), and a perplexity comparison as in [D14](decisions.md#d14) before the
   conversion is recommended for other models ([D95](decisions.md#d95)).

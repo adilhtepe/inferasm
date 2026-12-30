@@ -476,6 +476,17 @@ In the order they were made, each kept only after the same checks passed:
     on 2026-12-30, which gives the same 235 for the same order. The text is the same, token for token.
     The service's own requests of that afternoon were of another kind: 14 short answers of 5 and 6
     tokens, 11 of them alone behind a long one, at 34.9 tokens a second, and 45 longer ones at 54.9.
+57. **Threads that leave a crowded cpu** ([D144](decisions.md#d144)). This one is for a machine
+    with other work on it. Every thread was bound to one cpu, thread 0 of every inferasm to
+    the same one, and the main thread's part of a pass can be done by no other. On the
+    development server at a load of 75 to 110 the main thread of the service waited 92% of the
+    time. Now the threads may run on every cpu of their socket while they are kept
+    waiting, and a worker without a job sleeps sooner then, so that it takes no cpu from
+    the others. At loads of 76 to 104, Llama 3.2 3B as Q4_K_M, the build before and this one
+    in turn: 1.15 tokens a second and 13.4, and in short requests with pauses 1.0 and 10.6.
+    With Qwen4-35B-A3B the disk was the limit of the one measurement (0.44 and 0.80). Not
+    measured on a quiet machine: there it is a look every 100 ms that takes about 64
+    microseconds of the main thread. Installed in the service of that server on 2026-12-30.
 
 ## What did not help
 
@@ -485,6 +496,7 @@ They are listed because the reasons are more useful than the attempts.
 | Tried | Result | Why |
 |---|---|---|
 | 2 MB pages for the weights | 70% slower | the kernel placed them all on one socket |
+| Short scheduler slices (0.1 and 0.5 ms) for the threads on a crowded machine | nothing that stands out of the noise ([D144](decisions.md#d144)) | a bound main thread still shares its cpu with the same others |
 | 48 threads | 13% slower on a batch of 32, 41% on a prompt of 2,700 tokens ([D81](decisions.md#d81)) | two hardware threads share a core's caches and requests |
 | Helper threads on the sibling hardware threads that only prefetch | 52% slower | 24 more threads watching the job word cost more than any fetch gains |
 | Finer chunks, per-socket counters, no stealing between sockets | within 0.5% | the bus is the limit, not the hand-out |

@@ -79,7 +79,8 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
    program with a message ([R4](standards.md#r4)). A key the file does not have is not
    checked.
 4. `thread.s` starts the worker threads (23 on the server) and pins every thread to
-   the cpu `zenv.s` found for it.
+   the cpu `zenv.s` found for it. `zzroam.s` lets them leave it while other programs crowd
+   it ([D144](decisions.md#d144)).
 5. `model_localize` copies the weights that products read (22.7 GiB) into private memory.
    That is the server; on a machine with less memory, or with AVX2, see the end of this
    step.
@@ -342,7 +343,7 @@ stateDiagram-v2
     Spin --> Prefetch: the next product is announced
     Prefetch --> Spin: its slice is requested
     Prefetch --> Work: a new job is published
-    Spin --> Sleep: nothing for a long time
+    Spin --> Sleep: nothing for a long time (soon on a crowded machine)
     Sleep --> Spin: woken through a futex
 ```
 

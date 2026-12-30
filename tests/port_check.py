@@ -24,6 +24,7 @@ BY_HAND = {                             # file of src/: what a64/ has for it
     "ztok": "tok.s", "zzio": "io.s", "zzblk": "dequant.s",
     **dict.fromkeys("zk_avx zk_avx2 zk_vnni zk_zen4".split(), "qdot.s and qdotf.s: one level of kernels"),
     "macos": "nothing: a system of x86-64 machines",
+    "zzroam": "nothing: the threads of a64/thread.s stay on their cpus (D144)",
 }
 NOT_THERE = {"SYS_open", "TK_QWEN4"}      # the port opens files with openat; this kind is 0, and compared as that
 

@@ -57,6 +57,13 @@ which is the order that was fixed in the source before.
 | `cpus` | Thread i runs on the i-th cpu of this list; after a bar, the cpus of the second half of the threads (the second node, or the second chiplet of a Ryzen that has two). Only cpus the process may run on are used (`taskset`, control groups). On macOS threads are not pinned |
 | `build` | Which build the program is ([below](#which-build-it-is)) |
 
+**Beside other work** ([D144](decisions.md#d144)). On Linux and x86-64 with two memory nodes the threads leave the cpus of this list while
+other programs keep them waiting there: when the main thread, or the threads on average, waited for a cpu for more than a
+sixteenth of the time, every thread may run on all cpus of its group, and when that was not seen for 2 seconds of work (up to 64, when
+going back went wrong before) each goes back to its own. Meanwhile threads without work sleep sooner. `INFERASM_CPUS=follow` asks for it with one node or two chiplets too, where it was not
+measured; `INFERASM_CPUS=fixed` keeps every thread on its cpu. The results are the same. Nothing is announced, also not where
+the system does not say how long a thread waited (`/proc/<pid>/task/<tid>/schedstat`) or in the macOS build: there `follow` changes nothing.
+
 What the program does not adjust to, and does not announce: with two groups each takes half
 the threads whatever its size, so a mask that leaves two cpus of one node and twelve of
 the other puts seven threads on the two (give `-t`, or a mask within one node); nodes
@@ -83,6 +90,9 @@ same sources and then `(macOS)`.
 
 `version` takes no options, as `env`, whose last line says the same. The server writes the
 line `inferasm: build <digits>` behind the one that says where it listens.
+
+`INFERASM_CPUS=follow` or `fixed` says whether the threads may leave their cpus when other work keeps them
+waiting ([The machine](#the-machine)). Any other value is refused. It has no older name.
 
 Three variables of the environment are for tests and measurements. Each is also taken
 under its name of before D107, `Q4ASM_ISA`, `Q4ASM_MEM` and `Q4ASM_TEST`; where both names
@@ -222,10 +232,10 @@ take longer: one of 250,000 tokens can be stopped some fifty times.
 
 `deploy/install` installs inferasm as a systemd user service fitted to the machine (Python 3.9
 or later, nothing else; [D94](decisions.md#d94)). Its checks run with
-stand-ins for systemd. On a real one there is a record of two `apply --restart`, both on the
+stand-ins for systemd. On a real one there is a record of three `apply --restart`, all on the
 development server: on 2026-12-28 from `q4asm.service` to `inferasm.service`, and on 2026-12-29
-to another model
-([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-29)). There is none yet
+and 2026-12-30 to another model
+([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-30)). There is none yet
 of `rollback`, or of the way back that `apply` takes by itself when a new server fails.
 
 ```bash

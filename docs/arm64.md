@@ -143,7 +143,8 @@ What fits a machine like this one are the models of A9: one of a billion weights
   that `src/` gives back or asks for (`madvise`, `mincore`) go through `a64/page.s`, which fits
   them to the pages that the system names when the program starts.
 - **Not carried over:** the padding (`.skip`) that keeps code where it was measured on
-  the server.
+  the server; the threads that leave a crowded cpu, and with them `INFERASM_CPUS`
+  ([D144](decisions.md#d144)): it is for two memory nodes, and was measured on none of these processors.
 
 ### The files made by tools/a64/port.py
 

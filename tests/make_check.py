@@ -70,6 +70,7 @@ NOT_A64 = {
     "macenv_check.py": "the macOS build",
     "install_check.py": "the installer reads the x86-64 program",
     "make_check.py": "about the Makefile, not the engine",
+    "roam_check.py": "src/zzroam.s, which the port does not have: the threads of a64/thread.s stay on their cpus",
 }
 NOT_RUN = {
     "nll_check.py": "T-PPL, by hand: it writes a dump of 2.6 GB",

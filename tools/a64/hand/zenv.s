@@ -2,6 +2,9 @@ src/zenv.s asks an x86 processor what it is (cpuid, xgetbv).  Here the system te
 vector behind the environment.  The port has one level of kernels, "neon": those of a64/qdot.s
 on the private forms, or of a64/qdotf.s on K blocks as the file holds them.
 
+The pool of the port (a64/thread.s) is written by hand and binds its threads for good: the threads
+that leave a crowded cpu (src/zzroam.s) are not in it, nor is INFERASM_CPUS.
+
 @x86
 s_avx: .asciz "avx"
 s_avx2: .asciz "avx2"
@@ -178,3 +181,8 @@ env_sig: .float 0.400, 0.361, 0.368, 0.368, 0.337, 0.337, 0.337
 ...
     jmp zk_tr8
 @=
+
+@x86
+    call roam_env                   # INFERASM_CPUS (zzroam.s), then env_var as above
+@=
+    call env_var

@@ -5500,7 +5500,7 @@ The AArch64 port is not changed.
 The service of the development server changed from Mako Pro to `Qwen4-35B-A3B-Uncensored-Heretic-v3` in the
 quantization UD-Q8_K_XL, and `make check` there from the first version of that model in UD-Q4_K_XL to the same files.
 The user chose the version, the quantization, that both change, and the form in which the checks load it. The files, the unit
-and the way back are in [the machine's record](machines/dl360p.md#the-served-model-since-2026-12-29).
+and the way back are in [the machine's record](machines/dl360p.md#the-served-model-from-2026-12-29-to-2026-12-30).
 
 **Converted first.** 316 BF16 matrices of the file became Q8_0 with `tools/q8_convert.py` ([D95](#d95)), for the integer
 kernels; the largest relative error is 1.09%. The files as published are kept. What this costs in the answers and gives in speed
@@ -6335,3 +6335,116 @@ The second looked for templates that the finder takes and should not, and for wr
 The third found the assembly and the table right: 3,300 random conversations over the forms of the test and 500 for each published template, with no difference but for a system text alone. The finder still took templates that look at the day of the week (both days tried were a Wednesday), at an effort of `medium`, at a word in a first question, at more than 400 messages, or at a system text through a copy of the message. None is published. They are 15 further cases of T-DNCHAT, and the table came out the same. Two parts of the bound for the queue had no test and have one now.
 
 **Not done.** 377 of the 889 templates collected are still unknown, with 13.9 million downloads of 195 million. The largest need a form of their own: MiniCPM5, a distillation of MiMo, Mistral Small 2409, those that cut the reasoning out of earlier answers. No file was run with its own weights: that a prompt is right is shown by its tokens, not by what a model makes of it. Nothing was timed.
+
+<a id="d144"></a>**D144 - Threads leave a crowded cpu (2026-12-29, on request: optimise for the development server as far as it goes).**
+Every thread was bound to one cpu from its start to its end. That was measured on a quiet machine and is right there. The
+development server is not quiet any more, and on it this binding was what cost most.
+
+**Found.** At a load of 75 to 110 the live service gave 1.4 to 4.7 tokens a second, with 13,567 of 16,747 drafts accepted, so the
+drafts were not it. By `/proc/<pid>/task/<tid>/schedstat` its main thread ran 7% of the time and waited 92% for a cpu, 16 ms at a time, while
+the workers slept three quarters of it. Every inferasm binds its thread 0 to the first cpu of the machine, and checks and servers of
+several sessions ran at once: 6.3 threads wanted cpu 0, 0.8 to 1.6 each of the cpus 1 to 23, and 0.5 to 0.9 their siblings. In a row job a worker that is kept waiting
+loses its share to the others; what the main thread does nobody can take over.
+
+**Measured first**, in one running engine whose threads were moved from outside, in turn (24 threads, Llama 3.2 3B as Q4_K_M, plain
+decoding, loads of 80 to 100, median tokens a second):
+
+| Where the threads may run | 7 rounds | 14 rounds | 14 rounds | with 5 engines more under the same rule: this one / those together |
+|---|---|---|---|---|
+| each on its cpu, as before | 1.50 | 1.25 | 1.25 | 0.40 / 0.73 |
+| each on its core, both hardware threads | 6.00 | 8.12 | 11.62 | 1.90 / 2.08 |
+| each on its memory node | 7.50 | 5.50 | 8.24 | **5.40 / 12.90** |
+| the main thread on its node, the others on their cores | 7.50 | 5.87 | | 3.20 / 4.40 |
+
+The core alone is as good while the crowd is on one cpu, and falls behind when several engines do the same, since thread 0 of all of them then has the same two
+cpus. So it is the node, where the thread's weights lie. The main thread alone on its node, or on its core, gave 2.50 and 3.25: the workers have to go too.
+
+**What it does** (`src/zzroam.s`). At most every 100 ms, from the call that starts a job, the main thread reads the `schedstat` of all threads.
+When the main thread, or the threads on average, waited more than 1/16 of the time, every thread may run on all cpus of its
+half of the threads. When the main thread was not seen waiting like that for 2 seconds, each is bound again (the workers do not count then: they sleep and wake for
+nearly every job, and every wake-up counts a little as waiting, on an idle machine too); if that goes wrong within twice the time, the next try waits twice as long,
+up to 64 seconds. Time here is what the main thread ran and waited, so a server that sleeps between two requests neither
+seems well placed for it nor loses what it learned. While the threads are free, a worker without a job sleeps after 2,000 looks at
+the job word instead of 200,000. It runs with two memory nodes; `INFERASM_CPUS=follow` asks for it
+elsewhere, `fixed` turns it off. The macOS builds and the port to AArch64 do not have it. No kernel moved ([D89](#d89)): three calls and a jump of
+`src/thread.s` and a call of `src/zenv.s` go to other places.
+
+**Gives**, the build before (`887cf87decdc708f`) and the build with it (`a34d998d024b8a3f`) in turn, the order drawn anew every round, other
+work on the machine as it came, Llama 3.2 3B as Q4_K_M with 24 threads and without drafts, median tokens a second:
+
+| Load | What | Before | Now |
+|---|---|---|---|
+| 87 to 104 | `gen`, 8 rounds of 10 s | 1.15 (1.0 to 1.5) | **13.40** (10.7 to 21.2) |
+| 76 to 96 | through the server, 18 requests of 24 tokens with pauses of 4 s, the client's clock | 1.01 (0.8 to 1.3) | **10.64** (5.0 to 17.8) |
+
+On the way there, each beside the same build before (1.0 to 1.4):
+
+| Load | Form | Tokens a second |
+|---|---|---|
+| 66 to 89, 74 to 82 | the placement alone, `gen` | 3.92; 12.50 |
+| 101 to 118 | the placement as corrected after the first review | 4.00; with `INFERASM_CPUS=fixed` 1.30 |
+| 94 to 99 | the same through the server | 6.94 |
+| 118 to 131 | with the shorter spinning, below | 7.75, and 3.50 without it |
+| 100 to 104 | Qwen4-35B-A3B as UD-Q4_K_XL, the experts in the file, the placement alone, 5 rounds of 25 s | 0.80 (0.4 to 1.4) where the build before gave 0.44 |
+
+The last line does not say what the change gives with that model: 2.5 of the 24.7 GB of its first file were in memory, and the disk was the limit. The main
+thread's waiting fell there from 70 to 27%. The first 91 to 143 bytes of text were the same in all runs that were compared.
+
+**The workers' spinning** was found afterwards. With the threads free the main thread still waited 46% of the time, and the workers ran 30% of it, much of
+that looking for a job. The length was changed in one running engine, in turn (14 rounds of 4 s, load about 110, median tokens a second): 200,000 looks 4.12;
+6,000 6.87; 2,000 8.37; 600 7.50; 200 8.00; 50 7.75. In another 12 rounds 3.37 and, with 2,000, 7.00, faster in every one. So the engine's own idle
+threads took the cpus its main thread waited for. A bound worker keeps the long spinning, which is what a quiet machine was measured with. The price: a worker
+that sleeps does not fetch the next weights ahead and does not help with the short calls of `pool_pair`.
+What did not help is the same for the main thread: giving its cpu away (`sched_yield`) or sleeping 20 microseconds while the last rows are computed
+gave 3.75 where 3.37 was the rule, and with short spinning of the workers 6.12 and 5.87 where that alone gave 7.00.
+
+**Not taken.** *Short slices* (`sched_setattr`, 0.1 and 0.5 ms): nothing that stands out of the noise, bound or free. *Fewer threads on a crowded
+machine*: in the second measurement 18 threads gave 15.0, 12 gave 16.6 and 8 gave 13.1; with the shorter spinning 16 gave 9.62 and 12 gave 9.25 where
+24 gave 7.75; with the 35B model 12 gave 0.52 where 24 gave 0.80, the disk being the limit. `-t` is there for it;
+the engine does not change the number itself. *A higher weight for the service* in its control group is a matter of the machine's setup.
+
+**Not measured.** The quiet machine: it was never quiet on this day. There it adds one count a job, a question for the time every 64 jobs and, every
+100 ms, 24 reads, which took 64 microseconds together (the median of 3,000, on the loaded server). Whether a quiet machine ever sets the threads free, and how soon they are bound again when a
+crowd has gone, is not known. The served
+model in the form the service uses was not measured either.
+
+**Installed** in the service of the development server on 2026-12-30, 14:16, the build `a34d998d024b8a3f`, together with another model ([D145](#d145)). At a load
+of 27 its main thread waited for a cpu 0 to 2% of the time.
+
+**Review:** independent, three times. The first found two faults that mattered, the second six small ones, the third none in the code, but a gap in the test
+and points in these documents. All are corrected; the last correction was looked at by T-ROAM and the faults below only.
+
+**Verified:** T-ROAM (new): 741 cases of when the threads leave and come back, without the model; 20 of 20 faults put in one at a time are seen by it. T-PLACE: no kernel
+moved. The build `a34d998d024b8a3f`, this change on the state of [D121](#d121), went through `make check` on the server beside everything else that ran there, with the
+model of D121 and its experts in the file: all checks but two had no failure, T-SRV, T-AGAIN, T-PART, T-DECIDE and T-TWO among them. The two had no result, neither a wrong
+one: T-BATCH was ended by the kernel for want of memory before its last comparison, that with `-P`, and T-SPEC reached its limit of 1,800 seconds in the first run of its
+last and longest prompt, after 77 comparisons of the other six without a failure. Both were made up for on 2026-12-30 with the same
+build and the same model in UD-Q4_K_XL, the experts in the file: T-BATCH, all six comparisons, `-P` with a limit of 17 GB of memory for it
+alone (3.6 GB beside the tables), and the long prompt of T-SPEC with a limit of 14,400 seconds, twelve comparisons of tokens and state.
+With that file T-TOK, T-CHAT and T-TWO have no failure either, and T-FWD has two, which the build before gives too, byte for byte (looked at
+for the free runs of one and of five tokens). In block 23 `attn_v` is 0.143 from the reference where 0.10 is allowed, with the
+experts of llama.cpp: the difference arises in the mix of the streams before it, whose two inputs are 1.7% apart and whose exact results,
+computed in double precision, are 10.3% apart; the engine is 1.2% from the exact result of its input, llama.cpp 2.1%. And in blocks 36 and 37
+`moe_out` and `ffn_out` are up to 0.093 where 0.05 is allowed, because experts that are nearly tied in blocks 26 and 27 were chosen otherwise; with
+llama.cpp's choice the same token is within 0.033. The limits were left as they are, so `make check` with this file stops at T-FWD.
+Put together with what had come to `main` by [D139](#d139) (the build `a32ad7cdcd2fc694`), the change passes all checks of `make check-nomodel`, and with the 4-bit files every
+check with the model but T-FWD: T-TOK, T-CHAT, T-BATCH, T-TWO, T-AGAIN, T-PART, T-DECIDE, T-SRV with its restarts and T-SPEC with all seven prompts, 30 minutes at a load of about 40. T-FWD has the two
+places above, and the same bytes as `a34d998d024b8a3f` for one token and for five. Put together with
+[D140](#d140) (the build `1d5847bb286be2a8`) it passes `make check-nomodel`, T-TOK, T-CHAT, T-TWO, T-DECIDE and T-SRV, and with [D143](#d143) (the build `b1f528df9e380403`)
+and then [D141](#d141) (the build `02c35d862b8c0d17`, the one of this commit) `make check-nomodel`, T-TOK, T-CHAT and T-DECIDE each time; T-FWD has the same bytes in all three. T-WAKE has not run in any of these: the file system there does not show its pages. The port to AArch64 leaves
+the change out by a passage of `tools/a64/hand/zenv.s`: its instructions are the same as before, and `make check-a64` was not run for it.
+
+<a id="d145"></a>**D145 - The development server serves Heretic v3 in 4 bits (2026-12-30, on request).**
+The service of the development server changed from UD-Q8_K_XL ([D121](#d121)) to UD-Q4_K_XL of the same model. The user asked for a more reasonable
+size than 8 bits and chose this one. What runs, where the files are and the way back are in
+[the machine's record](machines/dl360p.md#the-served-model-since-2026-12-30).
+
+**Why.** With the 8-bit files the service held about 60 GB of private memory after a day of requests, on a machine whose other work left 6 to 20 GB, and its lookup
+tables, 20.8 GiB, stayed in a file on ZFS, where text not seen before waits for the disk. In 4 bits the private copy of the weights and both
+tables are 35.3 GiB together, so `-P` is back.
+
+**The model of `make check` stays the 8-bit one.** With the 4-bit files T-FWD is over its limits at two places, which are explained in [D144](#d144) and are
+in the build before too; every other check with the model passed with them, some with the build that is served and all with the one of `main` ([D144](#d144)). The limits of T-FWD were not widened for this file.
+
+**Not measured.** What 4 bits cost in the answers against 8, and the speed of the one against the other: build, quantization and tables changed at once,
+at another load. Four short questions after the start were answered rightly, 239 tokens at 43.5 tokens a second.

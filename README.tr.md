@@ -8,7 +8,7 @@
 # inferasm
 
 **Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu: kütüphane yok, libc yok,
-743 KB'lık tek bir statik program.**
+748 KB'lık tek bir statik program.**
 
 inferasm, 35 milyar parametreli bir uzman karışımı (mixture-of-experts) modeli olan
 Qwen4-35B-A3B'yi yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. 2013'ten kalma
@@ -228,7 +228,7 @@ seçimi gerekçesiyle gösterir ve hiçbir şeyi değiştirmez; yerine `apply` y
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-55.600 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+56.000 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, `gen.s` spekülatif üretimi yönetir,
 `model.s` ileri geçiştir, `qdot.s` ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı
 havuzudur, `fiber.s` aynı anda iki isteği yürütür. Hepsini baştan sona
@@ -324,9 +324,9 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen otuz dokuz testi koşar: komut satırları, bozuk ve kötü niyetli model
+model gerektirmeyen kırk testi koşar: komut satırları, bozuk ve kötü niyetli model
 dosyaları, hesap rutinleri, tokenizer, ikinci ileri geçiş ve metni, modelin yerinde bir
-taklitle sunucu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
+taklitle sunucu, kalabalık makinede iş parçacıkları, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
 
 ```bash
 make check
@@ -349,10 +349,10 @@ Motor yapılış amacını yerine getiriyor ve sunucusunda servis olarak çalı�
 testler orada 2026-12-28'de, kararları ve embedding'leri olan derlemeyle geçti; servis o günden
 beri bu derlemeyi çalıştırıyor ([D109](docs/decisions.md#d109)). Testler
 [Hızlı başlangıç](#hızlı-başlangıç) bölümünde adı geçen model dosyalarıyla koşuldu. 2026-12-29'dan
-beri orada servis de testler de aynı modelin 8 bitlik üçüncü sürümünü (61 GB dosya) kullanıyor;
-testler uzmanları dosyada bırakıyor; modeli yükleyen bütün testler bu dosyalarla geçti, ama tek bir `make check`
+beri orada testler aynı modelin 8 bitlik üçüncü sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor;
+servis 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145)). Modeli yükleyen bütün testler 8 bitlik dosyalarla geçti, ama tek bir `make check`
 koşusunda değil ([D121](docs/decisions.md#d121),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-29)).
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)).
 [Sonuçlar](#sonuçlar) bölümündeki hızlar 2026-12-20'ye kadarki derlemelerindir.
 
 Kullanmadan önce bilinmesi gerekenler:
@@ -408,7 +408,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Kesin ileri geçiş, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D143 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D145 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

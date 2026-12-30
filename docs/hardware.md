@@ -152,7 +152,9 @@ slower and uses the other socket's channels, so:
   ([D78](decisions.md#d78)); with the 32,768 rows it has since [D86](decisions.md#d86) the whole copy is 38 MB, and
   most steps of `-s gain` read 19.
 - Threads are pinned, one per core, 12 on each socket. A product is one job over the rows
-  of a matrix; a thread takes rows of its own socket first.
+  of a matrix; a thread takes rows of its own socket first. Beside other work that keeps them waiting
+  they may run on any cpu of their socket until it is over ([D144](decisions.md#d144)): the main thread's part
+  of a pass cannot be taken over by another, so all 24 wait for the cpu it is bound to.
 - What has to cross the sockets is kept small: the quantized activation (a few kilobytes,
   prepared once per product by the main thread) and the results.
 
@@ -202,7 +204,7 @@ different sockets.
 - **Threads are raw `clone` threads that spin before they sleep.** A product lasts tens of
   microseconds to a few milliseconds and there are about 490 of them per pass, so workers
   wait for the next one in a `pause` loop and go to sleep (futex) only after a long idle
-  time. The server uses no processor time between requests.
+  time, or soon while other programs crowd the machine ([D144](decisions.md#d144)). The server uses no processor time between requests.
 - **A thread that the system holds back does not stall a job.** Large products are handed
   out in chunks that any thread of the node may take; for fixed shares the main thread
   takes over the share of a thread that has not started after a short wait.
