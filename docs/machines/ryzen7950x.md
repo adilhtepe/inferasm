@@ -503,12 +503,68 @@ What other rules would have done with these requests, by the same model (one aft
 | The engine's, `-c 8` | 8 | 6 | 87,938 |
 | First one whose beginning another one holds too, whatever its length | 4 | 1 | 102,958 |
 | The same, `-c 8` | 8 | 1 | 82,818 |
-| Built since ([D141](../decisions.md#d141)), not in the service | 4 | 7 | 96,472 |
+| Built since ([D141](../decisions.md#d141)) | 4 | 7 | 96,472 |
 | The same, `-c 8` | 8 | 3 | 84,866 |
 
 The rule that was built is the second one with two limits, which the first try of it lacked: only a conversation of 1,024 tokens or more has the
 claim, and it is passed over four times at the most. The guess is corrected in the same step: of the kept answers only those given behind the same
-beginning of the prompt compete. Neither has run on this machine yet.
+beginning of the prompt compete. What both give on this machine is the next part.
+
+## The eighth time, 2026-12-30 (D141)
+
+With the owner's word the service was stopped again, from 19:36:05 to 21:17:07. The build before is the program the service ran
+(D125, `2ebc0744db9b2f05`), the one after that of [D141](../decisions.md#d141) (`ad8e403c74d7722f`).
+
+**The service's own kind of requests.** The 60 requests of the afternoon above in their order, with invented texts of the same lengths, two system
+messages of the lengths seen and the same conversations that go on: 14 short answers (6 tokens each here), 46 longer ones, cut at 40 tokens.
+Before them came 60 of the 199 short requests, so that the server had an answer that is given often, as the service had. A server of
+its own for each run, `-t 16 -s gain -F`, the runs in the order of the columns, the second time (D125 and D141 with 4 places and D141 with 8) in reverse. The
+texts of the answers are the same in all runs.
+
+| The 14 short requests | D125, 4 places (the service until then) | D141, 4 places | D141, 8 places | D125, 8 places |
+|---|---|---|---|---|
+| Tokens a second, by the server's lines | 34.7, 35.4 | 60.7, 62.6 | 62.3, 62.0 | 32.1 |
+| Drafts right | 56 of 168 | 68 of 84 | 68 of 84 | 56 of 168 |
+| Read from the start | 10 | 8 | 2 | 6 |
+| Prompt tokens read, of 21,101 | 16,441 | 14,111 | 7,097 | 11,781 |
+| The whole request for the client, in the middle, s | 5.17, 5.07 | 4.59, 4.58 | 1.28, 1.32 | 2.28 |
+| All 14 for the client, s | 58.7, 57.6 | 54.9, 49.2 | 31.5, 27.5 | 44.8 |
+
+The service itself had given 34.9 tokens a second that afternoon, so the order stands for it. The guess gives the tokens a second, the places give the
+time: 8 places alone, or the rule alone, do less than both. The model of the rule had said 7 and 3 of 14 for D141, for the log itself, without the 60 short requests before it.
+For the longer answers nothing changed: 44.6 and 45.7 tokens a second with D125, 44.3 and 44.8 with D141, 44.6 and 43.4 with 8 places, 44.9 with
+D125 and 8 places. Their prompts, the same 72,600 tokens, took 257 to 262 s with 4 places and 267 to 278 with 8, 2 to 8% more; why was not looked into.
+
+The order of the 199 answers of [the seventh time](#the-seventh-time-2026-12-30-d125) once more: 234.1 tokens a second with D125 and 235.1 with D141, the same answers.
+
+The `main` of that evening (`02c35d862b8c0d17`, with [D144](../decisions.md#d144), whose threads stay bound on one memory node) once, with 8 places: 62.9 for the short
+ones, 44.7 for the longer ones, 2 of 14 from the start. The same within the spread.
+
+**What else there is for longer answers.** Six requests of 1,333 to 2,027 tokens, invented, for Turkish prose, a letter, a plan and JSON, 280 tokens each, D141 with `-c 8`:
+
+| | Tokens a second | Prompt, 4,676 tokens, s | |
+|---|---|---|---|
+| `-t 16 -s gain`, as the service runs; twice | 35.4, 35.7 | 16.3, 16.3 | 998 of 1,605 drafts right |
+| `-t 12`; the same with `-M` | 36.4, 36.4 | 18.3, 18.5 | the same drafts |
+| `-t 8` | 36.3 | 23.7 | the same drafts |
+| `-M` with Unsloth's separate draft block; twice | 35.7, 35.7 | 16.4, 16.2 | the same drafts to the last one |
+| `-s hermes`; `-s auto`, both with `-M` | 35.9; 35.2 | 16.2; 16.3 | 998 of 1,605; 980 of 1,575 |
+| `-s 0`, no drafts | 19.5 | 16.2 | |
+| `-q 5`, with loss | 36.2 | 40.5 | other texts |
+| `-q 4`, with loss | 38.5 | 27.6 | other texts |
+
+So no option makes longer answers faster by more than 2% without changing them, and that one costs 13% of the prompt's speed. `-q` has no kernel with AVX-512, and what
+fewer bits cost in the answers was not looked at here ([D14](../decisions.md#d14) has it for the first server).
+
+Where the time goes (`gen 120`, 16 threads, no drafts): a token reads 3.74 GB of weights, 2.09 of them in Q8_0, at 58 GB/s; the products take 91% of the time. The same Q8_0 and
+output matrices one after the other (`bench-mv`) are read at 68 to 72 GB/s, as fast as this memory was found to give (69 to 71). The modules are two of DDR5-6000 and run at that speed.
+What is lost lies between the products, about 490 a token, then: if all of them ran at 70 GB/s a pass would be about a sixth shorter. That is a bound, not a plan. The other
+way is more right drafts a round. The draft block trained for Turkish ([D85](../decisions.md#d85)), 7 to 8% faster on Turkish on the first server, was not tried here: its file is not on this machine.
+
+**In the service** since 21:17:26, on the owner's word, with `-c 8`: the program that was checked, byte for byte; healthy within 30 s. The program
+before is kept at `~/inferasm-hedef/inferasm-d125-live`, the start script before at `~/inferasm-hedef/build/baslat-before-c8.sh`. In the runs of the order the server had up to 15.7 GB of memory of its own with 8 places and
+up to 11.6 with 4; the container's limit is 32 GB. A kept conversation of 48,000 tokens holds 2.2 GB ([usage.md](../usage.md#limits)), so eight
+of more than about 45,000 tokens each would come to that limit, where four did not; the longest prompt of the afternoon had 8,567. Its own requests with this build are not measured yet.
 
 ## Checks
 
@@ -560,3 +616,7 @@ not the build: 14.3 s for a prompt of 28 tokens and 6.6 s for its two tokens, 12
 tokens of which 3,906 were kept, the long request of that check done after 112 s where it takes 24. In the
 second run the same check has 0.14 s, the short request is done after 4 s and the long one after 24. No check
 stood still for the service in these runs; it had no request while they ran.
+
+On 2026-12-30, with the service stopped, the build of [D141](../decisions.md#d141) (`ad8e403c74d7722f`): T-AGAIN (16), T-DECIDE (35), T-PART (18), T-SPEC (95),
+T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed with every build here among them. With the `main` of that evening
+(`02c35d862b8c0d17`) T-AGAIN alone was run, and passes. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, T-BATCH, T-ISA.
