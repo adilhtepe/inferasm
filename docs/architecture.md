@@ -514,7 +514,7 @@ steps, the bytes moved and the depth are counted, and past a limit the request i
 
 [`src/zzzjserve.s`](../src/zzzjserve.s) is what stands between it and the server: the form `DT_JINJA`. At the start `jv_known` has the template read, and `jv_tokens` runs it on
 small conversations of its own, to see what ends an answer, what becomes of a second and of a later system text (`jv_way`), and whether a blank stands between the
-beginning of an answer and its text (`pl_gap`). For a request `jv_vars` makes the variables: not the request itself but messages with a role of the closed list, texts and reasoning, so that nothing a
+beginning of an answer and its text (`pl_gap`), and whether answers have channels (`hy_begin`; then `dnc_next` gives every token to `hy_take` first). For a request `jv_vars` makes the variables: not the request itself but messages with a role of the closed list, texts and reasoning, so that nothing a
 client sends can count as the template's. `jv_marks` goes over the prompt with the map beside it, and puts a token where all the bytes of a mark are the
 template's; what ends a text is a mark whatever kind the file gives it. One more run, with an answer and a question behind the conversation, says how far the prompt stays the same in the next request, which is the place that a kept conversation is
 cut at. With tools the text of the prompt is the template's as well, and the answer is read, held to the list and written by the code of the known forms: at the start

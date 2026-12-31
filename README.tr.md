@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 938 KB'lık tek bir statik program.**
+libc yok, 948 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -300,7 +300,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-69.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+69.700 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
@@ -463,7 +463,7 @@ kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 60 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 61 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -488,7 +488,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D155 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D157 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

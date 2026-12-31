@@ -208,7 +208,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_civil, dc_ready, dc_long     # zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain     # zzmtool.s, zzmist.s
 .globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr     # zzplain.s
-.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend     # zzzjserve.s
+.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend, tk_put, tk_text, tk_add     # zzzjserve.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -1289,7 +1289,15 @@ dnc_next:
     mov esi, 1
     call dc_read
 1:  call sample
-    lea rsi, [rip+gn_end]
+    cmp qword ptr [rip+hy_on], 0
+    je 15f
+    mov rbx, rax
+    call hy_take                    # (a mark between the parts of an answer is read, and nobody gets it)
+    cmp eax, DN_NONE
+    jne 15f
+    mov [rip+dnc_pend], rbx
+    jmp 9f
+15: lea rsi, [rip+gn_end]
     mov rcx, [rip+gn_nend]
 2:  dec rcx
     js 3f
@@ -2954,6 +2962,8 @@ sp_plain:
 
 # The answer has ended, and what is held was no mark.  Clobbers all caller-saved registers.
 dnc_rest:
+    cmp qword ptr [rip+hy_on], 0
+    jne hy_rest
     cmp qword ptr [rip+dnc_marks], 0
     je 9f
     cmp qword ptr [rip+dnc_part], SP_BEGIN

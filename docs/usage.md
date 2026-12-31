@@ -919,9 +919,16 @@ variables. What the template gets, and what differs from the known forms:
   prompt has opened it already is looked up in each prompt: some templates do it for some conversations alone.
 - **Refusals.** What the template says with `raise_exception` is the message of status 400, at most 300 bytes of it, and so is a
   conversation that takes the template past the [limits](#what-a-chat-template-writes). The next request is answered.
-- **The end of an answer** is the token that the template writes behind one, and those that the file names.
+- **The end of an answer** is the token that the template writes behind one, and those that the file names (otherwise with channels: next item).
+- **Channels** ([D157](decisions.md#d157)). Where the template writes `<|channel|>final<|message|>` in front of an earlier answer, as gpt-oss's does, and `<|start|>`, `<|channel|>`, `<|message|>` and `<|end|>` are tokens, the channel `analysis` of an
+  answer is its reasoning, `final` and `commentary` are its text, and their marks go to nobody. Parts of the same kind have an empty line between them; reasoning behind a text is
+  left out. `<|end|>` ends the answer, but not behind `analysis` and `commentary`; `<|return|>`, `<|call|>` and the ends that the file names end it anywhere.
+  A blank behind a mark is of neither where the tokenizer puts one there or the model wrote one behind `<|channel|>`. An answer that begins with no mark, nor with `to=`, is text, without
+  the white space in front of it. Such a model reasons unasked. An answer that must be JSON, and a decision, begin in `final`.
 - **Tools** work where the template shows them and writes a call in a form that the server reads. That is tried at the start, with a
   conversation that has a tool and a call of it: the JSON of Hermes, the XML of Qwen3.5, of MiMo or of MiniCPM5, or one of Mistral's four.
+  A template that writes Qwen3.5's with quotation marks around a text has them, too ([D156](decisions.md#d156)): a value in an answer that is a whole JSON
+  string is the text in it.
   Everything about the answer, the grammar, `tool_choice` and the ids is then as [above](#server) for that form, and what stands in the prompt is
   the template's matter. The mark that opens a call must be a token of the vocabulary, and `</tool_call>` too where the form has it.
   With any other template (Llama 3's calls, which have no mark, are among them) a request with `tools` is

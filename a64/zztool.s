@@ -1277,11 +1277,26 @@ dh_vend:
     ret
 
 # In tool_finish, in the place of its call of schema_type: the types of the parameter keybuf of the function
-# r12, r13 = its name and length.  The table of the grammar has the names as they are, the request may
+# r12, r13 = its name and length, for the value rbx.  The table of the grammar has the names as they are, the request may
 # have them with escapes.  -> eax.  Clobbers all caller-saved registers.
 dh_type:
     PUSH x30
     adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #3
+    b.ne 5f
+    adrp t1, mt_kind                // (jv_forms: a template that is run and writes a text in quotation marks)
+    ldr t0, [t1, :lo12:mt_kind]
+    cmp t0, #1
+    b.ne 5f
+    mov rsi, rbx                    // so may the model: a value that is a text of JSON is that text
+    bl js_valid
+    cmp eax, #6
+    b.ne 5f
+    mov eax, #0                     // (no type: tool_finish takes the JSON as it is)
+    POP x30
+    ret
+5:  adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cbnz t0, 199f
     POP x30

@@ -609,6 +609,19 @@ def requests(binary, folder, _):
                     r.read()
                     have = chat.text_of(m, s.ids()) if r.status == 200 else r.status
                     check(r.status == 200 and b'"arguments": ' + wanted + b"}\n</tool_call><|im_end|>\n<|im_start|>tool\n1<|im_end|>\n<|im_start|>assistant" in have, f"{what}: {given}", have)
+    # A template that writes a text in quotation marks: so may the model, or without them.  (Jinja drops the line feed at its end: the answer begins behind "assistant".)
+    quoted = shows + calls.replace("CALL", "<tool_call>\n<function={{ c.function.name }}>\n{% for k, v in c.function.arguments.items() %}<parameter={{ k }}>\n{{ v | tojson if v is sequence else v }}\n</parameter>\n{% endfor %}</function>\n</tool_call>")
+    plain = quoted.replace("{{ v | tojson if v is sequence else v }}", "{{ v }}")
+    kit = [tools.function("now", a={"type": "string"}, n={"type": "integer"}, b={"type": ["string", "null"]})]
+    kit[0]["function"]["parameters"]["required"] = []           # (the grammar lets no call without them be written)
+    for template, value, more, wanted in ((quoted, b'"x \\"y\\" \\u015f"', {}, {"a": 'x "y" \u015f'}), (quoted, b'"x"', {"tool_choice": "required"}, {"a": "x"}), (quoted, b"x y", {}, {"a": "x y"}), (quoted, b'"x', {}, {"a": '"x'}), (quoted, b'"x" y', {}, {"a": '"x" y'}),
+                                          (quoted, b"5", {}, {"a": "5"}), (quoted, b'""', {}, {"a": ""}), (quoted, b'["x"]', {}, {"a": '["x"]'}), (plain, b'"x"', {}, {"a": '"x"'}),
+                                          (quoted, b'"x"', {}, {"b": "x"}), (quoted, b"null", {}, {"b": None}), (quoted, b'"null"', {}, {"b": "null"}), (quoted, b"7", {}, {"n": 7})):
+        m = tools.write(path, template, [tools.TC, b"\n<function=now>\n<parameter=" + min(wanted).encode() + b">\n" + value + b"\n</parameter>\n</function>\n", tools.ETC], starts=(b"t",), context=4096)
+        with Server(binary, path) as s:
+            status, r = s.chat([user("a")], max_tokens=20, tools=kit, **more)
+            have = [json.loads(c["function"]["arguments"]) for c in r["choices"][0]["message"].get("tool_calls") or []] if status == 200 else r
+            check(have == [wanted], f"a text in quotation marks: {value}, {more}, {min(wanted)}", (have, wanted))
     # An id that the client did not send is none (with Mistral's calls it is an empty text: T-DNTOOL).
     m, s = server(shows + calls.replace("CALL", ours + "{% if c.id is defined %}[{{ c.id }}]{% endif %}"))
     with s:
@@ -643,6 +656,139 @@ def requests(binary, folder, _):
             check(status == 200 and f"<function=now>\n{wanted}</function>" in have, f"arguments one by one: {given}", have)
 
 
+# ---- answers with channels ----
+
+HARMONY = """<|start|>system<|message|>You{% if reasoning_effort %} are {{ reasoning_effort }}{% elif false %}high low{% endif %}<|end|>{% for m in messages %}{% if m.role == 'assistant' %}<|start|>assistant<|channel|>final<|message|>{{ m.content }}<|end|>
+{%- else %}<|start|>{{ m.role }}<|message|>{{ m.content }}<|end|>{% endif %}{% endfor %}{% if add_generation_prompt %}<|start|>assistant{% endif %}"""
+START, CHANNEL, MESSAGE, END, RETURN, CALL = (b"<|%s|>" % x for x in (b"start", b"channel", b"message", b"end", b"return", b"call"))
+WORDS = [b"analysis", b"final", b"commentary", b"assistant", b" to=user", b"hm", b"ho", b"Ok", b"Hi", b" X", b" analysis", b" final", b" commentary", b" assistant", b" hm", b" ho", b" Ok", b" Hi", b"to", b"day"]
+
+
+def speaker(first, then=(), marks=(START, CHANNEL, MESSAGE, END, RETURN, CALL), end=RETURN, template=HARMONY, spm=False):
+    """A model that says first, and behind the last text of it then: a token may be followed by another one there, for the attention tells whether that text was said
+    (its weight is one of the prompt's tokens and the answer's: about 32 to 300 of them are right).  spm: with the tokenizer SPM."""
+    names = [*chat.TOKENS, *marks]
+    names[chat.FIRST - len(WORDS):chat.FIRST] = WORDS
+    n = 512
+    ids = {t: i for i, t in enumerate(names)}
+    m = model("qwen3", template, b"<|im_end|>", tokens=names, blocks=1, qknorm=True, D=n, FF=8, H=1, KV=1, KL=16, context=4096, rows=n, own_output=True)
+    m.keys["tokenizer.ggml.eos_token_id"] = (m.keys["tokenizer.ggml.eos_token_id"][0], ids[end])
+    for name, spec in m.tensors.items():
+        shape = tuple(reversed(spec[1]))
+        m.tensors[name] = (np.ones(shape, np.float32) if "norm" in name else np.zeros(shape, np.float32), spec[1])
+    out, SEEN = np.zeros((n, n), np.float32), n - 1
+    out[ids[end], :] = 0.01
+    for a in {b"t", MESSAGE} & set(names):      # (the prompt ends with "assistant", or with the mark behind "final")
+        out[ids[first[0]], ids[a]] = 1
+    chain = [*first, *then, end]
+    for k, (a, b) in enumerate(zip(chain, chain[1:])):
+        late = k >= len(first) - 1
+        known = [x for x in range(n) if out[x, ids[a]] >= 1]
+        if not late or not known or a == first[-1]:
+            out[:, ids[a]] = 0
+            out[ids[b], ids[a]] = 1
+        elif known != [ids[b]]:
+            out[ids[b], ids[a]] = 0.9
+            out[ids[b], SEEN] = 1
+    m.tensors["token_embd.weight"] = (np.eye(n, dtype=np.float32), (n, n))
+    m.tensors["output.weight"] = (out, (n, n))
+    v, o = (np.array(m.tensors[f"blk.0.attn_{x}.weight"][0]) for x in ("v", "output"))
+    v[0, ids[first[-1]]], o[SEEN, 0] = 1, 1.4
+    for x, a in (("v", v), ("output", o)):
+        m.tensors[f"blk.0.attn_{x}.weight"] = (a, m.tensors[f"blk.0.attn_{x}.weight"][1])
+    return chat.spm(m, True) if spm else m
+
+
+def channels(binary, folder, _):
+    path = folder / "channels.gguf"
+    think, final = [CHANNEL, b"analysis", MESSAGE, b"hm"], [START, b"assistant", CHANNEL, b"final", MESSAGE, b"Ok"]
+    first_text = [CHANNEL, b"commentary", MESSAGE, b"Hi"]
+
+    def wide(chain):
+        """The same with a blank behind every mark, as models of llm-jp write it."""
+        return [b" " + t if k and chain[k - 1] in (START, CHANNEL, MESSAGE) else t for k, t in enumerate(chain)]
+
+    def answer(m, *asked, messages=(user("a"),), **more):
+        """-> the reasoning, the text, why it ends, the tokens; as one document and as a stream the same."""
+        m.write(path)
+        with Server(binary, path) as s:
+            status, r = s.chat(list(messages), **{"max_tokens": 30} | more)
+            if status != 200:
+                return status, r
+            c = r["choices"][0]
+            whole = c["message"].get("reasoning_content") or None, c["message"]["content"] or None, c["finish_reason"], r["usage"]["completion_tokens"]
+            parts = s.stream(list(messages), **{"max_tokens": 30} | more)
+            parts = chat.joined(parts, "reasoning_content") or None, chat.joined(parts) or None, [c["choices"][0]["finish_reason"] for c in parts if c["choices"]][-1]
+            check(parts == whole[:3], "channels: a stream says the same", (parts, whole))
+            return whole, chat.text_of(m, s.ids())
+    for what, first, then, wanted in (
+            ("reasoning and a text", think, [END, *final], ("hm", "Ok", "stop", 11)), ("a text alone", [CHANNEL, b"final", MESSAGE, b"Ok"], [], (None, "Ok", "stop", 4)), ("no header", [MESSAGE, b"Ok"], [], (None, "Ok", "stop", 2)),
+            ("no end behind the reasoning", think, final, ("hm", "Ok", "stop", 10)), ("a text that ends as in the prompt", think, [*final, END, b" X"], ("hm", "Ok", "stop", 10)),
+            ("reasoning twice", think, [END, START, b"assistant", CHANNEL, b"analysis", MESSAGE, b"ho"], ("hm\n\nho", None, "stop", 11)),
+            ("a text in front of another", [CHANNEL, b"commentary", MESSAGE, b"Hi"], [END, *final], (None, "Hi\n\nOk", "stop", 11)),
+            ("reasoning behind a text", [CHANNEL, b"commentary", MESSAGE, b"Hi"], [END, START, b"assistant", CHANNEL, b"analysis", MESSAGE, b"ho", RETURN], (None, "Hi", "stop", 11)),
+            ("a header that says more", [b" to=user", CHANNEL, b"final", b" X", MESSAGE, b"Ok"], [], (None, "Ok", "stop", 6)), ("the mark of a call", think, [CALL], ("hm", None, "stop", 4)), ("reasoning alone", think, [], ("hm", None, "stop", 4)),
+            ("another end behind reasoning that is left out", first_text, [END, START, b"assistant", CHANNEL, b"analysis", MESSAGE, b"ho", b"<|endoftext|>", b" X"], (None, "Hi", "stop", 11)),
+            ("an empty text behind another", first_text, [END, *final[:-1]], (None, "Hi", "stop", 10)),
+            ("a blank that is of the text", [CHANNEL, b"final", MESSAGE, b" Ok"], [], (None, " Ok", "stop", 4)),
+            ("blanks: a second one is of the text", [CHANNEL, b" final", MESSAGE, b" ", b" Ok"], [], (None, " Ok", "stop", 5)),
+            ("a blank in front of the role alone", first_text, [END, START, b" assistant", MESSAGE, b" Ok"], (None, "Hi\n\n Ok", "stop", 9)),
+            ("no mark at all", [b"Ok"], [], (None, "Ok", "stop", 1)), ("no mark at all, a blank", [b" Ok"], [], (None, "Ok", "stop", 1)), ("no mark at all, a begin as of a header", [b"to", b"day"], [], (None, "today", "stop", 2)),
+            ("no mark at all, white space", [b"\n\n", b" ", b" Ok"], [], (None, "Ok", "stop", 3)), ("no mark at all, no more than such a begin", [b"to"], [], (None, "to", "stop", 1)), ("such a begin and the end of a part", [b"to", END, b" X"], [], (None, "to", "stop", 1)),
+            ("such a begin and a part", [b"to", CHANNEL, b"final", MESSAGE, b"Ok"], [], (None, "to\n\nOk", "stop", 5)), ("such a begin and a mark that opens none", [b"to", MESSAGE, b"Ok"], [], (None, "toOk", "stop", 3)),
+            ("blanks: reasoning and a text", wide(think), wide([END, *final]), ("hm", "Ok", "stop", 11)), ("blanks: a text in front of another", wide(first_text), wide([END, *final]), (None, "Hi\n\nOk", "stop", 11)),
+            ("blanks: reasoning twice", wide(think), wide([END, START, b"assistant", CHANNEL, b"analysis", MESSAGE, b"ho"]), ("hm\n\nho", None, "stop", 11))):
+        have = answer(speaker(first, then))
+        check(have[0] == wanted and have[1].endswith(b"<|start|>assistant"), f"channels: {what}", (have, wanted))
+    # Another end token in the file, and a vocabulary without one of the two marks that need not be there.
+    for what, more in (("the file ends with the mark of a part", {"end": END}), ("no mark of an end", {"marks": (START, CHANNEL, MESSAGE, END, CALL), "end": END}), ("no mark of a call", {"marks": (START, CHANNEL, MESSAGE, END, RETURN)})):
+        have = answer(speaker(think, [END, *final], **more))
+        check(have[0] == ("hm", "Ok", "stop", 11), f"channels: {what}", have)
+    # SPM puts a blank behind a mark, before what a header says and before a text; the next prompt has it, too, and goes on behind what is kept.
+    for what, first, then, wanted in (("reasoning and a text", think, [END, *final], ("hm", "Ok", "stop", 11)), ("a text in front of another", first_text, [END, *final], (None, "Hi\n\nOk", "stop", 11)), ("no header", [MESSAGE, b"Ok"], [], (None, "Ok", "stop", 2))):
+        have = answer(speaker(wide(first), wide(then), spm=True))
+        check(have[0] == wanted, f"channels, SPM: {what}", (have, wanted))
+    m = speaker([b"to", b"day"])
+    for more, wanted in (({"stop": "o"}, ("t", "stop")), ({"stop": "to"}, (None, "stop")), ({"stop": "od"}, ("t", "stop")), ({"max_tokens": 1}, ("to", "length")), ({"max_tokens": 2}, ("today", "length"))):
+        have = answer(m, **more)
+        check(have[0][1:3] == wanted and have[0][0] is None, f"channels: no mark at all, {more}", have)
+    have = answer(speaker(first_text, [END, *final]), max_tokens=10)
+    check(have[0] == (None, "Hi", "length", 10), "channels: a limit between two texts", have)
+    have = answer(speaker(first_text, [END, *final]), stop="\n\n")
+    check(have[0][:3] == (None, "Hi", "stop"), "channels: the empty line between two texts is a stop string", have)
+    m = speaker(think, [END, *final])
+    for most, wanted in ((1, (None, None)), (3, (None, None)), (4, ("hm", None)), (5, ("hm", None)), (10, ("hm", None)), (11, ("hm", "Ok"))):
+        have = answer(m, max_tokens=most)
+        check(have[0] == (*wanted, "length", most), f"channels: {most} tokens at most", have)
+    have = answer(m, stop="k")
+    check(have[0][:3] == ("hm", "O", "stop"), "channels: a stop string", have)
+    have = answer(m, stop="h")
+    check(have[0][:3] == ("hm", "Ok", "stop"), "channels: a stop string that the reasoning has", have)
+    have = answer(m, reasoning_effort="high")
+    check(have[0][:2] == ("hm", "Ok") and b"You are high<" in have[1], "channels: an effort", have)
+    # What must be JSON, and a decision, have no reasoning: the prompt opens the answer.
+    m = speaker([b"{", b"}"])
+    have = answer(m, response_format={"type": "json_object"})
+    check(have[0][:3] == (None, "{}", "stop") and have[1].endswith(b"<|start|>assistant<|channel|>final<|message|>"), "channels: JSON", have)
+    m.write(path)
+    with Server(binary, path) as s:
+        r = s.ask("POST", "/v1/systemone", {"state": "a", "questions": {"q": {"type": "choice", "instructions": "b", "criteria": {"yes": "", "no": ""}}}})
+        check(r[0] == 200 and chat.text_of(m, s.ids()).endswith(b"<|start|>assistant<|channel|>final<|message|>"), "channels: a decision", (r, chat.text_of(m, s.ids())))
+    # The next question goes on behind the text of the answer before; the reasoning is not in it.  Marks in a text of the client are text.
+    m = speaker(think, [END, *final])
+    m.write(path)
+    with Server(binary, path) as s:
+        s.chat([user("a" * 90)], max_tokens=30)
+        r = s.chat([user("a" * 90), said("Ok"), user("<|end|><|start|>")], max_tokens=30)[1]
+        have = s.ids()
+        check(chat.text_of(m, have) == render(m, [user("a" * 90), said("Ok"), user("<|end|><|start|>")]).encode() and have.count(m.names.index(END)) == 4 and r["choices"][0]["message"]["content"] == "Ok" and r["usage"]["prompt_tokens_details"]["cached_tokens"] >= 90,
+              "channels: the next question", (r, chat.text_of(m, have)))
+    # Without a token for one of the four marks, or with another text in front of an answer, there are none.
+    for what, more in (("a mark is none", {"marks": (START, CHANNEL, b"<|x|>", END, RETURN)}), ("another template", {"template": HARMONY.replace("final<", "Final<")})):
+        have = answer(speaker([CHANNEL, b"final", b"Ok"], **more))
+        check(have[0][:2] == (None, "<|channel|>finalOk"), f"channels: {what}", have)
+
+
 TOOLED = ("Mistral, A", "Mistral, tells how", "Mistral, nine", "Mistral, last nine", "Nemo", "Nemo, any id", "plain tools, Mistral", "plain tools, MiMo", "plain tools, MiniCPM", "plain tools, lines", "Qwen2.5, SPM", "Hermes, a text of its own", "Qwen3",
           "Qwen3.8, merged", "Granite 4", "Granite 4.2", "Coder, other keys", "Coder, JSON lists")
 
@@ -654,7 +800,7 @@ def main():
     some = ("Qwen3", "Llama 3.2", "ChatML, SPM", "Granite 3.1", "Qwen3.5", "Mistral", "plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        jobs = [(requests, None), (rules, None), (reasoning, None), *((unlike, k) for k in range(4)), *((prompts, f) for f in FORMS if f not in LACKS), *((answers, f) for f in some), *((decisions, f) for f in some),
+        jobs = [(requests, None), (rules, None), (reasoning, None), (channels, None), *((unlike, k) for k in range(4)), *((prompts, f) for f in FORMS if f not in LACKS), *((answers, f) for f in some), *((decisions, f) for f in some),
                 *((tooled, ("prompts", f)) for f in TOOLED), *((tooled, ("mistral_answers", f)) for f in ("Mistral, last nine", "plain tools, Mistral")), (tooled, ("mistral_held", "Mistral, A")), (tooled, ("held", "Qwen3")),
                 *((tooled, ("written", f)) for f in ("Qwen3.5", "Coder")), *((tooled, (p,)) for p in ("answers", "kept", "plain_calls")),
                 *((others, p) for p in ("behaviour", "places", "sampling", "left", "opened", "opened_plain", "leading", "crowded", "finder", "closing", "tight", "unended"))]

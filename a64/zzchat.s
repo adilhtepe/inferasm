@@ -272,7 +272,7 @@ dnc_slots:
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_civil, dc_ready, dc_long // zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
 .globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr // zzplain.s
-.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend // zzzjserve.s
+.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend, tk_put, tk_text, tk_add // zzzjserve.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -1853,7 +1853,17 @@ dnc_next:
     mov esi, #1
     bl dc_read
 1:  bl sample
-    LA rsi, gn_end
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 15f
+    mov rbx, rax
+    bl hy_take                      // (a mark between the parts of an answer is read, and nobody gets it)
+    cmn eax, #2
+    b.ne 15f
+    adrp t0, dnc_pend
+    str rbx, [t0, :lo12:dnc_pend]
+    b 9f
+15: LA rsi, gn_end
     adrp t0, gn_nend
     ldr rcx, [t0, :lo12:gn_nend]
 2:  subs rcx, rcx, #1
@@ -3894,6 +3904,12 @@ sp_plain:
 dnc_rest:
     PUSH x30
 .Ldnc_rest_in:
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 199f
+    POP x30
+    b hy_rest
+199:
     adrp t1, dnc_marks
     ldr t0, [t1, :lo12:dnc_marks]
     cbz t0, 9f

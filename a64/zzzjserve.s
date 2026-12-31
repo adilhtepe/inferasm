@@ -32,6 +32,26 @@
 .equ JV_LATE, 1                     // jv_way: the template drops or refuses a system text behind a message of another role,
 .equ JV_SECOND, 2                   // or a second one at the begin: such a conversation has them as one, in front
 .equ JV_USER, 4                     // or it knows none: they go to the first question
+# The marks of an answer with channels, by their place in hy_marks and hy_ids,
+.equ HY_START, 0
+.equ HY_CHANNEL, 1
+.equ HY_MESSAGE, 2
+.equ HY_END, 3
+.equ HY_RETURN, 4
+.equ HY_CALL, 5
+.equ HY_N, 6
+# and where one is: at its very begin, in front of a text, in the reasoning, in the answer proper, in a text that others follow, in one
+# that is left out.
+.equ HY_FIRST, 0
+.equ HY_HEADER, 1
+.equ HY_ANALYSIS, 2
+.equ HY_FINAL, 3
+.equ HY_COMMENT, 4
+.equ HY_LOST, 5
+.equ HY_HEAD, 16
+.equ HY_BLANK, 1                    // hy_due: a blank at the begin of the text is not of it,
+.equ HY_LINE, 2                     // an empty line goes in front of it
+.equ DN_NONE, -2                    // (as in zzchat.s)
 
 .section zvars,"aw",@nobits
 .balign 8
@@ -41,6 +61,21 @@ jv_one:
     .skip 8                         // not 0: the system texts of this conversation as one, by the bits of jv_way
 jv_thinks:
     .skip 8                         // not 0: the template asks for "thinking"
+hy_on:
+    .skip 8                         // the answers have channels (hy_take)
+hy_st:
+    .skip 8                         // where the answer is, HY_*
+hy_n:
+    .skip 8                         // bytes of hy_head
+hy_due:
+    .skip 8                         // what is to be done with the first text of a part, HY_BLANK and HY_LINE
+hy_gap:
+    .skip 8                         // 1: "<|channel|>" was read, 2: and a blank stood behind it, so one behind "<|message|>" is not of the text either
+hy_head:
+    .skip HY_HEAD                   // the begin of the name of a channel
+hy_ids:
+    .skip HY_N*4                    // the marks, in the order of hy_marks, -1 = none
+.balign 8
 jv_unasked:
     .skip 8                         // not 0: th_eff says that this model may reason, but the client has not asked for it
 jv_tpl:
@@ -81,9 +116,25 @@ jv_msg:
     .skip JV_WORDS*2+8              // a refusal, as it stands in a JSON text
 
 .section zcode,"ax",@progbits
-.globl jv_known, jv_tokens, jv_prompt, jv_decide, jv_thinks, jv_unasked
+.globl jv_known, jv_tokens, jv_prompt, jv_decide, jv_thinks, jv_unasked, hy_on, hy_take, hy_rest
 .weak dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find, tok_n, tok_piece // (as in zzchat.s)
 
+hy_marks:
+    .asciz "<|start|>"
+    .asciz "<|channel|>"
+    .asciz "<|message|>"
+    .asciz "<|end|>"
+    .asciz "<|return|>"
+    .asciz "<|call|>"
+hy_text:
+    .ascii "<|channel|>final<|message|>"
+.equ HY_TEXT, .-hy_text
+hy_to:
+    .asciz "to="
+hy_final:
+    .asciz "final"
+hy_analysis:
+    .ascii "analysis"
 jv_ktpl:
     .asciz "tokenizer.chat_template"
 jv_messages:
@@ -198,11 +249,13 @@ jv_longer:
 jv_woffer:
     .asciz "kqoffered"
 # The calls that the answer side of the server knows, as a template writes them: dh_form and mt_kind as characters from '0' on (behind
-# '9' comes ':'), the text.  With dh_form 1 mt_kind says that no line feed stands behind the mark (dh_force).
+# '9' comes ':'), the text.  With dh_form 1 mt_kind says that no line feed stands behind the mark (dh_force), with 3 that a value
+# that is a text has quotation marks (dh_type).
 jv_forms:
     .asciz "10<tool_call>\n{\"name\": \"kqname\", \"arguments\": {\"kqkey\": \"kqvalue\"}}\n</tool_call>"
     .asciz "11<tool_call>{\"name\": \"kqname\", \"arguments\": {\"kqkey\": \"kqvalue\"}}</tool_call>"
     .asciz "30<tool_call>\n<function=kqname>\n<parameter=kqkey>\nkqvalue\n</parameter>\n</function>\n</tool_call>"
+    .asciz "31<tool_call>\n<function=kqname>\n<parameter=kqkey>\n\"kqvalue\"\n</parameter>\n</function>\n</tool_call>"
     .asciz "90[TOOL_CALLS]kqname[ARGS]{\"kqkey\": \"kqvalue\"}"
     .asciz "83[TOOL_CALLS]kqname[CALL_ID]kq1234567[ARGS]{\"kqkey\": \"kqvalue\"}"
     .asciz "76[TOOL_CALLS][{\"name\": \"kqname\", \"arguments\": {\"kqkey\": \"kqvalue\"}, \"id\": \"kq1234567\"}]"
@@ -365,6 +418,14 @@ jv_tokens:
     LA rsi, jv_wans
     bl jv_has
     b.eq 6f
+    PUSH rax
+    PUSH rdx
+    bl hy_begin                     // (with channels what stands there ends one of them, and eos_token the answer)
+    POP rdx
+    POP rax
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbnz t0, 6f
     adrp t0, pbuf
     ldr r15, [t0, :lo12:pbuf]
     mov rsi, rax                    // (rax = behind the word, rdx = the bytes from there on)
@@ -405,7 +466,22 @@ jv_tokens:
     cbz t0, 13f
 7:  bl pl_ender
 
-    adrp t1, id_think               // the reasoning, when the vocabulary has both marks (as in pl_tokens)
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 71f
+    mov eax, #1                     // it may reason unasked, in a channel of its own
+    adrp t0, dnc_think
+    str rax, [t0, :lo12:dnc_think]
+    adrp t0, dnc_plain
+    str rax, [t0, :lo12:dnc_plain]
+    mov t0w, #-2                    // (what hy_take gives take_token to leave out)
+    adrp t1, id_think
+    str t0w, [t1, :lo12:id_think]
+    mov t0w, #-1
+    adrp t1, id_ethink
+    str t0w, [t1, :lo12:id_ethink]
+    b 12f
+71: adrp t1, id_think               // the reasoning, when the vocabulary has both marks (as in pl_tokens)
     ldr t0w, [t1, :lo12:id_think]
     cmn t0w, #1
     b.eq 8f
@@ -1900,6 +1976,7 @@ jv_write:
     adrp t0, pl_end
     str r15, [t0, :lo12:pl_end]
 2:  bl jv_open
+    bl hy_open
     b pl_shut
 
 # Is the last mark of the prompt up to r15 the one that opens the reasoning?  -> pl_open: 1, at the very end, or 2, with white
@@ -1940,6 +2017,392 @@ jv_open:
 6:  adrp t0, pl_open
     str rax, [t0, :lo12:pl_open]
     ret
+
+# ---- answers with channels, as gpt-oss writes them (harmony) ----
+#
+# <|start|>assistant<|channel|>analysis<|message|>REASONING<|end|><|start|>assistant<|channel|>final<|message|>TEXT<|return|>
+#
+# The prompt ends with "<|start|>assistant".  The reasoning goes to the client as that between <think> and </think> does, the marks
+# and what stands between them to nobody.  An answer that has no analysis has no reasoning.
+
+# From jv_tokens: rax = behind the word kqanswer in the prompt that begins at r13.  Does a text stand behind the mark of the
+# channel "final", and are the marks tokens?  Then hy_on is 1.  Clobbers all caller-saved registers, and r12.
+hy_begin:
+    PUSH x30
+    sub rsi, rax, #35               // (8: the word)
+    cmp rsi, r13
+    b.lo 9f
+    LA rdi, hy_text
+    mov ecx, #HY_TEXT
+    REPE_CMPSB
+    b.ne 9f
+    PUSH rbx
+    LA r12, hy_marks
+    mov ebx, #0
+1:  mov rsi, r12
+    bl cstr_len
+    mov rsi, r12
+    add r12, r12, rdx
+    add r12, r12, #1
+    bl tok_find
+    cmn rax, #1
+    b.eq 2f
+    bl jv_mark
+    b.eq 2f
+    mov eax, #-1
+2:  LA rcx, hy_ids
+    str eax, [rcx, rbx, lsl #2]
+    cmp ebx, #HY_END
+    b.hi 3f
+    cmn eax, #1                     // (the first four have to be there)
+    b.eq 8f
+3:  add ebx, ebx, #1
+    cmp ebx, #HY_N
+    b.lo 1b
+    mov t0, #1
+    adrp t1, hy_on
+    str t0, [t1, :lo12:hy_on]
+8:  POP rbx
+9:  POP x30
+    ret
+
+# The prompt up to r15 is there: where does its answer begin?  In a header, when "<|start|>" is the last mark, else in the text; an answer that must
+# be JSON and a decision have no reasoning, so the prompt goes on up to their text.  Clobbers rax, rcx, rsi, rdi.
+hy_open:
+    PUSH x30
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 9f
+    adrp t0, hy_n
+    str xzr, [t0, :lo12:hy_n]
+    adrp t0, hy_due
+    str xzr, [t0, :lo12:hy_due]
+    adrp t0, hy_gap
+    str xzr, [t0, :lo12:hy_gap]
+    adrp t0, hy_st
+    str xzr, [t0, :lo12:hy_st]
+    adrp t0, pbuf
+    ldr rsi, [t0, :lo12:pbuf]
+    mov eax, #-1                    // eax = the last mark
+1:  cmp rsi, r15
+    b.hs 3f
+    add rsi, rsi, #1
+    ldrb t0w, [rsi, #-1]
+    cmp t0w, #0xff
+    b.ne 1b
+    ldr eax, [rsi]
+    add rsi, rsi, #4
+    b 1b
+3:  adrp t1, hy_ids+HY_START*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_START*4]
+    cmp eax, t0w
+    b.ne 5f
+    adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cbnz t0w, 9f
+    adrp t0, hy_ids+HY_CHANNEL*4
+    ldr eax, [t0, :lo12:hy_ids+HY_CHANNEL*4]
+    bl pb_special
+    LA rsi, hy_final
+    bl pb_cstr
+    adrp t0, hy_ids+HY_MESSAGE*4
+    ldr eax, [t0, :lo12:hy_ids+HY_MESSAGE*4]
+    bl pb_special
+5:  mov t0, #HY_FINAL
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    LA rax, lit28
+    adrp t0, fl_lit
+    str rax, [t0, :lo12:fl_lit]
+9:  POP x30
+    ret
+
+# From dnc_next: the token eax was drawn -> eax: itself, when it is text or ends the answer; id_im_end, when the text ends with it;
+# DN_NONE, when it is a mark or part of a header, or its text is dealt with here.  Clobbers all caller-saved registers.
+hy_take:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    mov ebx, eax
+    adrp t1, hy_ids+HY_RETURN*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_RETURN*4]
+    cmp eax, t0w
+    b.eq 7f
+    adrp t1, hy_ids+HY_CALL*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_CALL*4]
+    cmp eax, t0w
+    b.eq 7f
+    adrp t0, hy_st
+    ldr rcx, [t0, :lo12:hy_st]
+    adrp t1, hy_ids+HY_END*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_END*4]
+    cmp eax, t0w
+    b.eq 3f
+    adrp t1, hy_ids+HY_START*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_START*4]
+    cmp eax, t0w
+    b.eq 4f
+    adrp t1, hy_ids+HY_CHANNEL*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_CHANNEL*4]
+    cmp eax, t0w
+    b.eq 41f
+    adrp t1, hy_ids+HY_MESSAGE*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_MESSAGE*4]
+    cmp eax, t0w
+    b.eq 5f
+    LA rsi, gn_end                  // (what ends every text ends this one, too)
+    adrp t0, gn_nend
+    ldr rcx, [t0, :lo12:gn_nend]
+1:  subs rcx, rcx, #1
+    b.mi 2f
+    ldr t0w, [rsi, rcx, lsl #2]
+    cmp t0w, eax
+    b.ne 1b
+    b 9f
+2:  adrp t0, hy_st
+    ldr rcx, [t0, :lo12:hy_st]
+    cmp rcx, #HY_LOST
+    b.eq 8f
+    cmp rcx, #HY_HEADER
+    b.lo 20f
+    b.ne 6f
+20: mov edi, eax                    // a word of the header, without the blanks in front of it: with some vocabularies one stands
+    bl tok_piece                    // behind every mark
+    mov rsi, rax
+    LA rdi, hy_head
+    adrp t0, hy_n
+    ldr rcx, [t0, :lo12:hy_n]
+    mov r12, rcx
+21: subs rdx, rdx, #1
+    b.mi 23f
+    ldrb eax, [rsi]
+    add rsi, rsi, #1
+    cbnz rcx, 22f
+    cmp eax, #' '
+    b.hi 22f
+    adrp t1, hy_gap
+    ldr t0, [t1, :lo12:hy_gap]
+    cbz t0, 21b
+    mov t0, #2
+    adrp t1, hy_gap
+    str t0, [t1, :lo12:hy_gap]
+    b 21b
+22: cmp rcx, #HY_HEAD
+    b.hs 23f
+    strb eax, [rdi, rcx]
+    add rcx, rcx, #1
+    adrp t0, hy_n
+    str rcx, [t0, :lo12:hy_n]
+    b 21b
+23: adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cbnz t0, 8f
+    LA rsi, hy_to                   // an answer that begins with no mark, nor with whom it is for, has no parts: all of it is text
+    mov edx, #0
+24: cmp rdx, rcx
+    b.hs 26f
+    ldrb eax, [rdi, rdx]
+    ldrb t0w, [rsi, rdx]
+    cmp eax, t0w
+    b.ne 25f
+    add rdx, rdx, #1
+    cmp rdx, #3
+    b.lo 24b
+    mov t0, #HY_HEADER
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    b 8f
+25: adrp t0, hy_n                   // what was held of it, and this token: without the white space in front of the whole
+    str r12, [t0, :lo12:hy_n]
+    bl hy_plain
+    mov edi, ebx
+    bl tok_piece
+    mov rsi, rax
+    mov rcx, rdx
+    cbnz r12, 64f
+251:
+    cbz rcx, 64f
+    ldrb t0w, [rsi]
+    cmp t0w, #' '
+    b.hi 64f
+    add rsi, rsi, #1
+    sub rcx, rcx, #1
+    b 251b
+26: adrp t0, n_new                  // it may still become that; not when this is the last token of the answer
+    ldr rax, [t0, :lo12:n_new]
+    add rax, rax, #1
+    adrp t1, max_new
+    ldr t0, [t1, :lo12:max_new]
+    cmp rax, t0
+    b.lo 8f
+    bl hy_rest
+    b 8f
+
+3:  cmp rcx, #HY_FINAL
+    b.eq 7f
+                                    // (behind a text that is held it is its end, too)
+    cbnz rcx, 4f
+    adrp t1, hy_n
+    ldr t0, [t1, :lo12:hy_n]
+    cbnz t0, 7f
+4:  adrp t0, hy_gap
+    str xzr, [t0, :lo12:hy_gap]
+    b 42f
+41: mov t0, #1
+    adrp t1, hy_gap
+    str t0, [t1, :lo12:hy_gap]
+42: bl hy_rest                      // (what is held was text)
+    mov t0, #HY_HEADER
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    adrp t0, hy_n
+    str xzr, [t0, :lo12:hy_n]
+    b 8f
+
+5:  bl hy_rest
+    adrp t0, hy_st
+    ldr rcx, [t0, :lo12:hy_st]
+    cmp rcx, #HY_HEADER             // behind the header: which channel?
+    b.hi 8f
+    LA rdi, hy_ids+HY_MESSAGE*4+4
+    mov r12d, #0                    // r12 = what is to be done with the begin of the text: the blank that the tokenizer puts
+    bl sp_marked                    // behind a mark is not of it
+    b.eq 50f
+    adrp t1, hy_gap
+    ldr t0, [t1, :lo12:hy_gap]
+    cmp t0, #2
+    b.ne 51f
+50: mov r12d, #HY_BLANK
+51: adrp t0, ct_p                   // and a second part of a kind begins behind an empty line
+    ldr rax, [t0, :lo12:ct_p]
+    adrp t1, ct_split
+    ldr t0, [t1, :lo12:ct_split]
+    cmp rax, t0
+    b.eq 52f
+    orr r12d, r12d, #HY_LINE
+52: mov ecx, #8
+    adrp t1, hy_n
+    ldr t0, [t1, :lo12:hy_n]
+    cmp t0, rcx
+    b.lo 53f
+    LA rsi, hy_head
+    LA rdi, hy_analysis
+    REPE_CMPSB
+    b.ne 53f
+    mov ecx, #HY_LOST               // reasoning behind a text has no place: it is left out
+    adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cbz t0w, 56f
+    mov ecx, #HY_ANALYSIS
+                                    // (the white space in front of the first is left out by tk_pre)
+    tbnz r12d, #1, 56f
+    mov r12d, #0
+    b 56f
+53: mov ecx, #HY_FINAL
+    adrp t1, hy_n
+    ldr t0, [t1, :lo12:hy_n]
+    cbz t0, 55f
+    adrp t1, hy_head                // commentary, a text in front of others: more follows
+    ldrb t0w, [t1, :lo12:hy_head]
+    cmp t0w, #'c'
+    b.ne 55f
+    mov ecx, #HY_COMMENT
+55: adrp t1, in_think
+    ldr t0w, [t1, :lo12:in_think]
+    cbz t0w, 56f
+    adrp t0, hy_st
+    str rcx, [t0, :lo12:hy_st]
+    bl th_end
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    adrp t0, hy_st
+    ldr rcx, [t0, :lo12:hy_st]
+    and r12d, r12d, #HY_BLANK
+56: adrp t0, hy_st
+    str rcx, [t0, :lo12:hy_st]
+    adrp t0, hy_due
+    str r12, [t0, :lo12:hy_due]
+    b 8f
+
+6:  adrp t0, hy_due                 // text
+    ldr r12, [t0, :lo12:hy_due]
+    cbz r12, 9f
+    mov edi, ebx                    // the first of a part
+    bl tok_piece
+    mov rsi, rax
+    tbz r12d, #0, 61f
+    adrp t1, hy_due
+    ldr t0, [t1, :lo12:hy_due]
+    and t0, t0, #HY_LINE
+    adrp t2, hy_due
+    str t0, [t2, :lo12:hy_due]
+    cbz rdx, 8f
+    ldrb t0w, [rsi]
+    cmp t0w, #' '
+    b.ne 61f
+    add rsi, rsi, #1
+    sub rdx, rdx, #1
+61: cbz rdx, 8f
+    adrp t0, hy_due
+    str xzr, [t0, :lo12:hy_due]
+    mov rbx, rsi
+    tst r12d, #HY_LINE
+    mov r12, rdx                    // rbx, r12 = its text
+    b.eq 63f
+    LA rsi, jv_blank
+    mov ecx, #2
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_ANALYSIS
+    b.ne 62f
+    bl tk_put
+    b 63f
+62: bl tk_text                      // (a stop string may be there)
+63: mov rsi, rbx
+    mov rcx, r12
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_ANALYSIS
+    b.ne 64f
+    bl tk_put
+    bl fl_reason
+    b 8f
+64: bl tk_add
+8:  mov ebx, #-2
+    b 9f
+7:  adrp t0, id_im_end
+    ldr ebx, [t0, :lo12:id_im_end]
+9:  mov eax, ebx
+    POP r12
+    POP rbx
+    POP x30
+    ret
+
+# From dnc_rest, the answer has ended, and from hy_take, a mark follows: what is held of an answer that began with no mark is text.  hy_plain: so it is, and what
+# follows.  Clobber all caller-saved registers.
+hy_rest:
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cbnz t0, 9f
+    adrp t1, hy_n
+    ldr t0, [t1, :lo12:hy_n]
+    cbz t0, 9f
+hy_plain:
+    PUSH x30
+    mov t0, #HY_FINAL
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    bl th_end
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    LA rsi, hy_head
+    adrp t0, hy_n
+    ldr rcx, [t0, :lo12:hy_n]
+    POP x30
+    b tk_add
+9:  ret
 
 # That of a decision: what is asked is the system text, the text the question.  The other prompt has a text that begins otherwise.
 jv_decide:
