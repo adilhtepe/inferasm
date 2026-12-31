@@ -662,6 +662,37 @@ it was started. More would need the administrator (memory put together on reques
 *Requests of the service's own.* The first since D85's block is in it: nine between 01:59 and 02:00 on 2026-12-31, prompts of about 1,860 tokens, 169 to 202 tokens each. 1,627 tokens in 28.4 s, 57.2 tokens a
 second, 48 to 70 for single ones; 1,309 of 1,906 drafts were accepted. The first prompt took 8.6 s, the others, of which 1,280 to 1,365 tokens were kept, 1.9 to 2.2 s.
 
+### Fewer experts a token
+
+Options `-e` and `-E` ([D155](../decisions.md#d155)), measured for [D158](../decisions.md#d158). With the owner's word the service was stopped on 2026-12-31 from 12:57:27 to 14:07:43; it runs
+again with the build and the options it had. The build measured is the `main` of that day with D155 (`c1febba495f36e07`), with the options of the service (`-c 8 -t 16 -s gain`, the block of [D85](../decisions.md#d85)). The
+fourteen longer Turkish requests, 3,920 tokens, all settings once and then once more in the opposite order:
+
+| | Written, first and second run | New tokens of the prompts | Drafts accepted |
+|---|---|---|---|
+| Eight experts | 33.2, 33.3 tokens/s | 236, 265 tokens/s | 2,408 of 3,795 |
+| `-e 6 -E 16` | 37.2, 37.5 | 279, 300 | 2,455 of 3,804 |
+| `-e 6 -E 8` | 37.3, 37.1 | 291, 291 | 2,434 of 3,803 |
+| `-e 4 -E 16` | 39.6, 39.5 | 332, 336 | 2,402 of 3,633 |
+| `-e 4 -E 8` | 38.9, 38.8 | 327, 325 | 2,350 of 3,676 |
+
+Every setting writes the same 14 texts in both runs; none of the other four writes one of those that eight experts write.
+
+The questions, all in Turkish, with known answers, written for this measurement, temperature 0, without reasoning:
+
+| Right | Eight | `-e 6 -E 16` | `-e 6 -E 8` | `-e 4 -E 16` | `-e 4 -E 8` |
+|---|---|---|---|---|---|
+| 64 texts put into one of two classes, as JSON (prompts of 493 to 656 tokens) | 64 | 64 | 64 | 62 | 64 |
+| 40 of general knowledge, four choices | 37 | 39 | 38 | 38 | 36 |
+| 16 for one number out of a list of records (about 3,700 tokens) | 16 | 16 | 16 | 16 | 16 |
+| 90 of arithmetic with the steps written out (up to 160 tokens) | 84 | 77 | 84 | 70 | 85 |
+| *Together* | 201 of 210 | 196 | 202 | 186 | 201 |
+| 40 of arithmetic with a limit of 10 tokens, which cut most answers off (not counted) | 12 | 11 | 12 | 10 | 6 |
+
+*Beside the other work.* A guard of the script ends a run when other programs of the machine wait for memory (a pressure of 15% or more for 30 s). It ended the questions of three settings, the first time 13 minutes after the service had
+stopped. In the third of them the server held 12 GB of its own: `-c 8` keeps eight conversations, and independent questions never come back to one. The rest was asked with `-c 1` (4 to 7 GB), the three settings from the first question on, and the
+guard ended nothing after that. The answers that had been given before are the same with `-c 1`, 21, 78 and 21 of them. With eight experts only the arithmetic in steps was asked with `-c 1`, the other questions with `-c 8`.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
@@ -718,3 +749,4 @@ T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed wi
 (`02c35d862b8c0d17`) T-AGAIN alone was run, and passes. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, T-BATCH, T-ISA.
 The same build with the draft block of [D85](../decisions.md#d85) as the file of `-M`: T-AGAIN (16) and T-SPEC (95) pass; T-SRV was not run with it.
 On 2026-12-31 the build of [D148](../decisions.md#d148) (`a76cd2662c45914a`) with that block: T-AGAIN (16) and T-SPEC (95) pass; no other check was run with the model.
+With the build of [D155](../decisions.md#d155) (`c1febba495f36e07`) no check was run with the model, only the measurement above.

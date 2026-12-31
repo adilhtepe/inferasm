@@ -575,11 +575,11 @@ To be measured:
   AArch64: 15 of the 171 small templates of T-JINJA fail there, ten with "the chat template calls itself too often", five with a
   signal, all of them longer ones whose parts are right alone. The code is what `tools/a64/port.py` writes; the cause is not known.
   Until then `make check-a64` stops at T-JINJA, and T-JSERVE did not run there.
-- Options `-e` and `-E` ([D155](decisions.md#d155)) with the model: no run of the whole model with them is on record. What
-  they give on the Ryzen 9 7950X with 6 and 4 experts (its service has to stand still for it), and what they cost in quality with
-  this model, `-E` 8 and 16: the service's own requests with their known answers, Turkish text, long prompts. The paper has none of
-  these three, and shows that perplexity alone picks the wrong `-E`. Whether the draft block, which learned from the
-  whole model, still guesses as well.
+- Options `-e` and `-E` with the model were measured on the Ryzen 9 7950X ([D158](decisions.md#d158)): `-e 6 -E 8` writes 12% more and
+  `-e 4 -E 8` 17% more, with no loss in 210 questions; `-E 16`, which the program takes without `-E`, loses answers. Open: the default of
+  `-E` (8 instead of 16; it is a change of `src/zzfew.s`, of T-FEW and T-GGUF and of the usage text), more questions, so that a loss of one
+  or two points would show, and what was not judged at all: long conversations, program text, calls of tools. The checks with the
+  model were not run with either option.
 - [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read
