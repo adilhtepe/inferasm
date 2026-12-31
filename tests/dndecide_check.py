@@ -32,6 +32,7 @@ from dense_check import BOUND
 from embed_check import model as embedding_model
 
 bad = checks = 0
+EXACT = True            # what is not read again is what the form says; False: that at least (T-JSERVE)
 
 
 def check(ok, what, note=""):
@@ -121,7 +122,7 @@ def forms(binary, folder, names):
                     check(not wrong, f"{what}: the answer", wrong)
                     if form.startswith(("Mistral", "Nemo")):    # (Nemo's question stands behind the only mark, before the text: all of it is read again)
                         fixed = ids.index(chat.ID[b"[INST]"])
-                        check(r["usage"]["cached_tokens"] == fixed if t else r["usage"]["cached_tokens"] <= fixed, f"{what}: the text alone is read again", (r["usage"], fixed))
+                        check((r["usage"]["cached_tokens"] == fixed or not EXACT and fixed < r["usage"]["cached_tokens"] < len(ids)) if t else r["usage"]["cached_tokens"] <= fixed, f"{what}: the text alone is read again", (r["usage"], fixed))
                         check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
                         alone[t, name] = got
                         continue
@@ -129,7 +130,7 @@ def forms(binary, folder, names):
                         fixed = before(binary, path, m, question, ids)
                         was = alone.get((t - 1, name, "at"), fixed)
                         cached = r["usage"]["cached_tokens"]
-                        check(min(was, fixed) <= cached <= fixed if t else cached < fixed, f"{what}: the text alone is read again", (cached, was, fixed, len(ids)))
+                        check(min(was, fixed) <= cached <= (fixed if EXACT else len(ids) - 1) if t else cached < fixed or not EXACT, f"{what}: the text alone is read again", (cached, was, fixed, len(ids)))
                         check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
                         alone[t, name], alone[t, name, "at"] = got, fixed
                         continue
@@ -137,7 +138,7 @@ def forms(binary, folder, names):
                     fixed = [i for i, x in enumerate(ids) if x == start][0 if form.startswith("DeepSeek") else 1]     # (no mark stands before that one's system text)
                     # three questions in turn, and four places: the fixed part of each is still there
                     cached = r["usage"]["cached_tokens"]
-                    check(cached == fixed if t else cached < fixed, f"{what}: the text alone is read again", (cached, fixed, len(ids)))
+                    check((cached == fixed or not EXACT and fixed < cached < len(ids)) if t else cached < fixed or not EXACT, f"{what}: the text alone is read again", (cached, fixed, len(ids)))
                     check(r["usage"]["input_tokens"] == len(ids) and r["usage"]["output_tokens"] == 1, f"{what}: usage", r["usage"])
                     check(r["model"] == ('A "small" model' if form in ("Qwen3", "Qwen3, SPM, no blank") else m.arch), f"{what}: the name of the model", r["model"])
                     alone[t, name] = got

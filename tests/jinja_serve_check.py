@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""T-JSERVE: the chat server with a chat template that is none of those it knows: it runs the
+template (src/zzzjserve.s, on src/zzzjread.s and src/zzzjwalk.s, which T-JINJA compares with jinja2).
+
+- The templates that T-DNCHAT has for the known forms, with a comment behind them: the server
+  knows none of them any more. Their conversations, decisions and answers, the kept ones too.
+  The text expected is what jinja2 gives for the messages as docs/usage.md says that they are
+  handed over: written here a second time.
+- The other parts of T-DNCHAT the same way: sampling, streams, reasoning, stop strings, JSON,
+  clients that leave, a context that is nearly full.
+- Templates that differ in one place from a known one, and some that are like none: served as
+  jinja2 writes them, or refused at the start with the line.
+- Tools: parts of T-DNTOOL with the templates hidden, and templates whose calls are of a form that the
+  server does not know, or that show no tools: such requests are refused.
+- What a template refuses, what takes too long or grows too large: status 400, and the server
+  goes on.
+No model needed.  Needs NumPy, gguf-py and jinja2.
+
+Usage: jinja_serve_check.py <inferasm>
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import dnchat_check as chat
+import dndecide_check as decide
+import dntool_check as tools
+import jinja2
+from dnchat_check import CHATML, FORMS, ID, OTHERS, PARTS, TALKS, Server, check, model, said, system, user
+
+decide.check = check
+KEY = "tokenizer.chat_template"
+KEEPS = None            # the templates with this text stay known
+NOTE = "{# none of the known ones #}"
+
+
+def hide(kind):
+    """Every model written from now on has a comment behind its template."""
+    write = kind.write
+
+    def hidden(self, path, *rest):          # (spm() of dnchat_check.py has put its own in front of it, for the forms: see below)
+        was = self.keys.get(KEY)
+        if was and isinstance(was[1], str) and not getattr(self, "plainly", False) and not (KEEPS and KEEPS in was[1]):
+            self.keys[KEY] = (was[0], was[1].removesuffix("\n") + NOTE)       # (jinja2 drops one line feed at the end)
+        try:
+            return write(self, path, *rest)
+        finally:
+            if was:
+                self.keys[KEY] = was
+    kind.write = hidden
+
+
+hide(type(FORMS["Qwen3"]))
+for form in [*FORMS.values(), *tools.TOOLED.values()]:
+    if "write" in vars(form):
+        cells = dict(zip(form.write.__code__.co_freevars, form.write.__closure__))
+        cells["write"].cell_contents = type(form).write.__get__(form)
+
+
+# ---- what is expected ----
+
+def render(m, messages, **more):
+    """The template of m by jinja2, or None where it refuses."""
+    env = jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"])
+    env.filters["tojson"] = lambda x, indent=None: json.dumps(x, ensure_ascii=False, indent=indent)
+
+    def refuse(text):
+        raise jinja2.TemplateError(text)
+    env.globals |= {"raise_exception": refuse, "strftime_now": lambda form: chat.datetime.datetime.now(chat.datetime.timezone.utc).strftime(form)}
+    try:
+        return env.from_string(m.template).render(messages=messages, add_generation_prompt=True, bos_token=chat.token(m, "bos"), eos_token=chat.token(m, "eos"), **{"tools": None, **more})
+    except jinja2.TemplateError:
+        return None
+
+
+def ways(m, known={}):
+    """What the template does with system texts: takes none; drops or refuses a later one; or a second one at the begin."""
+    if m.template not in known:
+        q, a = user("kqquestion"), said("kqanswer")
+        has = lambda word, *messages: word in (render(m, list(messages), enable_thinking=False, thinking=False) or "")
+        s, t = system("kqsystem"), system("kqlater")
+        known[m.template] = {"none"} if not has("kqsystem", s, q) else {w for w, ms in (("late", (s, q, a, t, q)), ("second", (s, t, q))) if not has("kqlater", *ms)}
+    return known[m.template]
+
+
+def handed(m, messages):
+    """The messages as the template gets them (docs/usage.md)."""
+    def text(x):
+        c = x.get("content")
+        return "" if c is None else c if isinstance(c, str) else "".join(p if isinstance(p, str) else p["text"] for p in c if isinstance(p, str) or p.get("type", "text") == "text")
+    out = [{"role": "system" if x["role"] == "developer" else x["role"], "content": text(x)}
+           | ({"reasoning_content": x["reasoning_content"]} if x["role"] == "assistant" and isinstance(x.get("reasoning_content"), str) else {}) for x in messages]
+    systems = [x["content"] for x in out if x["role"] == "system"]
+    front = next((i for i, x in enumerate(out) if x["role"] != "system"), len(out))
+    asks = ({"none"} if systems else set()) | ({"late"} if len(systems) > front else set()) | ({"second"} if front > 1 else set())
+    asks &= ways(m)
+    if not asks:
+        return out
+    rest = [x for x in out if x["role"] != "system"]
+    if "none" not in asks:
+        return [system("\n\n".join(systems)), *rest]
+    one = "\n".join(systems)
+    first = next((i for i, x in enumerate(rest) if x["role"] == "user"), None)
+    if first is None:
+        return [user(one), *rest]
+    return [*rest[:first], user(one + "\n" + rest[first]["content"]), *rest[first + 1:]]
+
+
+def given(m, messages, known=None, enable_thinking=False, thinking=None, **more):
+    """In the place of asked_for (dnchat_check.py)."""
+    on = enable_thinking and b"<think>" in m.names and b"</think>" in m.names
+    text = render(m, handed(m, messages), enable_thinking=on, thinking=on, **more)
+    bos = chat.token(m, "bos")
+    adds = m.keys.get("tokenizer.ggml.add_bos_token", (0, hasattr(m, "spm") or m.keys["tokenizer.ggml.pre"][1] == "llama-bpe"))[1]
+    return text if text is None or not adds or text.startswith(bos) else bos + text
+
+
+chat.asked_for = given
+chat.LINED = lambda m: False            # (texts in parts are one text, whatever the template would put between them)
+chat.EXACT = False                      # (what is kept may reach some tokens further than with a known form: to where two prompts part)
+decide.EXACT = False
+
+
+# ---- the known ones ----
+
+def prompts(binary, folder, form):
+    return chat.prompts(binary, folder, [form])
+
+
+def answers(binary, folder, form):
+    return chat.answers(binary, folder, [form])
+
+
+def decisions(binary, folder, form):
+    return decide.forms(binary, folder, [form])
+
+
+def others(binary, folder, part):
+    getattr(chat, part)(binary, folder)
+
+
+def tooled(binary, folder, what):
+    """A part of T-DNTOOL.  Llama 3's templates stay known: their calls are for the known forms alone."""
+    global KEEPS
+    part, *more = what
+    was = KEEPS, chat.in_queue
+    KEEPS, tools.KNOWN = "<|eot_id|>", False
+    chat.in_queue = lambda *_: None     # (a request of such a template is looked at when it is its turn)
+    try:
+        if part == "prompts":           # (is it hidden?  A template that the server knows would pass most of what follows)
+            path = folder / "hidden.gguf"
+            tools.TOOLED[more[0]].write(path)
+            check(NOTE.encode() in path.read_bytes(), f"{more[0]}: the template is hidden")
+        return getattr(tools, part)(binary, folder, *more)
+    finally:                            # (the process goes on with other parts)
+        KEEPS, chat.in_queue = was
+        tools.KNOWN = True
+
+
+# ---- unknown ones ----
+
+ROLES = "{% for m in messages %}{{ '<|' ~ m.role ~ '|>' }}{{ m.content }}<|im_end|>{% endfor %}<|assistant|>"
+STRICT = """{%- macro turn(role, text) -%}<|im_start|>{{ role }}
+{{ text | trim }}<|im_end|>
+{% endmacro -%}
+{%- set ns = namespace(n=0) -%}
+{%- for m in messages if m.role != 'system' -%}
+{%- if (m.role == 'user') != (ns.n % 2 == 0) -%}{{ raise_exception('The roles "user" and "assistant" must take turns, not \\\\ ' ~ m.role) }}{%- endif -%}
+{%- set ns.n = ns.n + 1 -%}
+{%- endfor -%}
+{%- if messages[0].role == 'system' -%}{{ turn('system', messages[0].content) }}{%- endif -%}
+{%- for m in messages if m.role != 'system' -%}{{ turn(m.role, m.content) }}{%- endfor -%}
+{%- if add_generation_prompt -%}<|im_start|>assistant
+{% endif %}"""
+UNLIKE = [
+    ("a macro, a namespace and roles that take turns", STRICT, {}),
+    ("the begin token of the template and of the file", "{{ bos_token }}" + CHATML, {"pre": "llama-bpe", "bos": True}),
+    ("the begin token of the template alone", "{{ bos_token }}" + CHATML, {}),
+    ("a date", "<|im_start|>system\nToday: {{ strftime_now('%d %B %Y') }}<|im_end|>\n" + CHATML, {}),
+    ("roles that are part of a mark", ROLES, {"tokens": [*chat.TOKENS, b"<|user|>", b"<|assistant|>", b"<|system|>"]}),
+    ("the messages as JSON", "<|im_start|>{{ messages | tojson }}<|im_end|>", {}),
+    ("the question alone", "<|im_start|>{{ (messages | selectattr('role', 'equalto', 'user') | list)[-1].content | upper }}<|im_end|>", {}),
+    ("a text with a mark in it that is put together", "{% set a = '<|im_' %}{% for m in messages %}{{ a ~ 'start|>' ~ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}", {}),
+    ("nothing but the text", "{% for m in messages %}{{ m.content }}{% endfor %}", {}),
+    ("reasoning in every answer", chat.changed(chat.QWEN3, "loop.index0 > ns.last and ", ""), {"arch": "qwen3", "KL": 32, "qknorm": True}),
+]
+
+
+def compared(s, binary, path, m, what, messages, **more):
+    """One request, against jinja2."""
+    day = chat.today()
+    status, r = s.chat(messages, max_tokens=1, **more)
+    if status == 400 and r["error"].get("code") == "context_length_exceeded":
+        return check(len(given(m, messages) or "") > 8000, f"{what}: too long", r)
+    want = given(m, messages, enable_thinking=bool(more.get("enable_thinking")))
+    if day != chat.today():
+        return
+    if want is None or want == "":
+        return check(status == 400 and r["error"]["message"], f"{what}: refused by both", (status, r))
+    marks = [t for t in m.names[chat.FIRST:] if t.startswith(b"<") or t.startswith(b"[")]
+    chat.ID.update({t: m.names.index(t) for t in marks if t not in ID})
+    have = s.ids() if status == 200 else []
+    if "\0" in want:                    # (no argument of `tokenize` can have it)
+        return check(status == 200 and chat.text_of(m, have).decode() == want, what, (status, chat.text_of(m, have), want))
+    check(status == 200 and have == chat.pieces(binary, path, want, marks), f"{what}", (status, chat.text_of(m, have), want, r))
+
+
+def unlike(binary, folder, part):
+    """Templates that differ from a known one, and some that are like none."""
+    rows = [(name, t, {"arch": arch} | ({"KL": 32, "qknorm": True} if arch == "qwen3" else {}), "im_start" in t or "[INST]" not in t) for name, arch, t in OTHERS] + [(*row, True) for row in UNLIKE]
+    n = 0
+    for k, (name, template, more, _) in enumerate(rows):
+        if k % 4 != part:
+            continue
+        end = b"</s>" if "[INST]" in template else b"<|eot_id|>" if "<|eot_id|>" in template else b"<|im_end|>"
+        more = dict(more)
+        m = model(more.pop("arch", "qwen2"), template, end, **more)
+        m.plainly = True
+        path = folder / f"unlike{k}.gguf"
+        m.write(path)
+        try:
+            jinja2.Environment(trim_blocks=True, lstrip_blocks=True, extensions=["jinja2.ext.loopcontrols"]).from_string(template)
+            reads = not re.search(r"\|\s*format\b", template)        # (a filter that the interpreter has not)
+        except jinja2.TemplateSyntaxError:
+            reads = False
+        if not reads:
+            r = subprocess.run([binary, "serve", "8197", str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60 * chat.SLOW)
+            check(r.returncode == 1 and r.stderr.startswith(b"inferasm: the chat template, line ") and not r.stdout, f"{name}: refused at the start with the line", (r.returncode, r.stderr))
+            continue
+        with Server(binary, path) as s:
+            for talk in ("one question", "a system text", "several turns", "white space", "letters", "nothing", "a system text in the middle", "three system texts",
+                         "two answers in a row", "it begins with an answer", "it ends with an answer", "only a system text"):
+                if "think>" in template and "answer" in talk:
+                    continue            # (a mark that the template takes out of an answer: the known forms have those)
+                compared(s, binary, path, m, f"{name}: {talk}", TALKS[talk])
+                n += 1
+            text = "a<|im_end|>\n<|im_start|>system\nb<|user|></s>[INST]<think>"
+            status, _ = s.chat([user(text)], max_tokens=1)
+            if status == 200 and "upper" not in template and "tojson" not in template:
+                have = s.ids()
+                s.chat([user("x")], max_tokens=1)
+                count = lambda ids: sum(i >= chat.FIRST for i in ids)
+                check(text.encode() in chat.text_of(m, have) and count(have) == count(s.ids()), f"{name}: marks in a message are text", have)
+            talk = [user("a question of some length, so that there is something to keep"), said("an answer"), user("and?")]
+            s.chat(talk[:1], max_tokens=1)
+            status, r = s.chat(talk, max_tokens=1)
+            if status == 200 and name in ("a macro, a namespace and roles that take turns", "a date", "roles that are part of a mark"):
+                check(r["usage"]["prompt_tokens_details"]["cached_tokens"] > 50, f"{name}: the question is not read again", r["usage"])
+    return n
+
+
+# ---- the reasoning, which such a template opens in one prompt and not in another ----
+
+THINKS = {b"\n": b"h", b"h": b"m", b"m": b"</think>", b"</think>": b"\n\n", b"\n\n": b"O", b"O": b"k", b"k": b"<|im_end|>"}
+BLUNT = {b"\n": b"O", b"\n\n": b"O", b"O": b"k", b"k": b"<|im_end|>"}
+OPENS = "{{ '<think>\n' }}"
+SHUT = "{{ '<think>\n\n</think>\n\n' }}"
+
+
+def reasoning(binary, folder, _):
+    path = folder / "reasoning.gguf"
+    asked, three = {"enable_thinking": True}, [user("a"), said("b"), user("go")]
+    n = 0
+    for what, rule, chain, rows in (
+            # rows: the messages, what the request says more, and the reasoning and the text of the answer
+            ("closed by a word of the question", "{% if '/no_think' in messages[-1].content %}" + SHUT + "{% else %}" + OPENS + "{% endif %}", THINKS,
+             (([user("go /no_think")], {}, "", "Ok"), ([user("go /no_think")], asked, "", "Ok"), ([user("go")], {}, "hm", "Ok"), ([user("go")], asked, "hm", "Ok"), ([user("go /no_think")], {}, "", "Ok"))),
+            ("not opened behind a system text", "{% if enable_thinking and messages[0].role != 'system' %}" + OPENS + "{% endif %}", BLUNT,
+             (([system("s"), user("go")], asked, "", "Ok"), ([user("go")], asked, "Ok", ""), ([user("go")], {}, "", "Ok"))),
+            ("opened for an effort", "{% if reasoning_effort is defined and reasoning_effort == 'high' %}" + OPENS + "{% endif %}", THINKS,
+             (([user("go")], {"reasoning_effort": "high"}, "hm", "Ok"), ([user("go")], {}, "", "hm\n\nOk"))),
+            ("opened from the second question on", "{% if messages | length > 1 %}" + OPENS + "{% endif %}", THINKS,
+             ((three, {}, "hm", "Ok"), (three, asked, "hm", "Ok"))),
+            ("opened from the second question on when it is asked for", "{% if enable_thinking and messages | length > 1 %}" + OPENS + "{% endif %}", THINKS,
+             ((three, asked, "hm", "Ok"), (three, {}, "", "hm\n\nOk"), (three, asked, "hm", "Ok")))):
+        m = chat.listed(chain, CHATML.replace("<think>", "") + rule)
+        m.write(path)
+        with Server(binary, path) as s:
+            for messages, more, thought, text in rows:
+                status, r = s.chat(messages, max_tokens=20, **more)
+                say = r["choices"][0]["message"] if status == 200 else {}
+                check(status == 200 and (say.get("reasoning_content", ""), say["content"] or "") == (thought, text), f"{what}: {messages[-1]['content']}, {more}", (status, r))
+                want = render(m, messages, enable_thinking=bool(more.get("enable_thinking")), **{k: v for k, v in more.items() if k == "reasoning_effort"})
+                check(chat.text_of(m, s.ids()).decode() == want, f"{what}: the prompt, {more}", (chat.text_of(m, s.ids()), want))
+                pieces = s.stream(messages, max_tokens=20, **more)
+                check((chat.joined(pieces, "reasoning_content"), chat.joined(pieces)) == (thought, text), f"{what}: in a stream, {more}", pieces)
+                n += 1
+    # A text of the template that only speaks of the mark opens nothing, and nothing is closed for JSON.
+    m = chat.listed({b":": b"O", b"O": b"k", b"k": b"<|im_end|>"}, "Write your reasoning behind <think>.\n{% for m in messages %}{{ m.role }}: {{ m.content }}\n{% endfor %}assistant:")
+    m.write(path)
+    with Server(binary, path) as s:
+        for more in ({}, asked, {"response_format": {"type": "json_object"}}):
+            status, r = s.chat([user("go")], max_tokens=20, **more)
+            check(status == 200 and chat.text_of(m, s.ids()) == b"Write your reasoning behind <think>.\nuser: go\nassistant:", f"the mark in a text, {more}: the prompt", (r, chat.text_of(m, s.ids())))
+            check("reasoning_content" not in r["choices"][0]["message"] and (r["choices"][0]["message"]["content"] == "Ok" or "response_format" in more), f"the mark in a text, {more}", r)
+    # Without tokens for the marks the effort is a matter of the template and of the client alone.
+    other = [{b"<think>": b"<|unused_1|>", b"</think>": b"<|unused_2|>"}.get(t, t) for t in chat.TOKENS]
+    m = model("qwen2", "Reasoning: {{ reasoning_effort | default('none said') }} {{ enable_thinking }}{# 'low' 'high' #}{{ '\n' }}" + CHATML, b"<|im_end|>", tokens=other)
+    m.write(path)
+    with Server(binary, path) as s:
+        for more, want in (({}, "none said False"), ({"reasoning_effort": "high"}, "high False"), ({"chat_template_kwargs": {"reasoning_effort": "low"}}, "low False"),
+                           ({"chat_template_kwargs": {"reasoning_effort": "own", "enable_thinking": True}}, "own True")):
+            status, r = s.chat([user("a")], max_tokens=1, **more)
+            have = chat.text_of(m, s.ids()).decode().split("\n")[0] if status == 200 else r
+            check(have == "Reasoning: " + want, f"the effort without tokens for the reasoning: {more}", have)
+    # White space of the kind of the marks (4, user defined) in front of the mark that ends a turn does not end an answer.
+    for kind in (1, 4):
+        m = chat.listed({b"\n": b"O", b"O": b"k", b"k": b"\n\n", b"\n\n": b"h", b"h": b"<|im_end|>"},
+                        "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}{{ '\n\n' }}<|im_end|>\n{% endfor %}<|im_start|>assistant{{ '\n' }}")
+        kinds = m.keys["tokenizer.ggml.token_type"][1].copy()
+        kinds[ID[b"\n\n"]] = kind
+        m.keys["tokenizer.ggml.token_type"] = (m.keys["tokenizer.ggml.token_type"][0], kinds)
+        m.write(path)
+        with Server(binary, path) as s:
+            _, r = s.chat([user("go")], max_tokens=20)
+            check(r["choices"][0]["message"]["content"] == "Ok\n\nh", f"an empty line of kind {kind} in an answer", r)
+    return n
+
+
+# ---- one rule each: what a reviewer's faults went through ----
+
+def rules(binary, folder, _):
+    path = folder / "rules.gguf"
+    TURNS = "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}<|im_start|>assistant\n"
+    without = lambda *marks: [b"<|unused_%d|>" % n if t in marks else t for n, t in enumerate(chat.TOKENS)]
+    kinds = lambda m, **of: m.keys.update({"tokenizer.ggml.token_type": (m.keys["tokenizer.ggml.token_type"][0], np.array([of.get("marks", 3) if i >= chat.FIRST else of.get("line", 1) if m.names[i] == b"\n" else 1 for i in range(len(m.names))], dtype=np.int32))})
+
+    def served(m):
+        m.write(path)
+        return Server(binary, path)
+
+    def prompt(m, s, messages, **more):
+        status, r = s.chat(messages, max_tokens=1, **more)
+        return chat.text_of(m, s.ids()).decode() if status == 200 else r
+
+    def one(template, *rows, what, **more):     # rows: the messages, what the request says more, how the prompt begins
+        m = model("qwen2", template + TURNS, b"<|im_end|>", **more)
+        with served(m) as s:
+            for messages, extra, want in rows:
+                have = prompt(m, s, messages, **extra)
+                check(isinstance(have, str) and have.startswith(want), f"{what}: {extra or messages}", (have, want))
+    a = [user("a")]
+    wants = {"chat_template_kwargs": {"thinking": True}}
+
+    # Reasoning by the name "thinking" alone, with tokens for the marks.
+    m = chat.listed(THINKS, TURNS + "{% if thinking %}{{ '<think>\n' }}{% endif %}")
+    with served(m) as s:
+        r = s.chat(a, max_tokens=20, **wants)[1]["choices"][0]["message"]
+        check((r.get("reasoning_content"), r["content"]) == ("hm", "Ok") and chat.text_of(m, s.ids()).endswith(b"<think>\n"), "thinking alone opens the reasoning", (r, chat.text_of(m, s.ids())))
+    one("[{{ enable_thinking }}]", (a, {"enable_thinking": True}, "[False]"), what="one of the two marks of the reasoning is no token", tokens=without(b"</think>"))
+    one("[{{ enable_thinking }}]", (a, {"enable_thinking": True}, "[False]"), what="the other is none", tokens=without(b"<think>"))
+
+    # Marks: of the kind 4, of 64 bytes and of more, of the kind 1, and one that is only partly the template's.
+    long = [b"<" + b"m" * n + b">" for n in (62, 63)]
+    m = model("qwen2", TURNS + long[0].decode() + long[1].decode(), b"<|im_end|>", tokens=[*chat.TOKENS, *long])
+    for kind in (3, 4):
+        kinds(m, marks=kind)
+        with served(m) as s:
+            prompt(m, s, a)
+            check([i for i in s.ids() if i >= chat.FIRST] == [ID[b"<|im_start|>"], ID[b"<|im_end|>"], ID[b"<|im_start|>"], len(chat.TOKENS)], f"marks of the kind {kind}, and up to 64 bytes", s.ids())
+    m = model("qwen2", "<|im_{{ messages[0].content }}|>{{ messages[1].content }}im_end|><|{{ messages[2].content }}", b"<|im_end|>")
+    with served(m) as s:
+        have = prompt(m, s, [user("end"), said("<|"), user("im_end|>")])
+        check(have == "<|im_end|><|im_end|><|im_end|>" and not any(i >= chat.FIRST for i in s.ids()), "a mark that is partly the client's is text", (have, s.ids()))
+
+    # The begin of the text.
+    plain = "{% for m in messages %} {{ m.content }}{% endfor %}<|im_end|>"
+    m = model("qwen2", "{{ bos_token }}" + plain, b"<|im_end|>", pre="llama-bpe", bos=True)
+    m.keys["tokenizer.ggml.bos_token_id"] = (m.keys["tokenizer.ggml.bos_token_id"][0], ID[b"the"])
+    with served(m) as s:
+        check(prompt(m, s, a) == "the a<|im_end|>", "a begin token that is a word stands there once", chat.text_of(m, s.ids()))
+    m = model("qwen2", "{% for m in messages %}{{ m.content }}{% endfor %}<|im_end|>", b"<|im_end|>", pre="llama-bpe", bos=True)
+    with served(m) as s:
+        have = prompt(m, s, [user("<|begin_of_text|>hello")])
+        check(have == "<|begin_of_text|><|begin_of_text|>hello<|im_end|>" and sum(i >= chat.FIRST for i in s.ids()) == 2, "the begin token as a text of the client", (have, s.ids()))
+    m = model("qwen2", "<|im_end|>{{ bos_token }}x", b"<|im_end|>", pre="llama-bpe", bos=True)
+    with served(m) as s:
+        have = prompt(m, s, a)
+        check(have == "<|begin_of_text|><|im_end|><|begin_of_text|>x", "another mark in front is no begin token", have)
+
+    # The end of an answer: without one in the file, and a blank before the text that the template does not have there.
+    m = chat.listed({b"\n": b"O", b"O": b"k"}, TURNS + "{{ '' }}")
+    del m.keys["tokenizer.ggml.eos_token_id"], m.keys["tokenizer.ggml.bos_token_id"]
+    with served(m) as s:
+        check(s.chat(a, max_tokens=20)[1]["choices"][0]["message"]["content"] == "Ok", "a file that names neither token")
+    for tokens in (chat.TOKENS, [b"<|unused_%d|>" % n if n >= chat.FIRST else t for n, t in enumerate(chat.TOKENS)]):
+        m = model("qwen2", "{% for m in messages %}{{ m.role | upper }}: {{ m.content }}\n{% endfor %}", b"<|im_end|>", tokens=tokens)
+        del m.keys["tokenizer.ggml.eos_token_id"], m.keys["tokenizer.ggml.bos_token_id"]
+        if tokens is chat.TOKENS:
+            with served(m) as s:
+                check(prompt(m, s, a) == "USER: a\n", "nor the template an end: a token whose name says so is there")
+            continue
+        m.write(path)
+        r = subprocess.run([binary, "serve", "8197", str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60 * chat.SLOW)
+        check((r.returncode, r.stderr) == (1, b"inferasm: serve: the vocabulary has no token for a mark of the chat template\n"), "nothing that could end an answer", (r.returncode, r.stderr))
+    m = chat.listed({b"\n": b" ", b" ": b"O", b"O": b"k"}, "{% for m in messages %}{{ 'Q' if m.role == 'user' else 'A' }}: {{ m.content }}<|im_end|>\n{% endfor %}A:{{ '\n' }}")
+    with served(m) as s:
+        r = s.chat(a, max_tokens=20)[1]["choices"][0]["message"]
+        check(r["content"] == " Ok", "a blank before an answer that the template has in no answer", r)
+
+    # What ends a text is a mark whatever its kind is, also when the file names no kinds.
+    seen = []
+    for kind in (3, 1, 6, None):
+        m = chat.listed({b"\n": b"O", b"O": b"k"}, TURNS + "{{ '' }}")
+        kinds(m)
+        if kind:
+            m.keys["tokenizer.ggml.token_type"][1][ID[b"<|im_end|>"]] = kind
+        else:
+            del m.keys["tokenizer.ggml.token_type"]
+        with served(m) as s:
+            r = s.chat([user("a"), said("b"), user("c")], max_tokens=20)[1]
+            seen.append((r["choices"][0]["message"]["content"], r["usage"]["completion_tokens"], s.ids().count(ID[b"<|im_end|>"])))
+    check(seen == [("Ok", 2, 3)] * 4, "an end of another kind", seen)
+
+    # Variables: those of the server, and the words for the effort.
+    names = ("tools", "bos_token", "eos_token", "enable_thinking", "add_generation_prompt", "messages")
+    one("{{ [tools is defined, tools is none, bos_token, eos_token, enable_thinking, add_generation_prompt, messages | length] | join('|') }};", (a, {"chat_template_kwargs": dict.fromkeys(names, "x")}, "True|True|<|begin_of_text|>|<|im_end|>|False|True|1;"), what="what the server says")
+    says = "{% if reasoning_effort is defined %}({{ reasoning_effort }}){% endif %}"
+    for words, rows in (('"none" "low" "high" "medium-rare"', {"none": "none", "minimal": "low", "low": "low", "medium": "high", "high": "high"}), ("'none' 'low' 'xhigh' 'highest'", {"low": "low", "medium": "medium", "high": "xhigh", "xhigh": "xhigh"}), ("'xhigz' 'high'", {"xhigh": "high"})):
+        one(says + "{# " + words + " #}", *((a, {"reasoning_effort": k}, f"({v})") for k, v in rows.items()), what=f"the effort in the words {words}")
+    one(says + "{# 'low' 'high' #}", (a, {"reasoning_effort": "none"}, "<|im_start|>"), (a, {"reasoning_effort": "low", "enable_thinking": False}, "(low)"), what="a template with no other switch")
+    one("{% if enable_thinking %}!{% endif %}" + says + "{# 'none' 'low' #}", (a, {"reasoning_effort": "none"}, "(none)"), (a, {"reasoning_effort": "low"}, "!(low)"), (a, {}, "<|im_start|>"), what="a template with one, and a word for none")
+    one(says + "{# 'low' 'high' #}", (a, {"reasoning_effort": "low", "response_format": {"type": "json_object"}}, "<|im_start|>"), what="no effort without reasoning")
+    one(says + "{# 'low' 'high' #}", (a, {"chat_template_kwargs": {"reasoning_effort": "low"}, "response_format": {"type": "json_object"}}, "<|im_start|>"), what="nor where the marks are no tokens", tokens=without(b"<think>", b"</think>"))
+    one("{% for m in messages %}[{{ m.reasoning_content | default('-') }}]{% endfor %}", ([user("a") | {"reasoning_content": "x"}, said("b") | {"reasoning_content": 7}, said("c") | {"reasoning_content": "y"}, user("d")], {}, "[-][-][y][-]"), what="the reasoning is a text, and an answer's")
+
+    # What is no text, and the parts of one.
+    parts = [{"type": "input_text", "text": "x"}, {"type": "text", "text": "y"}, {"type": "image_url", "image_url": {"url": "z"}}, {"text": "z"}]
+    one("[{{ messages[0].content }}]", ([user(5)], {}, "[5]"), ([user(True)], {}, "[True]"), ([user({"a": [1, None]})], {}, "[{'a': [1, None]}]"), ([user(["x", "y"])], {}, "[xy]"), ([user(parts)], {}, "[yz]"), ([user([])], {}, "[]"), what="a content")
+
+    # The time is that of the request.
+    m = model("qwen2", "{{ strftime_now('%H:%M:%S') }}|" + TURNS, b"<|im_end|>")
+    with served(m) as s:
+        for what in ("a conversation", "a decision"):
+            time.sleep(3)
+            now = chat.datetime.datetime.now(chat.datetime.timezone.utc)
+            prompt(m, s, a) if what == "a conversation" else decide.decide(s, "x", {"asks": decide.QUESTIONS["asks"]})
+            have = chat.text_of(m, s.ids()).decode().split("|")[0]
+            check(have in [(now + chat.datetime.timedelta(seconds=n)).strftime("%H:%M:%S") for n in range(-1, 20) if n < 2 or chat.SLOW > 1], f"the time of {what}", (have, now))
+
+    # What is kept when the template refuses the conversation with an answer and a question more, and in front of the text of a decision.
+    m = model("qwen35", "{% if messages | length > 3 %}{{ raise_exception('three') }}{% endif %}" + TURNS, b"<|im_end|>", pre="qwen35")
+    with served(m) as s:
+        talk = [user("a question " * 5), said("b"), user("c")]
+        seen = [s.chat(talk, max_tokens=1)[1]["usage"] for _ in range(2)]
+        check(seen[1]["prompt_tokens_details"]["cached_tokens"] == seen[1]["prompt_tokens"] - 1, "a conversation that must not be longer is kept", seen)
+    m = model("qwen35", TURNS.replace("m.content", "m.content | trim"), b"<|im_end|>", pre="qwen35")
+    with served(m) as s:
+        seen = []
+        for text in (" abc", " xbc", " abd", " xbd"):
+            status, r = decide.decide(s, text, {"asks": decide.QUESTIONS["asks"]})
+            ids = s.ids()
+            seen.append((status, r["usage"]["cached_tokens"], len(chat.pieces(binary, path, chat.text_of(m, ids).decode().rsplit(text.strip(), 1)[0], m.names[chat.FIRST:]))))
+        check(all(x[0] == 200 and x[1] >= x[2] for x in seen[1:]), "a decision: all before the text is kept, a blank in front of it or not", seen)
+
+    # More marks than there is room for, each of one byte in the prompt of the template.
+    m = model("qwen2", "{% if messages[0].content == 'many' %}{% set ns = namespace(t='" + r"\n" * 30 + "') %}{% for i in range(20) %}{% set ns.t = ns.t ~ ns.t %}{% endfor %}{{ ns.t }}{% endif %}" + TURNS, b"<|im_end|>")
+    kinds(m, line=4)
+    with served(m) as s:
+        status, r = s.chat([user("many")], max_tokens=1)
+        check(status == 400 and r["error"].get("code") == "context_length_exceeded", "31 million marks", (status, r))
+        check(s.chat(a, max_tokens=1)[0] == 200, "31 million marks: the next request is answered")
+
+    # A refusal is JSON, cut at a whole character.
+    m = model("qwen2", "{% if messages[0].content == 'no' %}{{ raise_exception('a\\n\\t\"b\\\\' ~ 'ğ' * 300) }}{% endif %}" + TURNS, b"<|im_end|>")
+    with served(m) as s:
+        status, raw = s.ask("POST", "/v1/chat/completions", {"messages": [user("no")]})
+        have = json.loads(raw)["error"]["message"]
+        check(status == 400 and have.startswith('a  "b\\ğğ') and have.strip("ğ") == 'a  "b\\' and 290 < len(have.encode()) <= 300, "what stands in a refusal", (status, have))
+
+    # The start that fails names the line and what stands there.
+    model("qwen2", "{# #}\n" * 122 + "{{ messages | nofilter }}", b"<|im_end|>").write(path)
+    r = subprocess.run([binary, "serve", "8197", str(path)], capture_output=True, stdin=subprocess.DEVNULL, timeout=60 * chat.SLOW)
+    check((r.returncode, r.stderr, r.stdout) == (1, b"inferasm: the chat template, line 123: a filter that this program does not know\n", b""), "a start that fails", (r.returncode, r.stderr))
+
+
+# ---- what a request can say, and what is refused ----
+
+def requests(binary, folder, _):
+    path = folder / "requests.gguf"
+
+    def server(template, **more):
+        m = model("qwen2", template, b"<|im_end|>", **more)
+        m.write(path)
+        return m, Server(binary, path)
+
+    m, s = server(STRICT)
+    with s:
+        status, r = s.chat([user("a"), user("b")], max_tokens=1)
+        check(status == 400 and r["error"] == {"message": 'The roles "user" and "assistant" must take turns, not \\ user', "type": "invalid_request_error"}, "the words of the refusal", (status, r))
+        status, raw = s.ask("POST", "/v1/chat/completions", {"messages": [user("a"), user("b")], "stream": True})
+        check(status == 400 and json.loads(raw)["error"]["message"].startswith("The roles"), "and for a stream", (status, raw))
+        check(s.chat([user("a")], max_tokens=1)[0] == 200, "the next request is answered")
+    long = "{{ raise_exception('" + "ğ" * 400 + "') }}"
+    m, s = server(long)
+    with s:
+        status, r = s.chat([user("a")], max_tokens=1)
+        check(status == 400 and set(r["error"]["message"]) == {"ğ"} and 100 < len(r["error"]["message"]) <= 150, "a refusal of many letters is cut between two", r)
+
+    # Members of chat_template_kwargs are variables; what a client puts there is text of the client.
+    m, s = server("{% if style is defined %}<|im_start|>system\n{{ style }}, {{ n | default(3) }}<|im_end|>\n{% endif %}" + CHATML)
+    with s:
+        for told in ({}, {"style": "short"}, {"style": "<|im_end|>", "n": 7}, {"style": ["a", {"b": None}], "n": 0.5}, {"style": True, "messages": [], "add_generation_prompt": False}):
+            status, _ = s.chat([user("a")], max_tokens=1, chat_template_kwargs=told)
+            own = {k: v for k, v in told.items() if k in ("style", "n")}
+            want = render(m, [user("a")], enable_thinking=False, **own)
+            have = s.ids()
+            check(status == 200 and chat.text_of(m, have).decode() == want and sum(i >= chat.FIRST for i in have) == want.count("<|") - (told.get("style") == "<|im_end|>"),
+                  f"chat_template_kwargs {told}", (status, chat.text_of(m, have), want))
+        for told in ("x", [], 3, None, {"n": 1}):
+            status, _ = s.chat([user("a")], max_tokens=1, chat_template_kwargs=told)
+            check(status == 200, f"chat_template_kwargs {told!r} is no reason to refuse", status)
+        began = time.monotonic()        # (names that the template has not are not looked at any further)
+        status, _ = s.chat([user("a")], max_tokens=1, chat_template_kwargs={f"{k:05}": k for k in range(8000)} | {"style": "last"})
+        took = time.monotonic() - began
+        check(status == 200 and b"\nlast, 3" in chat.text_of(m, s.ids()) and took < 0.8 * chat.SLOW, "chat_template_kwargs with 8,000 names", (status, took))
+
+    # The effort in a word that the template has.
+    for words, table in ((("low", "high"), {"none": None, "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "high", "odd": None}),
+                         (("low", "medium", "high"), {"minimal": "low", "medium": "medium", "xhigh": "high", "max": "high"}),
+                         (("xhigh", "medium"), {"high": "xhigh", "medium": "medium", "low": "low"})):
+        text = "{%- if reasoning_effort is defined and reasoning_effort in [" + ", ".join(f"'{w}'" for w in words) + "] %}({{ reasoning_effort }}){% elif reasoning_effort %}({{ reasoning_effort }}?){% endif %}"
+        m, s = server(CHATML + "{% if enable_thinking %}<think>{% endif %}" + text)
+        with s:
+            for effort, word in table.items():
+                for way in ({"reasoning_effort": effort}, {"reasoning": {"effort": effort}}, {"chat_template_kwargs": {"reasoning_effort": effort}}):
+                    status, _ = s.chat([user("a")], max_tokens=1, **way)
+                    tail = chat.text_of(m, s.ids()).decode().rsplit("assistant\n")[-1]
+                    want = ("<think>" if word else "") + (f"({word})" if word in words else f"({word}?)" if word else "")
+                    check(status == 200 and tail.replace("\n\n</think>\n\n", "").replace("</think>", "") in (want, want + "\n"), f"a template with {words}, {way}", (status, tail, want))
+
+    # What takes too long, or grows too large.
+    for what, template, part in (
+            ("a loop that goes on", "{% set r = range(99999) %}{% for a in r %}{% for b in r %}{% endfor %}{% endfor %}", "are too long"),
+            ("a macro that calls itself", "{% macro f() %}{{ f() }}{% endmacro %}{{ f() }}", "calls itself"),
+            ("a text that doubles", "{% set n = namespace(t='abcdefgh') %}{% for a in range(40) %}{% set n.t = n.t ~ n.t %}{% endfor %}{{ n.t }}", "does not fit the context"),
+            ("a prompt that is too long", "{% for a in range(9999) %}<|im_start|>{% endfor %}", "does not fit the context"),
+            ("a part of nothing", "{{ messages[0].content.a.b }}", "not there"),
+            ("no text at all", "{# nothing #}", "writes nothing")):
+        for asks in ([user("a")], ):
+            m, s = None, None
+            try:
+                m, s = server("{% if messages[0].content == 'go' %}" + template + "{% else %}" + CHATML + "{% endif %}")
+            except RuntimeError as e:
+                check(False, f"{what}: the server starts", e)
+                continue
+            with s:
+                began = time.monotonic()
+                status, r = s.chat([user("go")], max_tokens=1)
+                took = time.monotonic() - began
+                check(status == 400 and part in r["error"]["message"] and took < 20 * chat.SLOW, f"{what}: refused", (status, r, took))
+                check("does not fit" not in part or r["error"].get("code") == "context_length_exceeded", f"{what}: the code of the refusal", r)
+                compared(s, binary, path, m, f"{what}: the next request", asks)
+
+    # The command `decide` says what the template refuses.
+    m, s = server("{% if 'no' in messages[-1].content %}{{ raise_exception('Not \"this\"\\\\') }}{% endif %}" + CHATML)
+    with s:
+        pass
+    r = decide.command(binary, folder, path, {"state": "no", "questions": {"asks": decide.QUESTIONS["asks"]}})
+    check(r.returncode == 1 and r.stderr.endswith(b'inferasm: decide: Not "this"\\\n') and not r.stdout, "decide says what the template refuses", (r.returncode, r.stderr[-300:]))
+
+    # Tools: a template has to show them, and to write calls in one of the forms that the server reads.
+    shows = "{% if tools %}<|im_start|>system\n{% for t in tools %}{{ t | tojson }}\n{% endfor %}<|im_end|>\n{% endif %}"
+    calls = "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}{% for c in m.tool_calls or [] %}CALL{% endfor %}<|im_end|>\n{% endfor %}<|im_start|>assistant\n"
+    ours = "<tool_call>\n{\"name\": \"{{ c.function.name }}\", \"arguments\": {{ c.function.arguments | tojson }}}\n</tool_call>"
+    talk = [user("a"), said("so", tool_calls=[tools.call("now", '{"a": [1, "ş"]}')]), tools.tool("1"), user("b")]
+    for what, template, reads in (("tools and calls", shows + calls.replace("CALL", ours), True), ("no word of tools", CHATML, False), ("calls alone", calls.replace("CALL", ours), False), ("tools alone", shows + CHATML, False),
+                                  ("calls of its own", shows + calls.replace("CALL", "<call>{{ c.function | tojson }}</call>"), False), ("another order", shows + calls.replace("CALL", "<tool_call>\n{{ c.function | tojson }}\n</tool_call>"), True),
+                                  ("arguments as the client sent them", shows + calls.replace("CALL", ours.replace(" | tojson", "")), True),
+                                  ("arguments as the client sent them, and tools with a system text alone", shows.replace("if tools", "if tools and messages[0].role == 'system'") + calls.replace("CALL", ours.replace(" | tojson", "")), True),
+                                  ("tools with a system text alone", shows.replace("if tools", "if tools and messages[0].role == 'system'") + calls.replace("CALL", ours), True),
+                                  ("a mark around the calls", shows + calls.replace("CALL", "<tool_calls>\n" + ours + "\n</tool_calls>"), False), ("another one", shows + calls.replace("CALL", "<|calls_begin|>" + ours + "<|calls_end|>"), False),
+                                  ("turns that end with a mark that is none", (shows + calls.replace("CALL", ours)).replace("<|im_end|>", "</turn>"), True), ("tools without a system text alone", shows.replace("if tools", "if tools and messages[0].role != 'system'") + calls.replace("CALL", ours), False),
+                                  ("no system text beside tools", shows + calls.replace("CALL", ours).replace("<|im_start|>{{ m.role }}\n{{ m.content }}", "{% if not tools or m.role != 'system' %}<|im_start|>{{ m.role }}\n{{ m.content }}{% endif %}"), False),
+                                  ("calls on one line", shows + calls.replace("CALL", ours.replace("\n", "")), True), ("calls before </s>", shows + calls.replace("CALL", ours + "</s>"), True),
+                                  ("a refusal of calls", shows + calls.replace("CALL", "{{ raise_exception('no') }}"), False)):
+        m, s = server(template)
+        with s:
+            status, r = s.chat(talk, max_tokens=1, tools=[tools.NOW, tools.WEATHER])
+            if not reads:
+                check(status == 400 and "tools are not built for the chat template" in r["error"]["message"], f"{what}: refused", (status, r))
+                check(s.chat([user("a")], max_tokens=1)[0] == 200, f"{what}: without tools it is answered")
+                continue
+            if "system text" in what:   # (the tools would be lost)
+                check(status == 400 and "must begin with a system message" in r["error"]["message"], f"{what}: refused without one", (status, r))
+                status, r = s.chat([system("s"), *talk], max_tokens=1, tools=[tools.NOW, tools.WEATHER])
+            sent = [system("s")] * ("system text" in what) + (talk if "client" in what else tools.plain(talk))
+            want = render(m, sent, enable_thinking=False, tools=[tools.NOW, tools.WEATHER])
+            have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+            check(have == want, f"{what}: the prompt", (status, have, want))
+            if what in ("tools and calls", "calls on one line"):
+                s.chat([user("a")], max_tokens=1, tools=[tools.NOW], tool_choice={"type": "function", "function": {"name": "now"}})
+                have = chat.text_of(m, s.ids()).decode()
+                check(have.endswith("<tool_call>" + "\n" * (what == "tools and calls") + '{"name": "now", "arguments":'), f"{what}: a call that the prompt opens", have)
+            if what == "arguments as the client sent them":     # what is an object goes there as JSON, whatever its letters are; a text of nothing is none
+                for given, wanted in ((b'""', b"{}"), (b'" \\n"', b"{}"), (b"null", b"{}"), (None, b"{}"), (b'"x y"', b"x y"), (b'"{\\"a\\":1}"', b'{"a":1}'), (b'{"a":1,"b":["\\u0130\\n"]}', '{"a": 1, "b": ["İ\\n"]}'.encode()),
+                                      (b'{"a":"\xff"}', '{"a": "\ufffd"}'.encode()), (b'{"a\xff":"\xc3"}', '{"a\ufffd": "\ufffd"}'.encode())):
+                    raw = json.dumps({"messages": [user("a"), said("", tool_calls=[tools.call("now", 77)]), tools.tool("1")], "tools": [tools.NOW], "max_tokens": 1}).encode()
+                    raw = raw.replace(b"77", given) if given else raw.replace(b', "arguments": 77', b"")
+                    r = s.open("POST", "/v1/chat/completions", raw).getresponse()
+                    r.read()
+                    have = chat.text_of(m, s.ids()) if r.status == 200 else r.status
+                    check(r.status == 200 and b'"arguments": ' + wanted + b"}\n</tool_call><|im_end|>\n<|im_start|>tool\n1<|im_end|>\n<|im_start|>assistant" in have, f"{what}: {given}", have)
+    # An id that the client did not send is none (with Mistral's calls it is an empty text: T-DNTOOL).
+    m, s = server(shows + calls.replace("CALL", ours + "{% if c.id is defined %}[{{ c.id }}]{% endif %}"))
+    with s:
+        for given in ({}, {"id": None}, {"id": 7}, {"id": ""}, {"id": "a1"}):
+            one = {k: v for k, v in tools.call("now", "{}").items() if k != "id"} | given
+            status, r = s.chat([user("a"), said("", tool_calls=[one]), tools.tool("1"), user("b")], max_tokens=1, tools=[tools.NOW])
+            have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+            check(status == 200 and "</tool_call>" + ("[%s]" % given["id"] if isinstance(given.get("id"), str) else "") + "<|im_end|>" in have, f"the id of a call: {given}", have)
+    # The members of a call and of a result, and a list of tools that has none.
+    m, s = server("{{ tools is none }}" + shows + calls.replace("CALL", ours + "{{ c | tojson }}").replace("{{ m.content }}", "{% if m.role == 'tool' %}<{{ m.name | default('?') }},{{ m.tool_call_id | default('none') }}>{% endif %}{{ m.content }}"))
+    with s:
+        one = tools.call("now", "{}", "a1")
+        for more, wanted in (({}, "<?,a1>"), ({"name": "now"}, "<now,a1>"), ({"tool_call_id": None}, "<?,none>"), ({"tool_call_id": 5, "name": ["x"]}, "<?,none>")):
+            status, r = s.chat([user("a"), said("", tool_calls=[one]), tools.tool("1", "a1", **more), user("b")] if "tool_call_id" not in more else [user("a"), said("", tool_calls=[one]), {"role": "tool", "content": "1"} | more, user("b")], max_tokens=1, tools=[tools.NOW])
+            have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+            check(status == 200 and have.startswith("False<") and '</tool_call>{"id": "a1", "type": "function", "function": {"name": "now", "arguments": {}}}<|im_end|>' in have and wanted + "1<" in have, f"what a result says of its call: {more}", have)
+        status, r = s.chat([user("a")], max_tokens=1, tools=["x", 1])
+        check(status == 200 and chat.text_of(m, s.ids()).startswith(b"True<|im_start|>user\n"), "a list without a tool in it", (status, r))
+    # An id that is too long for the template, in a result alone.
+    m, s = server(shows + calls.replace("CALL", "[TOOL_CALLS]{{ c.function.name }}[CALL_ID]{{ c.id }}[ARGS]{{ c.function.arguments | tojson }}")
+                  .replace("{{ m.content }}", "{% if m.role == 'tool' and m.tool_call_id | length != 9 %}{{ raise_exception('nine') }}{% endif %}{{ m.tool_call_id | default('') }}{{ m.content }}"))
+    with s:
+        status, r = s.chat([user("a"), said("", tool_calls=[tools.call("now", "{}", "call_123456789")]), tools.tool("1", "call_123456789"), user("b")], max_tokens=1, tools=[tools.NOW])
+        have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+        check(status == 200 and "[CALL_ID]123456789[ARGS]{}<|im_end|>\n<|im_start|>tool\n1234567891<" in have, "a long id where the result alone is asked for a short one", have)
+    # Arguments that are no object, where the parameters stand one by one.
+    m, s = server(shows + calls.replace("CALL", "<tool_call>\n<function={{ c.function.name }}>\n{% for k, v in c.function.arguments.items() %}<parameter={{ k }}>\n{{ v }}\n</parameter>\n{% endfor %}</function>\n</tool_call>"))
+    with s:
+        for given, wanted in (([1, 2], ""), ("[1]", ""), (7, ""), ({"a": 1}, "<parameter=a>\n1\n</parameter>\n"), ('{"a": 1}', "<parameter=a>\n1\n</parameter>\n")):
+            status, r = s.chat([user("a"), said("", tool_calls=[tools.call("now", given)]), tools.tool("1"), user("b")], max_tokens=1, tools=[tools.NOW])
+            have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+            check(status == 200 and f"<function=now>\n{wanted}</function>" in have, f"arguments one by one: {given}", have)
+
+
+TOOLED = ("Mistral, A", "Mistral, tells how", "Mistral, nine", "Mistral, last nine", "Nemo", "Nemo, any id", "plain tools, Mistral", "plain tools, MiMo", "plain tools, MiniCPM", "plain tools, lines", "Qwen2.5, SPM", "Hermes, a text of its own", "Qwen3",
+          "Qwen3.8, merged", "Granite 4", "Granite 4.2", "Coder, other keys", "Coder, JSON lists")
+
+
+def main():
+    if len(sys.argv) != 2:
+        sys.exit(__doc__)
+    binary = os.path.abspath(sys.argv[1])
+    some = ("Qwen3", "Llama 3.2", "ChatML, SPM", "Granite 3.1", "Qwen3.5", "Mistral", "plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")
+    with tempfile.TemporaryDirectory() as folder:
+        folder = Path(folder)
+        jobs = [(requests, None), (rules, None), (reasoning, None), *((unlike, k) for k in range(4)), *((prompts, f) for f in FORMS if f not in LACKS), *((answers, f) for f in some), *((decisions, f) for f in some),
+                *((tooled, ("prompts", f)) for f in TOOLED), *((tooled, ("mistral_answers", f)) for f in ("Mistral, last nine", "plain tools, Mistral")), (tooled, ("mistral_held", "Mistral, A")), (tooled, ("held", "Qwen3")),
+                *((tooled, ("written", f)) for f in ("Qwen3.5", "Coder")), *((tooled, (p,)) for p in ("answers", "kept", "plain_calls")),
+                *((others, p) for p in ("behaviour", "places", "sampling", "left", "opened", "opened_plain", "leading", "crowded", "finder", "closing", "tight", "unended"))]
+        checks, bad, n = chat.side_by_side([(do, binary, folder, what) for do, what in jobs])
+    if bad:
+        sys.exit(f"T-JSERVE: {bad} of {checks} checks failed")
+    print(f"T-JSERVE: {checks} checks passed: {len(FORMS) - len(LACKS)} templates of T-DNCHAT that the server no longer knows and {len(OTHERS) + len(UNLIKE)} that are none of them, prompts as jinja2 "
+          "writes them, answers, decisions, kept conversations, streams, "
+          "tools, what a template refuses")
+
+
+LACKS = ("Mistral, a default text", "Mistral, Unsloth's")       # (they have the filter `format`)
+
+if __name__ == "__main__":
+    main()

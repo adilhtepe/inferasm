@@ -265,6 +265,8 @@ sy_m_embed:
     .asciz "inferasm: embed: the model of these files gives no embeddings: the command is for a model trained for them (docs/usage.md, Embeddings)\n"
 sy_m_long:
     .asciz "inferasm: decide: the prompt of a question is too long\n"
+sy_m_why:
+    .asciz "inferasm: decide: "
 sy_u1:
     .asciz "       inferasm decide <request file> <model.gguf> [<second split file>]\n"
 sy_u2:
@@ -1993,7 +1995,35 @@ sy_complete:
 .Lsy_left:
     ldr t0, [rbp, #SY_CLI]
     cbz t0, .Lsy_out
+    adrp t0, dnc_why
+    ldr rbx, [t0, :lo12:dnc_why]
     LA rsi, sy_m_long
+    cbnz rbx, 199f
+    POP x30
+    b die
+199:
+    bl rb_reset
+    LA rsi, sy_m_why
+    bl rb_cstr
+    adrp t0, rb_p
+    ldr rdi, [t0, :lo12:rb_p]
+1:  ldrb t0w, [rbx]                 // (it is written for JSON: each backslash there stands in front of what is meant)
+    bfi rax, t0, #0, #8
+    add rbx, rbx, #1
+    uxtb t0w, eax
+    cmp t0w, #'\\'
+    b.ne 2f
+    ldrb t0w, [rbx]
+    bfi rax, t0, #0, #8
+    add rbx, rbx, #1
+2:  strb eax, [rdi]
+    add rdi, rdi, #1
+    uxtb t0w, eax
+    cbnz t0w, 1b
+    mov t0w, #10                    // a line feed, and the end
+    strh t0w, [rdi, #-1]
+    adrp t0, rbuf
+    ldr rsi, [t0, :lo12:rbuf]
     POP x30
     b die
 # rsi = what is wrong, with the name of the question in work when there is one.

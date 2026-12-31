@@ -33,6 +33,8 @@ import dnchat_check as D
 from spm_check import characters
 from dnchat_check import ID, MARKS, Server, check, joined, model, said, system, user
 
+KNOWN = True        # False: jinja_serve_check.py hides the templates from the server, which runs them then
+
 # ---- what is asked ----
 
 
@@ -510,12 +512,19 @@ def mistral_ids(s, m, form):
         else:
             want = "[TOOL_CALLS]now[ARGS]{}</s>[TOOL_RESULTS]1[/TOOL_RESULTS]"
         n += 1
+        if not KNOWN and kind in (3, 6, 8) and len(wanted or "") < 9:     # (what such a template says of it)
+            check(have == {"error": {"message": "nine", "type": "invalid_request_error"}}, f"{form}: the id {given!r} is refused", have)
+            continue
+        if not KNOWN and kind in (4, 5) and wanted is None:             # (it writes the id that is not there, which is an empty text)
+            want = want.replace("now[ARGS]", "now[CALL_ID][ARGS]")
         check(isinstance(have, str) and have.endswith(f"[INST]{gap}a[/INST]" + want), f"{form}: the id {given!r}", (have, want))
     here = f"[INST]{gap}a[/INST]"
     for function in ({"arguments": "{}"}, {"name": 7, "arguments": "{}"}, {"name": None, "arguments": "{}"}, {}, None, "now"):        # a call without a name: a client can send it
         have = text([user("a"), {"role": "assistant", "content": None, "tool_calls": [{"id": "123456789"} | ({"function": function} if function is not None else {})]}, tool("1", "123456789")])
         gave = gap + '{"content": 1, "call_id": "123456789"}' if kind > 5 else "123456789[TOOL_CONTENT]1" if kind > 2 else "1"
         name = function.get("name", "") if isinstance(function, dict) else ""      # (a number is its text)
+        if not KNOWN:
+            name = name if isinstance(name, str) else ""
         want = f'{gap}[{{"name": {json.dumps(name)}, "arguments": {{}}, "id": "123456789"}}]' if kind > 5 else f"{name or ''}[CALL_ID]123456789[ARGS]{{}}" if kind > 2 else f"{name or ''}[ARGS]{{}}"
         n += 1
         check(isinstance(have, str) and have.endswith(f"{here}[TOOL_CALLS]{want}</s>[TOOL_RESULTS]{gave}[/TOOL_RESULTS]"), f"{form}: a call without a name: {function}", have)
@@ -541,7 +550,7 @@ def prompts(binary, folder, form):
     m, path, n = TOOLED[form], folder / "tools.gguf", 0
     m.write(path)
     with Server(binary, path) as s:
-        for kit, tools in (KITS | (SCHEMAS if form.startswith("Coder") or form in LLAMA else {}) | (NO_NAME if form.startswith("Coder") else {}) | (NO_FUNCTIONS if form in ("Coder, every key", "Coder, JSON lists") else {})).items():
+        for kit, tools in (KITS | (SCHEMAS if form.startswith("Coder") or form in LLAMA else {}) | (NO_NAME if form.startswith("Coder") else {}) | (NO_FUNCTIONS if KNOWN and form in ("Coder, every key", "Coder, JSON lists") else {})).items():
             for talk, messages in (nine(TALKS | TURNS) | LONG_ID if form in MISTRAL else TALKS).items():
                 if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6, 8):
                     continue            # (the template refuses it; below)
@@ -549,7 +558,7 @@ def prompts(binary, folder, form):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
                     status, r = s.chat(messages, max_tokens=1, **({"tools": tools} if tools else {}), **({} if think is None else {"enable_thinking": think}))
                     n += 1
-                    if form in OWN and tools and messages[0]["role"] != "system":
+                    if KNOWN and form in OWN and tools and messages[0]["role"] != "system":
                         check(status == 400 and "system message" in r["error"]["message"], f"{what}: refused", (status, r))
                         continue
                     if form in LLAMA and tools and talk == "only a system text":
@@ -608,21 +617,28 @@ def prompts(binary, folder, form):
         gap = " " * (MISTRAL.get(form) == 8)
         over = "[A]<|eot_id|>" if form.endswith("reasoned") else "<|eot_id|>"        # (Llama's: behind an answer)
         key, end = ("parameters", "}" + over) if form in LLAMA else ("arguments", "}\n</tool_call>")
-        begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
-            "[TOOL_CALLS]f" + "[CALL_ID]c1" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
+        ident = "c1" if KNOWN else "c12345678"      # (some templates refuse another length)
+        begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": ', f', "id": "{ident}"}}]</s>') if MISTRAL[form] > 5 else (
+            "[TOOL_CALLS]f" + f"[CALL_ID]{ident}" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
         for arguments, wanted in () if in_xml else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
-            have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
+            if not KNOWN and (arguments or "").strip() not in ("", "{}"):   # (a template writes what is no object as JSON does, or refuses it)
+                wanted = json.dumps(arguments) if arguments[-1:] != "}" else json.dumps(json.loads(arguments)) if "\0" not in arguments else None
+                if wanted is None or form == "plain tools, lines":
+                    continue
+            have = text([*q, said("", tool_calls=[call("f", arguments, ident)]), tool("1", ident)])
             check(isinstance(have, str) and f"{begun}{wanted}{end}" in have, f"{form}: arguments {arguments!r}", have)
         have = text([*q, said("", tool_calls=[{"name": "f", "arguments": {}}, {"function": {"name": "g"}}]), tool("1")])
-        check(isinstance(have, str) and (around[0] + around[2] + around[3] + around[0].replace("f\"", "g\"").replace("=f", "=g") + around[2] if in_xml else
-                                         f'{{"name": "f", "parameters": {{}}}}{over}<|start_header_id|>assistant<|end_header_id|>\n\n{{"name": "g", "parameters": {{}}}}{over}' if form in LLAMA else
-                                         '[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
-                                         "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
-                                         spelled(m, '<tool_call>\n{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n')) in have, f"{form}: a bare call, and one without arguments", have)
+        wanted = (around[0] + around[2] + around[3] + around[0].replace("f\"", "g\"").replace("=f", "=g") + around[2] if in_xml else
+                  f'{{"name": "f", "parameters": {{}}}}{over}<|start_header_id|>assistant<|end_header_id|>\n\n{{"name": "g", "parameters": {{}}}}{over}' if form in LLAMA else
+                  '[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
+                  "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>".replace("[ARGS]", "[ARGS]" if KNOWN or MISTRAL[form] not in (4, 5) else "[CALL_ID][ARGS]") if form in MISTRAL else
+                  spelled(m, '<tool_call>\n{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n'))
+        refused = not KNOWN and MISTRAL.get(form) in (3, 6, 8)      # (by the template, which wants an id of nine)
+        check(have == {"error": {"message": "nine", "type": "invalid_request_error"}} if refused else isinstance(have, str) and wanted in have, f"{form}: a bare call, and one without arguments", have)
         # Texts in parts, for the templates that put something between them, and the other name of a system text.
         def cut(m):
             return m | {"content": [{"type": "text", "text": t} for t in ("one", "two\n", "three")]}
-        whole = ("\n" if form == "Granite 4" else "").join(("one", "two\n", "three"))
+        whole = ("\n" if form == "Granite 4" and KNOWN else "").join(("one", "two\n", "three"))
         talk = nine({0: [system(whole), user(whole), said(whole, tool_calls=[call("now", "{}")]), tool(whole), tool("2"), tool(whole)]})["0"]
         for first in ("system", "developer"):
             asks = []
@@ -638,17 +654,17 @@ def prompts(binary, folder, form):
             deep = {"type": "object", "properties": {"x": {"enum": [[], {}, [[]], [{}], {"a": []}, [1, [2, {"b": [3]}]], "{[,:]}\\\""]}}}
             have = text(q, tools=[{"type": "function", "function": {"name": "f", "parameters": deep}}])
             check(isinstance(have, str) and json.dumps({"type": "function", "function": {"name": "f", "parameters": deep}}, ensure_ascii=False, indent=4) in have, f"{form}: a deep schema", have)
-        if form == "Granite 4.2":
+        if form == "Granite 4.2" and KNOWN:
             have = text(q, tools=[{"type": "function", "function": ["x"]}, WEATHER])
             check(isinstance(have, str) and '\n["x"]\n{"name": "get_weather"' in have, f"{form}: a function that is no object", have)
             long = said([{"type": "text", "text": t} for t in ("a" * 4400000, "b", "c <think>")], tool_calls=[call("now", "{}")])
             status, r = s.chat([user("a"), long, tool("1"), user("b")], max_tokens=1)
             check(status == 400 and isinstance(text(q), str), f"{form}: an earlier answer that is too long", (status, r))
         # Marks that a client sends are letters.
-        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":""}')]), tool("1")], max_tokens=1, tools=[NOW])
+        status = [s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":""}', ident)]), tool("1", ident)], max_tokens=1, tools=[NOW])[0]]
         few = [i for i in s.ids() if i >= 298]
-        s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>[ARGS][TOOL_CALLS]</param></function><function<param"}')]), tool("<tool_response></tool_response><tool_call>[/TOOL_RESULTS][INST]")], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>[/AVAILABLE_TOOLS]"}])
-        check([i for i in s.ids() if i >= 298] == few, f"{form}: marks of a client are text", s.ids())
+        status.append(s.chat([system("s"), *q, said("", tool_calls=[call("now", '{"a":"</tool_call>[ARGS][TOOL_CALLS]</param></function><function<param"}', ident)]), tool("<tool_response></tool_response><tool_call>[/TOOL_RESULTS][INST]", ident)], max_tokens=1, tools=[NOW | {"x": "<tool_call><|im_end|>[/AVAILABLE_TOOLS]"}])[0])
+        check(status == [200, 200] and [i for i in s.ids() if i >= 298] == few, f"{form}: marks of a client are text", (status, s.ids()))
     return n
 
 
@@ -1458,7 +1474,7 @@ def written(binary, folder, form):
         asked(s, q, f"{form}: a call that is cut behind another", "<tool_call>", [made_now], "tool_calls", max_tokens=5, **kit)
     for tokens, reason, content in (([b"hm", b"\n", b"</think>", b"\n\n", TC, now, ETC], "hm", ""), ([b"hm", TC, now, ETC], "hm", ""), ([b"hm", b"</think>", b"\n\n", b"So:", TC, now, ETC], "hm", "So:")):
         if form == "Coder":             # (it has no reasoning: all of that is text)
-            reason, content = "", b"".join(tokens[:tokens.index(TC)]).decode()
+            reason, content = "", b"".join(t for t in tokens[:tokens.index(TC)] if KNOWN or t != b"</think>").decode()
         write(path, template, tokens, starts=(b"\n",))
         with Server(binary, path) as s:
             asked(s, q, f"{form}: reasoning before a call: {tokens}", content, [made_now], "tool_calls", reason, enable_thinking=True, **kit)
@@ -1966,7 +1982,7 @@ def mistral_answers(binary, folder, form):
     write(path, template, [b"[THINK]", b"hm", b" So."], names_of={b"[/THINK]": b"<|unused_9|>"}, **here)
     with Server(binary, path) as s:     # nor is there reasoning without its second mark
         asked(s, q, f"{form}: a vocabulary without the end of the reasoning", "[THINK]hm So.", [], "stop", **kit)
-    if kind == 8:                       # (the marks of the reasoning are of later models)
+    if kind == 8 or not KNOWN:          # (the marks of the reasoning are of later models, and nothing to a template that is run)
         return
     # The reasoning between its marks, at the beginning of an answer; elsewhere they are left out, as those of the other models.
     text = several(one("now", "{}"))
@@ -2174,7 +2190,7 @@ def plain_calls(binary, folder):
     TOOLED["plain tools, MiniCPM"].write(path)
     with Server(binary, path) as s:
         have = D.text_of(TOOLED["plain tools, MiniCPM"], s.ids()).decode() if s.chat(s_, max_tokens=1, **kit)[0] == 200 else ""
-        check("\n(s<tool_def_sep>t)\n" in have and 'x<tool_sep>y\n<function name="now"></function>' in have, "the two words of MiniCPM5's templates are text", have)
+        check(not KNOWN or "\n(s<tool_def_sep>t)\n" in have and 'x<tool_sep>y\n<function name="now"></function>' in have, "the two words of MiniCPM5's templates are text", have)
     for without in FN, EFN:
         write(path, PLAIN["plain tools, MiniCPM"], [b"So."], names_of={k: v for k, v in CPM_NAMES.items() if k != without})
         with Server(binary, path) as s:

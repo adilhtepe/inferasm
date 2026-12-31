@@ -151,7 +151,8 @@ pl_lead:
     .skip 8                         // 1: a blank at the begin of the answer is not of its text
 
 .section zcode,"ax",@progbits
-.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_put
+.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_gap, pl_put
+.globl pl_ids, pl_end, pl_open, pl_ender, pl_shut // zzzjserve.s
 .weak dn_first, dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find // (as in zzchat.s)
 
 pl_ktpl:
@@ -192,9 +193,9 @@ pl_known:
 2:  LA rsi, pl_rows
     LA rdx, pl_rend
 3:  cmp rsi, rdx
-    b.lo 199f
+    b.lo 199f                       // (zzzjserve.s)
     POP x30
-    b dc_bad
+    b jv_known
 199:
     ldr rcx, [rsi]
     add rsi, rsi, #8
@@ -255,6 +256,32 @@ pl_first:
 1:  POP x30
     ret
 
+# The token eax ends an answer: into the list by which dnc_next and the grammars go.  Clobbers rcx, rdx, rsi.
+pl_ender:
+    adrp t0, id_im_end
+    str eax, [t0, :lo12:id_im_end]
+    adrp t0, id_im_start
+    str eax, [t0, :lo12:id_im_start]
+    LA rdx, gn_end
+    adrp t0, gn_nend
+    ldr rcx, [t0, :lo12:gn_nend]
+    mov rsi, rcx
+5:  subs rcx, rcx, #1
+    b.mi 6f
+    ldr t0w, [rdx, rcx, lsl #2]
+    cmp t0w, eax
+    b.ne 5b
+    b 7f
+6:  cmp rsi, #DN_NEND
+    b.hs 7f
+    str eax, [rdx, rsi, lsl #2]
+    adrp t1, gn_nend
+    ldr t0, [t1, :lo12:gn_nend]
+    add t0, t0, #1
+    adrp t2, gn_nend
+    str t0, [t2, :lo12:gn_nend]
+7:  ret
+
 # The texts of both forms, with bos_token and eos_token in them and every mark as a token; the token that ends an answer; the
 # reasoning.  From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers.
 pl_tokens:
@@ -303,30 +330,9 @@ pl_tokens:
     LA rsi, dc_e_tok
     POP x30
     b die
-4:  adrp t0, id_im_end
-    str eax, [t0, :lo12:id_im_end]
-    adrp t0, id_im_start
-    str eax, [t0, :lo12:id_im_start]
-    LA rdx, gn_end
-    adrp t0, gn_nend
-    ldr rcx, [t0, :lo12:gn_nend]
-    mov rsi, rcx
-5:  subs rcx, rcx, #1
-    b.mi 6f
-    ldr t0w, [rdx, rcx, lsl #2]
-    cmp t0w, eax
-    b.ne 5b
-    b 7f
-6:  cmp rsi, #DN_NEND
-    b.hs 7f
-    str eax, [rdx, rsi, lsl #2]
-    adrp t1, gn_nend
-    ldr t0, [t1, :lo12:gn_nend]
-    add t0, t0, #1
-    adrp t2, gn_nend
-    str t0, [t2, :lo12:gn_nend]
+4:  bl pl_ender
 
-7:  adrp t0, id_think               // the reasoning, when the vocabulary has both marks: whatever the template says, what
+    adrp t0, id_think               // the reasoning, when the vocabulary has both marks: whatever the template says, what
     ldr eax, [t0, :lo12:id_think]
     adrp t0, id_ethink              // the model puts between them at the begin of an answer is that
     ldr edx, [t0, :lo12:id_ethink]
@@ -1323,6 +1329,7 @@ pl_prompt:
 pl_turn:
     mov eax, #PL_BEGIN
     bl pl_put
+pl_shut:
     adrp t1, pl_open
     ldr t0, [t1, :lo12:pl_open]
     cbz t0, dc_ready
@@ -1488,10 +1495,10 @@ pl_ready:
     adrp t0, pl_lead
     str rax, [t0, :lo12:pl_lead]
     POP rax
-    adrp t1, dnc_tpl
+    adrp t1, dnc_tpl                // (or DT_JINJA)
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
-    b.ne 3f
+    b.lo 3f
     PUSH r15
     PUSH rbx
     PUSH r12

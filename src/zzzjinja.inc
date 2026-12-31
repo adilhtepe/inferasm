@@ -18,6 +18,11 @@
 .equ V_METH, 13                     # a method that is not called
 .equ V_FUNC, 14                     # a function, payload FN_*
 
+# The texts a template makes, and the output (zzzjwalk.s); so many bytes behind each of theirs lies whose it is.
+.equ JT_TEXT, 64 << 20
+.equ JT_OUT, 32 << 20
+.equ JT_SIZE, JT_TEXT+JT_OUT
+
 # A node: 64 bytes.
 .equ N_KIND, 0                      # dword
 .equ N_POS, 4                       # dword: where in the template

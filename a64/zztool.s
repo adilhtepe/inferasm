@@ -1076,7 +1076,16 @@ dh_force:
     ldr t0, [t1, :lo12:l3_on]
     cbz t0, 11f
     add rsi, rsi, #1                // (no mark stands before it, and no line feed)
-11: bl dh_copy
+11: adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #1
+    b.ne 12f
+    adrp t1, mt_kind                // (jv_forms: a template that is run and writes none)
+    ldr t0, [t1, :lo12:mt_kind]
+    cmp t0, #1
+    b.ne 12f
+    add rsi, rsi, #1
+12: bl dh_copy
     adrp t0, tmp
     ldr rsi, [t0, :lo12:tmp]
     mov rdx, rbx

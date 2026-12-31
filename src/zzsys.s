@@ -170,6 +170,7 @@ sy_m_nan:   .asciz "the logit of an option is not a number"
 sy_m_file:  .asciz "inferasm: decide: the file is not one JSON object\n"
 sy_m_embed: .asciz "inferasm: embed: the model of these files gives no embeddings: the command is for a model trained for them (docs/usage.md, Embeddings)\n"
 sy_m_long:  .asciz "inferasm: decide: the prompt of a question is too long\n"
+sy_m_why:   .asciz "inferasm: decide: "
 sy_u1:      .asciz "       inferasm decide <request file> <model.gguf> [<second split file>]\n"
 sy_u2:      .ascii "       inferasm embed <text> <embedding model.gguf>\n"
             .asciz "       inferasm template <chat template> <file of requests>\n"
@@ -1568,7 +1569,26 @@ sy_complete:
 .Lsy_left:
     cmp qword ptr [rbp+SY_CLI], 0
     je .Lsy_out
+    mov rbx, [rip+dnc_why]
     lea rsi, [rip+sy_m_long]
+    test rbx, rbx
+    jz die
+    call rb_reset
+    lea rsi, [rip+sy_m_why]
+    call rb_cstr
+    mov rdi, [rip+rb_p]
+1:  mov al, [rbx]                   # (it is written for JSON: each backslash there stands in front of what is meant)
+    inc rbx
+    cmp al, '\\'
+    jne 2f
+    mov al, [rbx]
+    inc rbx
+2:  mov [rdi], al
+    inc rdi
+    test al, al
+    jnz 1b
+    mov word ptr [rdi-1], 10        # a line feed, and the end
+    mov rsi, [rip+rbuf]
     jmp die
 # rsi = what is wrong, with the name of the question in work when there is one.
 .Lsy_fail:

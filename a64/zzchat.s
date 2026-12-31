@@ -107,7 +107,8 @@
 .equ DT_DEEP, 5
 .equ DT_MISTRAL, 6                  // Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
 .equ DT_PLAIN, 7                    // a form of zzplain.s
-.equ DT_MOST, 1 << 16               // bytes of a template
+.equ DT_JINJA, 8                    // none of these: the interpreter writes it (zzzjserve.s)
+.equ DT_MOST, 1 << 16               // bytes of a template that the first table looks for
 .equ DT_MUCH, 4096                  // the longest default system text that is left out more than once
 .equ DC_MARK, 64                    // bytes of the longest mark in it
 .equ DT_TRIES, 64                   // marks that are looked at for that text
@@ -173,6 +174,8 @@ dnc_says:
     .skip 8                         // 1: DTB_SAYS
 dnc_sysn:
     .skip 8                         // the length of dnc_sys, from dc_sysmarks on
+dnc_why:
+    .skip 8                         // what is wrong with the request, for the command decide; 0: its prompt is too long
 dnc_cli:
     .skip 8                         // 1: the command decide: one place, and nothing is said of it
 dnc_eos:
@@ -262,13 +265,14 @@ dnc_slots:
 
 .section zcode,"ax",@progbits
 .globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
-.globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dnc_why, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_civil, dc_ready, dc_long // zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
 .globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr // zzplain.s
+.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend // zzzjserve.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -654,7 +658,7 @@ dc_template:
     cmp r13, #65536
     b.ls 199f
     POP x30
-    b .Ldt_bad
+    b pl_known
 199:
     add r12, rax, #8                // the template: r12 .. r13
     add r13, r13, r12
@@ -1128,6 +1132,10 @@ dc_sysmarks:
     POP x30
     b pl_tokens
 199:
+    b.ls 199f
+    POP x30
+    b jv_tokens
+199:
     adrp t0, dnc_sys
     ldr rsi, [t0, :lo12:dnc_sys]
     cbz rsi, 1f
@@ -1213,10 +1221,10 @@ dc_tokens:
     swpal eax, eax, [t0]
     adrp t0, dh_etc
     str rax, [t0, :lo12:dh_etc]
-    adrp t1, dnc_tpl                // (pl_tokens)
+    adrp t1, dnc_tpl                // (pl_tokens, jv_tokens)
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
-    b.eq 3f
+    b.hs 3f
     PUSH rbx
     PUSH r12
     LA rsi, dc_t_sh
@@ -1259,7 +1267,10 @@ dc_tokens:
     POP r12
     POP rbx
     cmn rax, #1
-    b.eq 9f
+    b.ne 199f
+    POP x30
+    b 9f
+199:
     adrp t0, dnc_eh
     str rax, [t0, :lo12:dnc_eh]
     bl .Ldc_find
@@ -1286,11 +1297,17 @@ dc_tokens:
 1:  adrp t1, id_im_start
     ldr t0w, [t1, :lo12:id_im_start]
     cmn t0w, #1
-    b.eq 9f
+    b.ne 199f
+    POP x30
+    b 9f
+199:
     adrp t0, id_im_end
     ldr eax, [t0, :lo12:id_im_end]
     cmn eax, #1
-    b.eq 9f
+    b.ne 199f
+    POP x30
+    b 9f
+199:
     adrp t1, dnc_eos
     ldr t0, [t1, :lo12:dnc_eos]
     cbz t0, 11f
@@ -1309,11 +1326,17 @@ dc_tokens:
     adrp t1, id_think
     ldr t0w, [t1, :lo12:id_think]
     cmn t0w, #1
-    b.eq 9f
+    b.ne 199f
+    POP x30
+    b 9f
+199:
     adrp t1, id_ethink
     ldr t0w, [t1, :lo12:id_ethink]
     cmn t0w, #1
-    b.eq 9f
+    b.ne 199f
+    POP x30
+    b 9f
+199:
     POP x30
     ret
 2:  mov t0w, #-1
@@ -1335,8 +1358,8 @@ dc_tokens:
     bl cstr_len
     POP x30
     b tok_find
+dc_noend:
 9:  LA rsi, dc_e_tok
-    POP x30
     b die
 
 # The kinds of the tokens in the file: 1 is text, 6 a byte, any other a mark -> dnc_types, for
@@ -1605,6 +1628,10 @@ dnc_valid:
     bl dc_refuse
     mov eax, #0
     cbnz rcx, 8f
+    adrp t1, dnc_tpl                // (what the template says shows when it is asked)
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_JINJA
+    b.eq 8f
     adrp t1, dnc_bos
     ldr t0, [t1, :lo12:dnc_bos]
     cmn t0, #1
@@ -1864,7 +1891,15 @@ dnc_next:
     ldr t0w, [t1, :lo12:in_think]
     cmp t0w, #1
     b.ne 9f                         // an answer that begins otherwise has none
-    adrp t1, dnc_opened
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_JINJA
+    b.ne 45f
+    adrp t1, pl_open                // (a template that is run opens it in one prompt and not in another: jv_open)
+    ldr t0, [t1, :lo12:pl_open]
+    cbnz t0, 9f
+    b 46f
+45: adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]
     cbnz t0, 9f                     // (unless the prompt has opened it)
     adrp t1, dnc_plain
@@ -1875,7 +1910,7 @@ dnc_next:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_BARE
     b.eq 9f
-    adrp t1, id_think
+46: adrp t1, id_think
     ldr t0w, [t1, :lo12:id_think]
     cmp eax, t0w
     b.eq 9f
@@ -1945,6 +1980,8 @@ dnc_prompt:
     str rax, [t0, :lo12:l3_on]
     adrp t0, l3_held
     str rax, [t0, :lo12:l3_held]
+    adrp t0, jv_unasked
+    str rax, [t0, :lo12:jv_unasked]
     bl sy_is
     b.ne .Ldc_decide
     bl dh_begin
@@ -1962,7 +1999,11 @@ dnc_prompt:
     str rax, [t0, :lo12:dnc_part]
     mov eax, #0
     b 1f
-12: mov eax, #0
+12: adrp t1, jv_thinks
+    ldr t0, [t1, :lo12:jv_thinks]
+    cbz t0, 14f
+    bl dc_gasked                    // (a template of zzzjserve.s that knows the name "thinking")
+14: mov eax, #0
     adrp t1, dnc_closed
     ldr t0, [t1, :lo12:dnc_closed]
     cmp t0, rax
@@ -2003,6 +2044,8 @@ dnc_prompt:
     str eax, [t0, :lo12:th_eff]
     adrp t0, in_think
     str eax, [t0, :lo12:in_think]
+    adrp t0, jv_unasked
+    str rax, [t0, :lo12:jv_unasked]
     LA rax, th_key
     adrp t0, fl_lit
     str rax, [t0, :lo12:fl_lit]
@@ -2052,6 +2095,7 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
     b.eq pl_prompt
+    b.hi jv_prompt
 
     mov eax, #0                     // ---- ChatML, and Qwen3's
     adrp t0, dh_first
@@ -2579,6 +2623,7 @@ dnc_prompt:
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
     b.eq pl_decide
+    b.hi jv_decide
     mov eax, #0
     bl dc_open
     mov r12, r15
@@ -2684,7 +2729,7 @@ dc_ready:
     adrp t1, dnc_tpl                // (there pl_ready has found it)
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
-    b.ne 0f
+    b.lo 0f
     sub edx, edx, #1
 0:  bl sy_begun                     // (a decision: where its text begins)
     mov r14, #-1                    // r14 = with linear attention the place its states are put
@@ -2765,9 +2810,13 @@ dc_ready:
 dc_long:
 .Ldc_long:
     LA rcx, dc_m_long
+    b 1f
+dc_no:
 .Ldc_no:
                                     // rcx = what is wrong: status 400
-    adrp t1, dnc_cli                // (sy_complete says so itself)
+    adrp t0, dnc_why
+    str rcx, [t0, :lo12:dnc_why]
+1:  adrp t1, dnc_cli                // (sy_complete says so itself)
     ldr t0, [t1, :lo12:dnc_cli]
     cbnz t0, .Ldc_out
     PUSH rcx
@@ -4790,7 +4839,7 @@ dc_match:
     adrp t1, dnc_tpl
     ldr t0, [t1, :lo12:dnc_tpl]
     cmp t0, #DT_PLAIN
-    b.ne 81f
+    b.lo 81f
     adrp t0, pl_at                  // (there pl_ready has counted them)
     ldr rax, [t0, :lo12:pl_at]
     b 10f

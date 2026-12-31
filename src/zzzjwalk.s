@@ -14,6 +14,7 @@
 #
 #   jj_begin    reads a template; once
 #   jj_run      a request -> the prompt
+#   jj_with     the same with variables that the caller sets
 #   jj_command  the command `template`
 #
 # A routine jj_* keeps rbx, rbp and r12 to r15 and no other register, unless it says so.
@@ -22,9 +23,6 @@
 .include "defs.inc"
 .include "zzzjinja.inc"
 
-.equ JT_TEXT, 64 << 20              # texts,
-.equ JT_OUT, 32 << 20               # and output
-.equ JT_SIZE, JT_TEXT+JT_OUT
 .equ JV_SIZE, 128 << 20
 .equ JJ_STEPS, 64 << 20             # steps and 16-byte pieces copied for one prompt
 .equ JJ_DEEP, 1000
@@ -32,6 +30,7 @@
 .section zvars,"aw",@nobits
 .balign 64
 jj_t:       .skip 8                 # JT
+jw_no:      .skip 24                # a number as text, and a zero behind it
 jj_v:       .skip 8                 # JV
 jj_tp:      .skip 8                 # the next free byte of the texts,
 jj_op:      .skip 8                 # of the output,
@@ -61,6 +60,8 @@ jd_key:     .skip 16
 .section zcode,"ax",@progbits
 .balign 32
 .globl jj_begin, jj_run, jj_command, jj_now, jj_at, jj_point, jj_space
+.globl jx_room, jx_steps, jj_t, jj_with, jj_unread, jj_client, jj_json, jj_dumped, jj_set, jj_alloc, jj_out, jj_outv, jj_op, jj_take     # zzzjserve.s
+.weak err_cstr                          # (as in zzsys.s)
 
 .macro FAIL what
     lea rsi, [rip+jx_\what]
@@ -5304,6 +5305,24 @@ jj_fits:
     jmp jj_take
 9:  FAIL type
 
+# The value rax, rdx as `| tojson` writes it -> rax, rdx, a text.  Clobbers all caller-saved registers.
+jj_dumped:
+    mov ecx, V_STR+(2<<8)
+    mov [rip+jd_item], rcx
+    mov [rip+jd_key], rcx
+    lea rcx, [rip+jw_comma]
+    mov [rip+jd_item+8], rcx
+    lea rcx, [rip+jw_colon]
+    mov [rip+jd_key+8], rcx
+    mov qword ptr [rip+jd_asc], 0
+    mov qword ptr [rip+jd_ind], -1
+    mov qword ptr [rip+jd_sort], 0
+    push qword ptr [rip+jj_op]
+    xor ecx, ecx
+    call jj_dump
+    pop rdi
+    jmp jj_take
+
 # rax, rdx as JSON into the output, ecx levels inside another value.
 jj_dump:
     movzx r8d, al
@@ -5877,6 +5896,10 @@ jj_fnames:                          # in the order of FN_*
 # The caller sets jj_now, the time for strftime_now.  What comes back lies in the areas of the walker until the next call.  The
 # members `bos_token` and `eos_token` are taken for the model file's, whoever wrote them: a client's must not get in here.
 jj_run:
+    lea rsi, [rip+jj_vars]
+# The same with the routine rsi in the place of the reader: it gets rdi, sets the variables (jj_set) and may clobber every
+# register but rsp.
+jj_with:
     push rbx
     push rbp
     push r12
@@ -5885,6 +5908,7 @@ jj_run:
     push r15
     mov [rip+jj_sp], rsp
     mov rbx, rdi
+    mov rbp, rsi
     mov rax, [rip+jj_t]
     mov [rip+jj_tp], rax
     add rax, JT_TEXT
@@ -5910,7 +5934,27 @@ jj_run:
     cmp r12, FN_N
     jb 1b
     call jj_push
-    mov rsi, rbx
+    mov rdi, rbx
+    call rbp
+    mov rdi, [rip+jj_root]
+    call jj_body
+    mov rsi, [rip+jj_t]
+    add rsi, JT_TEXT
+    mov rdx, [rip+jj_op]
+    sub rdx, rsi
+    xor eax, eax
+jj_leave:
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+    ret
+
+# The members of the JSON object at rdi as variables.  Clobbers r12, r13 and all caller-saved registers.
+jj_vars:
+    mov rsi, rdi
     call jj_json
     cmp al, V_MAP
     je 2f
@@ -5948,20 +5992,32 @@ jj_run:
 4:  add r12, 32
     dec r13
     jmp 3b
-5:  mov rdi, [rip+jj_root]
-    call jj_body
-    mov rsi, [rip+jj_t]
-    add rsi, JT_TEXT
-    mov rdx, [rip+jj_op]
-    sub rdx, rsi
-    xor eax, eax
-jj_leave:
-    pop r15
-    pop r14
-    pop r13
-    pop r12
-    pop rbp
-    pop rbx
+5:  ret
+
+# The rdx bytes of UTF-8 at rsi as a text of the client -> rax, rdx.  Clobbers all caller-saved registers.
+jj_client:
+    mov rdi, [rip+jj_tp]
+    mov rax, [rip+jj_t]
+    add rax, JT_TEXT
+    sub rax, rdi
+    cmp rdx, rax
+    ja jj_full
+    mov rcx, rdx
+    call jj_cost
+    push rdi
+    mov rcx, rdx
+    rep movsb
+    mov [rip+jj_tp], rdi
+    pop rdi
+    push rdi
+    add rdi, JT_SIZE
+    mov rcx, rdx
+    mov al, 1
+    rep stosb
+    mov rax, rdx
+    pop rdx
+    shl rax, 8
+    or rax, V_STR
     ret
 
 # inferasm template <file> <requests>: the prompts that the chat template of the first file writes for the JSON objects of the
@@ -5975,17 +6031,8 @@ jj_command:
     mov rdi, rax
     mov rsi, rdx
     call jj_begin
-    jnc 1f
-    lea rsi, [rip+jw_line]
-    call out_cstr
-    mov rax, [rip+jr_el]
-    call out_u64
-    lea rsi, [rip+jw_colon]
-    call out_cstr
-    call out_flush
-    mov rsi, [rip+jr_em]
-    jmp die
-1:  mov rdi, [rbp+24]
+    jc jj_unread
+    mov rdi, [rbp+24]
     call map_file
     mov rbx, rax
     mov r12, rdx
@@ -6056,5 +6103,28 @@ jj_command:
     lea rbx, [r13+1]
     jmp 2b
 9:  jmp exit_ok
+# A template that jj_begin has refused: its line, and why, to stderr.  Ends the program.
+jj_unread:
+    call out_flush
+    lea rsi, [rip+jw_line]
+    call err_cstr
+    mov rax, [rip+jr_el]
+    lea rsi, [rip+jw_no+20]         # the number, from its end
+    mov ecx, 10
+1:  xor edx, edx
+    div rcx
+    add edx, '0'
+    dec rsi
+    mov [rsi], dl
+    test rax, rax
+    jnz 1b
+    call err_cstr
+    lea rsi, [rip+jw_colon]
+    call err_cstr
+    mov rsi, [rip+jr_em]
+    call err_cstr
+    lea rsi, [rip+jw_end]
+    jmp die
 jw_line:    .asciz "inferasm: the chat template, line "
+jw_end:     .asciz "\n"
 jw_bad:     .asciz "inferasm: a line of the requests is no JSON object\n"

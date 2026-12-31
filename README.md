@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 910 KB.**
+libc, one static binary of 938 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -21,7 +21,7 @@ F16C, and a port runs on 64-bit ARM.
   checked against.
 - **Chat.** `/v1/chat/completions` with streaming, tool calls, JSON answers, reasoning on
   request and the usual sampling parameters. The server knows 667 published chat templates and
-  writes the prompt of each itself.
+  writes the prompt of each itself; any other one it runs.
 - **Decisions.** A text, a question and its options in; a probability for every option out,
   from one reading of the prompt and without generating text.
 - **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
@@ -84,14 +84,16 @@ that reads its sizes from the file, so the two do not offer the same:
 | Decisions | Yes | Yes |
 | Embeddings | No | With a model trained for them |
 
-**Chat templates.** The template in a file is not run. The server knows 667 published ones,
+**Chat templates.** The server knows 667 published ones and writes their prompts itself,
 those of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations,
-Mistral, QwQ, MiniCPM5, Vicuna and Zephyr among them, and refuses a file with another
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). The prompts
+Mistral, QwQ, MiniCPM5, Vicuna and Zephyr among them
+([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Any other
+template is run by an interpreter for Jinja ([D154](docs/decisions.md#d154)). The prompts
 were compared with those of the templates themselves, run by jinja2; most of these models were
-not run. Tools work with 255 of the templates: those of Qwen2.5, Qwen3, Qwen3.5 to 3.8,
+not run. Tools work with 255 of the known templates: those of Qwen2.5, Qwen3, Qwen3.5 to 3.8,
 Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 2409
-and 3.2, Ministral 3, Magistral and Devstral, and 60 others, those of QwQ, MiMo, MiniCPM5 and Nanbeige among them; a grammar holds
+and 3.2, Ministral 3, Magistral and Devstral, and 60 others, those of QwQ, MiMo, MiniCPM5 and Nanbeige among them,
+and with an interpreted one that writes its calls in one of their forms ([D154](docs/decisions.md#d154)); a grammar holds
 the calls to the tools of the request ([D129](docs/decisions.md#d129) to
 [D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137),
 [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149), [D151](docs/decisions.md#d151),
@@ -295,7 +297,7 @@ drafter for this model was not tried.
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 67,200 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 69,100 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
 tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.
@@ -433,8 +435,8 @@ What to know before using it:
   found what was hidden in it ([D100](docs/decisions.md#d100)).
 - Not implemented: `n`, `logprobs`, images. A JSON schema makes the answer a JSON object, but
   the schema is not enforced.
-- A file with an architecture or a chat template the program does not know is refused when it
-  starts, with a message that says so.
+- A file with an architecture the program does not know, or a chat template it cannot read, is
+  refused when it starts, with a message that says so.
 - Embeddings: one request at a time. For 25 texts
   the vectors were those of llama.cpp to a cosine of 0.9999997 at least with float weights and
   0.99898 with Q8_0.
@@ -461,7 +463,7 @@ model's own path through the code stayed as it was measured.
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 59 assembly files and what they include |
+| `src/` | The engine: 60 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |

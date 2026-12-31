@@ -777,6 +777,10 @@ FORMS["plain: Vicuna"].keys["tokenizer.ggml.merges"] = (dc.ARR, MERGES + GAPS_ME
 GAPS = ("plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")     # the template has a blank before the text of an answer, and none at the end of the prompt
 
 
+LINED = lambda m: "part.type" in m.template         # does the template put a line feed between the texts of one message?  (T-JSERVE has its own
+EXACT = True                                        # of these two: is what is kept as long as is said below, and no longer?)
+
+
 def token(m, which):
     return m.names[m.keys[f"tokenizer.ggml.{which}_token_id"][1]].decode()
 
@@ -845,7 +849,7 @@ def prompts(binary, folder, forms):
         m.write(path)
         marks = [t for t in MARKS if t in m.names]
         with Server(binary, path) as s:
-            for talk, messages in (TALKS | PARTS if "part.type" in m.template else TALKS).items():
+            for talk, messages in (TALKS | PARTS if LINED(m) else TALKS).items():
                 for think in (None, True, False) if form.startswith(("Qwen3", "SmolLM3", "Granite 4.2", "Granite 3.2", "Granite 3.3", "plain: reasoning")) else (None,):
                     what = f"{form}: {talk}" + ("" if think is None else f", enable_thinking {think}")
                     more = {} if think is None else {"enable_thinking": think}
@@ -917,7 +921,7 @@ def prompts(binary, folder, forms):
             check(status == status2 == 200 and evil.encode() in text_of(m, have) and count(have) == count(s.ids()),
                   f"{form}: marks in a message are text", (status, have))
             # The other ways to say the same.
-            s.chat([system("one two"), user("three\n four" if "part.type" in m.template else "three four")], max_tokens=1)
+            s.chat([system("one two"), user("three\n four" if LINED(m) else "three four")], max_tokens=1)
             listed = s.ids()
             s.chat([system("one two"), user("three four")], max_tokens=1)
             plain = s.ids()
@@ -974,7 +978,7 @@ def answers(binary, folder, forms):
                   and u["prompt_tokens"] == len(ids) and u["completion_tokens"] == len(out) and u["total_tokens"] == len(ids) + len(out),
                   f"{form}: {what}: the answer", (r, want, finish, len(ids), len(out)))
             cached = u["prompt_tokens_details"]["cached_tokens"]
-            check((least is None or cached >= least) and (most is None or cached <= most), f"{form}: {what}: tokens not read again",
+            check((least is None or cached >= least) and (most is None or cached <= most) or not EXACT and (least is None or cached >= least or form == "Qwen3.5") and cached < len(ids), f"{form}: {what}: tokens not read again",
                   (cached, least, most, len(ids)))
             return want, len(ids)
 
@@ -1874,7 +1878,7 @@ def changed(template, old, new):
     return template.replace(old, new)
 
 
-# Templates that are none of the known ones: each differs from one of them in one place.
+# Templates that are none of the known ones: each differs from one of them in one place.  The server runs them (T-JSERVE).
 SMALL = "You are a small model.\\nBe brief."
 OTHERS = [
     ("a text behind the question", "qwen2", changed(PLAIN, "message['content'] +", "message['content'] + ' Think step by step.' +")),
@@ -1909,33 +1913,48 @@ OTHERS = [
     ("a default text with another escape", "qwen2", changed(CHATML, SMALL, "You\\tare small.")),
     ("a default text with a byte 0", "qwen2", changed(CHATML, SMALL, "You \0 are small.")),
     ("a default text with a carriage return", "qwen2", changed(CHATML, SMALL, "You\r\nare small.")),
+    ("the end of a turn is another token", "qwen2", EOSED),
+    ("reasoning behind the template", "qwen2", CHATML + "{{ '<think>\\n' }}"),
+    ("no mark but those of the questions", "llama", "{% for m in messages %}[INST] {{ m.content }} [/INST]{% endfor %}"),
+    ("the end of an answer of Mistral is another token", "llama", mistral(own=DATED, nonempty=True, end="eos_token")),
+    ("a plain template with another blank", "llama", changed(VICUNA, "ASSISTANT:", "ASSISTANT :")),
+    ("a plain template with a blank at the end", "llama", ZEPHYR + " "),
+    ("a plain template with another default text", "llama", changed(VICUNA, "A chat with", "A talk with")),
     ("a template with thousands of marks", "qwen2", "<|im_start|>system\n" * 3000 + "}<|im_end|>"),
     ("a template of 300 KB", "qwen2", changed(CHATML, SMALL, "You are small. " * 20000)),
 ]
 
 
 def edges(binary, folder):
-    """The limits of the template: on the one side of each the server starts, on the other it does not know the template."""
+    """The limits of the template: on the one side of each it is a form that the server knows, on the other it is run (T-JSERVE)."""
     small, twice = "You are a small model.\\nBe brief.", "You are a small model, made by nobody."
     fill = (1 << 16) - len(CHATML.replace(small, "").encode())
     path = folder / "edge.gguf"
-    for what, template, starts in (("a template of 64 KB", CHATML.replace(small, "a" * fill), True),
-                                   ("a byte more", CHATML.replace(small, "a" * (fill + 1)), False),
-                                   ("a default text of 4,096 bytes in two places", TWICE.replace(twice, "a" * 4096), True),
-                                   ("a byte more", TWICE.replace(twice, "a" * 4097), False),
-                                   ("another default text behind 63 marks", TRIED.replace(small, "Another text."), True),
-                                   ("a text behind 64 marks that is none", UNTRIED, True),
-                                   ("another default text of Mistral", mistral(own="'You\\'re \\\\ \"another\".\\n'"), True),
-                                   ("another without one", mistral(own='""'), True),
-                                   ("Mistral with a text of 60,000 bytes", mistral(own="'" + "a" * 60000 + "'"), True),
-                                   ("Mistral with a text without a date where one was", mistral(own=DATED).replace('" + today_date + "', ""), True),
-                                   ("Mistral with one date where none was", mistral(own="'It is ' + yesterday + '.'"), False)):
-        model("qwen2", template, b"</s>" if "[INST]" in template else b"<|im_end|>").write(path)
+    for what, template in (("a template of 64 KB", CHATML.replace(small, "a" * fill)),
+                           ("a byte more", CHATML.replace(small, "a" * (fill + 1))),
+                           ("a default text of 4,096 bytes in two places", TWICE.replace(twice, "a" * 4096)),
+                           ("a byte more", TWICE.replace(twice, "a" * 4097)),
+                           ("another default text behind 63 marks", TRIED.replace(small, "Another text.")),
+                           ("a text behind 64 marks that is none", UNTRIED),
+                           ("another default text of Mistral", mistral(own="'You\\'re \\\\ \"another\".\\n'")),
+                           ("another without one", mistral(own='""')),
+                           ("Mistral with a text of 60,000 bytes", mistral(own="'" + "a" * 60000 + "'")),
+                           ("Mistral with a text without a date where one was", mistral(own=DATED).replace('" + today_date + "', "")),
+                           ("Mistral with one date where none was", mistral(own="'It is ' + yesterday + '.'"))):
+        model("qwen2", template, b"</s>" if "[INST]" in template else b"<|im_end|>", context=1 << 16).write(path)
         try:
-            with Server(binary, path):
-                check(starts, f"refused: {what}")
+            want = rendered(template, [user("a")])
+        except jinja2.UndefinedError:
+            want = None
+        try:
+            with Server(binary, path) as s:
+                status, r = s.chat([user("a")], max_tokens=1)
+                if want and len(want) > 40000:      # (no context has room for it: the template is known or run all the same)
+                    check(status == 400 and r["error"].get("code") == "context_length_exceeded", what, (status, r))
+                    continue
+                check(status == (200 if want else 400) and (not want or s.ids() == pieces(binary, path, want)), what, (status, r))
         except RuntimeError as e:
-            check(not starts and b"none of those the server knows" in str(e).encode(), f"starts: {what}", e)
+            check("| format" in template and b": a filter that this program does not know" in str(e).encode(), f"{what}: starts", e)
     # A prompt of no token: Nemo's form writes nothing for a system text alone, and this file names no token to stand before a text.
     m = model("llama", mistral(False), b"</s>", pre="tekken", bos=False)
     del m.keys["tokenizer.ggml.bos_token_id"]
@@ -1962,28 +1981,19 @@ def refusals(binary, folder):
     rawm.keys["tokenizer.chat_template"] = (dc.STR, Raw(changed(mistral(own="'Be brief.'"), "Be brief", "Be @ brief").encode().replace(b"@", b"\xff\x01\x02\x03\x04")))
     path = folder / "no.gguf"
     for what, m, options, part in (
-            ("a default text with a byte 0xff", raw, [], b"none of those the server knows"),
-            ("a default text of Mistral with a byte 0xff", rawm, [], b"none of those the server knows"),
+            ("a default text with a byte 0xff", raw, [], b": bytes that are not UTF-8"),
+            ("a default text of Mistral with a byte 0xff", rawm, [], b": bytes that are not UTF-8"),
             ("no template", model("qwen2", None, im), [], b"no chat template"),
-            ("the end of a turn is another token", model("qwen2", EOSED, b"<|endoftext|>"), [], b"none of those the server knows"),
-            *((f"another form: {name}", model(arch, t, im if "im_start" in t else b"</s>" if "[INST]" in t else b"<|eot_id|>", **{"KL": 32, "qknorm": True} if arch == "qwen3" else {}), [],
-               b"none of those the server knows") for name, arch, t in OTHERS),
             ("no token for the end of a header", model("llama", LLAMA3, b"<|eot_id|>", tokens=[b"<|other|>" if t == b"<|end_header_id|>" else t for t in TOKENS]),
              [], b"no token for a mark"),
-            ("another form", model("llama", "{% for m in messages %}[INST] {{ m.content }} [/INST]{% endfor %}", im), [], b"none of those the server knows"),
-            ("reasoning of another form", model("qwen2", CHATML + "{{ '<think>\\n' }}", im), [], b"none of those the server knows"),
             ("no token for a mark", model("qwen2", CHATML, im, tokens=renamed), [], b"no token for a mark"),
             ("no token for a mark of the reasoning", model("qwen3", QWEN3, im, tokens=nothink, KL=32, qknorm=True), [], b"no token for a mark"),
             ("no token for a mark of Llama 3", model("llama", LLAMA3, im, tokens=TOKENS[:TOKENS.index(b"<|end_header_id|>")]), [], b"no token for a mark"),
             ("no token for a mark of Granite", model("llama", granite(4, empty=True), im, tokens=[b"<|other|>" if t == b"<|end_of_text|>" else t for t in TOKENS]), [], b"no token for a mark"),
             ("no token for a mark of DeepSeek-R1", model("qwen2", deep(), im, tokens=[b"<|other|>" if t == "<｜Assistant｜>".encode() else t for t in TOKENS]), [], b"no token for a mark"),
             ("no token for a mark of Mistral", model("llama", mistral(), im, tokens=[b"<|other|>" if t == b"[/INST]" else t for t in TOKENS]), [], b"no token for a mark"),
-            ("the end of an answer of Mistral is another token", model("llama", mistral(own=DATED, nonempty=True, end="eos_token"), im), [], b"none of those the server knows"),
             ("more tokens than rows", model("qwen2", CHATML, im, rows=len(TOKENS) - 1), [], b"more tokens than"),
             ("a file for conversations", model("qwen2", CHATML, im), ["-k", folder / "kept"], b"(-k)"),
-            ("a plain template with another blank", model("llama", changed(VICUNA, "ASSISTANT:", "ASSISTANT :"), b"</s>"), [], b"none of those the server knows"),
-            ("a plain template with a blank at the end", model("llama", ZEPHYR + " ", b"</s>"), [], b"none of those the server knows"),
-            ("a plain template with another default text", model("llama", changed(VICUNA, "A chat with", "A talk with"), b"</s>"), [], b"none of those the server knows"),
             ("a plain template, and an end of more bytes than a mark may have", model("llama", VICUNA, b"</s>", tokens=[b"</s>" * 17 if t == b"</s>" else t for t in TOKENS]), [], b"no token for a mark"),
             ("a tiny context", model("qwen2", CHATML, im, context=1), [], b"context_length")):
         m.write(path)

@@ -485,14 +485,14 @@ answer's turn began in its last prompt (what follows there may differ: Qwen3's c
 to an empty place or over the conversation that was used the longest time ago. (With linear attention
 it is [otherwise](#blocks-with-linear-attention).)
 
-The template is a program in Jinja, which the server does not run. `dc_template` computes its hash and looks it up in a
+The template is a program in Jinja, which the server runs only if it does not know it. `dc_template` computes its hash and looks it up in a
 table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](../tools/chat_templates.py)
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
 (the dates, the reasoning, the token before a text). The forms are ChatML with and without Qwen3's reasoning, Llama 3's,
 since [D124](decisions.md#d124) Granite's and SmolLM3's, since [D126](decisions.md#d126) that of Granite 4.2, and since [D130](decisions.md#d130) what later templates changed in Qwen3.5's (`dc_sys35`): four bits that mean something else with the other forms. DeepSeek-R1's ([D135](decisions.md#d135), `.Ldc_deep`) has the bits of Llama 3's and Granite 4.2's together, which no other form has: a system text without a mark, so that the text of a decision begins at the only mark of a turn and not at the second one, and an end of an answer that `gn_end` gets although the file may name another. Mistral's ([D136](decisions.md#d136), [`src/zzmist.s`](../src/zzmist.s)) has the bits of Llama 3's and SmolLM3's together; its default system text is an expression with today's date and yesterday's in it, which is kept as a text with ten bytes 1 or 2 in the place of a date and written at each request. For Granite's form some of the bits mean another thing; two of them say which marks an answer has that was asked to reason ([D127](decisions.md#d127)). The default system text is left out of the hash
-(`dc_default`), since that is what most fine-tuned models change. A template that is not in the table ends
-the program at the start: a prompt in another form than the one a model was trained on gives worse
+(`dc_default`), since that is what most fine-tuned models change. A template that is not in the table goes on
+to the plain ones, and behind them to the interpreter: a prompt in another form than the one a model was trained on gives worse
 answers and no message.
 
 Most of the other templates only put texts around the messages, each its own ([D143](decisions.md#d143)). For them the form is data: sixteen texts (before and behind a system text, a
@@ -504,12 +504,21 @@ the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a
 of it: SPM puts one behind a mark, and Vicuna's template between `ASSISTANT:` and the text. `stop_first` leaves it out, so that the next request, where the template puts it there again, goes on behind the kept tokens.
 A form may name a row of tools ([D147](decisions.md#d147)): eight more texts, those around the list with a system text and without one, and around what the tools gave, and four flags, for where the list stands, for the line feed before a call, and for a result that is the first message. `pl_list` and `pl_calls` write the two through `dh_tool` and `dh_calls` below. The flags also hold the number of the form of a call (`dh_form`), and from there on such a template is one of those with that form: Qwen3's JSON, Qwen3.5's XML, or one of the two of [`src/zzxcall.s`](../src/zzxcall.s) ([D149](decisions.md#d149)), MiMo's and MiniCPM5's. With Llama 3's calls ([D151](decisions.md#d151)) `pl_prompt` takes the list, the turn of a call and the results from `zzllama.s` below, and writes the first message in the turn of the tools; the texts around them are those of the template. With Mistral Small 2409's ([D152](decisions.md#d152)) the list, the calls and the results are those of `zzmtool.s` with a blank behind each mark that opens (`MT_SPACED`), and the list stands before the last question; the eight texts are empty. What the two of `zzxcall.s` write is in one list of twelve texts each; their grammar is that of `zzcall.s` with states of its own behind the mark that opens a call, and it uses the table of the tools and the reader of JSON values there. A parameter may be given in any order, and `jt_par_scan` passes over one that was. A mark inside a call (`<param` and `</param>` are tokens) is read as its letters.
 
-**The interpreter** ([D154](decisions.md#d154)) runs a chat template as it is. For now only the command `template` calls it; `serve` will, for the templates
+**The interpreter** ([D154](decisions.md#d154)) runs a chat template as it is, for the command `template` and, in `serve`, for the templates
 that are in neither table. `jj_begin` gives the template to the reader ([`src/zzzjread.s`](../src/zzzjread.s)), which makes nodes of 64 bytes of it and refuses what
 the language here does not have. `jj_run` ([`src/zzzjwalk.s`](../src/zzzjwalk.s)) reads the request into values, walks the nodes and gives the prompt. A value is a tag and a
 payload; texts are never changed once made, and all that a prompt needed is dropped at once in front of the next. For each byte of a text a second one says who wrote it, the
 template or the client, and every operation takes it along: the prompt comes with a map, by which a mark that a client typed can be told from one of the template. The
 steps, the bytes moved and the depth are counted, and past a limit the request is refused.
+
+[`src/zzzjserve.s`](../src/zzzjserve.s) is what stands between it and the server: the form `DT_JINJA`. At the start `jv_known` has the template read, and `jv_tokens` runs it on
+small conversations of its own, to see what ends an answer, what becomes of a second and of a later system text (`jv_way`), and whether a blank stands between the
+beginning of an answer and its text (`pl_gap`). For a request `jv_vars` makes the variables: not the request itself but messages with a role of the closed list, texts and reasoning, so that nothing a
+client sends can count as the template's. `jv_marks` goes over the prompt with the map beside it, and puts a token where all the bytes of a mark are the
+template's; what ends a text is a mark whatever kind the file gives it. One more run, with an answer and a question behind the conversation, says how far the prompt stays the same in the next request, which is the place that a kept conversation is
+cut at. With tools the text of the prompt is the template's as well, and the answer is read, held to the list and written by the code of the known forms: at the start
+`jv_kit` runs the template on a conversation with an invented tool, a call of it and a result, and looks for one of the texts of `jv_forms` in what comes out, with nothing in front that is not in front of an answer. The one that
+it finds sets `dh_form` and `mt_kind`, as the table does for a known template. The areas of the walker are one for all fibers, so nothing gives way between the reading of a request and the end of `jv_marks`.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand

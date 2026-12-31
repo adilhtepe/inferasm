@@ -125,7 +125,8 @@ pl_lead:    .skip 8                 # 1: a blank at the begin of the answer is n
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_put
+.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_gap, pl_put
+.globl pl_ids, pl_end, pl_open, pl_ender, pl_shut     # zzzjserve.s
 .weak dn_first, dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find    # (as in zzchat.s)
 
 pl_ktpl:    .asciz "tokenizer.chat_template"
@@ -158,7 +159,7 @@ pl_known:
 2:  lea rsi, [rip+pl_rows]
     lea rdx, [rip+pl_rend]
 3:  cmp rsi, rdx
-    jae dc_bad
+    jae jv_known                    # (zzzjserve.s)
     mov rcx, [rsi]
     add rsi, 8
     mov r8, rcx
@@ -198,6 +199,24 @@ pl_first:
     call dn_tokid
     mov [rip+dnc_bos], rax
 1:  ret
+
+# The token eax ends an answer: into the list by which dnc_next and the grammars go.  Clobbers rcx, rdx, rsi.
+pl_ender:
+    mov [rip+id_im_end], eax
+    mov [rip+id_im_start], eax
+    lea rdx, [rip+gn_end]
+    mov rcx, [rip+gn_nend]
+    mov rsi, rcx
+5:  dec rcx
+    js 6f
+    cmp [rdx+rcx*4], eax
+    jne 5b
+    jmp 7f
+6:  cmp rsi, DN_NEND
+    jae 7f
+    mov [rdx+rsi*4], eax
+    inc qword ptr [rip+gn_nend]
+7:  ret
 
 # The texts of both forms, with bos_token and eos_token in them and every mark as a token; the token that ends an answer; the
 # reasoning.  From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers.
@@ -239,22 +258,9 @@ pl_tokens:
     jne 4f
     lea rsi, [rip+dc_e_tok]
     jmp die
-4:  mov [rip+id_im_end], eax
-    mov [rip+id_im_start], eax
-    lea rdx, [rip+gn_end]
-    mov rcx, [rip+gn_nend]
-    mov rsi, rcx
-5:  dec rcx
-    js 6f
-    cmp [rdx+rcx*4], eax
-    jne 5b
-    jmp 7f
-6:  cmp rsi, DN_NEND
-    jae 7f
-    mov [rdx+rsi*4], eax
-    inc qword ptr [rip+gn_nend]
+4:  call pl_ender
 
-7:  mov eax, [rip+id_think]         # the reasoning, when the vocabulary has both marks: whatever the template says, what
+    mov eax, [rip+id_think]         # the reasoning, when the vocabulary has both marks: whatever the template says, what
     mov edx, [rip+id_ethink]        # the model puts between them at the begin of an answer is that
     cmp eax, -1
     je 8f
@@ -1102,6 +1108,7 @@ pl_prompt:
 pl_turn:
     mov eax, PL_BEGIN
     call pl_put
+pl_shut:
     cmp qword ptr [rip+pl_open], 0
     je dc_ready
     cmp dword ptr [rip+th_eff], 0
@@ -1227,8 +1234,8 @@ pl_ready:
     or rax, [rip+pl_gap]
     mov [rip+pl_lead], rax
     pop rax
-    cmp qword ptr [rip+dnc_tpl], DT_PLAIN
-    jne 3f
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (or DT_JINJA)
+    jb 3f
     push r15
     push rbx
     push r12

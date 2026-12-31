@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 910 KB'lık tek bir statik program.**
+libc yok, 938 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -20,7 +20,7 @@ uydurur; 64 bit ARM için de bir taşıması vardır.
   ya da uzmansız. Hangilerinin neye karşı sınandığı [Modeller](#modeller) bölümündedir.
 - **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse
   akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır ve
-  her birinin istemini kendisi yazar.
+  her birinin istemini kendisi yazar; bunların dışındaki şablonları çalıştırır.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
   üretilmeden her seçenek için bir olasılık çıkar.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
@@ -88,15 +88,16 @@ boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi
 | Kararlar | Var | Var |
 | Embedding'ler | Yok | Bunun için eğitilmiş bir modelle |
 
-**Sohbet şablonları.** Dosyadaki şablon çalıştırılmaz. Sunucu yayımlanmış 667 şablonu tanır;
+**Sohbet şablonları.** Sunucu yayımlanmış 667 şablonu tanır ve istemlerini kendisi yazar;
 Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, QwQ,
-MiniCPM5, Vicuna ve Zephyr'inkiler bunların arasındadır. Şablonu bunlardan biri olmayan dosyayı
-reddeder ([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143),
-[D146](docs/decisions.md#d146)). İstemler, şablonların kendisinin jinja2 ile ürettikleriyle
-karşılaştırıldı; bu modellerin çoğu çalıştırılmadı. Araçlar şablonların 255'inde çalışır:
+MiniCPM5, Vicuna ve Zephyr'inkiler bunların arasındadır ([D113](docs/decisions.md#d113),
+[D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Başka bir şablonu Jinja yorumlayıcısı
+çalıştırır ([D154](docs/decisions.md#d154)). İstemler, şablonların kendisinin jinja2 ile ürettikleriyle
+karşılaştırıldı; bu modellerin çoğu çalıştırılmadı. Araçlar tanınan şablonların 255'inde çalışır:
 Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small
 2409 ve 3.2, Ministral 3, Magistral ve Devstral'inkiler, ayrıca 60 şablon daha (QwQ, MiMo, MiniCPM5 ve
-Nanbeige'inkiler bunların arasındadır); bir gramer çağrıları isteğin araçlarına bağlar
+Nanbeige'inkiler bunların arasındadır); yorumlanan bir şablon çağrıları bu biçimlerden biriyle yazıyorsa onunla da
+çalışır ([D154](docs/decisions.md#d154)). Bir gramer çağrıları isteğin araçlarına bağlar
 ([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
 [D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149), [D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152)). Bütün biçimler, tokenizer'lar ve sınırlar
 [docs/usage.md](docs/usage.md#with-another-model) sayfasındadır.
@@ -299,7 +300,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-67.200 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+69.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
@@ -435,8 +436,8 @@ Kullanmadan önce bilinmesi gerekenler:
   bilgiyi buldu ([D100](docs/decisions.md#d100)).
 - Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
   şemaya uyulması zorlanmaz.
-- Mimarisi ya da sohbet şablonu tanınmayan bir dosya açılışta, nedenini söyleyen bir iletiyle
-  reddedilir.
+- Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta, nedenini söyleyen bir
+  iletiyle reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
   llama.cpp'ninkilerle, float ağırlıklarda en az 0,9999997, Q8_0'da en az 0,99898 kosinüsle
   aynıydı.
@@ -462,7 +463,7 @@ kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 59 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 60 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |

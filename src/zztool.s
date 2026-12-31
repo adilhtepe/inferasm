@@ -833,7 +833,12 @@ dh_force:
     cmp qword ptr [rip+l3_on], 0
     je 11f
     inc rsi                         # (no mark stands before it, and no line feed)
-11: call dh_copy
+11: cmp qword ptr [rip+dh_form], 1
+    jne 12f
+    cmp qword ptr [rip+mt_kind], 1  # (jv_forms: a template that is run and writes none)
+    jne 12f
+    inc rsi
+12: call dh_copy
     mov rsi, [rip+tmp]
     mov rdx, rbx
     sub rdx, rsi

@@ -104,7 +104,8 @@
 .equ DT_DEEP, 5
 .equ DT_MISTRAL, 6                  # Mistral's form (zzmist.s): the bits of DT_LLAMA3 and DTB_SMOL
 .equ DT_PLAIN, 7                    # a form of zzplain.s
-.equ DT_MOST, 1 << 16               # bytes of a template
+.equ DT_JINJA, 8                    # none of these: the interpreter writes it (zzzjserve.s)
+.equ DT_MOST, 1 << 16               # bytes of a template that the first table looks for
 .equ DT_MUCH, 4096                  # the longest default system text that is left out more than once
 .equ DC_MARK, 64                    # bytes of the longest mark in it
 .equ DT_TRIES, 64                   # marks that are looked at for that text
@@ -147,6 +148,7 @@ dnc_keeps:  .skip 8                 # 1: DTB_KEEPS
 dnc_merges: .skip 8                 # 1: DTB_MERGES
 dnc_says:   .skip 8                 # 1: DTB_SAYS
 dnc_sysn:   .skip 8                 # the length of dnc_sys, from dc_sysmarks on
+dnc_why:    .skip 8                 # what is wrong with the request, for the command decide; 0: its prompt is too long
 dnc_cli:    .skip 8                 # 1: the command decide: one place, and nothing is said of it
 dnc_eos:    .skip 8                 # 1: eos_token has to be the mark that ends a message
 dnc_gtext:  .skip 8                 # Granite: the number of its system text, 0 = none
@@ -199,13 +201,14 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .section zcode,"ax",@progbits
 .balign 32
 .globl stop_first, tf_text, th_ends, fl_think, fl_done      # chat.s
-.globl dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dnc_why, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend     # zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
 .globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_civil, dc_ready, dc_long     # zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain     # zzmtool.s, zzmist.s
 .globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr     # zzplain.s
+.globl dnc_types, dnc_plain, dnc_think, dc_role, dc_no, dc_noend     # zzzjserve.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
 # A program without the model (tests/serve_stub.s) links this file too, and never turns it on.
 .weak dn_v, dn_lt, dn_dim, dn_ctx, dn_past, dn_lg, dn_arch, dn_batch, dn_last, dn_init, dn_whole
@@ -454,7 +457,7 @@ dc_template:
     mov rax, [rax+K_VAL]
     mov r13, [rax]
     cmp r13, DT_MOST
-    ja .Ldt_bad
+    ja pl_known
     lea r12, [rax+8]                # the template: r12 .. r13
     add r13, r12
     call dc_default                 # r14 .. rbx = its default system text, r15 = the quote around it
@@ -768,6 +771,7 @@ dc_said:
 dc_sysmarks:
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN
     je pl_tokens
+    ja jv_tokens
     mov rsi, [rip+dnc_sys]
     test rsi, rsi
     jz 1f
@@ -841,8 +845,8 @@ dc_tokens:
     mov eax, -1
     xchg eax, [rip+id_etc]
     mov [rip+dh_etc], rax
-    cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (pl_tokens)
-    je 3f
+    cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (pl_tokens, jv_tokens)
+    jae 3f
     push rbx
     push r12
     lea rsi, [rip+dc_t_sh]
@@ -921,6 +925,7 @@ dc_tokens:
 .Ldc_find:
     call cstr_len
     jmp tok_find
+dc_noend:
 9:  lea rsi, [rip+dc_e_tok]
     jmp die
 
@@ -1135,6 +1140,8 @@ dnc_valid:
     xor eax, eax
     test rcx, rcx
     jnz 8f
+    cmp qword ptr [rip+dnc_tpl], DT_JINJA   # (what the template says shows when it is asked)
+    je 8f
     cmp qword ptr [rip+dnc_bos], -1
     jne 7f
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN
@@ -1309,13 +1316,18 @@ dnc_next:
     jne 9f
     cmp dword ptr [rip+in_think], 1 # asked to reason, the model opens the reasoning itself;
     jne 9f                          # an answer that begins otherwise has none
-    cmp qword ptr [rip+dnc_opened], 0
+    cmp qword ptr [rip+dnc_tpl], DT_JINJA
+    jne 45f
+    cmp qword ptr [rip+pl_open], 0  # (a template that is run opens it in one prompt and not in another: jv_open)
+    jne 9f
+    jmp 46f
+45: cmp qword ptr [rip+dnc_opened], 0
     jne 9f                          # (unless the prompt has opened it)
     cmp qword ptr [rip+dnc_plain], 2
     je 9f
     cmp qword ptr [rip+dnc_tpl], DT_BARE
     je 9f
-    cmp eax, [rip+id_think]
+46: cmp eax, [rip+id_think]
     je 9f
     mov dword ptr [rip+in_think], 0
     lea rcx, [rip+lit28]
@@ -1363,6 +1375,7 @@ dnc_prompt:
     mov [rip+dnc_nheld], rax
     mov [rip+l3_on], rax
     mov [rip+l3_held], rax
+    mov [rip+jv_unasked], rax
     call sy_is
     jnz .Ldc_decide
     call dh_begin
@@ -1376,7 +1389,10 @@ dnc_prompt:
     mov [rip+dnc_part], rax
     xor eax, eax
     jmp 1f
-12: xor eax, eax
+12: cmp qword ptr [rip+jv_thinks], 0
+    je 14f
+    call dc_gasked                  # (a template of zzzjserve.s that knows the name "thinking")
+14: xor eax, eax
     cmp [rip+dnc_closed], rax
     jne 10f
     cmp [rip+dnc_think], rax
@@ -1399,6 +1415,7 @@ dnc_prompt:
     inc eax
     mov [rip+th_eff], eax
     mov [rip+in_think], eax
+    mov [rip+jv_unasked], rax
     lea rax, [rip+th_key]
     mov [rip+fl_lit], rax
 11: mov rsi, [rip+body]
@@ -1430,6 +1447,7 @@ dnc_prompt:
     je mi_prompt
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN
     je pl_prompt
+    ja jv_prompt
 
     xor eax, eax                    # ---- ChatML, and Qwen3's
     mov [rip+dh_first], rax
@@ -1881,6 +1899,7 @@ dnc_prompt:
     je mi_decide
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN
     je pl_decide
+    ja jv_decide
     xor eax, eax
     call dc_open
     mov r12, r15
@@ -1974,7 +1993,7 @@ dc_ready:
     jb 0f
     dec edx
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN   # (there pl_ready has found it)
-    jne 0f
+    jb 0f
     dec edx
 0:  call sy_begun                   # (a decision: where its text begins)
     mov r14, -1                     # r14 = with linear attention the place its states are put
@@ -2039,7 +2058,11 @@ dc_ready:
 dc_long:
 .Ldc_long:
     lea rcx, [rip+dc_m_long]
+    jmp 1f
+dc_no:
 .Ldc_no:                            # rcx = what is wrong: status 400
+    mov [rip+dnc_why], rcx
+1:
     cmp qword ptr [rip+dnc_cli], 0  # (sy_complete says so itself)
     jne .Ldc_out
     push rcx
@@ -3709,7 +3732,7 @@ dc_match:
     mov [r12+DS_N], r13
     mov [rip+dn_past], r13
     cmp qword ptr [rip+dnc_tpl], DT_PLAIN
-    jne 81f
+    jb 81f
     mov rax, [rip+pl_at]            # (there pl_ready has counted them)
     jmp 10f
 81: mov rsi, [rip+ids]              # the last message mark: the answer's turn
