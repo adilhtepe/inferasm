@@ -55,6 +55,7 @@ import importlib.machinery
 import importlib.util
 import json
 import os
+import random
 import re
 import shutil
 import signal
@@ -400,6 +401,20 @@ WantedBy=default.target
 """
 
 
+def own_port():
+    """A free port that nobody else is given: those for port 0 lie above 32767, and the checks beside this one take theirs there.
+    One of these, let go of here, could be another's before the installer looks at it."""
+    dice = random.SystemRandom()
+    while True:
+        port = dice.randrange(20000, 32000)
+        with socket.socket() as s:
+            try:
+                s.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                pass
+
+
 class World:
     """A machine of its own: home, stand-ins, /proc and /sys, a model and an engine."""
 
@@ -428,9 +443,7 @@ class World:
         self.script("bin/systemctl", SYSTEMCTL)
         self.script("bin/loginctl", '#!/bin/sh\ncat "@WORLD@/linger"\n')
         self.script("bin/journalctl", '#!/bin/sh\ntail -n 20 "@WORLD@/journal" 2>/dev/null\n')
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            self.port = s.getsockname()[1]
+        self.port = own_port()
 
     def __enter__(self):
         return self
@@ -1525,9 +1538,7 @@ def carrying():
         expect("given before carried: --kept-file and --idle-seconds", value(words, "-k") == w.d + "/k.bin" and value(words, "-K") == "5", words)
         expect("given before carried: --no-draft-ids", "-F" not in plan("--no-draft-ids") and "-P" in w.words())
         expect("given before carried: --spec", value(plan("--spec", "auto"), "-s") == "auto")
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            other = s.getsockname()[1]
+        other = own_port()
         expect("given before carried: --port", plan("--port", str(other))[-2:] == [str(other), w.model], w.out)
         w.run("apply", "--spec", "gain", "--no-spec", **NO_MODEL)
         expect("--spec and --no-spec exclude each other", "exclude each other" in w.out and w.did == [], w.out)

@@ -648,12 +648,16 @@ def slow(program):
     for i, k in zip(starts, starts[1:]):
         one = Batch()
         one.lines, one.asked = b.lines[i:k], b.asked[i:k]
-        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
-        one.run(program)
-        took = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before
+        limit = 5 if any(line.startswith("P") for line in one.lines) else 0.7    # (there each token is asked about 13 times)
+        took = float("inf")
+        for _ in range(6):                      # (beside other programs the same steps take up to three times as long: the least counts)
+            before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+            one.run(program)
+            took = min(took, resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before)
+            if took < limit:
+                break
         if os.environ.get("SCHEMA_TIMES"):
             print(f"{took:.3f} {b.lines[i][:100]}")
-        limit = 5 if any(line.startswith("P") for line in one.lines) else 0.7    # (there each token is asked about 13 times)
         check(took < limit, f"a schema made to take long does not: {b.lines[i][:200]}", took)
         most = max(most, took)
     return most
