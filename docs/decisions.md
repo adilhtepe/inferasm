@@ -6461,7 +6461,11 @@ work took up to 25 s), and once a prompt of about 50 batches met the 7,200 s of 
 lay on three spinning disks, 135 to 149 MB/s; the fourth run read a copy from the NVMe pool, and there /health was answered within 7 s. The build before (`1d5847bb286be2a8`), run in turn with it on
 the disks, was not faster at the same three places (medians of nine: 77.6 against 45.7 s, 122.3 against 104.6, 42.4 against 25.9, at a load that varied). T-SRV was corrected
 for it: /health is counted (five answers before the prompt is done), later limits follow the slowest batch seen, a start has ten minutes, and the case of the short
-request that goes first fails when the long one does; it had passed in the third run although that one had timed out. T-BATCH, T-AGAIN, T-PART and T-SPEC were not run on this build there. T-WAKE has not run in any of these: the file system there does not show its pages. The port to AArch64 leaves
+request that goes first fails when the long one does; it had passed in the third run although that one had timed out. T-PART (18 cases), T-AGAIN (16),
+T-SPEC (95, all seven prompts, 57 minutes) and T-BATCH (all six comparisons, with a limit of 17 GB of memory for it alone) were run after the installation, in the
+evening of 2026-12-31, on the program the service runs, byte for byte, from such a copy and in [`checks.slice`](machines/dl360p.md#checks-in-their-slice): none failed. So the installed
+build has had the checks with the model there, and T-FWD alone is not clean, at the two places above. Of T-ISA only the part without the model was run: the processor
+has one level of kernels, and the copy of the experts that is left to compare does not fit in memory beside the service. T-WAKE has not run in any of these: the file system there does not show its pages. The port to AArch64 leaves
 the change out by a passage of `tools/a64/hand/zenv.s`: its instructions are the same as before, and `make check-a64` was not run for it.
 
 <a id="d145"></a>**D145 - The development server serves Heretic v3 in 4 bits (2026-12-30, on request).**
