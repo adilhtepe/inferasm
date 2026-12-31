@@ -733,7 +733,8 @@ With Qwen4-35B-A3B (UD-Q4_K_XL, the experts left in the file with `INFERASM_MEM=
 - **Not finished:** T-SPEC (`-n 24`, build `0443336e27565553`) was ended after 18.5 hours in the seventh of its eleven runs. It
   writes its result at the end, so it gave none. T-SRV (build `1f7c4cc40c57ebe0`) was ended after 37 of its cases, all passed. T-PART
   and T-ISA with the model, and T-DECIDE and T-TWO with the final build, were not begun. The owner ended the emulated runs on
-  2026-12-29. T-ISA has passed since, [on the ARM machine](#the-large-model-from-the-disk).
+  2026-12-29. T-ISA, T-TWO and T-DECIDE have passed since, and the first of T-PART's three servers,
+  [on the ARM machine](#the-large-model-from-the-disk).
 
 With Llama 3.2 3B Instruct (`Q4_K_M`, 2.0 GB, the widest rows this engine reads: 8,192 values), a file that a small
 ARM machine can hold, 2026-12-29:
@@ -808,6 +809,23 @@ so that 7.7 GB were free. The same commands ran on the development server with t
 
 The memory counts the pages of the mapped file that were in it. One run each. It shows that the port is right with this model, not
 that the model is of use on such a machine.
+
+<a id="the-night-to-2026-12-31"></a>In the night to 2026-12-31 the service was stopped again, for 7 hours 52 minutes, for three of the checks that emulation had
+left open. Build `91625ee25845181f` (commit ecdf3b1), two threads, `CHECK_SLOW=12`:
+
+| Check | Result | Time |
+|---|---|---|
+| T-TWO | passed, 3 of 3 cases | 1 h 57 min |
+| T-DECIDE | passed, 35 of 35 | 1 h 16 min |
+| T-PART, the first of its three servers (`pt_check`, `-s 3`) | 96 requests, 24 commits of a part of a batch, no state that differs; 867 of 996 drafts accepted, as with the x86 engine | 4 h |
+| T-PART, the servers of the engine itself (`-s 3` and `-s 0`), whose answers are compared | **not finished**: the second was ended after 11 of its 96 requests, since it could not end in the night; the third was not begun | |
+
+In T-DECIDE a decision with one question took 191 and 201 s, and 77 and 80 s with another text behind the same fixed part.
+
+T-PART ran in a form of its own, which is not in the repository: `tests/part_check.py` with the result of each server written to a file, so that another
+night can go on behind the last one that ended. What it asks and compares is unchanged; on the development server that form
+passed as a whole with the x86 engine of the same commit. The second server went at the speed of the first, so it
+needs 4 hours; the third, without drafts, about 6 (an estimate from the x86 engine's times).
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
