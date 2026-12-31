@@ -125,7 +125,7 @@ if (BOUND, MADE) != (found("tr", r"saniyede (\d+) geçişe yeterdi"), found("tr"
 # breaks of the README count as blanks).
 NEED = {
     "en": ["two-socket Xeon server from 2013", "1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on 2026-12-07",
-           "eleven architectures", "above 9 billion parameters only Qwen4-35B-A3B has been run", "667 published chat templates", "Tools work with 255 of the known templates", "Where the model's template has it",
+           "eleven architectures", "above 9 billion parameters only Qwen4-35B-A3B has been run", "667 published chat templates", "**Tools** work with 255 of the known templates", "Where the model's template has it",
            "MiniCPM5", "made fourteen Turkish requests 9% faster, with the same text", "That of the file, at most 32,768 tokens", "Two at a time, more in a queue",
            "a prompt of 983 or 987 tokens and an answer of 96, the median of three requests (2026-12-28",
            "ran on 2026-12-07; the inferasm columns are the server's own timers of 2026-12-14",
@@ -138,6 +138,8 @@ NEED = {
            "a context of 262,144 tokens", "The context ends at 262,144 tokens with Qwen4-35B-A3B and at 32,768 at most with the others", "two requests at a time", "up to eight at once",
            "Qwen3-Embedding-0.6B", "35 billion parameters", "`Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL`, 36 GB together",
            "floats are 8 wide, integers 16 bytes wide", "an L2 cache of 512 sets", "Kernels of 256 bits", "Kernels of 512 bits",
+           "With `-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a second; with `-e 4 -E 8` it was 17%",
+           "Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two or three points",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
@@ -155,6 +157,8 @@ NEED = {
            "262.144 token'lık bağlam", "Bağlam Qwen4-35B-A3B ile 262.144 token'da, ötekilerle en çok 32.768'de biter", "aynı anda iki istek", "aynı anda en çok sekiz tane",
            "Qwen3-Embedding-0.6B", "35 milyar parametreli", "ikisi birlikte 36 GB",
            "ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir", "L2 önbelleği 512 kümeli", "256 bitlik rutinler", "512 bitlik rutinler",
+           "`-e 6 -E 8` ile bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı, `-e 4 -E 8` ile %17",
+           "210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
@@ -272,6 +276,10 @@ T = {
         "meter": "%s of the %s passes a second that the memory allows" % (MADE, BOUND),
         "c_p2": "Every token beyond one a pass is a draft that was right. <a href=\"%sdocs/performance.md\">Where the time goes, "
                 "what made it faster and what did not</a>." % BLOB,
+        "c_p3": "Two options read less for a token: with <code>-e 6 -E 8</code> it computes six of its eight experts in each block, and the "
+                "Ryzen 9 7950X wrote 12%% more tokens a second; with <code>-e 4 -E 8</code> it was 17%%. They change the text and are off "
+                "unless asked for. Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two "
+                "or three points. <a href=\"%sdocs/decisions.md#d158\">The measurement</a>." % BLOB,
         "start_h": "Quick start",
         "start_need": "You need Linux on x86-64 with AVX and F16C, GNU binutils (<code>as</code>, <code>ld</code>, <code>size</code>), "
                       "<code>make</code> and <code>awk</code>, and a model as a GGUF file of one of the <a href=\"#models\">architectures "
@@ -432,6 +440,10 @@ T = {
         "meter": "Belleğin izin verdiği saniyede %s geçişten motorun yaptığı: %s" % (BOUND, MADE),
         "c_p2": "Geçiş başına birden fazla olan her token, tutmuş bir taslaktır. <a href=\"%sdocs/performance.md\">Zamanın nereye "
                 "gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</a>." % BLOB,
+        "c_p3": "İki seçenek, token başına daha az okur: <code>-e 6 -E 8</code> ile her blokta sekiz uzmandan altısı hesaplanır; Ryzen 9 "
+                "7950X böyle saniyede %%12 daha çok token yazdı, <code>-e 4 -E 8</code> ile %%17. Bunlar metni değiştirir ve istenmedikçe "
+                "kapalıdır. 210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz. "
+                "<a href=\"%sdocs/decisions.md#d158\" hreflang=\"en\">Ölçümü</a>." % BLOB,
         "start_h": "Hızlı başlangıç",
         "start_need": "Gerekenler: AVX ve F16C'si olan x86-64 Linux, GNU binutils (<code>as</code>, <code>ld</code>, "
                       "<code>size</code>), <code>make</code>, <code>awk</code> ve <a href=\"#models\">yukarıdaki mimarilerden</a> birinde bir GGUF "
@@ -662,7 +674,8 @@ def page(t):
 <div><h3>{t['q_h']}</h3><p>{t['q_p']}</p></div>
 <div><h3>{t['c_h']}</h3><p>{t['c_p']}</p>
 <div class="meter" role="img" aria-label="{html.escape(t['meter'], quote=True)}">{meter}</div>
-<p>{t['c_p2']}</p></div>
+<p>{t['c_p2']}</p>
+<p>{t['c_p3']}</p></div>
 </div>
 </div>
 </section>

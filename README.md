@@ -67,8 +67,8 @@ text or their vectors:
 Where no file is named, the pass was checked on small models with random weights, and the
 tokenizer and the chat template on those of published files. By their published sizes Llama 3
 to 3.3 up to 70B, Qwen2.5 up to 72B and Qwen3 up to 32B are within the limits of the program;
-above 9 billion parameters only Qwen4-35B-A3B has been run. A `qwen4exp` file with other sizes than those of
-Qwen4-35B-A3B is refused when it is loaded.
+above 9 billion parameters only Qwen4-35B-A3B has been run. A `qwen4exp` file with other sizes
+than those of Qwen4-35B-A3B is refused when it is loaded.
 
 Qwen4-35B-A3B has a forward pass written for it alone. Every other model runs in a second pass
 that reads its sizes from the file, so the two do not offer the same:
@@ -84,21 +84,23 @@ that reads its sizes from the file, so the two do not offer the same:
 | Decisions | Yes | Yes |
 | Embeddings | No | With a model trained for them |
 
-**Chat templates.** The server knows 667 published ones and writes their prompts itself,
-those of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations,
-Mistral, QwQ, MiniCPM5, Vicuna and Zephyr among them
-([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Any other
-template is run by an interpreter for Jinja ([D154](docs/decisions.md#d154)). The prompts
-were compared with those of the templates themselves, run by jinja2; most of these models were
-not run. Tools work with 255 of the known templates: those of Qwen2.5, Qwen3, Qwen3.5 to 3.8,
-Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, and Mistral Nemo, Small 2409
-and 3.2, Ministral 3, Magistral and Devstral, and 60 others, those of QwQ, MiMo, MiniCPM5 and Nanbeige among them,
-and with an interpreted one that writes its calls in one of their forms ([D154](docs/decisions.md#d154)); a grammar holds
-the calls to the tools of the request ([D129](docs/decisions.md#d129) to
-[D133](docs/decisions.md#d133), [D137](docs/decisions.md#d137),
-[D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149), [D151](docs/decisions.md#d151),
-[D152](docs/decisions.md#d152)). [docs/usage.md](docs/usage.md#with-another-model) has every
-form, the tokenizers and the limits.
+**Chat templates.** The server knows 667 published ones and writes their prompts itself: those
+of Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1's distillations, Mistral,
+QwQ, MiniCPM5, Vicuna and Zephyr are among them ([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146), [D153](docs/decisions.md#d153)).
+Any other template is run by an interpreter for Jinja, written in assembly like the rest
+([D154](docs/decisions.md#d154)). The prompts were compared with those that jinja2 makes of
+the same templates, for the known ones and for 276 others that were found published; most of
+these models were not run.
+
+**Tools** work with 255 of the known templates: those of Qwen2.5, Qwen3, Qwen3.5 to 3.8,
+Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, Mistral Nemo, Small 2409 and 3.2, Ministral 3,
+Magistral and Devstral, and 60 others, such as those of QwQ, MiMo, MiniCPM5 and Nanbeige. They
+work with an interpreted template, too, if it writes its calls in a form the server reads. A
+grammar holds the calls to the tools of the request
+([D129](docs/decisions.md#d129) to [D133](docs/decisions.md#d133),
+[D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149),
+[D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152), [D154](docs/decisions.md#d154)).
+[docs/usage.md](docs/usage.md#with-another-model) has every form, the tokenizers and the limits.
 
 ## Quick start
 
@@ -271,6 +273,13 @@ asked for are reached on new code with `-s auto` and passed where text repeats i
 what the server generated before; prose, where fewer drafts are right, runs at 30.
 [docs/performance.md](docs/performance.md) tells that story with its measurements.
 
+**Fewer experts, on request.** Every token takes 8 of the 256 experts in each block. With
+`-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a
+second; with `-e 4 -E 8` it was 17%. This changes the text, so it is off unless asked for. Of 210
+questions no fewer were answered right than with all eight, which does not rule out a loss of
+two or three points; long conversations, program text and calls of tools were not judged
+([D155](docs/decisions.md#d155), [D158](docs/decisions.md#d158)).
+
 <details>
 <summary><b>Beside Magnitude 0.3.41</b> on the same server (2026-12-20)</summary>
 
@@ -377,10 +386,11 @@ the exceptions, which that model does not meet, and what was not compared are in
 **AArch64.** `make inferasm-a64` builds the engine for 64-bit ARM processors (ARMv8.2 with the
 dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
 The kernels are written by hand; a program makes the rest from `src/`
-([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a
-model pass, and Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a second. The smaller one
-reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of the speed of llama.cpp there.
-Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those bytes too, read from the disk at up to half a token a second.
+([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a model pass, and
+Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a
+second. The smaller one reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of
+the speed of llama.cpp there. Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those
+bytes too, read from the disk at up to half a token a second.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests
@@ -394,9 +404,10 @@ the logits.
 make check-nomodel
 ```
 
-runs the forty checks that need no model: command lines, damaged and hostile model
-files, kernels, tokenizer, the second forward pass and its text, the server with a stub in the place of the
-model, the threads on a crowded machine, the installer, the macOS build through a stand-in for its kernel.
+runs the 44 checks that need no model: command lines, damaged and hostile model files, kernels,
+tokenizer, the second forward pass and its text, chat templates and tools against jinja2, the
+server with a stub in the place of the model, the threads on a crowded machine, the installer,
+the macOS build through a stand-in for its kernel.
 
 ```bash
 make check
@@ -423,7 +434,7 @@ check that loads those has passed, though not in one run of `make check`
 ([D121](docs/decisions.md#d121)). The service has the same version in 4 bits since 2026-12-30
 ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). The other
-models came between 2026-12-27 and 2026-12-30; [Models](#models) says what each was compared
+models came between 2026-12-27 and 2026-12-31; [Models](#models) says what each was compared
 with. The speeds of the large model under [Results](#results) are of builds up to 2026-12-20.
 
 What to know before using it:
@@ -437,9 +448,8 @@ What to know before using it:
   the schema is not enforced.
 - A file with an architecture the program does not know, or a chat template it cannot read, is
   refused when it starts, with a message that says so.
-- Embeddings: one request at a time. For 25 texts
-  the vectors were those of llama.cpp to a cosine of 0.9999997 at least with float weights and
-  0.99898 with Q8_0.
+- Embeddings: one request at a time. For 25 texts the vectors were those of llama.cpp to a cosine
+  of 0.9999997 at least with float weights and 0.99898 with Q8_0.
 
 All limits: [docs/usage.md](docs/usage.md#limits). Milestones and what is open:
 [docs/plan.md](docs/plan.md).

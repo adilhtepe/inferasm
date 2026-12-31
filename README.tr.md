@@ -71,8 +71,8 @@ logit'ler, üretilen metin ya da vektörlerdir:
 Dosya adı verilmeyen satırlarda ileri geçiş rastgele ağırlıklı küçük modellerle, tokenizer ve
 sohbet şablonu ise yayımlanmış dosyalarınkiyle sınandı. Yayımlanan boyutlarına göre 70B'ye kadar
 Llama 3 ile 3.3 arası, 72B'ye kadar Qwen2.5 ve 32B'ye kadar Qwen3 programın sınırları içindedir;
-9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı. Boyutları Qwen4-35B-A3B'ninkilerden farklı bir `qwen4exp` dosyası
-yüklenirken reddedilir.
+9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı. Boyutları Qwen4-35B-A3B'ninkilerden
+farklı bir `qwen4exp` dosyası yüklenirken reddedilir.
 
 Qwen4-35B-A3B'nin yalnız onun için yazılmış bir ileri geçişi vardır. Öteki bütün modeller,
 boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz:
@@ -90,17 +90,22 @@ boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi
 
 **Sohbet şablonları.** Sunucu yayımlanmış 667 şablonu tanır ve istemlerini kendisi yazar;
 Qwen2.5, Qwen3, Qwen3.5, Llama 3, SmolLM3, Granite, DeepSeek-R1 damıtmaları, Mistral, QwQ,
-MiniCPM5, Vicuna ve Zephyr'inkiler bunların arasındadır ([D113](docs/decisions.md#d113),
-[D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146)). Başka bir şablonu Jinja yorumlayıcısı
-çalıştırır ([D154](docs/decisions.md#d154)). İstemler, şablonların kendisinin jinja2 ile ürettikleriyle
-karşılaştırıldı; bu modellerin çoğu çalıştırılmadı. Araçlar tanınan şablonların 255'inde çalışır:
-Qwen2.5, Qwen3, Qwen3.5-3.8, Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4 ile Mistral Nemo, Small
-2409 ve 3.2, Ministral 3, Magistral ve Devstral'inkiler, ayrıca 60 şablon daha (QwQ, MiMo, MiniCPM5 ve
-Nanbeige'inkiler bunların arasındadır); yorumlanan bir şablon çağrıları bu biçimlerden biriyle yazıyorsa onunla da
-çalışır ([D154](docs/decisions.md#d154)). Bir gramer çağrıları isteğin araçlarına bağlar
+MiniCPM5, Vicuna ve Zephyr'inkiler bunların arasındadır ([D113](docs/decisions.md#d113), [D143](docs/decisions.md#d143), [D146](docs/decisions.md#d146), [D153](docs/decisions.md#d153)).
+Başka bir şablonu, gerisi gibi assembly ile yazılmış bir Jinja yorumlayıcısı çalıştırır
+([D154](docs/decisions.md#d154)). İstemler, aynı şablonlardan jinja2'nin ürettikleriyle
+karşılaştırıldı; hem tanınanlar hem de yayımlanmış olarak bulunan 276 başka şablon için. Bu
+modellerin çoğu çalıştırılmadı.
+
+**Araçlar.** Araçlar tanınan şablonların 255'inde çalışır: Qwen2.5, Qwen3, Qwen3.5-3.8,
+Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4, Mistral Nemo, Small 2409 ve 3.2, Ministral 3,
+Magistral ve Devstral'inkiler ile QwQ, MiMo, MiniCPM5 ve Nanbeige'inkilerin de aralarında olduğu
+60 şablon daha. Yorumlanan bir şablonda da, çağrıları sunucunun okuduğu bir biçimde yazıyorsa
+çalışır. Bir gramer çağrıları isteğin araçlarına bağlar
 ([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
-[D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149), [D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152)). Bütün biçimler, tokenizer'lar ve sınırlar
-[docs/usage.md](docs/usage.md#with-another-model) sayfasındadır.
+[D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149),
+[D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152), [D154](docs/decisions.md#d154)).
+Bütün biçimler, tokenizer'lar ve sınırlar [docs/usage.md](docs/usage.md#with-another-model)
+sayfasındadır.
 
 ## Hızlı başlangıç
 
@@ -273,6 +278,13 @@ ile ulaşılıyor; metin bağlamını ya da sunucunun daha önce ürettiğini te
 aşılıyor. Daha az taslağın tuttuğu düz yazı ise 30'da kalıyor. Bu hikâyeyi ölçümleriyle
 [docs/performance.md](docs/performance.md) anlatır.
 
+**İstenirse daha az uzman.** Her token, her blokta 256 uzmandan 8'ini kullanır. `-e 6 -E 8` ile
+bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı,
+`-e 4 -E 8` ile %17. Bu, metni değiştirir; onun için istenmedikçe kapalıdır. 210 soruda
+doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz; uzun
+konuşmalar, program metni ve araç çağrıları değerlendirilmedi
+([D155](docs/decisions.md#d155), [D158](docs/decisions.md#d158)).
+
 <details>
 <summary><b>Magnitude 0.3.41 ile yan yana</b>, aynı sunucuda (2026-12-20)</summary>
 
@@ -395,9 +407,10 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen kırk testi koşar: komut satırları, bozuk ve kötü niyetli model
-dosyaları, hesap rutinleri, tokenizer, ikinci ileri geçiş ve metni, modelin yerinde bir
-taklitle sunucu, kalabalık makinede iş parçacıkları, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS derlemesi.
+model gerektirmeyen 44 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+rutinleri, tokenizer, ikinci ileri geçiş ve metni, jinja2'ye karşı sohbet şablonları ve araçlar,
+modelin yerinde bir taklitle sunucu, kalabalık makinede iş parçacıkları, kurulum betiği ve
+çekirdeğinin yerine geçen bir programla macOS derlemesi.
 
 ```bash
 make check
@@ -423,7 +436,7 @@ sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor; bu dos
 testler geçti, ama tek bir `make check` koşusunda değil ([D121](docs/decisions.md#d121)). Servis
 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). Öteki
-modeller 2026-12-27 ile 2026-12-30 arasında geldi; her birinin neyle karşılaştırıldığı
+modeller 2026-12-27 ile 2026-12-31 arasında geldi; her birinin neyle karşılaştırıldığı
 [Modeller](#modeller) bölümündedir. [Sonuçlar](#sonuçlar) bölümünde büyük modelin hızları
 2026-12-20'ye kadarki derlemelerindir.
 
