@@ -703,7 +703,8 @@ Checks:
 - On the Ryzen, when its memory is short, an idle server needs more than two minutes to write the
   conversations of `-K`: the main thread reads them back from the swap a page at a time while it
   writes (seen on 2026-12-28 with the builds of D109 and [D111](decisions.md#d111), T-SRV fails there on
-  two checks that allow 120 s). To ask for a state as a whole before it is written, as `src/zzwake.s` does with
+  two checks that allow 120 s; again on 2026-12-31 at 23:16 with that of [D165](decisions.md#d165), with
+  the service stopped, after it had passed at 20:53). To ask for a state as a whole before it is written, as `src/zzwake.s` does with
   the weights, was not tried.
 - [D111](decisions.md#d111) moved the buffers of the activations by 48 bytes on every machine. On the server
   the vector and the time of an embedding are the same (2.22 and 2.21 s); a pass of the language model was
