@@ -575,7 +575,9 @@ To be measured:
   `-e 4 -E 8` 17% more, with no loss in 210 questions; `-E 16`, which the program takes without `-E`, loses answers. Open: the default of
   `-E` (8 instead of 16; it is a change of `src/zzfew.s`, of T-FEW and T-GGUF and of the usage text), more questions, so that a loss of one
   or two points would show, and what was not judged at all: long conversations, program text, calls of tools. The checks with the
-  model were not run with either option.
+  model were begun with `-e 6 -E 8` and not finished: T-SRV fails in one case, a one-line request whose answer has another text
+  ([the record](machines/ryzen7950x.md#fewer-experts-a-token)); that text is to be read, and T-SRV, T-TWO and T-SPEC to be run to their ends,
+  before a service gets the option.
 - [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read

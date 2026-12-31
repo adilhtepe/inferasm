@@ -693,6 +693,11 @@ The questions, all in Turkish, with known answers, written for this measurement,
 stopped. In the third of them the server held 12 GB of its own: `-c 8` keeps eight conversations, and independent questions never come back to one. The rest was asked with `-c 1` (4 to 7 GB), the three settings from the first question on, and the
 guard ended nothing after that. The answers that had been given before are the same with `-c 1`, 21, 78 and 21 of them. With eight experts only the arithmetic in steps was asked with `-c 1`, the other questions with `-c 8`.
 
+*The checks with the model, the same day.* They were to come before `-e 6 -E 8` in the service, which the owner had allowed if all of them passed. The service was stopped from 15:42:53 to 15:55:40. The same build, called with
+`-e 6 -E 8`: T-AGAIN (16 cases), T-DECIDE (35) and T-PART (18) pass. T-SRV had passed 117 cases and failed one, "a short request goes first after a while", when the guard ended it because another program waited for memory; T-TWO
+and T-SPEC did not run. The case failed by its text and not by its time: the short answer was done after 5 s and the long one after 22 s, which it allows, but "Say the word yes." was answered with four tokens, the limit of
+the request, without a "yes" among them. Eight experts answer it with two tokens. The check does not print the answer, so what it said is not known. The build and the options of the service were left as they were.
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
@@ -749,4 +754,4 @@ T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed wi
 (`02c35d862b8c0d17`) T-AGAIN alone was run, and passes. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, T-BATCH, T-ISA.
 The same build with the draft block of [D85](../decisions.md#d85) as the file of `-M`: T-AGAIN (16) and T-SPEC (95) pass; T-SRV was not run with it.
 On 2026-12-31 the build of [D148](../decisions.md#d148) (`a76cd2662c45914a`) with that block: T-AGAIN (16) and T-SPEC (95) pass; no other check was run with the model.
-With the build of [D155](../decisions.md#d155) (`c1febba495f36e07`) no check was run with the model, only the measurement above.
+With the build of [D155](../decisions.md#d155) (`c1febba495f36e07`) no check was run with the model and eight experts; what ran with `-e 6 -E 8` stands [above](#fewer-experts-a-token).
