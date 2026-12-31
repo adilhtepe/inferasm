@@ -4727,7 +4727,8 @@ text ([D14](#d14)). The application could also ask for a decision without any ge
 
 **Not tried:** 2 MB pages for the private copy on this machine with its one memory node (the reason they
 failed on the first server, [D36](#d36), does not hold here). The machine had 0.8 GB free and no free block
-of 2 MB at the time; making them would have taken the page cache of the other services.
+of 2 MB at the time; making them would have taken the page cache of the other services. Tried on 2026-12-31: the
+kernel gave 76 of the 2,436 MB asked for, so it is still not known ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
 
 **Verified.** T-WHOLE (new, without the model): the three calls in a program of their own against the rules
 written again in Python, about 80,000 calls in four scripts, the registers each call has to keep; eleven models

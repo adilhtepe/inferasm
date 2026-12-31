@@ -501,6 +501,7 @@ They are listed because the reasons are more useful than the attempts.
 | Tried | Result | Why |
 |---|---|---|
 | 2 MB pages for the weights | 70% slower | the kernel placed them all on one socket |
+| 2 MB pages for the private copy on the Ryzen 9 7950X, with its one memory node ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)) | not answered: the kernel gave 76 of 2,436 MB | the memory of a machine that runs for days beside other work has few free blocks of 2 MB |
 | Short scheduler slices (0.1 and 0.5 ms) for the threads on a crowded machine | nothing that stands out of the noise ([D144](decisions.md#d144)) | a bound main thread still shares its cpu with the same others |
 | 48 threads | 13% slower on a batch of 32, 41% on a prompt of 2,700 tokens ([D81](decisions.md#d81)) | two hardware threads share a core's caches and requests |
 | Helper threads on the sibling hardware threads that only prefetch | 52% slower | 24 more threads watching the job word cost more than any fetch gains |

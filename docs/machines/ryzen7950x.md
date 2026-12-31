@@ -645,6 +645,20 @@ The texts are the same in all six runs. The first run of Q8_0 was slowed from it
 comparison. By the last line Q4_K is ahead by 1.3%, in 10 of the 14 requests, and Q5_K by 0.2%, in 6: less than what two runs of one block differ by here (2.7% above). The coarser weights cost almost no right
 drafts, but a draft is a small part of a round, and the passes of the model itself read what they read before. Nothing was put into the service, and T-AGAIN and T-SPEC were not run with these files.
 
+*2 MB pages for the private copy.* A pass reads the matrices that are not experts from one private area of 2,436 MB, in pages of 4 KB (the service had no larger page). The loss above grows with the size of a product,
+as it would if finding the pages cost something. With the owner's word the service was stopped on 2026-12-31 from 05:09:29 to 05:13:58, for the build of D148 linked three times with a replaced `alloc` (`ld --wrap`), two bytes
+apart: no request for large pages, one for that area (`madvise`, `MADV_HUGEPAGE`), and one for every area from 2 MB on. The runs of the table above, five rounds in changing order, medians in million cycles:
+
+| | No drafts | Its Q8_0 products | With drafts | Its Q8_0 products | 2 MB pages held |
+|---|---|---|---|---|---|
+| As it is | 33,526 | 16,273 | 19,300 | 7,514 | 0 |
+| The private copy | 33,444 | 16,295 | 19,169 | 7,563 | 52 to 76 MB |
+| Every area from 2 MB on | 33,655 | 16,272 | 19,346 | 7,534 | 76 MB |
+
+So the question is not answered: the kernel gave 3% of what was asked for, and the runs are the same within their spread. Joining the area block by block after it is filled (`MADV_COLLAPSE`) gave 76 MB too; the same code joins all of
+256 MB on the laptop. The memory of this machine is in pieces after five days beside its other work: 17 to 27 free blocks of 2 MB with 6 to 8 GB free, and 647,414 of 730,402 attempts of the kernel to make larger ones had failed since
+it was started. More would need the administrator (memory put together on request, or 2 MB pages set aside at the start), and it is not known that it would help: `tools/membw.c` reads as fast without them. The texts and the drafts are the same in all runs.
+
 *Requests of the service's own.* The first since D85's block is in it: nine between 01:59 and 02:00 on 2026-12-31, prompts of about 1,860 tokens, 169 to 202 tokens each. 1,627 tokens in 28.4 s, 57.2 tokens a
 second, 48 to 70 for single ones; 1,309 of 1,906 drafts were accepted. The first prompt took 8.6 s, the others, of which 1,280 to 1,365 tokens were kept, 1.9 to 2.2 s.
 

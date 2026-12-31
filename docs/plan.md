@@ -577,6 +577,7 @@ To be measured:
   58 GB/s where single matrices are read at 68 to 72; it is not what idle threads fetch ahead (`WARM_MAX`),
   and the spread of the last chunks of a product is
   little of it: guided chunks with `mv_static` at 1 MB halve that wait and give 0.2 to 1.1%, and nothing that shows on a server ([D148](decisions.md#d148)).
+  Pages of 2 MB for the private copy could not be tried: the kernel had almost none to give.
 - [D148](decisions.md#d148) on that machine: T-SRV, before it goes into the service.
 
 Defects:
