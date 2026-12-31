@@ -118,7 +118,9 @@ dh_null:
 dh_xopen:
     .asciz "\n<function="
 dh_t_vend:
-    .asciz "\n</parameter>\n"
+    .ascii "\n</parameter>\n"
+.equ DH_T_VEND, . - dh_t_vend
+    .byte 0
 dh_xend:
     .ascii "</function>"
 .equ DH_XEND, .-dh_xend
@@ -304,9 +306,12 @@ dh_begin:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
-    b.hs 0f
+    b.hs 102f
 101:
     bl jt_begin                     // (tg_build has made the grammar, for the big model's calls)
+    b 0f
+102:
+    bl sa_params                    // (their calls are read by tg_feed)
 0:  mov t0w, #-1
     adrp t1, id_tc
     str t0w, [t1, :lo12:id_tc]
@@ -1266,26 +1271,34 @@ dh_tok:
     ret
 
 # In tool_finish, in the place of its call of mem_find for the end of a value, whose arguments these are:
-# under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.
+# under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.  The text of a call that was
+# cut may end before the last line feed of that: this is taken for the end, too.
 dh_vend:
     PUSH x30
-    adrp t1, dh_form
-    ldr t0, [t1, :lo12:dh_form]
-    cbnz t0, 199f
-    POP x30
-    b mem_find
-199:
     adrp t1, tg_on
     ldr t0, [t1, :lo12:tg_on]
     cbnz t0, 199f
     POP x30
     b mem_find
 199:
+    PUSH rsi
     LA rdi, dh_t_vend
     bl mem_find
-    cbz rax, 9f
-    add rax, rax, #1                // (the line feed is not part of it)
-9:  POP x30
+    POP rsi
+    cbnz rax, 8f
+    sub rax, rdx, #13
+    cmp rax, rsi
+    b.lo 7f
+    mov rsi, rax
+    mov ecx, #(DH_T_VEND-1)
+    LA rdi, dh_t_vend
+    REPE_CMPSB
+    b.eq 8f
+7:  mov eax, #0
+    POP x30
+    ret
+8:  add rax, rax, #1                // (the line feed is not part of it)
+    POP x30
     ret
 
 # In tool_finish, in the place of its call of schema_type: the types of the parameter keybuf of the function
@@ -1308,13 +1321,7 @@ dh_type:
     mov eax, #0                     // (no type: tool_finish takes the JSON as it is)
     POP x30
     ret
-5:  adrp t1, dh_form
-    ldr t0, [t1, :lo12:dh_form]
-    cbnz t0, 199f
-    POP x30
-    b schema_type
-199:
-    adrp t1, tg_on
+5:  adrp t1, tg_on
     ldr t0, [t1, :lo12:tg_on]
     cbnz t0, 199f
     POP x30

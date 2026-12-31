@@ -1129,8 +1129,12 @@ disk or a journal that restarts does not end it.
   answer with `response_format` does (below: what is kept to, and what is not). A tool whose schema would be refused there is no error here:
   its arguments are held to its names and to the types of the values, and nothing says so. The limits named there count for all
   tools of a request together, in their order: behind a long list a tool may find no room, and is held to its types, too. Where the calls are XML (the
-  language model, Qwen3.5, Qwen3-Coder, MiMo, MiniCPM5 and Granite 4.2) only the types of the
-  values are checked, not the schema inside them ([D37](decisions.md#d37));
+  language model, Qwen3.5, Qwen3-Coder, MiMo, MiniCPM5 and Granite 4.2) each value fits the schema of its parameter
+  ([D163](decisions.md#d163)); what `parameters` says beside `properties` and `required` (`anyOf`, `additionalProperties`)
+  is not looked at there. Held to its types only, and nothing says so, is a parameter whose schema would be refused; one that may be a text or
+  something else than a text or null (`"enum": [1, "x"]`); a text where `parameters` has `/param`, `]]>` or an escape of one of their characters anywhere in
+  it, since such a text could not be ended; and, with a template that writes the texts of such a call in quotation marks ([D156](decisions.md#d156)), every text.
+  While a text is still too short for its schema, `</param` does not come in it (behind a line feed with the language model; in MiniCPM5's marked texts `]]>`): the model goes on with the text;
   `parallel_tool_calls: false` allows one call.
 - The grammar holds up to 256 tools, 64 parameters in a tool and 2,048 in all; 65,536 bytes
   of names together; a tool's name of up to 509 bytes and a parameter's of up to 247, as they

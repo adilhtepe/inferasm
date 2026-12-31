@@ -228,7 +228,7 @@ def_top_k:
 .globl lit23, lit24, lit27, k_stream, k_messages // zserve.s
 .globl max_new                      // zpark.s
 .globl render_prompt, pb_guard, pb_cstr, pb_special, pb_str, pb_json, pbuf, pb_over, lang_start // zzsys.s
-.globl tc_force, ty_of_schema, content, id_im_start, id_im_end, id_think, id_ethink // zzsys.s, zzcall.s
+.globl tg_build, tc_force, ty_of_schema, content, id_im_start, id_im_end, id_think, id_ethink // zzsys.s, zzcall.s
 .globl id_eot, th_eff               // zzwith.s
 .globl rb_esc                       // zzdense.s
 .globl chat_answer, prompt_tokens, pb_content, pb_trim, tmp, lit28, fl_lit, th_eff, in_think, id_tc, id_etc, th_key // zzchat.s
@@ -3075,7 +3075,7 @@ chat_complete:
     adrp t0, smp_temp
     str wzr, [t0, :lo12:smp_temp]
 .Lchat_temp_ready:
-    bl tg_build
+    bl sa_build
     adrp t0, f_stream
     str xzr, [t0, :lo12:f_stream]
     adrp t0, body

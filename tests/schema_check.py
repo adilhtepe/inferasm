@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 import objtools
 
 FAILED = []
+HOWS = {}                               # how the values of calls in XML are read, and how many schemas each has
 LOST = []                               # values that fit and are not taken, where one may need more than 64 readings
 COUNT = 0
 SKIP = object()
@@ -161,8 +162,16 @@ def driver(objects, tmp):
     objects = Path(objects)
     sh = objtools.tools(objects)
     sh("as", "--64", "-I", "src", "-o", tmp / "driver.o", "tests/schema_driver.s")
-    sh("ld", "-static", "--unresolved-symbols=ignore-all", "-o", tmp / "driver", tmp / "driver.o",
-       *(objects / f"{n}.o" for n in ("json", "gen", "zzcall", "zzzschema", "util")))
+    parts = [tmp / "driver.o", *(objects / f"{n}.o" for n in ("json", "gen", "zzcall", "zzxcall", "zzzschema", "util"))]
+    # Most of what gen.o and the readers of calls ask for is not there, and is not reached.  Of src/zzzschema.s all is but these: a
+    # call of another one would jump to address 0.
+    def names(of, *how):
+        return {line.split()[-1] for line in sh("nm", *how, of, capture_output=True, text=True).stdout.splitlines() if line.strip()}
+    there = set().union(*(names(p, "-g", "--defined-only") for p in [*parts, *objects.glob("page.o")]))
+    missing = names(objects / "zzzschema.o", "-u") - there - {"http_reply", "k_tool_choice", "rb_cstr", "rb_reset", "st_400", "tg_build"}
+    if missing:
+        sys.exit("tests/schema_driver.s lacks what src/zzzschema.s asks for: " + ", ".join(sorted(missing)))
+    sh("ld", "-static", "--unresolved-symbols=ignore-all", "-o", tmp / "driver", *parts)
     return tmp / "driver"
 
 
@@ -235,10 +244,15 @@ class Batch:
         if ways != "answers":
             self.as_arguments(program, False)
             self.as_arguments(program, True)
+            for way, nullable in (b"X", False), (b"X", True), (b"Y", False), (b"Z", True), (b"W", False), (b"W", True):
+                self.as_xml(program, way, nullable)
 
-    @staticmethod
-    def answers(program, lines):
+    took = 0                                    # the longest that one run of the program took, in seconds of its processor time
+
+    def answers(self, program, lines):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
         done = subprocess.run([program], input=b"".join((x if isinstance(x, bytes) else x.encode()) + b"\n" for x in lines), stdout=subprocess.PIPE, timeout=300)
+        self.took = max(self.took, resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before)
         out = done.stdout.decode().split("\n")
         check(done.returncode == 0 and len(out) == len(lines) + 1, "the driver answers every line", (done.returncode, len(out), len(lines)))
         return out[:-1]
@@ -282,6 +296,74 @@ class Batch:
         for x, then in zip(self.answers(program, lines), asked):
             then(x)
 
+    def as_xml(self, program, way, nullable):
+        """The same schemas as those of the one parameter of a tool whose calls are XML.  There a value that can only be a text
+        has no quotation marks, and one that can be a text or null is null when it is written so.  way: which calls, as in tests/schema_driver.s.  nullable: null fits, too."""
+        end = XML_ENDS[way]
+        def inside(rest):
+            if nullable:
+                rest = b'{"anyOf": [%s, {"type": "null"}]}' % re.sub(rb'("\$ref": "#)', rb"\1/anyOf/0", rest)
+            return way + b'{"type": "object", "properties": {"a": %s}, "required": ["a"]}' % re.sub(rb'("\$ref": "#)', rb"\1/properties/a", rest)
+        raw = [x if isinstance(x, bytes) else x.encode() for x in self.lines]
+        hows = iter(self.answers(program, [inside(x[1:]) for x in raw if x[:1] == b"S"]))
+        lines, asked = [], []
+        how = root = None
+        for line, then, a in zip(raw, self.asked, self.came):
+            kind, rest = line[:1], line[1:]
+            if kind == b"S":
+                how, root = next(hows), rest
+                HOWS[how] = HOWS.get(how, 0) + 1
+                lines.append(inside(rest))
+                asked.append(lambda x, ok=a == "ok", how=how, rest=rest: check(x == how and (ok or x == "no " or nullable), "a schema that is refused is one a value is not held to", (rest[:300], x, how)))
+                continue
+            if how == "no " or a == "no " or way == b"W" and how == "ok json":       # (what is marked is a text)
+                continue
+            head, blank, text = rest.rpartition(b" ")
+            if kind == b"R":
+                def drawn(x, then=then, how=how):
+                    says, _, t = x.partition(" ")
+                    t = bytes.fromhex(t).removesuffix(end)
+                    if way == b"Z" and how != "ok json" and t.startswith(b"<![CDATA["):
+                        return                          # (W asks about these)
+                    if nullable and way != b"W" and says == "end" and t.strip() == b"null":
+                        return
+                    if says == "end" and how != "ok json" and (how, t, way == b"W") != ("ok null", b"null", False):
+                        t = json.dumps(t.decode()).encode()
+                    then(f"{says} {t.hex()}")
+                lines.append(line)
+                asked.append(drawn)
+                continue
+            text = bytes.fromhex((text if kind != b"T" else rest).decode())
+            if text != text.strip() or deep(text) >= DEPTH - 1:
+                continue
+            good = a == f"{len(text)} 1" or nullable and way != b"W" and text == b"null"
+            if how != "ok json":
+                try:
+                    if kind == b"V":                    # (the begin of a text)
+                        text = json.loads(text + b'"').encode()
+                    else:
+                        v = json.loads(text)
+                        if v is None and way == b"W":
+                            continue
+                        if not good and isinstance(v, str) and json.dumps(v, ensure_ascii=False).encode() != text:
+                            continue                    # (it was not taken as it is written there; here it has one form)
+                        good = good or (how, v, way == b"W") == ("ok null", "null", False)
+                        text = b"null" if v is None and how == "ok null" else v.encode()
+                except (ValueError, AttributeError):    # (no text, or one of half a character)
+                    continue
+                if end in text + end[:-1] or text.startswith(b"<![CDATA[") or way == b"W" and b"]]>" in text:     # (see which_are_held)
+                    continue
+            lines.append(kind + head + blank + text.hex().encode())
+            if kind == b"V":
+                asked.append(lambda x, then=then: then(x, True))
+            else:
+                asked.append(lambda x, good=good, text=text, how=how, root=root: check((x == f"{len(text)} 1") == good, f"in XML, {how}: {'it fits' if good else 'it does not fit'}", (root[:3000], text, x)))
+        for x, then in zip(self.answers(program, lines), asked):
+            then(x)
+
+
+XML_ENDS = {b"X": b"\n</parameter>\n", b"Y": b"</parameter>", b"Z": b"</param>", b"W": b"]]></param>"}
+
 
 def deep(text):
     """How many brackets of text are open at a time."""
@@ -309,6 +391,9 @@ def by_hand(program):
 
     obj = lambda **p: {"type": "object", "properties": p}
     any_ = ['{}', '[]', '1', '-0.5e+3', '"a"', 'true', 'null', '{"a": [1, {"b": null}]}', '"\\u00e9\\n"']
+    case("texts that look like the end of a marked one, or its begin", {"enum": ["a]]", "]", "]]]", "b]", "<![CDATA", "<", "</para", "null]", "n"]}, ['"a]]"', '"]"', '"]]]"', '"b]"', '"<![CDATA"', '"<"', '"</para"', '"null]"', '"n"'],
+         ['"a]"', '"]]"', '"]]]]"', '"b"', '"b]]"', '"<![CDAT"', '"<!"', '"</par"', '"null"', '"a]]>"'])
+    case("the same with a length", {"type": "string", "minLength": 2, "maxLength": 3}, ['"]]"', '"]]]"', '"<!["', '"</p"', '"]]>"'], ['"]"', '"]]]]"', '"<![C"', '"</pa"', '"<"'])
     case("any value", {}, any_, ['', '{', ' {}', '{} ', '01', '1.', '"a', 'tru', '[1,]', '{"a"}', '{"a":1,}', '1 ', '1,', '"a",', 'null '])
     case("true", "true", any_, ['', '{'])
     case("types", {"type": "string"}, ['"a"', '""'], ['1', 'null', '{}', '[]', 'true'])
@@ -717,12 +802,12 @@ def slow(program):
         one = Batch()
         one.lines, one.asked = b.lines[i:k], b.asked[i:k]
         limit = 5 if any(line.startswith("P") for line in one.lines) else 0.7    # (there each token is asked about 13 times)
-        for ways, times in (("answers", 1), ("arguments", 2)):
+        for ways in ("answers", "arguments"):
             took = float("inf")
             for _ in range(6):                  # (beside other programs the same steps take up to three times as long: the least counts)
-                before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+                one.took = 0
                 one.run(program, ways)
-                took = min(took, (resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before) / times)
+                took = min(took, one.took)
                 if took < limit:
                     break
             if os.environ.get("SCHEMA_TIMES"):
@@ -986,6 +1071,31 @@ def at_random(program, count, seed):
     return kinds_
 
 
+def which_are_held(program):
+    """Which parameters of a call in XML are held to their schema (D163), and which to their types only."""
+    says = {'{"type": "integer"}': "ok json", '{"type": ["null", "integer"]}': "ok json", '{"type": "number", "minimum": 1}': "ok json", '{"enum": ["a", "b"]}': "ok text",
+            '{"enum": ["a", null]}': "ok null", '{"$ref": "#/properties/b"}': "ok json", '{"type": "string", "maxLength": 3}': "ok text",
+            # the reader holds a value to a type itself
+            '{"type": "string"}': "no ", '{"type": ["number", "null"], "description": "integer", "title": "t", "default": 1}': "no ", "{}": "no ", "true": "no ",
+            # which type a text has is known at its end only
+            '{"enum": [1, "x"]}': "no ", '{"type": ["string", "integer"]}': "no ", '{"type": "string", "$ref": "#/nowhere"}': "no "}
+    for text in ("</param", "</parameter>", "a]]>b", "<\\/param>", "\\u003c/x", "\\u003C/x", "<\\u002fparam", "<\\u002Fparam", "</\\u0070aram", "</p\\u0061ram", "</pa\\u0072am", "</para\\u006d", "</para\\u006D", "]\\u005d>", "]\\u005D>", "]]\\u003e", "]]\\u003E"):
+        says['{"enum": ["%s", "b"]}' % text] = "no "                    # (none of these could be ended)
+    says['{"enum": ["</p", "]]", "\\u0041", "b"]}'] = "ok text"
+    lines = ['X{"type": "object", "properties": {"a": %s, "b": {"type": "array", "minItems": 1}}}' % k for k in says]
+    for (schema, want), a in zip(says.items(), Batch().answers(program, [x.encode() for x in lines])):
+        check(a == want, "which parameters are held to their schema", (schema, a, want))
+    # A text that cannot end yet does not have the end in it, but what begins like it; and one that can has both.  null, and one byte more.
+    six, listed, null = '{"type": "string", "minLength": 6}', '{"enum": ["a\\n</par>", "b]] >", "]]"]}', '{"enum": ["zq", null]}'
+    asked = [(b"X", six, b"ab\n</param", "9 0"), (b"X", six, b"\n</parameter>\n", "7 0"), (b"X", six, b"ab\n</p>d", "8 1"), (b"X", six, b"</parameter>", "12 1"), (b"X", six, b"abcdef\n</parameter> g", "21 1"),
+             (b"Y", six, b"ab</param", "8 0"), (b"Y", six, b"abcdef</param>", "14 1"), (b"Z", six, b"</param", "6 0"), (b"Z", six, b"ab</pa>", "7 1"), (b"W", six, b"ab]]>", "4 0"), (b"W", six, b"ab]] >", "6 1"), (b"W", six, b"abcdef]]>", "9 1"),
+             *((w, listed, t, f"{len(t)} 1") for w in (b"X", b"Y", b"Z", b"W") for t in (b"a\n</par>", b"b]] >", b"]]")),
+             *((w, null, b"null" + more, f"4 {int(not more)}") for w in (b"X", b"Y", b"Z") for more in (b"", b"\0", b"\0\0\0\0null", b"l", b"n"))]
+    lines = [x for w, schema, text, _ in asked for x in (w + b'{"type": "object", "properties": {"a": %s}}' % schema.encode(), b"T" + text.hex().encode())]
+    for (*what, want), a in zip(asked, Batch().answers(program, lines)[1::2]):
+        check(a == want, "a text and what ends it", (what, a, want))
+
+
 def main():
     count = int(sys.argv[2]) if len(sys.argv) > 2 else 1200
     seed = int(sys.argv[3]) if len(sys.argv) > 3 else 1
@@ -993,12 +1103,14 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         program = driver(sys.argv[1], Path(tmp))
         by_hand(program)
+        which_are_held(program)
         took = slow(program)
         jobs = min(8, os.cpu_count() or 1)
         with ThreadPoolExecutor(jobs) as pool:
             made = list(pool.map(lambda k: at_random(program, count // jobs, seed * 1000 + k), range(jobs)))
     total = {k: sum(m[k] for m in made) for k in made[0]}
     check(all(total[k] > count // 20 for k in ("schemas", "drawn", "fit", "do not fit")), "each kind occurs", total)
+    check(all(HOWS.get(k, 0) > count // 50 for k in ("ok json", "ok text", "ok null", "no ")), "a value of a call in XML is read in each way", HOWS)
     check(len(LOST) <= total["fit"] // 5000, "values that need more than 64 readings are few", LOST[:3])
     print("T-SCHEMA: " + ", ".join(f"{k} {v}" for k, v in total.items()) + f", with too many readings {len(LOST)}, made to take long at most {took:.2f} s")
     print(f"T-SCHEMA: {COUNT} checks, {len(FAILED)} failed")

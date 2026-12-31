@@ -6,7 +6,7 @@
 .text
 .globl str_end, js_ws, js_skip, js_get, js_first, js_next, js_obj_first, js_obj_val, js_obj_next
 .globl js_unesc, utf8_put
-.globl js_str, js_num, js_copy, js_esc, js_is_str, js_valid
+.globl esc_put, js_str, js_num, js_copy, js_esc, js_is_str, js_valid
 
 # rsi -> rsi at the next character that is not white space.
 js_ws:

@@ -1719,7 +1719,7 @@ dnc_tgt:
     ldr t0, [t1, :lo12:dnc_on]
     cbnz t0, 199f
     POP x30
-    b tg_tok
+    b sg_tok
 199:
     mov eax, edi
     adrp t0, dnc_types
@@ -1763,7 +1763,7 @@ dnc_take:
     cbnz t0, sb_take
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
-    cbz t0, tg_take
+    cbz t0, sg_take
     b jt_take
 
 # In sample_logits (gen.s), in the place of its call of tg_first: the bytes that may come next inside
@@ -1822,7 +1822,7 @@ dnc_first:
     ldr t0, [t1, :lo12:sb_on]
     cbnz t0, 199f
     POP x30
-    b tg_first
+    b sg_first
 199:
     POP x30
     b sb_first

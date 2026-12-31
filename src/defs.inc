@@ -192,6 +192,8 @@
 .equ TS_JS, 88                      # a reader of JSON for the value (56 bytes, see jc_step),
 .equ TS_NBUF, 144                   # and the address of a name of the table that begins so
 .equ TS_SB, 152                     # and the state of the schema the arguments are held to (zzzschema.s)
+.equ TS_NODE, 160                    # the node of the value of a parameter in XML, 0: it is held to its types,
+.equ TS_NUL, 168                     # and how much of "null" that value is so far (-1: it is another text)
 .equ TS_SIZE, 400                   # (256 bytes from TS_NBUF on: the name itself lay there)
 
 # The states of the reader of JSON (gen.s jc_step; 56 bytes: the state, a count, the depth, a bit for each

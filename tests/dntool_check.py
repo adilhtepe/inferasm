@@ -960,9 +960,9 @@ WIDE = of("wide", {"type": "object", "properties": {f"p{k}": {"type": "number"} 
 JSON_KINDS = {"string": str, "integer": (int, float), "number": (int, float), "boolean": bool, "array": list, "object": dict, "null": type(None)}
 
 
-def fits(name, arguments, whole=True):
-    """Is this a call of RULED?  The arguments as sent.  whole: they fit the schema of the tool, else of a value only the type
-    is asked, as where a call is XML."""
+def fits(name, arguments, in_xml=False):
+    """Is this a call of RULED?  The arguments as sent.  in_xml: of a parameter that may be a text and something else than null
+    only the type is held there."""
     ways = {f["name"]: f for f in (t.get("function", t) for t in [*RULED, WIDE])}
     if name not in ways:
         return False
@@ -983,7 +983,9 @@ def fits(name, arguments, whole=True):
         want = [*([t["type"]] if isinstance(t.get("type"), str) else t.get("type", []))] or [n for x in t.get("enum", [t["const"]] if "const" in t else []) for n, c in JSON_KINDS.items() if isinstance(x, c)]
         if want and not any(isinstance(v, JSON_KINDS[n]) and (n not in ("integer", "number") or not isinstance(v, bool)) for n in want):
             return False
-    return not whole or schema_check.fits(p, [p], json.loads(arguments, object_pairs_hook=schema_check.every))
+    if in_xml:
+        p = p | {"properties": {k: {} if k == "abc" else t for k, t in known.items()}}
+    return schema_check.fits(p, [p], json.loads(arguments, object_pairs_hook=schema_check.every))
 
 
 def raw_chat(s, raw, **more):
@@ -1042,7 +1044,7 @@ def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool
                 texts.append((c["message"]["content"], calls))
                 for x in calls:
                     seen[x["name"]] = seen.get(x["name"], 0) + 1
-                    check(fits(x["name"], x["arguments"], begins is None), f"{form}: a call of seed {seed} {options}", x)
+                    check(fits(x["name"], x["arguments"], begins is not None), f"{form}: a call of seed {seed} {options}", x)
                 cut = c["finish_reason"] == "length" or r["usage"]["completion_tokens"] == 400   # (a call that was cut behind a whole one is text)
                 check(status == 200 and (cut or mark not in (c["message"]["content"] or "")) and ("\0" not in (c["message"]["content"] or "") if begins is None else mark not in (c["message"]["content"] or "") or begins(c["message"]["content"].split(mark, 1)[1])) and (not more or calls or cut), f"{form}: what seed {seed} says {options}", (c["finish_reason"], r["usage"], r))
         check(len(seen) == len(RULED) and sum(seen.values()) >= 60, f"{form}: the seeds make calls", seen)
@@ -1416,7 +1418,7 @@ def written(binary, folder, form):
         xml("get_weather", ("city", "Ankara"), ("days", "3")): made("get_weather", '{"city":"Ankara","days":3}'),
         xml("get_weather", ("city", " İzmir <&> \"x\"\n</para\\ 🌊\n")): made("get_weather", json.dumps({"city": " İzmir <&> \"x\"\n</para\\ 🌊\n"}, ensure_ascii=False, separators=(",", ":"))),
         xml("get_weather", ("city", "")): made("get_weather", '{"city":""}'),
-        xml("get_weather", ("city", "12"), ("days", "-4")): made("get_weather", '{"city":"12","days":-4}'),
+        xml("get_weather", ("city", "12"), ("days", "40")): made("get_weather", '{"city":"12","days":40}'),
         xml("now"): made_now,
         # The marks of the form in a text are text, but for the one that ends it.
         **{xml("get_weather", ("city", v)): made("get_weather", json.dumps({"city": v}, separators=(",", ":")))
@@ -1459,6 +1461,19 @@ def written(binary, folder, form):
                     f, a = one["function"]["name"], json.loads(one["function"]["arguments"])
                     ok = f == "now" and not a and not isinstance(choice, dict) or f == "get_weather" and isinstance(a.pop("city", None), str) and isinstance(a.pop("days", 1), (int, float)) and not a
                 check(ok, f"{form}: a call that is not allowed: {text!r}, tool_choice {choice}", r)
+    # What the schema of a parameter says of its value.
+    c = ("u", "C")
+    for right, parameters in [(True, x) for x in ([c], [("u", "null"), ("at", '{"u": null, "h": 23}'), ("t", '["ab\\n", ""]')], [("u", "CF"), ("t", '[ "x" ]'), ("at", '{"h":5}')])] + [(False, x) for x in (
+            [], [("u", "F")], [("u", "CC")], [("u", "")], [("u", "nul")], [("u", "C\n")], [c, ("at", "{}")], [c, ("at", '{"h": 4}')], [c, ("at", '{"h": 24}')], [c, ("at", '{"h": 5, "x": 1}')], [c, ("at", '{"h": 5, "u": "K"}')], [c, ("t", "[]")], [c, ("t", '["abcd"]')], [c, ("t", '["a", "b", "c"]')], [c, ("t", "[1]")])]:
+        text = xml("set", *parameters)
+        for pieces in (re.findall(r"\w+|\W+", text), list(text)):
+            write(path, template, [TC, *[x.encode() for x in pieces], ETC, b"more"][:None if not right else -1], starts=here)
+            with Server(binary, path) as s:
+                r = s.chat(q, max_tokens=300, tools=RULED[5:])[1]["choices"][0]
+                calls = [x["function"] for x in r["message"].get("tool_calls", [])]
+                check(all(fits(x["name"], x["arguments"]) for x in calls) and (calls or not right and r["finish_reason"] == "length"), f"{form}: values and their schemas: {text!r}", r)
+                if right and calls:
+                    check(json.loads(calls[0]["arguments"]) == {k: v if k == "u" and v != "null" else json.loads(v) for k, v in parameters}, f"{form}: {text!r} as it was meant", r)
     write(path, template, [b"Let me", b" look.\n", TC, now, ETC, b"\n"], starts=here)
     with Server(binary, path) as s:
         for _ in range(2):
@@ -1678,7 +1693,7 @@ def tight_held(binary, folder, form):
     odd = " İzmir <&> \"x\" it's\n</para\\ 🌊\n"
     right = [
         ("get_weather", (("city", "Ankara"), ("days", "3")), '{"city":"Ankara","days":3}'),
-        ("get_weather", (("days", "-3.5e+2"), ("city", "")), '{"days":-3.5e+2,"city":""}'),
+        ("get_weather", (("days", "-35"), ("city", "")), '{"days":-35,"city":""}'), ("bare", (("x", "-3.5e+2"),), '{"x":-3.5e+2}'),
         ("get_weather", (("city", "12"),), '{"city":"12"}'),
         ("get_weather", (("city", odd),), '{"city":' + text(odd) + "}"),
         ("get_weather", (("city", "a</parameter</param]]"), ("days", "0")), '{"city":"a</parameter</param]]","days":0}'),
@@ -1688,6 +1703,7 @@ def tight_held(binary, folder, form):
         *(("get", (("ab", "true"), ("ğ", "[]"), ("a", "q"), ("n", t)), '{"ab":true,"ğ":[],"a":"q","n":' + text(t) + "}") for t in ('\0 name="', "\0<function=")),        # (what stands in the table behind the end of a text)
         ("get", (("ab", "true"), ("ğ", "[]"), ("n", '{"a":"'), ("a", 'x"}')), '{"ab":true,"ğ":[],"n":' + text('{"a":"') + ',"a":' + text('x"}') + "}"),        # (where a text may stand the first end counts, though an object would end behind it)
         ("none", (), "{}"), ("any", (), "{}"), ("bare", (), "{}"), ("bare", (("x y", "null"), ("x", "0")), '{"x y":null,"x":0}'),
+        ("set", (("u", "C"),), '{"u":"C"}'), ("set", (("u", "null"), ("at", ' {"u": null, "h": 23}'), ("t", '["ab\\n", ""]')), '{"u":null,"at": {"u": null, "h": 23},"t":["ab\\n", ""]}'), ("set", (("u", "CF"), ("t", "[ \"x\" ]"), ("at", '{"h":5}')), '{"u":"CF","t":[ "x" ],"at":{"h":5}}'),
         ("wide", tuple((f"p{k}", k) for k in (63, 5, 0)), '{"p63":63,"p5":5,"p0":0}'), ("wide", tuple((f"p{k}", k) for k in range(64)), "{" + ",".join(f'"p{k}":{k}' for k in range(64)) + "}"),
     ]
     if not cpm:         # (MiniCPM5's mark is a text like any other)
@@ -1697,16 +1713,28 @@ def tight_held(binary, folder, form):
         right += [("get_weather", (("city", f"<![CDATA[{t}]]>"), ("days", "1")), '{"city":' + text(t) + ',"days":1}') for t in marked]
         right += [("get_weather", (("city", t), ("days", "1")), '{"city":' + text(t) + ',"days":1}') for t in ("<![CDATAx", "<![CDATA", " <![CDATA[a]]>", "<")]
         right += [("get", (("ab", "true"), ("ğ", "[]"), ("a", "<![CDATA[x</param>y]]>"), ("n", "<![CDATA[</param>z]]>")), '{"ab":true,"ğ":[],"a":"x</param>y","n":"</param>z"}')]
+        right += [("set", (("u", "<![CDATA[CF]]>"),), '{"u":"CF"}')]
         right += [("get", (("ab", "true"), ("ğ", "[]"), ("n", "<![CDATA[1]]>")), '{"ab":true,"ğ":[],"n":"1"}')]       # (what is marked is a text)
     for name, parameters, wanted in right:
         raw = one(name, *parameters)
         for n in range(len(raw)):
             check(tight_begins(form, raw[:n], [WIDE] if name == "wide" else RULED), f"the test itself: {raw[:n]!r}")
+    # A parameter that the list has twice is one, and the last of them holds; those behind it keep their own schemas.
+    string, listed = {"type": "string"}, {"enum": ["hello", "w"]}
+    for what, properties, names in (("the first is a text", {"c": string, "@": {"enum": ["x"]}, "b": string}, {b"@": b"c"}), ("the last is a text", {"c": {"enum": ["q"]}, "b": listed, "@": string}, {b"@": b"c"}),
+                                    ("three of them", {"@": {"type": "number"}, "c": {"enum": ["q"]}, "#": {"enum": ["x"]}, "b": listed}, {b"@": b"c", b"#": b"\\u0063"})):
+        for b, may in (("hello", True), ("other", properties["b"] is string)):
+            raw = one("g", ("c", "x"), ("b", b)).encode()
+            write(path, template, [first, *cut(raw, [raw.rfind(b.encode())]), last], **more)
+            with Server(binary, path) as s:
+                r = raw_chat(s, names, tools=[of("g", {"type": "object", "properties": properties, "required": ["c", "b"]})])
+                got = [json.loads(x["function"]["arguments"]) for x in r["message"].get("tool_calls") or []]
+                check(len(got) == 1 and got[0]["c"] == "x" and (got[0]["b"] == b) == may and (may or got[0]["b"] in ("hello", "w")), f"{form}: a parameter twice, {what}, {b}", r)
     with ThreadPoolExecutor(4) as pool:
         def try_one(k, name, parameters, wanted):
             here = folder / f"tight{k}.gguf"
             json.loads(wanted)
-            check(fits(name, wanted, False), f"the test itself: {name} {wanted}")
+            check(fits(name, wanted), f"the test itself: {name} {wanted}")
             for between in ("", "\n", " \r\n\t") if k % 3 == 0 else ("",):
                 raw = one(name, *parameters, between=between).encode()
                 for at in ([], range(1, len(raw)) if len(raw) < 90 else range(1, 80), sorted(dice.sample(range(1, len(raw)), 3)), [raw.find(b">") + 1]):
@@ -1730,16 +1758,19 @@ def tight_held(binary, folder, form):
              one("get_weather", ("city", "a"), ("days", "x")), one("get_weather", ("city", "a"), ("days", '"1"')), one("get_weather", ("city", "a"), ("days", "1,2")), one("get_weather", ("city", "a"), ("days", "1}")), one("get_weather", ("city", "a"), ("days", "")), one("get_weather", ("city", "a"), ("days", "-")),
              one("get_weather", ("city", "a"), ("days", "01")), one("none", ("a", "1")), one("any", ("a", "1")), one("get", *ok[:1]), one("get", *ok, ok[0]), one("get", ("ab", "null"), ok[1]), one("get", ("ab", "tru"), ok[1]), one("get", ok[0], ("ğ", "[")), one("get", ok[0], ("ğ", "[1,]")), one("get", ok[0], ("ğ", "{}")), one("get", *ok, ("zz", "1")), one("get", *ok, ("", "1")),
              one("bare", ("x", "true")), one("bare", ("x y", "1")), one("none") + "x", one("none") + "<", one("none") + one("none"), "x", '\n{"name": "none", "arguments": {}}\n', one("get_weather", ("city", "a")).replace("<param", "<x"), one("get_weather", ("city", "a")).replace("param", "Param"), one("none").replace("none", ' none'), one("wide", ("p0", "1")), one("wide", ("p0", "1"), ("p63", "1"), ("p64", "1"))]
+    c = ("u", "C")
+    inside = [one("get_weather", ("city", "a"), ("days", "1.5")), one("set"), one("set", ("u", "F")), one("set", ("u", "CC")), one("set", ("u", "")), one("set", ("u", "nul")), one("set", ("u", "C\n")), one("set", ("u", "NULL")), one("set", c, ("at", "{}")), one("set", c, ("at", '{"h": 4}')), one("set", c, ("at", '{"h": 24}')),
+              one("set", c, ("at", '{"h": 5, "x": 1}')), one("set", c, ("at", '{"h": 5, "u": "K"}')), one("set", c, ("t", "[]")), one("set", c, ("t", '["abcd"]')), one("set", c, ("t", '["a", "b", "c"]')), one("set", c, ("t", "[1]")), *(one("set", ("u", f"<![CDATA[{x}]]>")) for x in ("F", "", "null", "CC") * cpm)]     # (what only the schema does not let through)
     begun = {one("get_weather"), one("get_weather", ("days", "1")), one("get", *ok[:1]), one("wide", ("p0", "1"))} if cpm else set()       # (where the end is a mark, these are the beginning of a call)
-    for raw in wrong:
-        check(tight_begins(form, raw, [WIDE] if "wide" in raw else RULED) == (raw in begun), f"the test itself: {raw!r} is no beginning")
+    for raw in wrong + inside:
+        check(raw in inside or tight_begins(form, raw, [WIDE] if "wide" in raw else RULED) == (raw in begun), f"the test itself: {raw!r} is no beginning")
         write(path, template, [first, *cut(raw.encode(), [m.end() for m in re.finditer(r"\w+|\W", raw)]), last, b"more"], **more)
         with Server(binary, path) as s:
             for body in ({"tools": [NOW, WIDE] if "wide" in raw else RULED}, {"parallel_tool_calls": False}):
                 status, r = s.chat(q, max_tokens=300, **{"tools": RULED, **body})
                 c = r["choices"][0]
                 calls = [x["function"] for x in c["message"].get("tool_calls", [])]
-                check(status == 200 and all(fits(x["name"], x["arguments"], False) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]), f"{form}: a call that is not allowed: {raw!r}", r)
+                check(status == 200 and all(fits(x["name"], x["arguments"], True) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]), f"{form}: a call that is not allowed: {raw!r}", r)
                 check(calls or c["message"]["content"].startswith(opens) and tight_begins(form, c["message"]["content"].removeprefix(opens), body.get("tools", RULED)), f"{form}: {raw!r}: what was cut is the beginning of a call", r)
     seeds(binary, path, form, template, [*((b'<param name="', b"</par", b"am>", b'">', b"<![CDATA[", b"]]>", b' name="') if cpm else (b"</parameter>", b"<parameter=", b"</function>", b"<function=")), b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"set", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", "ğ".encode()],
           ((b">", 4), (b"<", 4), (b"/", 4), (b'"', 2), (b"]", 2), (first, 5), (last, 9), (b"<|im_end|>", 2), *(((PARAM, 5), (EPARAM, 6)) if cpm else ((b"p", 2),))), names_of, opens, lambda t: tight_begins(form, t, RULED))

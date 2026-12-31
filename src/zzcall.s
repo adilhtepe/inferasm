@@ -65,7 +65,9 @@ jt_json:
 # says so, once a request.
 # Clobbers all caller-saved registers.
 jt_begin:
+    mov qword ptr [rip+sa_on], 0
     mov qword ptr [rip+sa_tops], 0
+    mov qword ptr [rip+sa_pars], 0
     cmp qword ptr [rip+tg_on], 0
     je 9f
     push rbx
@@ -94,7 +96,7 @@ jt_begin:
     cmp r12, r13
     jb 1b
     mov rax, [rip+dh_form]
-    cmp rax, 10                     # (XML: only the types)
+    cmp rax, 10                     # (XML: sa_params, behind all of this)
     jae 31f
     cmp rax, 3
     jb 30f
@@ -174,7 +176,10 @@ jt_begin:
     cmp qword ptr [rip+tg_min], 0
     jne 81f
     mov qword ptr [rip+tg_st+TS_ST], JT_START
-81: pop r15
+81: cmp qword ptr [rip+dh_form], 10
+    jb 82f
+    call sa_params
+82: pop r15
     pop r14
     pop r13
     pop r12
@@ -408,7 +413,7 @@ jt_tok:
 # Token edi was chosen.  Clobbers as tg_take.
 jt_take:
     call jt_json
-    jae tg_take
+    jae sg_take
     push rdi
     call sa_fresh
     pop rdi
@@ -510,7 +515,7 @@ jt_feed:
 # The bytes that may come next, as tg_first.  Clobbers all caller-saved registers.
 jt_first:
     call jt_json
-    jae tg_first
+    jae sg_first
     cmp qword ptr [rip+tg_st+TS_ST], JT_OPEN
     jb tg_first
     cmp qword ptr [rip+tok_fb], 0
@@ -705,7 +710,7 @@ jt_one:
     mov qword ptr [r8+TS_SEEN], 0
     call sa_held
     jz .Lt_good
-    mov edx, 1
+    mov rdx, rcx
     mov al, r11b
     call sa_byte
     test eax, eax

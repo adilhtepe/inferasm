@@ -273,6 +273,13 @@ xc_one:
     test rax, rax
     js .Lx_bad
     bts [r8+TS_SEEN], rcx           # (rsi = its entry, rcx = its place; one that was given is passed over there)
+    mov rax, rsi
+    sub rax, [rip+tg_tab]
+    sub rax, TG_POFF
+    shr rax, 4
+    push rsi
+    call sa_par
+    pop rsi
     mov eax, [rsi+8]
     mov [r8+TS_MASK], rax
     mov edx, XC_JSON
@@ -402,7 +409,8 @@ xc_one:
     inc rax
     mov [r8+TS_NL], rax
     cmp byte ptr [rdx+rax], 0
-    jne 2f
+    jne 21f                         # (whether it is text is not known yet)
+    mov qword ptr [r8+TS_NUL], -1   # (null there is a text)
     lea rax, [rip+xc_cend]
     mov [r8+TS_NBUF], rax
     mov qword ptr [r8+TS_VPOS], 0
@@ -410,7 +418,15 @@ xc_one:
     clc
     ret
 1:  mov qword ptr [r8+TS_NL], -1
-2:  mov rcx, [r8+TS_VPOS]
+    cmp rax, 2                      # it was text (of one byte TS_VPOS knows)
+    jb 2f
+    lea rdx, [rip+xc_cdata]
+    call sa_late
+2:  mov rdx, [r8+TS_NBUF]
+    call sa_text
+    test eax, eax
+    jz .Lx_bad
+21: mov rcx, [r8+TS_VPOS]
     mov rdx, [r8+TS_NBUF]
     cmp r11b, [rdx+rcx]
     jne 3f
@@ -462,7 +478,7 @@ xc_one:
 xc_step:                            # the reader of the value takes the byte r11
     add r8, TS_JS
     mov al, r11b
-    call jc_step
+    call sa_step
     lea r8, [r8-TS_JS]
     ret
 

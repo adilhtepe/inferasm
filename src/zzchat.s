@@ -1201,7 +1201,7 @@ dnc_tgt:
     cmp qword ptr [rip+sb_on], 0    # (the answer has a schema: zzzschema.s)
     jne dnc_tok
     cmp qword ptr [rip+dnc_on], 0
-    je tg_tok
+    je sg_tok
     mov eax, edi
     mov rcx, [rip+dnc_types]
     test rcx, rcx
@@ -1228,7 +1228,7 @@ dnc_take:
     cmp qword ptr [rip+sb_on], 0
     jne sb_take
     cmp qword ptr [rip+dnc_on], 0
-    je tg_take
+    je sg_take
     jmp jt_take
 
 # In sample_logits (gen.s), in the place of its call of tg_first: the bytes that may come next inside
@@ -1270,7 +1270,7 @@ dnc_first:
     mov byte ptr [rdi+rax], 0xff
     jmp 3b
 4:  cmp qword ptr [rip+sb_on], 0
-    je tg_first
+    je sg_first
     jmp sb_first
 9:  ret
 

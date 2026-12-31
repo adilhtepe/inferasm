@@ -64,7 +64,7 @@ g_2m24:     .float 5.9604644775390625e-8
 .section fbss,"aw",@nobits        # per fiber, see fiber.s
 .balign 64
 .globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
-.globl tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step    # zzcall.s
+.globl tg_vend, tg_byte, tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step    # zzcall.s
 tg_on:  .space 8                    # tool calls are sampled under the grammar (tg_feed)
 tg_min: .space 8                    # the answer must have a call (tool_choice required or named)
 tg_par: .space 8                    # further calls may follow the first
@@ -2570,7 +2570,9 @@ tg_byte:
     test rax, rax
     js .Lg_bad
     jmp .Lg_append
-5:  mov r10, [rip+tg_tab]           # parameter rax: its types, and whether it is one of
+5:  call sa_par                     # parameter rax (r10 = tg_tab): its types, and whether it is one of
+    nop
+    nop
     mov rcx, rax                    # the required ones
     shl rcx, 4
     add rcx, r10
@@ -2604,9 +2606,9 @@ tg_byte:
     jnz .Lg_good
     mov qword ptr [r8+TS_LN], TG_VJSON
     jmp .Lg_good
-.Lg_vstr:                           # any byte; "\n</parameter>\n" ends the value
-    mov rcx, [r8+TS_VPOS]
-    lea rdx, [rip+tg_vend]
+.Lg_vstr:                           # any byte its schema lets; "\n</parameter>\n" ends the value
+    call sa_gtext                   # -> rcx = TS_VPOS, rdx = tg_vend
+    jc .Lg_bad
     cmp r11b, [rdx+rcx]
     jne 1f
     inc rcx
@@ -2684,14 +2686,16 @@ tg_byte:
     jne 4f
     cmp rax, JM_EXP
     jne 5f
-4:  mov qword ptr [r8+TS_ST], TG_VTAIL  # the number ended before this byte
+4:  call sa_gend                    # the number ended before this byte: TS_ST = TG_VTAIL
+    nop
+    nop
     mov qword ptr [r8+TS_WS], 0
     mov qword ptr [r8+TS_NL], 0
     jmp .Lg_vtail
 5:  push r8
     lea r8, [r8+TS_JS]
     mov al, r11b
-    call jc_step
+    call sa_step
     pop r8
     jc .Lg_bad
     cmp qword ptr [r8+TS_JS+16], 0

@@ -78,8 +78,12 @@ jt_json:
 # Clobbers all caller-saved registers.
 jt_begin:
     PUSH x30
+    adrp t0, sa_on
+    str xzr, [t0, :lo12:sa_on]
     adrp t0, sa_tops
     str xzr, [t0, :lo12:sa_tops]
+    adrp t0, sa_pars
+    str xzr, [t0, :lo12:sa_pars]
     adrp t1, tg_on
     ldr t0, [t1, :lo12:tg_on]
     cbz t0, 9f
@@ -112,7 +116,7 @@ jt_begin:
     b.lo 1b
     adrp t0, dh_form
     ldr rax, [t0, :lo12:dh_form]
-    cmp rax, #10                    // (XML: only the types)
+    cmp rax, #10                    // (XML: sa_params, behind all of this)
     b.hs 31f
     cmp rax, #3
     b.lo 30f
@@ -206,7 +210,12 @@ jt_begin:
     mov t0, #14
     adrp t1, tg_st+TS_ST
     str t0, [t1, :lo12:tg_st+TS_ST]
-81: POP r15
+81: adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #10
+    b.lo 82f
+    bl sa_params
+82: POP r15
     POP r14
     POP r13
     POP r12
@@ -519,7 +528,7 @@ jt_take:
     bl jt_json
     b.lo 199f
     POP x30
-    b tg_take
+    b sg_take
 199:
     PUSH rdi
     bl sa_fresh
@@ -675,7 +684,7 @@ jt_first:
     bl jt_json
     b.lo 199f
     POP x30
-    b tg_first
+    b sg_first
 199:
     adrp t1, tg_st+TS_ST
     ldr t0, [t1, :lo12:tg_st+TS_ST]
@@ -933,7 +942,7 @@ jt_one:
     str xzr, [r8, #TS_SEEN]
     bl sa_held
     b.eq .Lt_good
-    mov edx, #1
+    mov rdx, rcx
     bfi rax, r11, #0, #8
     bl sa_byte
     cbz eax, .Lt_bad

@@ -99,7 +99,9 @@ dh_true:    .asciz "True"
 dh_false:   .asciz "False"
 dh_null:    .asciz "None"
 dh_xopen:   .asciz "\n<function="
-dh_t_vend:  .asciz "\n</parameter>\n"
+dh_t_vend:  .ascii "\n</parameter>\n"
+.equ DH_T_VEND, . - dh_t_vend
+    .byte 0
 dh_xend:    .ascii "</function>"
 .equ DH_XEND, .-dh_xend
 dh_k_strict: .asciz "strict"
@@ -218,8 +220,10 @@ dh_begin:
     cmp qword ptr [rip+dh_form], 6
     jae 101f
     cmp qword ptr [rip+dh_form], 3
-    jae 0f
+    jae 102f
 101:call jt_begin                   # (tg_build has made the grammar, for the big model's calls)
+    jmp 0f
+102:call sa_params                  # (their calls are read by tg_feed)
 0:  mov dword ptr [rip+id_tc], -1
     mov dword ptr [rip+id_etc], -1
     cmp qword ptr [rip+ban_id], -1  # tool_choice "none": the model cannot open a call either
@@ -959,18 +963,29 @@ dh_tok:
 9:  ret
 
 # In tool_finish, in the place of its call of mem_find for the end of a value, whose arguments these are:
-# under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.
+# under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.  The text of a call that was
+# cut may end before the last line feed of that: this is taken for the end, too.
 dh_vend:
-    cmp qword ptr [rip+dh_form], 0
-    je mem_find
     cmp qword ptr [rip+tg_on], 0
     je mem_find
+    push rsi
     lea rdi, [rip+dh_t_vend]
     call mem_find
+    pop rsi
     test rax, rax
-    jz 9f
-    inc rax                         # (the line feed is not part of it)
-9:  ret
+    jnz 8f
+    lea rax, [rdx-(DH_T_VEND-1)]
+    cmp rax, rsi
+    jb 7f
+    mov rsi, rax
+    mov ecx, DH_T_VEND-1
+    lea rdi, [rip+dh_t_vend]
+    repe cmpsb
+    je 8f
+7:  xor eax, eax
+    ret
+8:  inc rax                         # (the line feed is not part of it)
+    ret
 
 # In tool_finish, in the place of its call of schema_type: the types of the parameter keybuf of the function
 # r12, r13 = its name and length, for the value rbx.  The table of the grammar has the names as they are, the request may
@@ -986,9 +1001,7 @@ dh_type:
     jne 5f
     xor eax, eax                    # (no type: tool_finish takes the JSON as it is)
     ret
-5:  cmp qword ptr [rip+dh_form], 0
-    je schema_type
-    cmp qword ptr [rip+tg_on], 0
+5:  cmp qword ptr [rip+tg_on], 0
     je schema_type
     lea rsi, [rip+keybuf]
     call cstr_len

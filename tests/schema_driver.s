@@ -7,6 +7,11 @@
 #   A<schema>          the same for the lines behind it, but what is asked about there are the arguments of a call of a
 #                      tool with this schema, through the reader of calls (src/zzcall.s): jt_byte in the place of
 #                      sb_byte, jt_tok of sb_tok and so on.  "ok", or "no": they would be held to the types only
+#   X<schema>          the same, but the call is written in XML, the tool has one parameter "a", and what is asked about is
+#                      its value, through tg_byte in gen.s.  "ok json", "ok text" (without quotation marks), "ok null" (a text or
+#                      null), or "no"
+#   Y<schema>  Z<schema>  W<schema>   the same in the calls of MiMo, in those of MiniCPM5 and there in <![CDATA[ and ]]>, through
+#                      jt_byte and src/zzxcall.s
 #   B<schema>          as A, but the tool is the third of four: behind one that has a schema and one whose schema cannot be
 #                      kept to, and before another of those
 #   T<bytes in hex>    is this text an answer?  the number of bytes that may come, and 1 when the
@@ -44,8 +49,20 @@ dh_form:    .skip 8                 # A: 1, the calls of Qwen3 (what else src/zz
 hy_on:      .skip 8
 id_tc:      .skip 4
 id_etc:     .skip 4
-r_tab:      .skip TG_NOFF + 64      # A, B: the table with its tools
-.lcomm r_args, 8                    # the last schema was that of a tool
+r_tab:      .skip TG_NOFF + 64      # the table with its tools
+.globl body, tc_force, mt_kind, dnc_on, k_tools, k_function, k_name, k_parameters, k_properties, mem_find
+body:       .skip 8                 # X: what the request says
+tc_force:   .skip 8
+.globl dh_tc, dh_etc, dh_t, tok_find, cstr_len, dh_mark, dh_text, mt_state
+dh_tc:      .skip 8                 # Y, Z, W: what src/zzxcall.s sets,
+dh_etc:     .skip 8
+dh_t:       .skip 16*16             # (dh_text writes nothing here)
+mt_kind:    .skip 8
+dnc_on:     .skip 8
+.lcomm r_args, 8                    # the last schema was that of a tool, 2: whose calls are XML, 3: with Y, Z or W
+.lcomm r_way, 8                     # its texts of r_ways
+.lcomm r_body, 8
+.lcomm r_dead, 8                    # 1: a byte was refused, and the reader is in no defined state
 .lcomm r_bad, 8                     # the last schema was refused: there are no answers
 
 .section .rodata
@@ -53,6 +70,26 @@ r_ok:       .asciz "ok"
 r_call:     .ascii "{\"name\": \"f\", \"arguments\": "
 .equ R_CALL, . - r_call
 r_no:       .asciz "no "
+r_json:     .asciz "ok json"
+r_words:    .asciz "ok text"
+r_null:     .asciz "ok null"
+r_b1:       .asciz "{\"tools\": [{\"name\": \"f\", \"parameters\": "
+r_b2:       .asciz "}]}"
+r_x1:       .asciz "\n<function=f>\n<parameter=a>\n"
+r_x2:       .asciz "\n</parameter>\n"
+r_y1:       .asciz "<function=f><parameter=a>"
+r_y2:       .asciz "</parameter>"
+r_z1:       .asciz " name=\"f\"><param name=\"a\">"
+r_z2:       .asciz "</param>"
+r_w1:       .asciz " name=\"f\"><param name=\"a\"><![CDATA["
+r_w2:       .asciz "]]></param>"
+.balign 8
+r_ways:     .quad r_y1, r_y2, r_z1, r_z2, r_w1, r_w2
+k_tools:    .asciz "tools"
+k_function: .asciz "function"
+k_name:     .asciz "name"
+k_parameters: .asciz "parameters"
+k_properties: .asciz "properties"
 r_odd:      .asciz "another tool of the list is held, or not"
 r_good:     .asciz "{\"type\": \"object\", \"properties\": {\"q\": {\"enum\": [\"x\", 1]}, \"r\": {\"$ref\": \"#/properties/q\"}}}"
 r_broken:   .asciz "{\"type\": \"object\", \"properties\": {\"q\": {\"enum\": [\"y\", 2]}, \"r\": {\"$ref\": \"#/no\"}}}"
@@ -68,6 +105,9 @@ _start:
     mov edi, IN_MAX+16
     call alloc
     mov [rip+r_in], rax
+    mov edi, IN_MAX/4
+    call alloc
+    mov [rip+r_body], rax
     xor ebx, ebx
 1:  mov rsi, [rip+r_in]
     add rsi, rbx
@@ -101,6 +141,12 @@ _start:
     mov ecx, 1
     cmp al, 'A'
     je r_tool
+    cmp al, 'X'
+    je r_xml
+    sub al, 'W'
+    cmp al, 3
+    jbe r_tight
+    add al, 'W'
     mov ecx, 4
     cmp al, 'B'
     je r_tool
@@ -242,7 +288,168 @@ r_tool:                             # rcx = how many tools
     call r_str
     jmp r_next
 
+r_tight:                            # W, Y, Z: al = 0, 2, 3
+    push rdi
+    lea rcx, [rip+r_ways]
+    mov edi, 10
+    cmp al, 2
+    je 1f
+    mov edi, 11
+    lea rcx, [rcx+16]
+    ja 1f
+    lea rcx, [rcx+16]
+1:  mov [rip+r_way], rcx
+    mov [rip+dh_form], rdi
+    call xc_start
+    mov ecx, 3
+    jmp 1f
+r_xml:
+    push rdi
+    mov qword ptr [rip+dh_form], 0
+    mov ecx, 2
+1:  mov [rip+r_args], rcx
+    mov qword ptr [rip+sb_on], 0
+    mov qword ptr [rip+tg_on], 1
+    mov dword ptr [rip+id_tc], -2   # (no token)
+    mov dword ptr [rip+id_etc], -3
+    lea rax, [rip+r_tab]
+    mov [rip+tg_tab], rax
+    mov qword ptr [rip+tg_nt], 1
+    mov qword ptr [rip+tg_np], 1
+    mov dword ptr [rax], 0          # its name lies at 0, that of the parameter behind it
+    mov dword ptr [rax+4], 1
+    mov dword ptr [rax+8], 0
+    mov dword ptr [rax+12], 1
+    mov qword ptr [rax+16], 1
+    mov word ptr [rax+TG_NOFF], 0x6166
+    mov dword ptr [rax+TG_POFF], 1
+    mov dword ptr [rax+TG_POFF+4], 1
+    mov dword ptr [rax+TG_POFF+8], 0x7e
+    mov dword ptr [rax+TG_POFF+12], 1
+    mov rdi, [rip+r_body]
+    mov [rip+body], rdi
+    lea rsi, [rip+r_b1]
+    call r_str
+    mov rsi, r12
+    call r_str
+    lea rsi, [rip+r_b2]
+    call r_str
+    mov byte ptr [rdi], 0
+    call sa_params
+    pop rdi
+    lea rsi, [rip+r_no]
+    mov ecx, 1
+    mov rax, [rip+sa_pars]
+    test rax, rax
+    jz 1f
+    cmp qword ptr [rax], 0
+    je 1f
+    xor ecx, ecx
+    lea rsi, [rip+r_json]
+    mov eax, [rip+r_tab+TG_POFF+8]
+    test eax, 64
+    jz 1f
+    lea rsi, [rip+r_words]
+    cmp eax, 64
+    je 1f
+    lea rsi, [rip+r_null]
+1:  mov [rip+r_bad], rcx
+    call r_str
+    jmp r_next
+
+cstr_len:                           # of the text rsi -> rdx
+    xor edx, edx
+1:  cmp byte ptr [rsi+rdx], 0
+    je 2f
+    inc rdx
+    jmp 1b
+2:  ret
+
+tok_find:                           # each mark has a token that nothing asks about
+    mov eax, 0x7fffffff
+dh_text:
+    ret
+dh_mark:
+    cmp eax, eax
+    ret
+mt_state:
+    jmp xc_state
+
+mem_find:                           # as in chat.s
+1:  cmp rsi, rdx
+    jae 4f
+    xor ecx, ecx
+2:  mov r8b, [rdi+rcx]
+    test r8b, r8b
+    jz 3f
+    lea rax, [rsi+rcx]
+    cmp rax, rdx
+    jae 4f
+    cmp r8b, [rsi+rcx]
+    jne 5f
+    inc rcx
+    jmp 2b
+3:  mov rax, rsi
+    ret
+4:  xor eax, eax
+    ret
+5:  inc rsi
+    jmp 1b
+
+r_xbegin:                           # a call in XML, as far as the value
+    mov qword ptr [rip+r_dead], 0
+    mov qword ptr [rip+jc_st], JM_VALUE
+    mov qword ptr [rip+tg_par], 1
+    call sa_fresh
+    call tg_reset
+    lea r8, [rip+tg_st]
+    mov edi, [rip+id_tc]
+    call tg_feed
+    lea rsi, [rip+r_x1]
+r_xfeed:                            # the text rsi for the reader r8 -> carry set: it cannot come
+    push rbx
+    mov rbx, rsi
+1:  mov al, [rbx]
+    test al, al
+    jz 2f
+    call tg_byte
+    jc 3f
+    inc rbx
+    jmp 1b
+2:  clc
+3:  pop rbx
+    ret
+
+r_tbegin:                           # the same through src/zzxcall.s
+    mov qword ptr [rip+r_dead], 0
+    mov qword ptr [rip+jc_st], JM_VALUE
+    lea rdi, [rip+tg_st]
+    xor eax, eax
+    mov ecx, TS_SIZE/8
+    rep stosq
+    call sa_fresh
+    call jt_open
+    lea r8, [rip+tg_st]
+    mov rsi, [rip+r_way]
+    mov rsi, [rsi]
+r_tfeed:                            # as r_xfeed
+    push rbx
+    mov rbx, rsi
+1:  mov al, [rbx]
+    test al, al
+    jz 2f
+    call jt_byte
+    jc 3f
+    inc rbx
+    jmp 1b
+2:  clc
+3:  pop rbx
+    ret
+
 r_begin:                            # an answer begins
+    cmp qword ptr [rip+r_args], 2
+    je r_xbegin
+    ja r_tbegin
     cmp qword ptr [rip+r_args], 0
     jne 1f
     mov qword ptr [rip+jc_st], JM_TOP
@@ -263,21 +470,29 @@ x_tok:
     je sb_tok
     cmp edi, [rip+jc_end1]
     je x_full
+    cmp qword ptr [rip+r_args], 2
+    je sg_tok
     jmp jt_tok
 
 x_take:
     cmp qword ptr [rip+r_args], 0
     je sb_take
+    cmp qword ptr [rip+r_args], 2
+    je sg_take
     jmp jt_take
 
 x_first:
     cmp qword ptr [rip+r_args], 0
     je sb_first
+    cmp qword ptr [rip+r_args], 2
+    je sg_first
     jmp jt_first
 
 x_full:                             # is the answer complete, or are the arguments?  -> eax
     cmp qword ptr [rip+r_args], 0
     je sb_full
+    cmp qword ptr [rip+r_args], 2
+    jae x_ends
     xor eax, eax
     cmp qword ptr [rip+tg_st+TS_ST], JT_IN
     jne 1f
@@ -289,6 +504,44 @@ x_full:                             # is the answer complete, or are the argumen
     inc eax
 1:  ret
 
+x_ends:                             # the value is complete when what ends it may come
+    xor eax, eax
+    cmp qword ptr [rip+r_dead], 0
+    jne 2f
+    inc eax
+    mov rcx, [rip+tg_st+TS_ST]
+    cmp rcx, TG_ARGS                # (it was there)
+    je 1f
+    cmp rcx, XC_ARGS
+    je 1f
+    call sa_fresh
+    lea rsi, [rip+tg_st]
+    lea rdi, [rip+tg_tmp]
+    mov ecx, TS_SIZE/8
+    rep movsq
+    lea r8, [rip+tg_tmp]
+    cmp qword ptr [rip+r_args], 2
+    jne 3f
+    lea rsi, [rip+r_x2]
+    call r_xfeed
+    jmp 4f
+3:  mov rsi, [rip+r_way]
+    mov rsi, [rsi+8]
+    call r_tfeed
+    jc 4f
+    cmp qword ptr [rip+tg_tmp+TS_ST], XC_ARGS
+    je 4f                           # (carry clear)
+    stc                             # (all of it stood in a text of the value)
+4:  setnc al
+    movzx eax, al
+    push rax
+    call sa_fresh
+    pop rax
+    cmp qword ptr [rip+tg_st+TS_ST], TG_VTAIL
+    jne 2f
+1:  mov qword ptr [rip+jc_st], JM_DONE      # (it cannot go on)
+2:  ret
+
 x_byte:                             # the byte al is taken -> eax = 1, or 0: it cannot come
     cmp qword ptr [rip+r_args], 0
     jne 1f
@@ -299,9 +552,19 @@ x_byte:                             # the byte al is taken -> eax = 1, or 0: it 
     jnz r_swap
     ret
 1:  lea r8, [rip+tg_st]
-    call jt_byte
-    setnc al
+    cmp qword ptr [rip+r_args], 2
+    jne 2f
+    call tg_byte
+    setc al
     movzx eax, al
+    mov [rip+r_dead], rax
+    xor eax, 1
+    ret
+2:  call jt_byte
+    setc al
+    movzx eax, al
+    mov [rip+r_dead], rax
+    xor eax, 1
     ret
 
 x_anew:                             # the next token is asked about as if it were the first

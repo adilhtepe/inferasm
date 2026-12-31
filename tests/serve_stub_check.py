@@ -1871,6 +1871,99 @@ def schemas(program):
     s.stop("schemas, four")
 
 
+def tool_values(program):
+    """The values of the big model's calls are held to the schemas of their parameters (D163), and the client gets them as the
+    grammar read them.  The model of the stub wants to write a call; where a byte of it cannot come the grammar decides."""
+    from schema_check import fits, every
+    one = {"type": "number", "minimum": 1}
+    text = {"type": "string", "minLength": 6}
+
+    def tool_of(name, props, required=None):
+        return {"type": "function", "function": {"name": name, "parameters": {"type": "object", "properties": props, "required": list(props) if required is None else required}}}
+
+    def said(name, values):
+        return [TC, *(f"\n<function={name}>\n" + "".join(f"<parameter={k}>\n{v}\n</parameter>\n" for k, v in values) + "</function>\n").encode(), ETC, IM_END]
+
+    def calls(s, what, tools, escapes=True, **more):
+        body = json.dumps({"messages": user("go"), "max_tokens": 2000, "temperature": 0, "tools": tools, **more}, ensure_ascii=escapes)
+        document = json.loads(Client(s, None, body=body).end(60).partition(b"\r\n\r\n")[2])
+        nonlocal whole_ones
+        whole_ones += document["usage"]["completion_tokens"] < 2000
+        choice = document["choices"][0]
+        check(choice["finish_reason"] == "tool_calls", f"tool_values: {what}: a call", choice)
+        if document["usage"]["completion_tokens"] >= 2000:     # (cut: a number may have any number of digits)
+            return []
+        return [(c["function"]["name"], json.loads(c["function"]["arguments"], object_pairs_hook=every)) for c in choice["message"].get("tool_calls") or []]
+    whole_ones = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        count = 0
+
+        def server(name, values):
+            nonlocal count
+            count += 1
+            return Server(program, 0, script=scripted(tmp, f"{count}", said(name, values)))
+        # behind an answer with a schema of its own, too
+        s, tools = server("f", [("days", "-4")]), [tool_of("f", {"days": one})]
+        for i in range(4):
+            got = calls(s, f"request {i}", tools)
+            check(got == [("f", {"days": 4})], f"tool_values: request {i}: the minimum is kept to", got)
+            if i == 1:
+                ask(s, max_tokens=60, temperature=0, response_format={"type": "json_schema", "json_schema": {"schema": {"type": "object", "properties": {"a": one}}}})
+        s.stop("tool_values, four requests")
+        # names in every spelling
+        for name, key in (("f", "gün"), ("ölç", "days"), ("f", "a/b"), ('a"b', "days")):
+            s = server(name, [(key, "-4")])
+            for escapes in (True, False):
+                got = calls(s, f"{name}, {key}", [tool_of("x", {key: {"type": "number"}}), tool_of(name, {"o": {"type": "string"}, key: one}, [key])], escapes)
+                check(got == [(name, {key: 4})], f"tool_values: {name}, {key}, escapes {escapes}", got)
+                got = calls(s, f"{name}, {key}, a type", [tool_of(name, {key: {"type": "number"}, "o": {"type": "string"}}, [key])], escapes)
+                check(got == [(name, {key: -4})], f"tool_values: {name}, {key}, escapes {escapes}: a number is one", got)
+            got = calls(s, f"{name}, {key}, named", [tool_of("x", {key: {"type": "number"}}), tool_of(name, {key: one})], tool_choice={"type": "function", "function": {"name": name}})
+            check(bool(got) and all(n == name and fits({}, [one], v[key]) for n, v in got), f"tool_values: {name}, {key}: the only one", got)
+            s.stop("tool_values, a name")
+        # what the client gets is what was read
+        whole = {"type": "object", "properties": {"t": {"type": "string"}}, "required": ["t"], "additionalProperties": False}
+        for what, props, values, want in (
+                ("the end in a text of JSON", {"o": whole}, [("o", '{"t": "a</parameter>b"}')], {"o": {"t": "a</parameter>b"}}),
+                ("the end in a text", {"a": text, "days": one}, [("a", "ab</parameter>\n<parameter=days>"), ("days", "2")], {"a": "ab</parameter>\n<parameter=days>", "days": 2}),
+                ("the end but for its last byte", {"a": text}, [("a", "abcdef\n</parameter> x")], {"a": "abcdef\n</parameter> x"}),
+                ("line feeds around", {"a": text}, [("a", "\nabcd\n")], {"a": "\nabcd\n"}),
+                ("an empty text", {"a": {"type": "string", "maxLength": 3}}, [("a", "")], {"a": ""}),
+                ("null", {"a": {"enum": ["zq", None]}}, [("a", "null")], {"a": None}),
+                ("null and a zero", {"a": {"enum": ["zq", None]}}, [("a", "null\0")], {"a": None}),
+                ("a listed text", {"a": {"enum": ["1", "two\nlines", "true"]}}, [("a", "two\nlines")], {"a": "two\nlines"}),
+                ("a listed text that is no number", {"a": {"enum": ["1", "true"]}}, [("a", "true")], {"a": "true"}),
+                ("an object behind a reference", {"o": {"$ref": "#/properties/p"}, "p": whole}, [("o", '{"t": "x"}'), ("p", '{"t": "y"}')], {"o": {"t": "x"}, "p": {"t": "y"}})):
+            s = server("f", values)
+            got = calls(s, what, [tool_of("f", props)])
+            check(got == [("f", want)], f"tool_values: {what}", (got, want))
+            s.stop("tool_values, " + what)
+        # one that is too short goes on, and what is behind it is held
+        s = server("f", [("a", "ab"), ("days", "-4")])
+        got = calls(s, "too short", [tool_of("f", {"a": {**text, "maxLength": 12}, "days": {**one, "maximum": 9}})], max_tokens=1000)       # (a text runs on behind the call)
+        check(len(got) == 1 and set(got[0][1]) == {"a", "days"} and "</param" not in got[0][1]["a"] and len(got[0][1]["a"]) >= 6 and got[0][1]["days"] >= 1, "tool_values: a text that is too short", got)
+        s.stop("tool_values, too short")
+        # a call that is cut before the last byte of an end
+        s = server("f", [("a", "abcdef")])
+        got = calls(s, "cut", [tool_of("f", {"a": text})], max_tokens=1 + len("\n<function=f>\n<parameter=a>\nabcdef\n</parameter>"))
+        check(got == [("f", {"a": "abcdef"})], "tool_values: cut before the last line feed", got)
+        s.stop("tool_values, cut")
+        # any values, several tools
+        draw, short = random.Random(162), {**whole, "properties": {"t": {"type": "string", "maxLength": 20}}}
+        whole_ones = 0
+        kinds = [(one, ["-4", "0", "7", "x"]), ({"type": "integer", "maximum": 50}, ["51", "12", "1.5"]), ({"enum": ["cat", "cow", "dog"]}, ["cat", "bird", ""]), ({"enum": ["cat", None]}, ["null", "nul", "cat"]),
+                 (short, ['{"t": 1}', '{"t": "</parameter>"}', '{"u": 1}', "[]"]), ({"type": "array", "items": one, "minItems": 2, "maxItems": 4}, ["[]", "[1]", "[0, 2]", "[3, 4]"]), (text, ["a", "abcdefg", "</parameter>"]),
+                 ({"type": "string", "maxLength": 4}, ["a", "abcdefg"]), ({"type": "string"}, ["any", ""]), ({"type": ["number", "null"]}, ["1", "null", "x"])]
+        for k in range(40):
+            tools = {name: {key: draw.choice(kinds) for key in draw.sample(["a", "ab", "b", "zz", "q"], draw.randint(1, 4))} for name in ("t", "tt", "u")}
+            name = draw.choice(list(tools))
+            s = server(name, [(key, draw.choice(v)) for key, (_, v) in tools[name].items()])
+            for n, values in calls(s, f"any, {k}", [tool_of(n, {key: schema for key, (schema, _) in p.items()}) for n, p in tools.items()]):
+                check(set(values) == set(tools[n]) and all(fits({}, [tools[n][key][0]], v) for key, v in values.items()), f"tool_values: any, {k}: each value fits", (n, tools[n], values))
+            s.stop(f"tool_values, any, {k}")
+        check(whole_ones >= 12, "tool_values: most calls come to their end", whole_ones)
+
+
 def prompt_cuts(program, tmp):
     """Where the batches of a prompt end when an answer is to come with the last one (pf_fit of src/zzwith.s):
     at the multiples of 256 as gen_feed's, unless batches of 128 from where the sequence stands save a pass.
@@ -2902,7 +2995,7 @@ def main():
     began = time.time()
     groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way, four, four_in_turn, four_alike, four_mixed,
-              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas,
+              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]

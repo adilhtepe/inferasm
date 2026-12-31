@@ -93,7 +93,7 @@ g_2m24:
 .section fbss,"aw",@nobits          // per fiber, see fiber.s
 .balign 64
 .globl tg_on, tg_min, tg_par, tg_tab, tg_nt, tg_np, tg_nn
-.globl tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step // zzcall.s
+.globl tg_vend, tg_byte, tg_st, tg_tmp, tg_take, tg_feed, tg_cmp, tg_tool_scan, tg_tool_ent, jc_step // zzcall.s
 tg_on:
     .space 8                        // tool calls are sampled under the grammar (tg_feed)
 tg_min:
@@ -3362,8 +3362,7 @@ tg_byte:
 1:  bl tg_par_scan
     tbnz rax, #63, .Lg_bad
     b .Lg_append
-5:  adrp t0, tg_tab                 // parameter rax: its types, and whether it is one of
-    ldr r10, [t0, :lo12:tg_tab]
+5:  bl sa_par                       // parameter rax (r10 = tg_tab): its types, and whether it is one of
     mov rcx, rax                    // the required ones
     lsl rcx, rcx, #4
     add rcx, rcx, r10
@@ -3404,11 +3403,12 @@ tg_byte:
     str t0, [r8, #TS_LN]
     b .Lg_good
 .Lg_vstr:
-                                    // any byte; "\n</parameter>\n" ends the value
-    ldr rcx, [r8, #TS_VPOS]
-    LA rdx, tg_vend
-    ldrb t0w, [rdx, rcx]
-    cmp r11d, t0w
+                                    // any byte its schema lets; "\n</parameter>\n" ends the value
+    bl sa_gtext                     // -> rcx = TS_VPOS, rdx = tg_vend
+    b.lo .Lg_bad
+    uxtb t0w, r11d
+    ldrb t1w, [rdx, rcx]
+    cmp t0w, t1w
     b.ne 1f
     add rcx, rcx, #1
     str rcx, [r8, #TS_VPOS]
@@ -3418,7 +3418,8 @@ tg_byte:
     str t0, [r8]
     b .Lg_good
 1:  mov ecx, #0                     // ("\n" occurs in it only at the start and the end)
-    cmp r11d, #10
+    uxtb t0w, r11d
+    cmp t0w, #10
     b.ne 2f
     mov ecx, #1
 2:  str rcx, [r8, #TS_VPOS]
@@ -3489,15 +3490,14 @@ tg_byte:
     b.ne 4f
     cmp rax, #18
     b.ne 5f
-4:  mov t0, #8                      // the number ended before this byte
-    str t0, [r8]
+4:  bl sa_gend                      // the number ended before this byte: TS_ST = TG_VTAIL
     str xzr, [r8, #TS_WS]
     str xzr, [r8, #TS_NL]
     b .Lg_vtail
 5:  PUSH r8
     add r8, r8, #TS_JS
     bfi rax, r11, #0, #8
-    bl jc_step
+    bl sa_step
     POP r8
     b.lo .Lg_bad
     ldr t0, [r8, #(TS_JS+16)]
@@ -3513,7 +3513,8 @@ tg_byte:
     str xzr, [r8, #TS_NL]
     b .Lg_good
 .Lg_vtail:
-    cmp r11d, #'<'
+    uxtb t0w, r11d
+    cmp t0w, #'<'
     b.ne 1f
     ldr t0, [r8, #TS_NL]            // "</parameter>\n" after a "\n"
     cbz t0, .Lg_bad
@@ -3525,15 +3526,19 @@ tg_byte:
     str t0, [r8]
     b .Lg_good
 1:  mov ecx, #0
-    cmp r11d, #10
+    uxtb t0w, r11d
+    cmp t0w, #10
     b.ne 2f
     mov ecx, #1
     b 3f
-2:  cmp r11d, #' '
+2:  uxtb t0w, r11d
+    cmp t0w, #' '
     b.eq 3f
-    cmp r11d, #9
+    uxtb t0w, r11d
+    cmp t0w, #9
     b.eq 3f
-    cmp r11d, #13
+    uxtb t0w, r11d
+    cmp t0w, #13
     b.ne .Lg_bad
 3:  str rcx, [r8, #TS_NL]
 .Lg_ws:

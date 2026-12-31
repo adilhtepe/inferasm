@@ -193,11 +193,20 @@ sb_some:    .skip 8                 # and whether there is one that may come: on
 sb_lone:    .skip 32                # the bytes that are a token by themselves,
 sb_known:   .skip 8                 # once they have been looked for
 sb_lim:     .skip 8                 # containers inside each other that an answer may have (JC_DEPTH), or arguments
+sa_on:      .skip 8                 # calls are held to schemas: one of these two is there
 sa_tops:    .skip 8                 # for each tool of the grammar of calls the node of its arguments, or 0; 0: none has one
+sa_pars:    .skip 8                 # and for each parameter, where the calls are XML
+sa_back:    .skip 32                # what sa_undo gives back
+sa_raw:     .skip 8                 # 1: the bytes for sa_byte are those of a text, not of JSON
+sa_seq:     .skip 8                 # one of them, as JSON writes it (esc_put: the listed values are written so, too)
+sa_tmp:     .skip 8                 # four states: two for sa_seq, two for sa_text
+sa_key:     .skip 256               # the name of a parameter of the request, decoded
+sa_endk:    .skip 8                 # what sa_ending says of the parameters of this tool, or -1: not asked yet
 
 .section zcode,"ax",@progbits
 .balign 32
 .globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
+.globl sa_on, sa_build, sa_params, sa_pars, sa_par, sa_text, sa_late, sa_step, sa_gtext, sa_gend, sg_tok, sg_take, sg_first
 .globl sb_byte, sb_cur, sb_t1, sb_asks, sb_made, sb_ready, sb_full, sb_steps, sb_known    # tests/schema_driver.s
 .globl sb_some                          # zzcall.s
 
@@ -402,7 +411,9 @@ sb_clean:
     mov [rip+sb_ptr], rax
     xor eax, eax
     mov [rip+sb_on], rax
+    mov [rip+sa_on], rax
     mov [rip+sa_tops], rax
+    mov [rip+sa_pars], rax
     mov [rip+sb_err], rax
     mov [rip+sb_nodes], rax
     mov [rip+sb_made], rax
@@ -419,8 +430,10 @@ sb_clean:
     jmp sb_needs
 
 # The schema rsi -> rax = its node, unless sb_err says what is wrong with it.  It has no nodes in common with one before
-# it but sb_any.  Clobbers all caller-saved registers.
+# it but sb_any.  sb_part: it is a part of the schema rdi, which "$ref" speaks of.  Clobbers all caller-saved registers.
 sb_schema:
+    mov rdi, rsi
+sb_part:
     push rbx
     push rsi
     xor eax, eax
@@ -428,7 +441,7 @@ sb_schema:
     mov [rip+sb_sets], rax
     mov [rip+sb_todo], rax
     mov [rip+sb_deep], eax
-    mov [rip+sb_root], rsi
+    mov [rip+sb_root], rdi
     call js_skip
     mov rdx, rax
     mov rsi, [rsp]
@@ -475,8 +488,43 @@ sa_begin:
     cmp qword ptr [rip+sb_err], 0
     jne 9f
     mov [rip+sa_tops], rax
+    mov qword ptr [rip+sa_on], 1
     jmp sa_fresh
 9:  ret
+
+# The nodes made from here on may be given back (sa_undo): what they took is free then, but not the steps.  Both clobber rax.
+sa_mark:
+    mov rax, [rip+sb_ptr]
+    mov [rip+sa_back], rax
+    mov eax, [rip+sb_nn]
+    mov [rip+sa_back+8], rax
+    mov eax, [rip+sb_nf]
+    mov [rip+sa_back+16], rax
+    mov eax, [rip+sb_nv]
+    mov [rip+sa_back+24], rax
+    ret
+sa_undo:
+    mov qword ptr [rip+sb_err], 0
+    mov rax, [rip+sa_back]
+    mov [rip+sb_ptr], rax
+    mov rax, [rip+sa_back+8]
+    mov [rip+sb_nn], eax
+    mov rax, [rip+sa_back+16]
+    mov [rip+sb_nf], eax
+    mov rax, [rip+sa_back+24]
+    mov [rip+sb_nv], eax
+    ret
+
+# May a value of the node rax begin with the byte cl?  -> eax = 1 or 0.  No answer has begun: the states are free.
+# Clobbers all caller-saved registers.
+sa_opens:
+    push rcx
+    mov rdi, [rip+sb_cur]
+    call sa_start
+    mov rdi, [rip+sb_cur]
+    mov rsi, [rip+sb_t1]
+    pop rax
+    jmp sb_byte
 
 # The arguments of the tool rdi are to fit the schema rsi (its "parameters").  One that cannot be kept to, or that no object
 # fits, is no error: the grammar of calls then holds them to the names and the types, as it did before there was this.
@@ -485,41 +533,23 @@ sa_tool:
     cmp qword ptr [rip+sa_tops], 0
     je 9f
     push rbx
-    mov rbx, [rip+sb_ptr]
-    mov eax, [rip+sb_nn]
-    push rax
-    mov eax, [rip+sb_nf]
-    push rax
-    mov eax, [rip+sb_nv]
-    push rax
-    push rdi
+    mov rbx, rdi
+    call sa_mark
     call sb_schema
     cmp qword ptr [rip+sb_err], 0
     jne 1f
-    mov rdi, [rsp]
-    mov rcx, [rip+sa_tops]
-    mov [rcx+rdi*8], rax
-    mov rdi, [rip+sb_cur]           # (no answer has begun: the states are free)
-    call sa_start
-    mov rdi, [rip+sb_cur]
-    mov rsi, [rip+sb_t1]
-    mov al, '{'
-    call sb_byte
+    push rax
+    mov ecx, '{'
+    call sa_opens
+    pop rcx
     test eax, eax
-    jnz 2f
-    mov rdi, [rsp]
-    mov rcx, [rip+sa_tops]
-    mov qword ptr [rcx+rdi*8], 0
-1:  mov [rip+sb_ptr], rbx           # what it took is free again, but not the steps
-    mov qword ptr [rip+sb_err], 0
-    mov rax, [rsp+8]
-    mov [rip+sb_nv], eax
-    mov rax, [rsp+16]
-    mov [rip+sb_nf], eax
-    mov rax, [rsp+24]
-    mov [rip+sb_nn], eax
-2:  add rsp, 32
+    jz 1f
+    mov rax, [rip+sa_tops]
+    mov [rax+rbx*8], rcx
     pop rbx
+    ret
+1:  pop rbx
+    jmp sa_undo
 9:  ret
 
 # The state rdi before a value of the node rax.  Clobbers rcx.
@@ -552,7 +582,7 @@ sa_place:
 2:  mov rsi, [rip+sb_t2]
 9:  ret
 
-# May the byte al come in the arguments, for the reader of calls r8 (tg_st, or a copy of it)?  edx = 1: it is their first.
+# May the byte al come in the arguments, for the reader of calls r8 (tg_st, or a copy of it)?  rdx = their node: it is the first, else 0.
 # -> eax = 1 or 0.  The state behind it never takes the place of the one of tg_st, so a copy that is thrown away leaves
 # nothing.  Thousands of tokens begin with the same byte: the state behind that one is kept (sb_slots), as in sb_tok.
 # Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers but xmm0 and xmm1.
@@ -561,15 +591,13 @@ sa_byte:
     push r9
     push r11
     push rax
-    test edx, edx
+    test rdx, rdx
     jz 1f
     xor edi, edi
     call sa_place
     mov [r8+TS_SB], rsi
     mov rdi, rsi
-    mov rax, [r8+TS_TOOL]
-    mov rcx, [rip+sa_tops]
-    mov rax, [rcx+rax*8]
+    mov rax, rdx
     call sa_start
 1:  mov rdi, [r8+TS_SB]
     lea rcx, [rip+tg_tmp]           # the first byte of a token that is asked about?
@@ -590,7 +618,7 @@ sa_byte:
     add rsi, [rip+sb_slots]
     mov [r8+TS_SB], rsi
     mov rax, [rsp]
-    call sb_byte
+    call sa_put
     test eax, eax
     jz 4f
     mov rdx, [rip+sb_nslot]
@@ -608,7 +636,7 @@ sa_byte:
 3:  call sa_place
     mov [r8+TS_SB], rsi
     mov rax, [rsp]
-    call sb_byte
+    call sa_put
 4:  add rsp, 8
     pop r11
     pop r9
@@ -626,7 +654,7 @@ sa_fresh:
     mov [rip+sb_some], rax
     ret
 
-# Is what the tool of the reader r8 gets held to its schema?  -> ZF clear: yes.  Clobbers rax, rcx.
+# Is what the tool of the reader r8 gets held to its schema?  -> ZF clear: yes, rcx = its node.  Clobbers rax.
 sa_held:
     mov rcx, [rip+sa_tops]
     test rcx, rcx
@@ -639,7 +667,7 @@ sa_held:
 # Behind jt_first: tg_fs has the bytes that may come next, and nobody has asked about a token yet.  Clobbers all
 # caller-saved registers.
 sa_first:
-    cmp qword ptr [rip+sa_tops], 0
+    cmp qword ptr [rip+sa_on], 0
     je 9f
     call sb_alone
     call sa_fresh
@@ -655,11 +683,11 @@ sa_first:
     mov [rip+sb_some], rax
 9:  ret
 
-# Before jt_tok looks at the token edi: was too much done for this place, and is it one that is passed over then
+# Before jt_tok or tg_tok looks at the token edi: was too much done for this place, and is it one that is passed over then
 # (sb_tok)?  -> ZF clear: yes.  Keeps rdi.  Clobbers all other caller-saved registers but xmm0 and xmm1.
 sa_spent:
     xor eax, eax
-    cmp qword ptr [rip+sa_tops], 0
+    cmp qword ptr [rip+sa_on], 0
     je 9f
     cmp qword ptr [rip+sb_steps], SB_STEPS
     jb 9f
@@ -677,6 +705,755 @@ sa_spent:
     inc eax
 9:  test eax, eax
     ret
+
+# ---- the values of calls in XML ----
+#
+# There each parameter stands by itself: a value that is JSON as it is, a text without quotation marks and up to what
+# ends the parameter.  So each has its own node (sa_pars), and what is around them, which are given and which must be, is
+# the matter of the reader (tg_byte in gen.s, xc_one in zzxcall.s).  The bytes of a text are asked about as JSON would write
+# them.  Those with which the end may begin are held back until it is clear whether they are text: so long, one of the two must
+# be possible.
+
+# In chat.s, in the place of its call of tg_build: and the calls of the big model, which are XML.
+sa_build:
+    mov qword ptr [rip+sa_on], 0
+    mov qword ptr [rip+sa_tops], 0
+    mov qword ptr [rip+sa_pars], 0
+    mov qword ptr [rip+sb_on], 0    # (that of the request before: sy_msgs comes behind this)
+    call tg_build
+    cmp qword ptr [rip+dnc_on], 0
+    jne sa_none
+# The parameters of the tools in the table of the grammar: which are held to their schemas.  Clobbers all caller-saved registers.
+sa_params:
+    cmp qword ptr [rip+tg_on], 0
+    je sa_none
+    cmp qword ptr [rip+sb_on], 0
+    jne sa_none
+    push rbx
+    push rbp
+    push r12
+    push r13
+    push r14
+    push r15
+    mov eax, JC_DEPTH-1             # (xc_one has an object around the value)
+    call sb_clean
+    mov rdi, [rip+tg_np]
+    shl rdi, 3
+    call sb_alloc
+    mov [rip+sa_pars], rax
+    mov edi, 4*SB_SIZE
+    call sb_alloc
+    mov [rip+sa_tmp], rax
+    cmp qword ptr [rip+sb_err], 0
+    je 1f
+    mov qword ptr [rip+sa_pars], 0
+    jmp 9f
+1:  mov qword ptr [rip+sa_on], 1
+    call sa_fresh
+    mov rbx, [rip+tg_tab]           # rbx = a tool of the table, r13 = the end of them
+    mov r13, [rip+tg_nt]
+    shl r13, 5
+    add r13, rbx
+    xor r14d, r14d                  # they are those of the request in their order, without those tg_build left out: what has
+    cmp qword ptr [rip+tc_force], 2 # no name, and what is not the function of tool_choice (r14), as it is written there
+    jne 1f
+    mov rsi, [rip+body]
+    lea rdi, [rip+k_tool_choice]
+    call js_get
+    mov rsi, rax
+    lea rdi, [rip+k_function]
+    call js_get
+    mov rsi, rax
+    lea rdi, [rip+k_name]
+    call js_get
+    mov r14, rax
+1:  mov rsi, [rip+body]
+    lea rdi, [rip+k_tools]
+    call js_get
+    mov rsi, rax
+    call js_first
+    mov r12, rax                    # r12 = one of the request
+2:  test r12, r12
+    jz 9f
+    cmp rbx, r13
+    jae 9f
+    mov rsi, r12
+    lea rdi, [rip+k_function]
+    call js_get
+    mov rbp, rax                    # rbp = the function
+    test rax, rax
+    cmovz rbp, r12
+    mov rsi, rbp
+    lea rdi, [rip+k_name]
+    call js_get
+    test rax, rax
+    jz 4f
+    cmp byte ptr [rax], '"'
+    jne 4f
+    test r14, r14
+    jz 3f
+    mov r15, rax
+    mov rsi, rax
+    call str_end
+    sub rax, r15
+    xor ecx, ecx
+21: mov dl, [r15+rcx]
+    cmp dl, [r14+rcx]
+    jne 4f
+    inc rcx
+    cmp rcx, rax
+    jb 21b
+3:  call sa_each
+    add rbx, 32
+4:  mov rsi, r12
+    call js_next
+    mov r12, rax
+    jmp 2b
+9:  pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
+sa_none:
+    ret
+
+# The parameters of the tool rbx of the table, the function rbp of the request.  Clobbers all caller-saved registers.
+sa_each:
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rsi, rbp
+    lea rdi, [rip+k_parameters]
+    call js_get
+    test rax, rax
+    jz 9f
+    cmp byte ptr [rax], '{'
+    jne 9f
+    mov r14, rax                    # r14 = the schema they are parts of
+    mov rsi, rax
+    lea rdi, [rip+k_properties]
+    call js_get
+    test rax, rax
+    jz 9f
+    cmp byte ptr [rax], '{'
+    jne 9f
+    mov r13, rax
+    mov qword ptr [rip+sa_endk], -1
+    sub rsp, 64*8                   # for each parameter of the table its schema: no tool in it has more
+    mov rdi, rsp
+    mov ecx, 64
+    xor eax, eax
+    rep stosq
+    mov rsi, r13
+    call js_obj_first
+    mov r13, rax                    # r13 = one of the request, r12 = its place there: the same as in the table,
+    xor r12d, r12d
+1:  test r13, r13
+    jz 5f
+    mov r15, r12
+    cmp qword ptr [rip+dh_form], 10
+    jb 4f
+    mov rsi, r13                    # but where jt_once has made one of those with the same name: then the last of them holds,
+    lea rdi, [rip+sa_key]           # as its types do.  (A name is at most 247 bytes, or tg_nofit was there)
+    call js_str
+    lea rdx, [rip+sa_key]
+    sub rdi, rdx
+    mov r8, rdi                     # r8 = its bytes
+    mov r9d, [rbx+8]
+    shl r9, 4
+    add r9, [rip+tg_tab]
+    add r9, TG_POFF
+    xor r15d, r15d
+2:  cmp r15d, [rbx+12]
+    jae 4f
+    cmp r8d, [r9+4]
+    jne 3f
+    mov ecx, r8d
+    test ecx, ecx
+    jz 4f
+    mov esi, [r9]
+    add rsi, [rip+tg_tab]
+    add rsi, TG_NOFF
+    lea rdi, [rip+sa_key]
+    repe cmpsb
+    je 4f
+3:  add r9, 16
+    inc r15
+    jmp 2b
+4:  mov rsi, r13
+    call js_obj_val
+    cmp r15d, [rbx+12]
+    jae 41f
+    mov [rsp+r15*8], rax
+41: mov rsi, rax
+    call js_obj_next
+    mov r13, rax
+    inc r12
+    jmp 1b
+5:  xor r12d, r12d
+6:  cmp r12d, [rbx+12]
+    jae 8f
+    mov rsi, [rsp+r12*8]
+    test rsi, rsi
+    jz 7f
+    mov r15d, [rbx+8]
+    add r15, r12
+    shl r15, 4
+    add r15, [rip+tg_tab]
+    add r15, TG_POFF
+    call sa_one
+7:  inc r12
+    jmp 6b
+8:  add rsp, 64*8
+9:  pop r15
+    pop r14
+    pop r13
+    pop r12
+    ret
+
+# The parameter r15 of the table has the schema rsi, a part of r14.  Is it held to that, its types in the table are those that a
+# value of it can have; else they stay as they were.  Clobbers all caller-saved registers.
+sa_one:
+    push rbx
+    push r12
+    push r13
+    mov rbx, rsi                    # rbx = the schema
+    mov r13, r15
+    sub r13, [rip+tg_tab]
+    sub r13, TG_POFF
+    shr r13, 1
+    add r13, [rip+sa_pars]          # r13 = the place of its node
+    mov qword ptr [r13], 0
+    call sa_simple
+    test eax, eax
+    jnz 9f
+    call sa_mark
+    mov rsi, rbx
+    mov rdi, r14
+    call sb_part
+    cmp qword ptr [rip+sb_err], 0
+    jne 8f
+    mov r12, rax                    # r12 = its node
+    mov ecx, [rax+N_BEG]            # the types: by the bytes that a value begins with
+    xor ebx, ebx
+    lea rsi, [rip+sa_kinds]
+    lea rdx, [rip+sb_begins]
+1:  test ecx, 1
+    jz 2f
+    movzx eax, byte ptr [rsi]
+    or ebx, eax
+2:  inc rsi
+    shr ecx, 1
+    jnz 1b
+    test ebx, ebx
+    jz 8f
+    test ebx, 64
+    jz 7f
+    mov eax, ebx                    # a text, or a text and null
+    and eax, ~(64+32)
+    jnz 8f                          # which of the types a text has is not known before its end
+    cmp qword ptr [rip+dh_form], 3
+    jne 4f
+    cmp qword ptr [rip+mt_kind], 1  # (it may have quotation marks there: dh_type)
+    je 8f
+4:  mov rax, [rip+sa_endk]          # (once for a tool: its schema may be long, and its parameters many)
+    test rax, rax
+    jns 5f
+    mov rsi, r14
+    call sa_ending
+    mov [rip+sa_endk], rax
+5:  test eax, eax
+    jnz 8f
+    mov rax, r12
+    mov ecx, '"'
+    call sa_opens
+    test eax, eax
+    jz 8f
+7:  mov [r13], r12
+    mov [r15+8], ebx
+    jmp 9f
+8:  call sa_undo
+9:  pop r13
+    pop r12
+    pop rbx
+    ret
+
+# Does the schema rsi say nothing but one or more types, of which none is a whole number?  Then the reader holds a value
+# to all of it, and faster.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
+sa_simple:
+    push rbx
+    push r12
+    mov eax, 1
+    cmp byte ptr [rsi], '{'         # (true or false)
+    jne 9f
+    call js_obj_first
+    mov rbx, rax
+1:  mov eax, 1
+    test rbx, rbx
+    jz 9f
+    lea r12, [rip+sa_words]
+2:  mov rsi, rbx
+    mov rdi, r12
+    call js_is_str
+    je 4f
+3:  inc r12                         # the next word
+    cmp byte ptr [r12-1], 0
+    jne 3b
+    cmp byte ptr [r12], 0
+    jne 2b
+8:  xor eax, eax
+    jmp 9f
+4:  mov rsi, rbx
+    call js_obj_val
+    lea rcx, [rip+sa_words]
+    cmp r12, rcx
+    jne 6f
+    push rax                        # "type"
+    mov rsi, rax
+    call js_skip
+    mov rdx, rax
+    mov rsi, [rsp]
+    lea rdi, [rip+sa_whole]
+    call mem_find
+    mov rcx, rax
+    pop rax
+    test rcx, rcx
+    jnz 8b
+6:  mov rsi, rax
+    call js_obj_next
+    mov rbx, rax
+    jmp 1b
+9:  pop r12
+    pop rbx
+    ret
+
+# May a text that the schema rsi asks for have in it what ends a parameter?  Then none could be written that fits.  -> eax = 0: no.
+# (An escape could hide it: one of any of these characters is taken for that.)  Clobbers all caller-saved registers.
+sa_ending:
+    push rbx
+    push r12
+    push r13
+    mov r12, rsi
+    call js_skip
+    mov rbx, rax
+    lea r13, [rip+sa_endw]
+1:  mov rdi, r13
+    mov rsi, r12
+    mov rdx, rbx
+    call mem_find
+    test rax, rax
+    mov eax, 1
+    jnz 9f
+2:  inc r13                         # the next of them
+    cmp byte ptr [r13-1], 0
+    jne 2b
+    xor eax, eax
+    cmp [r13], al
+    jne 1b
+9:  pop r13
+    pop r12
+    pop rbx
+    ret
+
+sa_kinds:   .byte 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 8, 64, 2, 4, 16, 16, 32     # for each of sb_begins its type (schema_type)
+sa_words:   .asciz "type"           # (the first)
+    .asciz "description"
+    .asciz "title"
+    .asciz "default"
+    .asciz "examples"
+    .asciz "example"
+    .asciz "deprecated"
+    .asciz "$comment"
+    .byte 0
+sa_whole:   .asciz "integer"
+sa_endw:    .asciz "/param"
+    .asciz "]]>"                    # (MiniCPM5's, in <![CDATA[)
+    .asciz "\\u005"
+    .asciz "\\u003"
+    .asciz "\\u002f"
+    .asciz "\\u002F"
+    .asciz "\\u0070"
+    .asciz "\\u0061"
+    .asciz "\\u0072"
+    .asciz "\\u006d"
+    .asciz "\\u006D"
+    .byte 0
+
+# The value of the parameter rax of the table comes, for the reader r8.  -> r10 = tg_tab.  Keeps rax, rbx, r8, r9, r11, r12.
+# Clobbers all other caller-saved registers.
+sa_par:
+    push rax
+    mov qword ptr [r8+TS_NODE], 0
+    mov rcx, [rip+sa_pars]
+    test rcx, rcx
+    jz 9f
+    mov rdx, [rcx+rax*8]
+    test rdx, rdx
+    jz 9f
+    mov [r8+TS_NODE], rdx
+    shl rax, 4
+    add rax, [rip+tg_tab]
+    mov ecx, [rax+TG_POFF+8]
+    test ecx, 64
+    jz 9f                           # (JSON: its first byte is not there yet)
+    mov rax, -1
+    xor esi, esi
+    test ecx, 32
+    cmovnz rax, rsi
+    mov [r8+TS_NUL], rax
+    mov al, '"'
+    call sa_byte
+9:  pop rax
+    mov r10, [rip+tg_tab]
+    ret
+
+# The state rdi takes the byte al, as sb_byte -> rsi, eax; with sa_raw the byte is one of a text.  Keeps rbx, r12 to r15 and
+# clobbers all other registers but xmm0 and xmm1, as sb_byte does.
+sa_put:
+    cmp qword ptr [rip+sa_raw], 0
+    je sb_byte
+    cmp al, '"'
+    je 1f
+    cmp al, '\\'
+    je 1f
+    cmp al, ' '
+    jae sb_byte
+1:  push rdi
+    push rsi
+    lea rdi, [rip+sa_seq]
+    call esc_put
+    lea rcx, [rip+sa_seq]
+    sub rdi, rcx
+    mov rcx, rdi
+    pop rsi
+    pop rdi
+    push rbx
+    push r12
+    push r13
+    push r14
+    mov r14, rsi                    # r14 = where the last state goes,
+    mov r13, rcx                    # r13 = how many are left,
+    lea r12, [rip+sa_seq]
+    mov rbx, [rip+sa_tmp]           # rbx = where this one goes, unless it is the last
+3:  mov rsi, rbx
+    cmp r13, 1
+    cmove rsi, r14
+    mov al, [r12]
+    push rsi
+    call sb_byte
+    pop rdi                         # the state for the next
+    test eax, eax
+    jz 4f
+    inc r12
+    mov rax, [rip+sa_tmp]           # the other one of the two
+    lea rcx, [rax+SB_SIZE]
+    cmp rbx, rax
+    mov rbx, rax
+    cmove rbx, rcx
+    dec r13
+    jnz 3b
+    mov eax, 1
+4:  pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# May the text r8 is in end here?  -> eax = 1 or 0.  Keeps r8, r9, r11.  Clobbers all other caller-saved registers.
+sa_ends:
+    mov eax, 1
+    cmp qword ptr [r8+TS_NUL], 4
+    je 9f
+    mov rdi, [r8+TS_SB]
+    xor eax, eax
+    test rdi, rdi
+    jz 9f
+    push r8
+    push r9
+    push r11
+    mov rsi, [rip+sa_tmp]
+    add rsi, 2*SB_SIZE
+    mov al, '"'
+    call sb_byte
+    pop r11
+    pop r9
+    pop r8
+9:  ret
+
+# The reader r8 gets the byte al of a text.  Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers.
+sa_char:
+    mov rcx, [r8+TS_NUL]
+    test rcx, rcx
+    js 2f
+    cmp ecx, 4                      # one more than "null"
+    jae 3f
+    mov edx, 0x6c6c756e             # "null"
+    lea esi, [rcx+1]
+    shl ecx, 3
+    shr edx, cl                     # its byte rcx
+    mov ecx, esi
+    cmp al, dl
+    je 1f
+3:  mov rcx, -1
+1:  mov [r8+TS_NUL], rcx
+2:  cmp qword ptr [r8+TS_SB], 0
+    je 9f
+    xor edx, edx
+    call sa_byte
+    test eax, eax
+    jnz 9f
+    mov qword ptr [r8+TS_SB], 0     # only "null" is left, or nothing
+9:  ret
+
+# May the byte r11 come in the text the reader r8 is in, which rdx ends and of whose end TS_VPOS bytes are there?  -> eax = 1 or 0.
+# TS_VPOS stays.  Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers.
+sa_text:
+    mov eax, 1
+    cmp qword ptr [r8+TS_NODE], 0
+    jne 1f
+    ret
+1:  push rbx
+    push r12
+    push r13
+    push r14
+    push r15
+    mov rbx, rdx                    # rbx = what ends it,
+    mov r12, [r8+TS_VPOS]           # r12 = how much of it is there,
+    mov [rip+sa_raw], rax
+    cmp r11b, [rbx+r12]
+    jne 2f
+    lea r13, [r12+1]                # r13 = and with this byte
+    cmp byte ptr [rbx+r13], 0
+    jne 5f
+    call sa_ends
+    jmp 8f
+2:  cmp r11b, ']'                   # "]]" and one more: the first is text
+    jne 21f
+    cmp r12, 2
+    jne 21f
+    cmp r11b, [rbx]
+    jne 21f
+    mov al, r11b
+    call sa_char
+    mov r13, r12
+    jmp 5f
+21: xor r14d, r14d                  # what was held back is text
+3:  cmp r14, r12
+    jae 4f
+    mov al, [rbx+r14]
+    call sa_char
+    inc r14
+    jmp 3b
+4:  mov r13d, 1
+    cmp r11b, [rbx]
+    je 5f                           # (of what ends it only "]]" can begin again inside itself: see 21)
+    mov al, r11b
+    call sa_char
+    xor eax, eax                    # a text that can go on can come to its end
+    cmp qword ptr [r8+TS_NUL], 0
+    jge 45f
+    cmp qword ptr [r8+TS_SB], 0
+    je 8f
+45: mov eax, 1
+    jmp 8f
+
+5:  call sa_ends                    # r13 bytes are held back: it may end here,
+    test eax, eax
+    jnz 8f
+    mov ecx, 3                      # or not yet: then "</param" and "]]>" do not come.  A model that writes them wants to
+    mov dl, [rbx]                   # end it, and would go on behind them as if it had.  No listed value has them (sa_ending).
+    cmp dl, ']'
+    je 51f
+    mov ecx, 7
+    cmp dl, '<'
+    je 51f
+    inc ecx                         # (a line feed in front)
+51: cmp r13, rcx
+    jae 8f
+    mov rdi, [r8+TS_SB]             # or they may be text
+    test rdi, rdi
+    jz 8f
+    push r8
+    push r9
+    push r11
+    mov r14, [rip+sa_tmp]
+    add r14, 2*SB_SIZE
+    lea r15, [r14+SB_SIZE]
+6:  mov al, [rbx]
+    mov rsi, r14
+    call sa_put
+    test eax, eax
+    jz 7f
+    mov rdi, r14
+    mov r14, r15
+    mov r15, rdi
+    inc rbx
+    dec r13
+    jz 7f
+    cmp r13, 1
+    jne 6b
+    cmp byte ptr [rbx], ']'
+    jne 6b
+    mov al, '"'                     # of "]]" the first may be text and the second begin the end: one more ] comes then
+    mov rsi, [rip+sa_tmp]
+    call sb_byte
+    mov rdi, r15
+    test eax, eax
+    jz 6b
+7:  pop r11
+    pop r9
+    pop r8
+8:  mov qword ptr [rip+sa_raw], 0
+    pop r15
+    pop r14
+    pop r13
+    pop r12
+    pop rbx
+    ret
+
+# The text r8 is in begins with rax bytes of rdx, which were held back.  Keeps rbx, r8, r9, r11, r12.  Clobbers all other
+# caller-saved registers.
+sa_late:
+    cmp qword ptr [r8+TS_NODE], 0
+    je 9f
+    push rbx
+    push r12
+    mov rbx, rdx
+    lea r12, [rdx+rax]
+    mov qword ptr [rip+sa_raw], 1
+1:  mov al, [rbx]
+    call sa_char
+    inc rbx
+    cmp rbx, r12
+    jb 1b
+    mov qword ptr [rip+sa_raw], 0
+    pop r12
+    pop rbx
+9:  ret
+
+# The same for tg_byte (gen.s) -> carry set: no; rcx = TS_VPOS, rdx = what ends the text.  Keeps what sa_text keeps.
+sa_gtext:
+    lea rdx, [rip+tg_vend]
+    call sa_text
+    lea rdx, [rip+tg_vend]
+    mov rcx, [r8+TS_VPOS]
+    cmp eax, 1
+    ret
+
+# In the place of jc_step for a value that is JSON: r8 = the reader's reader of JSON (TS_JS), al = the byte.  -> carry set
+# when it cannot come.  Keeps r8, r9, r11, r12, rbx.
+sa_step:
+    push rbx
+    push r12
+    push r13
+    push r11
+    mov rbx, [r8]                   # rbx = where it was, r12 = how deep,
+    mov r12, [r8+16]
+    movzx r13d, al                  # r13 = the byte
+    call jc_step
+    mov eax, 0
+    jc 9f
+    mov eax, 1
+    lea r8, [r8-TS_JS]
+    mov rdx, [r8+TS_NODE]
+    test rdx, rdx
+    jz 8f
+    xor ecx, ecx                    # rcx = how deep the value itself is
+    cmp qword ptr [r8+TS_ST], XC_JSON
+    jne 1f
+    inc ecx
+1:  cmp r12, rcx
+    jb 8f
+    ja 5f
+    cmp rbx, JM_VALUE
+    jne 2f
+    cmp r13b, ' '                   # white space before it is none of the value
+    jbe 8f
+    jmp 6f
+2:  cmp rbx, JM_AFTER               # nor what is behind it
+    je 8f
+    cmp rbx, JM_DONE
+    je 8f
+    lea rcx, [rbx-JM_MINUS]         # a number: goes it on?
+    cmp rcx, JM_EXP-JM_MINUS
+    ja 5f
+    lea ecx, [r13-'0']
+    cmp ecx, 9
+    jbe 5f
+    cmp r13b, '.'
+    je 5f
+    cmp r13b, '+'
+    je 5f
+    cmp r13b, '-'
+    je 5f
+    mov ecx, r13d
+    or ecx, 0x20
+    cmp ecx, 'e'
+    je 5f
+    call sa_whole_n
+    jmp 8f
+5:  xor edx, edx
+6:  mov al, r13b
+    call sa_byte
+8:  lea r8, [r8+TS_JS]
+9:  pop r11
+    pop r13
+    pop r12
+    pop rbx
+    cmp eax, 1
+    ret
+
+# Is the number the reader r8 has read one that fits?  -> eax = 1 or 0.  Keeps r8, r9, r11.  Clobbers all other caller-saved registers.
+sa_whole_n:
+    push r8
+    push r9
+    push r11
+    mov rsi, [r8+TS_SB]
+    call sb_fullat
+    pop r11
+    pop r9
+    pop r8
+    ret
+
+# In tg_byte: a number ended before the byte r11.  When it does not fit, r11 is a byte that cannot come.  Keeps rbx, r8, r9, r12.
+# Clobbers all other caller-saved registers.
+sa_gend:
+    mov qword ptr [r8+TS_ST], TG_VTAIL
+    cmp qword ptr [r8+TS_NODE], 0
+    je 9f
+    call sa_whole_n
+    test eax, eax
+    jnz 9f
+    mov r11d, 1
+9:  ret
+
+# tg_tok, tg_take and tg_first for values that are held to a schema (as jt_tok, jt_take and jt_first have it).  They clobber
+# all caller-saved registers but xmm0 and xmm1.
+sg_tok:
+    call sa_spent
+    jnz 1f
+    call tg_tok
+    or [rip+sb_some], rax
+    ret
+1:  xor eax, eax
+    ret
+sg_take:
+    push rdi
+    call sa_fresh
+    pop rdi
+    jmp tg_take
+sg_first:
+    call tg_first
+    cmp qword ptr [rip+tg_st+TS_NODE], 0
+    je 9f
+    mov rax, [rip+tg_st+TS_ST]
+    cmp rax, TG_VSTR
+    je sa_first
+    cmp rax, TG_VJSON
+    je sa_first
+9:  ret
 
 # Are the bytes from rsi to rdx UTF-8, as jc_step reads it in a string?  (One it does not take could never be
 # written.)  -> eax = 1 or 0.  Clobbers rcx, rsi.
@@ -3545,6 +4322,7 @@ sb_ready:
 # May the answer end here?  -> eax = 1 or 0.  Clobbers all caller-saved registers but xmm0 and xmm1.
 sb_full:
     mov rsi, [rip+sb_cur]
+sb_fullat:                          # the state rsi
     mov rcx, [rsi+SB_JS]
     mov eax, 1
     cmp rcx, JM_DONE

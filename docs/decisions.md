@@ -5989,7 +5989,7 @@ every check of `make check-a64` passed but the last: T-DNCHAT with 6,013 checks,
 with a second suite on the same two cores; repeated by itself it passed six times of six, as did the step before it, beside it in turn.
 
 **Known limits.** By reading, the language model's own grammar has three of the faults that the review found here, and was left as it is since its files are measured ones and a change needs a check with that model:
-`<parameter=` may be begun where no parameter is left, a `</parameter>` inside a value ends it, and a parameter whose name the request writes with escapes is taken for one without a type. With Granite 4.2 the content before a call may be a
+`<parameter=` may be begun where no parameter is left, a `</parameter>` inside a value ends it, and a parameter whose name the request writes with escapes is taken for one without a type (the last two since [D163](#d163) not any more where the grammar holds the call). With Granite 4.2 the content before a call may be a
 line feed where llama.cpp gives an empty text. An optional parameter may come twice. A tool list that does not fit the grammar's table is reported and holds nothing. A tool or parameter with `>` in its name comes back cut, as these forms end a name with that sign.
 The language model's grammar also has, by reading, the dead end behind a value that the second review found.
 
@@ -6008,7 +6008,7 @@ What [D129](#d129) and [D130](#d130) left open: the calls of Qwen2.5, Qwen3 and 
 - **`tool_choice`** `required` and a named function: the reader begins with what the prompt has already said of the call.
 - No measured file changed its length (T-PLACE): in `gen.s` one jump has another target.
 
-*Not as in llama.cpp.* The keys may come in any order, and a value is held to its type only, not to what the schema says of its inside (`enum`, the fields of an object; since [D162](#d162) it is). At most 32 bytes of white space stand in a row. With names that JSON writes with an escape
+*Not as in llama.cpp.* The keys may come in any order, and a value is held to its type only, not to what the schema says of its inside (`enum`, the fields of an object; since [D162](#d162) it is, and in XML since [D163](#d163)). At most 32 bytes of white space stand in a row. With names that JSON writes with an escape
 the calls of the request are held to nothing.
 
 *Real models.* Qwen2.5 1.5B and Qwen3 0.6B, seven requests and what follows their calls, greedy, beside llama.cpp. The first five answers are llama.cpp's to the byte with both models, calls and all; with [D129](#d129) Qwen2.5 wrote `{{"name"` there. Of the nine answers behind
@@ -6932,7 +6932,32 @@ All schemas made for the three reviews are ready or refused within 0.1 s, and a 
 
 *Found by the review.* No fault in the program, two in the checks. The random answers of T-DNTOOL never called one of the tools, since they seldom wrote both of its keys. No list had a tool whose schema cannot be kept to beside one whose can: without the line that forgets the first one's error all behind it fell back to the types, and nothing said so.
 
-*Not built.* The calls in XML, and with them those of the language model: a text stands there without quotation marks, and its end is another one. They are held to the types, as before. The keys may still come in any order. The cost for a token was not measured on a model.
+*Not built.* The calls in XML, and with them those of the language model: a text stands there without quotation marks, and its end is another one. They are held to the types, as before (since [D163](#d163) to the schema). The keys may still come in any order. The cost for a token was not measured on a model.
+
+<a id="d163"></a>**D163 - The values of a call in XML are held to the schema of their parameter (2026-12-31, on request: go on with the open topics).**
+
+[D162](#d162) left out the calls in XML, which are those of the language model, of Qwen3.5, Qwen3-Coder, MiMo, MiniCPM5 and Granite 4.2. There a value was held to its type ([D37](#d37)), so `<parameter=days>` took -4 where the schema said `"minimum": 1`.
+
+*What was built.* Each parameter has a node of its own, made from its part of the schema, and each byte of its value is asked of that ([architecture.md](architecture.md)). Around the values nothing changed: names, order and `required` are the reader's.
+
+- *A text is asked about as JSON would write it.* It stands without quotation marks and may have line feeds in it. The nodes know texts of JSON only, and the values of an `enum` are kept in that form, so the reader puts the quotation marks and escapes in between.
+- *What may be the end waits.* `</par` may be text or the end of the parameter. These bytes are held back, and may come only while one of the two is possible.
+- *A text that is too short is not ended in vain.* A model that writes less than `minLength` writes the end behind it. That would be text, and the model would go on as if the parameter were over. So from `</param` on it does not come before the text may end. No listed value is lost by that, since those with `/param` in them are not held.
+- *One parameter falls back, not its tool.* In XML the values stand apart, so one with a schema that cannot be kept to is held to its types alone.
+- *What a type says is not made twice.* Most parameters name a type and a description. The reader held those already, so they get no node and cost nothing more. `"integer"` gets one: `-3.5e+2` and `7.0` do not come any more.
+- *The types come from the node.* A `$ref` to an object had every type before, and was sent to the client as a text. It is read as JSON now.
+
+*Held to the types, as before:* a value that may be a text or something else than a text or null, since only its end says which it was; every text when the schema has `/param` or `]]>` in it, or an escape that could hide them, since a listed value with that in it could not be ended; and every text with a template that writes it in quotation marks ([D156](#d156)). What `parameters` says of several values together is not looked at.
+
+*Found by the check.* T-SCHEMA asks every schema and text in four ways more. In `<![CDATA[` a text such as `a]]` could not be ended when just one more character was due: the two brackets waited for a third, and the case that the first is text and the second begins the end was missing. T-JSERVE showed a fault of [D161](#d161): with `"properties": {}` any property came, where llama.cpp and [usage.md](usage.md#limits) let none. It is corrected there.
+
+*Found by the review.* A fresh reviewer, with a fuzz of its own (178,000 questions for each of 6 seeds, none answered wrongly) and the program of T-STUB with the grammar of the language model. No check had run that way, and two faults were in it. A request with tools behind one with a schema for its answer was held to the types only, for a flag of the one before was still set. And what the client got ended at the first `</parameter>`, not where the grammar had ended it: a text with that in it came cut, and the parameter behind it twice. Three more were smaller: `null` and a byte 0 could not be ended; a name written with an escape (`"g\u00fcn"`, as Python writes it) fell back to the types; and the search for `/param` was made for each parameter, 6 s for a request of 15.5 MB, where it is once for a tool now, 0.7 s. T-STUB has the group `tool_values` for all of this, and finds each of these faults in the version before, but for the time. A number whose parameter has a name with an escape came as a text with the language model ([D130](#d130), known limits); it is a number now.
+
+*Found by a later review.* A list that has a parameter twice moved the schemas of those behind it by one with MiMo and MiniCPM5: there the table of the grammar has one entry for both, and the schemas were given out by position. They are given out by name now, and the last of the two holds, as its types do. T-DNTOOL has six requests with such lists.
+
+*Changed for clients.* A value that the schema does not allow does not come. With the language model a text may have `</parameter>` in it where the call is held to the grammar, as with the small models since [D130](#d130); before it was cut there. With a tool list that does not fit the grammar it still is.
+
+*Not measured.* The language model itself has not run with this: that needs its service stopped. The checks are without the model. In `gen.s` a few instructions of `tg_byte` begin elsewhere, and no file changed its length, so `tests/place.txt` was written again.
 
 <a id="d165"></a>**D165 - Four requests at a time (2026-12-31, on request: "let it answer four chat requests at the same time").**
 

@@ -345,6 +345,15 @@ xc_one:
     lsl t4, t4, rcx
     orr t3, t3, t4
     str t3, [t1]
+    mov rax, rsi
+    adrp t1, tg_tab
+    ldr t0, [t1, :lo12:tg_tab]
+    sub rax, rax, t0
+    sub rax, rax, #8192
+    lsr rax, rax, #4
+    PUSH rsi
+    bl sa_par
+    POP rsi
     ldr eax, [rsi, #8]
     str rax, [r8, #TS_MASK]
     mov edx, #27
@@ -504,7 +513,9 @@ xc_one:
     add rax, rax, #1
     str rax, [r8, #TS_NL]
     ldrb t0w, [rdx, rax]
-    cbnz t0w, 2f
+    cbnz t0w, 21f                   // (whether it is text is not known yet)
+    mov t0, #-1                     // (null there is a text)
+    str t0, [r8, #168]
     LA rax, xc_cend
     str rax, [r8, #TS_NBUF]
     str xzr, [r8, #TS_VPOS]
@@ -515,10 +526,18 @@ xc_one:
     ret
 1:  mov t0, #-1
     str t0, [r8, #TS_NL]
-2:  ldr rcx, [r8, #TS_VPOS]
+    cmp rax, #2                     // it was text (of one byte TS_VPOS knows)
+    b.lo 2f
+    LA rdx, xc_cdata
+    bl sa_late
+2:  ldr rdx, [r8, #TS_NBUF]
+    bl sa_text
+    cbz eax, .Lx_bad
+21: ldr rcx, [r8, #TS_VPOS]
     ldr rdx, [r8, #TS_NBUF]
-    ldrb t0w, [rdx, rcx]
-    cmp r11d, t0w
+    uxtb t0w, r11d
+    ldrb t1w, [rdx, rcx]
+    cmp t0w, t1w
     b.ne 3f
     add rcx, rcx, #1
     str rcx, [r8, #TS_VPOS]
@@ -531,11 +550,13 @@ xc_one:
     POP x30
     ret
 3:  mov eax, #0                     // neither text begins again inside itself, but "]]" and one more ] are "]]"
-    ldrb t0w, [rdx]
-    cmp r11d, t0w
+    uxtb t0w, r11d
+    ldrb t1w, [rdx]
+    cmp t0w, t1w
     b.ne 4f
     mov eax, #1
-    cmp r11d, #']'
+    uxtb t0w, r11d
+    cmp t0w, #']'
     b.ne 4f
     cmp ecx, #2
     b.ne 4f
@@ -581,7 +602,7 @@ xc_step:
 .Lxc_step_in:
     add r8, r8, #TS_JS
     bfi rax, r11, #0, #8
-    bl jc_step
+    bl sa_step
     sub r8, r8, #88
     POP x30
     ret

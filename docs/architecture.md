@@ -247,6 +247,12 @@ Points worth knowing:
   instead of its own table of names and types. That reader is copied for every token that is asked about, and a state of the schema is 50 KB: so
   the copy has its address (`TS_SB`), and `sa_place` never gives the place of the state that is in use for a new one. The state behind a first byte is kept
   here as well, and the steps are counted in the same way (`sa_spent`). An object stands around the arguments, so they have 31 containers and not 32 (`sb_lim`).
+- **The schemas of parameters** ([D163](decisions.md#d163)). In a call in XML each value stands by itself, so `sa_params` makes a node for each
+  parameter (`sa_pars`), and what is around the values stays with the reader (`tg_byte` in `gen.s`, `xc_one` in `src/zzxcall.s`). A schema that names only types needs none:
+  the reader holds a value to those already, and faster (`sa_simple`). Which entry of the table a schema belongs to is told by the name, decoded, since a list may have one twice (`sa_each`). A value that is JSON goes to the node byte by byte beside `jc_step` (`sa_step`). A text has no quotation
+  marks, so the node is told of them, and of each byte as JSON would write it (`sa_put`). The bytes with which the end of the parameter may begin are held back (`sa_text`): they
+  may come while the text could end before them or have them in it, and are given to the node when it is clear that they are text (`sa_late` for those of `<![CDATA[`).
+  Which types a value may have is taken from the node, not from the text of the schema, so a `$ref` to an object is read as JSON.
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
   400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked
@@ -576,7 +582,7 @@ kind of the token first, and `dnc_first`, which gives each mark a first byte tha
 
 For calls in JSON the grammar is in [`src/zzcall.s`](../src/zzcall.s) ([D131](decisions.md#d131)). It works on the table that `tg_build` makes of the tools and on the state of `tg_feed`, with three states more. The JSON itself is read by
 `jc_step`, the reader of the JSON answers; `jt_byte` looks at the step it made and says whether it may be made: which key begins or ends, which value begins, which object ends. `dnc_tgt`, `dnc_take` and `dnc_first`
-ask it in the places where `gen.s` asks `tg_tok`, `tg_take` and `tg_first`, which stay the way for calls in XML.
+ask it in the places where `gen.s` asks `tg_tok`, `tg_take` and `tg_first`, which stay the way for calls in XML; with these they count the steps of the schemas ([D163](decisions.md#d163)).
 
 Qwen3-Coder's templates ([D132](decisions.md#d132)) have the calls of Qwen3.5 and the results of Granite 4.2, so only the list of the tools is new: [`src/zzcoder.s`](../src/zzcoder.s) writes it from the
 schema, with a writer of what Python's `str()` and `repr()` give. The row says which of four ways of showing a schema the template has (`dh_way`), and which system text stands there when there are tools and no other

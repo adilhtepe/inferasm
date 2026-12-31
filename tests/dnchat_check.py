@@ -1477,6 +1477,7 @@ def in_queue(binary, folder, name, template, long, good, wrong):
     q = [system("s"), user("go")]
     # Eight lie in the queue (PQ_N, http.s) beside the one that runs; a ninth would not be looked at while it waits.
     assert long - 1 + len(good) + len(wrong) <= 8
+    long = 9 - len(good) - len(wrong)                   # (each ends at 32,768 tokens, which a fast machine has in two seconds)
     path = folder / name
     template(path) if callable(template) else listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
     with Server(binary, path) as s:
