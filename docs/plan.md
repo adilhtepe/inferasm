@@ -571,6 +571,15 @@ takes the machine while it runs
 
 To be measured:
 
+- <a id="aarch64-interpreter"></a>(Needs no model, but the ARM server.) The interpreter for chat templates ([D154](decisions.md#d154)) on
+  AArch64: 15 of the 171 small templates of T-JINJA fail there, ten with "the chat template calls itself too often", five with a
+  signal, all of them longer ones whose parts are right alone. The code is what `tools/a64/port.py` writes; the cause is not known.
+  Until then `make check-a64` stops at T-JINJA, and T-JSERVE did not run there.
+- Options `-e` and `-E` ([D155](decisions.md#d155)) with the model: no run of the whole model with them is on record. What
+  they give on the Ryzen 9 7950X with 6 and 4 experts (its service has to stand still for it), and what they cost in quality with
+  this model, `-E` 8 and 16: the service's own requests with their known answers, Turkish text, long prompts. The paper has none of
+  these three, and shows that perplexity alone picks the wrong `-E`. Whether the draft block, which learned from the
+  whole model, still guesses as well.
 - [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read

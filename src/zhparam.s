@@ -203,6 +203,7 @@ hp_check:
     lea rsi, [rip+hp_tab]
     call hp_cmp
     call lossy_id                       # (zpark.s) -q enters the id of the weights
+    call few_start                      # (zzfew.s) and -e and -E
     jmp model_init_go
 
 # From tok_init (tok.s), in the place of its first call of find_kv, whose input rsi is:

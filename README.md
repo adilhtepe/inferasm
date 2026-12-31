@@ -487,7 +487,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D154) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D155) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

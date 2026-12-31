@@ -25,7 +25,7 @@ from emit import *
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GEN = ('zzpart zzdnlin zzdnmul blas model gen fiber chat http json main zzchat zzdense zreq znum zserve zzwhole zzwith zpark '
-       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzzjread zzzjwalk zzzjserve').split()
+       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzzjread zzzjwalk zzzjserve').split()
 HAND = 'io util gguf math math2 vec dequant tok thread lora qdot qdotf page hand'.split()
 CODE = ('.text', 'zcode')
 DATA = ('.ascii', '.asciz', '.string', '.byte', '.short', '.word', '.hword', '.long', '.int', '.quad', '.float',
@@ -450,10 +450,13 @@ class Port(Program):
         return res
 
 
-def template_list():
-    """src/zztpl.inc, whose comments behind a line begin with a sign that is none there on AArch64."""
-    t = open(f'{ROOT}/src/zztpl.inc').read()
-    head = '# AArch64.  Written by tools/a64/port.py from src/zztpl.inc.\n'
+INCLUDED = ('zztpl.inc', 'zzzjinja.inc')      # of src/, without instructions
+
+
+def included(name):
+    """An include file of src/, whose comments behind a line begin with a sign that is none there on AArch64."""
+    t = open(f'{ROOT}/src/{name}').read()
+    head = f'# AArch64.  Written by tools/a64/port.py from src/{name}.\n'
     return head + re.sub(r'(?m)^([^#\n]*\S)(\s+)# ', r'\1\2// ', t)
 
 
@@ -512,7 +515,7 @@ def main():
         bad = 0
     chk = '--check' in sys.argv
     res = {f + '.s': t for f, t in res.items()}
-    res['zztpl.inc'] = template_list()
+    res.update((f, included(f)) for f in INCLUDED)
     for f, t in res.items():
         q = f'{ROOT}/a64/{f}'
         if chk:

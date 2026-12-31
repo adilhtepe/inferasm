@@ -324,7 +324,8 @@ handed out the product, before its own share of rows, which the other threads ta
 if it is late (`side_set`, `side_fn`). The feed-forward half does it twice: silu(gate)
 times up of the 8 experts while the shared expert's up and gate are computed, and the
 weighted sum of the experts' outputs while the shared expert's down is computed
-([D44](decisions.md#d44)).
+([D44](decisions.md#d44)). With option `-e` ([D155](decisions.md#d155)), which changes the text and is off,
+a token has fewer than 8 (`zzfew.s`).
 
 Full attention on a long context has three such jobs of its own for a batch: the scores
 of the pools for the indexer's queries (`score_job`), the scores of the cells each token

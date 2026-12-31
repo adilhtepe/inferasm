@@ -255,12 +255,12 @@ dnc_slots:
     .skip (N_PARK+1)*DS_SIZE
     .skip 4096-(.-dnc_vars)         // a whole page, as zzdense.s has it
 
-# The read-only data ends where these bytes put it.  GNU ld 2.46 (dl360p) lays out the pages of
-# .data and .bss in one of two ways by that place, 2.47 in another: with 28 both have the big
-# model's variables where tests/place.txt records them.  After a change of the texts in zmsg
-# run check-place with both.
+# The read-only data ends where these bytes put it.  GNU ld 2.46 (dl360p) and 2.47 begin .data and
+# .bss at the places in a page that tests/place.txt records with 1,840 to 4,086 bytes here
+# (measured with D155); 2,960 is the middle, so a text of zmsg may grow or shrink by 1,000 bytes.
+# After a larger change run check-place with both.
 .pushsection zmsg, "a", @progbits
-    .skip 28
+    .skip 2960
 .popsection
 
 .section zcode,"ax",@progbits

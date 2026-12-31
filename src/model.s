@@ -457,6 +457,7 @@ o_logits:   .quad O_logits
 .globl model_init, model_localize, fwd_batch, fwd_commit, dump_open, route_load
 .globl loc_type, loc_skip, loc_q8_main, loc_next, g_tab, cur_lt, ex_cnt, X_FGE, X_FDE, tab_local   # zenv.s
 .globl loc_new, ltab, cur_il, LT_SHIFT             # zzwake.s
+.globl O_top_w, O_lg, route         # zzfew.s
 .globl model_init_go, ple_mul, ple_off, ple_voc    # zhparam.s
 .globl fwd_batch2, model_swap
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end
@@ -2054,7 +2055,8 @@ ffn:
     inc ecx
     cmp ecx, 8
     jb 6b
-    vmaxss xmm0, xmm0, [rip+f_clamp]
+    call few_mass                   # vmaxss xmm0, xmm0, [rip+f_clamp]; with -e also what the
+    .byte 0x0f, 0x1f, 0x00          # weights are divided by, and which are 0 (zzfew.s)
     xor ecx, ecx
 7:  vmovss xmm1, [rbp+O_top_w+rcx*4]
     vdivss xmm1, xmm1, xmm0
@@ -2078,8 +2080,8 @@ ffn:
     mov rsi, r14
     mov edx, 512
     call warm_add
-    inc r13
-    cmp r13, 8
+    call few_next                   # inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
+    .byte 0x66, 0x90
     jb 1b
     call warm_publish
     LT rdi, X_FUE                   # up and gate of the chosen experts: one product
@@ -2096,8 +2098,7 @@ ffn:
 1:  mov eax, [rbp+O_top_i+rcx*4]
     lea rdx, [rip+ex_cnt]
     inc dword ptr [rdx+rax*4]
-    inc ecx
-    cmp ecx, 8
+    call few_nextc                  # inc ecx; cmp ecx, 8: or fewer
     jb 1b
     TNEXT
     lea rsi, [rip+ex_cnt]
@@ -2126,8 +2127,7 @@ ffn:
     or eax, ecx
     lea r8, [rip+ex_items]
     mov [r8+rdx*4], eax
-    inc ecx
-    cmp ecx, 8
+    call few_nextc                  # inc ecx; cmp ecx, 8: or fewer
     jb 3b
     TNEXT
     PROF_ON P_MATVEC
@@ -2189,8 +2189,8 @@ ffn:
     LT rdi, X_FDE
     mov edx, D
     call warm_add
-    inc r13
-    cmp r13, 8
+    call few_next                   # inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
+    .byte 0x66, 0x90
     jb 81b
     call warm_publish
     lea rdi, [rip+ffn_mul]          # silu(gate) * up of the experts: on the main thread
@@ -2218,8 +2218,8 @@ ffn:
     lea rsi, [rbp+O_eg+rax]
     lea rdi, [r13+r12*8]            # slot
     call mv_act
-    inc r13
-    cmp r13, 8
+    call few_next                   # inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
+    .byte 0x66, 0x90
     jb 9b
     TPAR_END
     xor r13d, r13d
@@ -2311,7 +2311,7 @@ ffn:
 ffn_mul:
     lea rsi, [rbp+O_eg]
     lea rdx, [rbp+O_eu]
-    mov ecx, 8*512
+    call few_len                    # mov ecx, 8*512: or fewer
     jmp vec_mul
 # The weighted sum of their outputs, in the order of the choice.
 ffn_sum:
@@ -2331,8 +2331,8 @@ ffn_sum:
     add ecx, 32
     cmp ecx, D*4
     jb 2b
-    inc r13
-    cmp r13, 8
+    call few_next                   # inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
+    .byte 0x66, 0x90
     jb 1b
     DUMPW d_mout, moe, D
     ret

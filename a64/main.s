@@ -154,7 +154,7 @@ s_usage_2:
     .ascii "       inferasm bench-mv <tensor> <rounds> <model.gguf> [<second split file>]\n"
     .ascii "       inferasm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
     .ascii "       inferasm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
-    .ascii "       inferasm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-l] <command>\n"
+    .ascii "       inferasm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-e <experts a token, 1 to 8>] [-E <1 to 64>] [-l] <command>\n"
     .ascii "       inferasm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] <command>\n"
     .asciz "       inferasm [-P] [-G] <command>; the options in any order, each once (--lora, --lora-scaled: eight in all)\n"
     MSG_OUT 16
@@ -194,8 +194,10 @@ opt_tab:
     option "-L", OK_PATH, 0, 0, req_dir // every chat request is saved to that directory
     option "-P", OK_FLAG, 0, 0, tab_mem // the lookup tables in private memory too
     option "-G", OK_FLAG, 0, 0, smp_plain // the sampler without its short cuts (tests)
+    option "-e", OK_NUM, 1, 8, few_e // lossy, fewer experts a token (zzfew.s)
+    option "-E", OK_NUM, 1, 64, few_ref // and the experts their weights are divided by
 .equ O_N, (. - opt_tab) / O_SIZE
-    .skip 2393, 0
+    .skip 2315, 0
 
 .bss
 .lcomm batch_ids, TMAX*4

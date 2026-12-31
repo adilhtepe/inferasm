@@ -524,6 +524,7 @@ o_logits:
 .globl model_init, model_localize, fwd_batch, fwd_commit, dump_open, route_load
 .globl loc_type, loc_skip, loc_q8_main, loc_next, g_tab, cur_lt, ex_cnt, X_FGE, X_FDE, tab_local // zenv.s
 .globl loc_new, ltab, cur_il, LT_SHIFT // zzwake.s
+.globl O_top_w, O_lg, route         // zzfew.s
 .globl model_init_go, ple_mul, ple_off, ple_voc // zhparam.s
 .globl fwd_batch2, model_swap
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end
@@ -2744,10 +2745,7 @@ ffn:
     add ecx, ecx, #1
     cmp ecx, #8
     b.lo 6b
-    adrp t0, f_clamp
-    ldr s31, [t0, :lo12:f_clamp]
-    fcmp s0, s31
-    fcsel s0, s0, s31, gt
+    bl few_mass                     // vmaxss xmm0, xmm0, [rip+f_clamp]; with -e also what the
     mov ecx, #0
 7:  add t0, rbp, rcx, lsl #2
     add t1, t0, #212992
@@ -2793,8 +2791,7 @@ ffn:
     mov rsi, r14
     mov edx, #512
     bl warm_add
-    add r13, r13, #1
-    cmp r13, #8
+    bl few_next                     // inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
     b.lo 1b
     bl warm_publish
     // LT rdi, X_FUE  // up and gate of the chosen experts: one product
@@ -2825,8 +2822,7 @@ ffn:
     ldr t0w, [rdx, rax, lsl #2]
     add t0w, t0w, #1
     str t0w, [rdx, rax, lsl #2]
-    add ecx, ecx, #1
-    cmp ecx, #8
+    bl few_nextc                    // inc ecx; cmp ecx, 8: or fewer
     b.lo 1b
     // TNEXT
     add rbp, rbp, #1712128
@@ -2864,8 +2860,7 @@ ffn:
     orr eax, eax, ecx
     LA r8, ex_items
     str eax, [r8, rdx, lsl #2]
-    add ecx, ecx, #1
-    cmp ecx, #8
+    bl few_nextc                    // inc ecx; cmp ecx, 8: or fewer
     b.lo 3b
     // TNEXT
     add rbp, rbp, #1712128
@@ -2981,8 +2976,7 @@ ffn:
     ldr rdi, [rdi, #(X_FDE*8)]
     mov edx, #D
     bl warm_add
-    add r13, r13, #1
-    cmp r13, #8
+    bl few_next                     // inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
     b.lo 81b
     bl warm_publish
     LA rdi, ffn_mul                 // silu(gate) * up of the experts: on the main thread
@@ -3040,8 +3034,7 @@ ffn:
     add rsi, rsi, #3824
     add rdi, r13, r12, lsl #3       // slot
     bl mv_act
-    add r13, r13, #1
-    cmp r13, #8
+    bl few_next                     // inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
     b.lo 9b
     // TPAR_END
     POP x30
@@ -3214,11 +3207,13 @@ ffn:
 # Bodies of ffn, run as TPAR bodies are (rbp = the token's workspace, r12 = the token).
 # silu(gate) * up of the eight chosen experts; the silu is done (post_gate_silu).
 ffn_mul:
+    PUSH x30
     add rsi, rbp, #229376
     add rsi, rsi, #3824
     add rdx, rbp, #212992
     add rdx, rdx, #3824
-    mov ecx, #(8*512)
+    bl few_len                      // mov ecx, 8*512: or fewer
+    POP x30
     b vec_mul
 # The weighted sum of their outputs, in the order of the choice.
 ffn_sum:
@@ -3257,8 +3252,7 @@ ffn_sum:
     add ecx, ecx, #32
     cmp ecx, #8192
     b.lo 2b
-    add r13, r13, #1
-    cmp r13, #8
+    bl few_next                     // inc r13; cmp r13, 8: or fewer (-e, zzfew.s)
     b.lo 1b
     // DUMPW d_mout, moe, D
     LA rdi, d_mout

@@ -58,14 +58,14 @@
 0000000000402556 T sse_end chat.s
 00000000004025a7 T utf8_cut chat.s
 00000000004025e8 T flush_content chat.s
-000000000040264e t schema_type chat.s
-0000000000402718 t ty_of_schema chat.s
+000000000040264e T schema_type chat.s
+0000000000402718 T ty_of_schema chat.s
 00000000004027df t tg_build chat.s
 0000000000402c2c t kind_bit chat.s
 0000000000402c6a t type_bit chat.s
-0000000000402c93 t tool_finish chat.s
+0000000000402c93 T tool_finish chat.s
 0000000000402e44 T tf_emit chat.s
-0000000000402f7c t cpy_cstr chat.s
+0000000000402f7c T cpy_cstr chat.s
 0000000000402f8d t take_token chat.s
 0000000000403091 t stop_find chat.s
 000000000040310a t req_stop chat.s
@@ -103,12 +103,12 @@
 00000000004049c9 t th_low chat.s
 00000000004049cd T th_key chat.s
 00000000004049e3 t th_json chat.s
-00000000004049fa t k_nested_effort chat.s
+00000000004049fa T k_nested_effort chat.s
 0000000000404a01 t k_nested_enabled chat.s
-0000000000404a09 t k_effort chat.s
+0000000000404a09 T k_effort chat.s
 0000000000404a1a t k_enable chat.s
 0000000000404a2a T k_ctk chat.s
-0000000000404a3f t th_tab chat.s
+0000000000404a3f T th_tab chat.s
 0000000000404ae8 t lang_prime chat.s
 0000000000404be9 code 1075 dequant.s
 0000000000404be9 T dequant dequant.s 18:1b9fac5766f3
@@ -159,22 +159,22 @@
 00000000004063c9 t gn_find gen.s 16:a03e2ac53fc2
 000000000040648a T gen_next gen.s 324:d72acf101ed2
 0000000000406b4a T sample gen.s 35:8dbab08ca060
-0000000000406bf8 t jc_step gen.s 256:205254eacb5c
+0000000000406bf8 T jc_step gen.s 256:205254eacb5c
 0000000000407018 T jc_reset gen.s 5:6f00c7cf1be5
 000000000040702a T jc_tok gen.s 34:e073605724bc
 00000000004070a9 t jc_ok gen.s 26:939aab6a627a
 00000000004070de t jc_take gen.s 18:861b97d11d1d
 0000000000407121 T tg_reset gen.s 6:9867193de9d4
 000000000040713e T tg_forced gen.s 14:f9164bc14e75
-000000000040719f t tg_first gen.s 38:14fbcfe7f7d0
-0000000000407237 t tg_tok gen.s 24:cd6dfe7c0223
-0000000000407296 t tg_take gen.s 2:80a41b68e6da
-000000000040729f t tg_feed gen.s 63:1225562d4768
+000000000040719f T tg_first gen.s 38:14fbcfe7f7d0
+0000000000407237 T tg_tok gen.s 24:cd6dfe7c0223
+0000000000407296 T tg_take gen.s 2:80a41b68e6da
+000000000040729f T tg_feed gen.s 63:1225562d4768
 000000000040738f t tg_byte gen.s 247:3fc00ccfceb5
-00000000004077a4 t tg_tool_ent gen.s 4:f097879453af
-00000000004077b4 t tg_tool_scan gen.s 18:7ee79f5f5a07
+00000000004077a4 T tg_tool_ent gen.s 4:f097879453af
+00000000004077b4 T tg_tool_scan gen.s 18:7ee79f5f5a07
 00000000004077f7 t tg_par_scan gen.s 41:ec59e7f4159c
-000000000040788c t tg_cmp gen.s 22:96c1479c70f9
+000000000040788c T tg_cmp gen.s 22:96c1479c70f9
 00000000004078c8 t sample_from gen.s 224:e2142f5b62dd
 0000000000407c51 t fb_0f gen.s bytes:16:f23138325689
 0000000000407c61 t fb_07 gen.s bytes:16:d761d406af2a
@@ -239,8 +239,8 @@
 0000000000409b7d T js_next json.s
 0000000000409b9d T js_is_str json.s
 0000000000409bbc t hex4 json.s
-0000000000409bef t js_unesc json.s
-0000000000409ca8 t utf8_put json.s
+0000000000409bef T js_unesc json.s
+0000000000409ca8 T utf8_put json.s
 0000000000409d2f T js_str json.s
 0000000000409d63 T js_num json.s
 0000000000409e3f T js_copy json.s
@@ -296,9 +296,9 @@
 000000000040eb1c t prod_multi model.s 76:dc2c4350c713
 000000000040ec2c t hc_mix model.s 155:499c27c84cfa
 000000000040ef17 t hc_combine model.s 41:753a8cac7558
-000000000040efc1 t ffn model.s 395:240e511325f3
+000000000040efc1 t ffn model.s 390:523615645af9
 000000000040f6f8 t ffn_mul model.s 4:67a82100df55
-000000000040f710 t ffn_sum model.s 25:e9e9cf6b0dd0
+000000000040f710 t ffn_sum model.s 24:baadcd67cc3e
 000000000040f785 t side_set model.s 8:85e8e9dd10a5
 000000000040f7ad t side_done model.s 10:28984819431d
 000000000040f7e4 t side_run model.s 24:5f175820235a
@@ -401,7 +401,7 @@
 0000000000422c55 t pin_self thread.s 1:5feceb66ffc8
 0000000000422c9a T pool_init thread.s 35:d02f7ef4163b
 0000000000422d1d t worker thread.s 272:efafacdbfc5f
-00000000004231b3 t wake thread.s 8:a9f2b5d1bf05
+00000000004231b3 T wake thread.s 8:a9f2b5d1bf05
 00000000004231d5 T pool_pair thread.s 38:0c7b5b9086d3
 000000000042326a T pool_run thread.s 15:fd325ea8a7a5
 00000000004232b7 T pool_rows thread.s 113:4fd5642a7125

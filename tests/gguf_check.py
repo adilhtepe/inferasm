@@ -54,7 +54,7 @@ SHAPE = "does not have the shape this engine is built for"
 NDIM = "more than 4 dimensions"
 
 F32_1 = tinfo("a", [8], 0, 0)
-cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None)
+cases = []      # (name, command, file bytes or (bytes, sparse size), expected text or None or a test of the text)
 
 
 def case(name, cmd, f, want):
@@ -332,6 +332,29 @@ case("the last key of the numbers with a 0 behind it", FWD, meta(more=[("qwen4ex
 case("the last key of the tokenizer with a 0 behind it", TOK, gguf([kv(Q + "\0", STR, s("other")), EMPTY]),
      "tokens of the model file is empty")
 
+# Options -e and -E (fewer experts a token, src/zzfew.s): said when they change the pass, refused
+# where they would be left out.  What they compute is in T-FEW.
+def few(k1, k2):
+    return (f"inferasm: -e: {k1} of the 8 experts a token, their weights over the heaviest {k2}: "
+            "the text is not the one of the model as it is\n")
+
+
+ROUTE = os.path.join(TMP, "route.bin")
+with open(ROUTE, "wb") as f:
+    f.write(bytes(4 * 8 * 40))
+FEWREF = "inferasm: -E must not be below the number of experts a token (-e, else 8)\n"
+FEWARCH = "inferasm: -e and -E are for the architecture qwen4exp only\n"
+FEWROUTE = "inferasm: fwd-route takes neither -e nor -E\n"
+for words, want in [(["-e", "4"], few(4, 16)), (["-e", "6", "-E", "8"], few(6, 8)), (["-E", "16"], few(8, 16)),
+                    (["-e", "1", "-E", "1"], few(1, 1)), (["-E", "64", "-e", "7"], few(7, 64)),
+                    (["-e", "8"], ""), (["-E", "8", "-e", "8"], ""),
+                    (["-e", "6", "-E", "5"], FEWREF), (["-E", "7"], FEWREF)]:
+    case(" ".join(words), words + FWD, meta(), want if want == FEWREF else lambda err, want=want: err.startswith(want + NOTENSOR))
+for words, want in [(["-e", "4"], FEWROUTE), (["-E", "16"], FEWROUTE), (["-e", "8"], NOTENSOR), ([], NOTENSOR)]:
+    case(" ".join(words) + " fwd-route", words + ["fwd-route", "-", "1", ROUTE], meta(), want)
+for words, want in [(["-e", "4"], FEWARCH), (["-e", "8"], FEWARCH), (["-E", "16"], FEWARCH)]:
+    case(" ".join(words) + " with another architecture", words + FWD, gguf([kv(G, STR, s("qwen3"))]), want)
+
 fails = 0
 for i, (name, cmd, (body, size), want) in enumerate(cases):
     path = os.path.join(TMP, f"g{i}.gguf")
@@ -347,7 +370,7 @@ for i, (name, cmd, (body, size), want) in enumerate(cases):
     if want is None:
         ok = status == 0
     else:
-        ok = status == 1 and want in err
+        ok = status == 1 and (want(err) if callable(want) else want in err)
     if not ok:
         fails += 1
         print(f"FAIL {name}: status {status}, stderr {err.strip()[:200]!r}")

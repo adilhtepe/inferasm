@@ -127,7 +127,8 @@ dn_check:
     je 5f
 4:  add rdi, DN_ASIZE
     jmp 1b
-5:  mov [rip+dn_arch], rdi
+5:  call few_none                   # (zzfew.s) -e and -E are for the other pass
+    mov [rip+dn_arch], rdi
     mov [rip+dn_alen], rdx
     mov eax, [rdi+DN_NAME]
     mov [rip+dn_fl], rax

@@ -101,7 +101,7 @@ A64RUN ?= $(if $(A64NATIVE),,qemu-aarch64-static)
 # a64/dense.s is the pass of these models as it was written by hand before a64/zzdense.s was made
 # from src/zzdense.s; it is not part of the program.
 A64SRC := $(sort $(filter-out a64/dense.s,$(wildcard a64/*.s)))
-A64INC := a64/defs.inc a64/zztpl.inc $(sort $(INC))
+A64INC := a64/defs.inc a64/zztpl.inc a64/zzzjinja.inc $(sort $(INC))
 A64OBJ := $(A64SRC:a64/%.s=build/a64/%.o)
 A64LDFLAGS := -static -e env_start
 # Its build identity (a64/zver.s): as BUILD_ID, over the sources of the port.
@@ -156,7 +156,7 @@ build/a64/part/run: build/a64/part/inferasm
 #   A64_LOSSY_BITS    LOSSY_BITS=1 python3 tests/lossy_check.py ./inferasm       LOSSYBITS
 # check-kfile, check-tokfile, check-dense and check-lossy hold the x86 engine to the last four; check-make (T-MAKE)
 # runs the first three commands and asks for the checksums that stand here.
-# What T-HC, T-QSA, T-ISA and T-LOSSY do not run of a64/model.s, the experts and their sum, the
+# What T-HC, T-FEW, T-QSA, T-ISA and T-LOSSY do not run of a64/model.s, the
 # attention without a window, the tables of the embedding, the draft head, has no check here: that takes the model:
 #   make check-fwd check-tok check-batch check-two check-decide check-part Q=build/a64/run CHECK_SLOW=30
 A64SLOW := $(if $(A64NATIVE),,CHECK_SLOW=$(or $(CHECK_SLOW),4))
@@ -190,6 +190,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/lossy_check.py --bits $(A64_LOSSY_BITS) $(A64_X86) build/a64/run
 	$(A64SLOW) $(MAKE) $(A64_CHECKS) Q=build/a64/run
 	python3 tests/hc_check.py build/a64 build/a64/run
+	python3 tests/few_check.py build/a64 build/a64/run
 	python3 tests/whole_check.py build/a64
 	$(A64SLOW) python3 tests/qsa_check.py build/a64
 	$(A64SLOW) python3 tests/keep_check.py build/a64
@@ -371,6 +372,11 @@ check-isa-file: $(Q)
 .PHONY: check-hc
 check-hc: $(Q)
 	python3 tests/hc_check.py build $(Q)
+# T-FEW: the experts of a block, from the router to its output, and options -e and -E (fewer
+# experts a token), against NumPy with every level of kernels; no model needed.
+.PHONY: check-few
+check-few: $(Q)
+	python3 tests/few_check.py build $(Q)
 # T-WAKE: what src/zzwake.s asks for when the experts or the private copy have left the memory,
 # in a program of its own on a file of 120 MB it writes; no model needed.
 .PHONY: check-wake
@@ -530,7 +536,7 @@ check-macho: inferasm-macos
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
 # T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
-# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-WAKE, T-DAY, T-QSA, T-KEEP and T-STUB link
+# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-FEW, T-WAKE, T-DAY, T-QSA, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
 # inferasm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
@@ -563,7 +569,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-wake check-roam check-rows check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-roam check-rows check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

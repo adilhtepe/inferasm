@@ -228,6 +228,7 @@ hp_check:
     LA rsi, hp_tab
     bl hp_cmp
     bl lossy_id                     // (zpark.s) -q enters the id of the weights
+    bl few_start                    // (zzfew.s) and -e and -E
     b model_init_go
 
 # From tok_init (tok.s), in the place of its first call of find_kv, whose input rsi is:

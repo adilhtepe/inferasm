@@ -177,7 +177,8 @@ dn_check:
     b.eq 5f
 4:  add rdi, rdi, #DN_ASIZE
     b 1b
-5:  adrp t0, dn_arch
+5:  bl few_none                     // (zzfew.s) -e and -E are for the other pass
+    adrp t0, dn_arch
     str rdi, [t0, :lo12:dn_arch]
     adrp t0, dn_alen
     str rdx, [t0, :lo12:dn_alen]

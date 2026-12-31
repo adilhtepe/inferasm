@@ -149,7 +149,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows` and the table `zztpl.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzzjread zzzjwalk zzzjserve` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
@@ -194,7 +194,7 @@ T-LORA, T-LOSSY, T-TOKFILE, T-SPM, T-DENSE, T-DNGEN), it on an x86-64 machine bu
 machine it cannot be built, and the checksums of its output that the Makefile records
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
-has, and the port must write the bits of each. The checks with a part in assembly (T-HC,
+has, and the port must write the bits of each. The checks with a part in assembly (T-HC, T-FEW,
 T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
 translates that part (`tests/objtools.py`).
 
