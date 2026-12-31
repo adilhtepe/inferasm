@@ -877,4 +877,4 @@ is too slow for them.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SPEC and T-SRV with Qwen4-35B-A3B have not
-ended on an ARM processor: they need one that holds the model in memory ([plan.md](plan.md#needs-an-arm-machine)).
+run to their end on the port; what they need is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
