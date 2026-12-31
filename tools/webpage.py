@@ -140,6 +140,7 @@ NEED = {
            "floats are 8 wide, integers 16 bytes wide", "an L2 cache of 512 sets", "Kernels of 256 bits", "Kernels of 512 bits",
            "With `-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a second; with `-e 4 -E 8` it was 17%",
            "Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two or three points",
+           "Of 42 short commands two went wrong that all eight experts follow",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
@@ -159,6 +160,7 @@ NEED = {
            "ondalık sayılar 8'li, tamsayılar 16 baytlık işlenir", "L2 önbelleği 512 kümeli", "256 bitlik rutinler", "512 bitlik rutinler",
            "`-e 6 -E 8` ile bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı, `-e 4 -E 8` ile %17",
            "210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz",
+           "42 kısa komuttan sekiz uzmanın yerine getirdiği ikisi yanlış oldu",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
@@ -279,7 +281,7 @@ T = {
         "c_p3": "Two options read less for a token: with <code>-e 6 -E 8</code> it computes six of its eight experts in each block, and the "
                 "Ryzen 9 7950X wrote 12%% more tokens a second; with <code>-e 4 -E 8</code> it was 17%%. They change the text and are off "
                 "unless asked for. Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two "
-                "or three points. <a href=\"%sdocs/decisions.md#d158\">The measurement</a>." % BLOB,
+                "or three points. Of 42 short commands two went wrong that all eight experts follow. <a href=\"%sdocs/decisions.md#d158\">The measurement</a>." % BLOB,
         "start_h": "Quick start",
         "start_need": "You need Linux on x86-64 with AVX and F16C, GNU binutils (<code>as</code>, <code>ld</code>, <code>size</code>), "
                       "<code>make</code> and <code>awk</code>, and a model as a GGUF file of one of the <a href=\"#models\">architectures "
@@ -443,6 +445,7 @@ T = {
         "c_p3": "İki seçenek, token başına daha az okur: <code>-e 6 -E 8</code> ile her blokta sekiz uzmandan altısı hesaplanır; Ryzen 9 "
                 "7950X böyle saniyede %%12 daha çok token yazdı, <code>-e 4 -E 8</code> ile %%17. Bunlar metni değiştirir ve istenmedikçe "
                 "kapalıdır. 210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz. "
+                "42 kısa komuttan sekiz uzmanın yerine getirdiği ikisi yanlış oldu. "
                 "<a href=\"%sdocs/decisions.md#d158\" hreflang=\"en\">Ölçümü</a>." % BLOB,
         "start_h": "Hızlı başlangıç",
         "start_need": "Gerekenler: AVX ve F16C'si olan x86-64 Linux, GNU binutils (<code>as</code>, <code>ld</code>, "

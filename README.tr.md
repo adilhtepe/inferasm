@@ -281,8 +281,9 @@ aşılıyor. Daha az taslağın tuttuğu düz yazı ise 30'da kalıyor. Bu hikâ
 **İstenirse daha az uzman.** Her token, her blokta 256 uzmandan 8'ini kullanır. `-e 6 -E 8` ile
 bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı,
 `-e 4 -E 8` ile %17. Bu, metni değiştirir; onun için istenmedikçe kapalıdır. 210 soruda
-doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz; uzun
-konuşmalar, program metni ve araç çağrıları değerlendirilmedi
+doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz. 42 kısa
+komuttan sekiz uzmanın yerine getirdiği ikisi yanlış oldu: "Say the word yes." isteğini altı uzman
+geri çeviriyor. Uzun konuşmalar, program metni ve araç çağrıları değerlendirilmedi
 ([D155](docs/decisions.md#d155), [D158](docs/decisions.md#d158)).
 
 <details>

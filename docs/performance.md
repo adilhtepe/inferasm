@@ -509,7 +509,7 @@ They are listed because the reasons are more useful than the attempts.
 | Fewer rows of the output layer for drafts | nothing | the draft head is already cheap |
 | An uneven split of large matrices between the sockets | nothing | both sockets are equally fast on large products |
 | One kernel per segment, so that matrices of different formats share a job | 1 to 4% slower | the dispatch per segment costs more than the saved job |
-| Fewer experts a token (`-e`, [D155](decisions.md#d155), [D158](decisions.md#d158)) | **12% more tokens/s with six, 17% with four** (`-E 8`, the Ryzen 9 7950X); built, off | it changes the text: no loss in 210 questions, which cannot see a small one; with `-E 16`, the program's default, four experts lose 15 of 201 right answers |
+| Fewer experts a token (`-e`, [D155](decisions.md#d155), [D158](decisions.md#d158)) | **12% more tokens/s with six, 17% with four** (`-E 8`, the Ryzen 9 7950X); built, off | it changes the text: no loss in 210 questions, which cannot see a small one, but with six experts two of 42 short commands go wrong, one of them by a refusal, and a case of T-SRV with them; with `-E 16`, the program's default, four experts lose 15 of 201 right answers |
 | 6 or 5 bits for the Q8_0 weights | slower with drafts | unpacking costs what the smaller read saves |
 | Prefetching the attention cache | nothing | the cost was a cache conflict, not latency |
 | The work per token of a token and its drafts as a job for all threads | nothing | waking 23 threads costs what the three short calls take |

@@ -277,7 +277,9 @@ what the server generated before; prose, where fewer drafts are right, runs at 3
 `-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a
 second; with `-e 4 -E 8` it was 17%. This changes the text, so it is off unless asked for. Of 210
 questions no fewer were answered right than with all eight, which does not rule out a loss of
-two or three points; long conversations, program text and calls of tools were not judged
+two or three points. Of 42 short commands two went wrong that all eight experts follow: asked to
+"Say the word yes.", six experts refuse. Long conversations, program text and calls of tools were
+not judged
 ([D155](docs/decisions.md#d155), [D158](docs/decisions.md#d158)).
 
 <details>

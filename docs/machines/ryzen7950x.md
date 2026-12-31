@@ -696,7 +696,21 @@ guard ended nothing after that. The answers that had been given before are the s
 *The checks with the model, the same day.* They were to come before `-e 6 -E 8` in the service, which the owner had allowed if all of them passed. The service was stopped from 15:42:53 to 15:55:40. The same build, called with
 `-e 6 -E 8`: T-AGAIN (16 cases), T-DECIDE (35) and T-PART (18) pass. T-SRV had passed 117 cases and failed one, "a short request goes first after a while", when the guard ended it because another program waited for memory; T-TWO
 and T-SPEC did not run. The case failed by its text and not by its time: the short answer was done after 5 s and the long one after 22 s, which it allows, but "Say the word yes." was answered with four tokens, the limit of
-the request, without a "yes" among them. Eight experts answer it with two tokens. The check does not print the answer, so what it said is not known. The build and the options of the service were left as they were.
+the request, without a "yes" among them. Eight experts answer it with two tokens. The check does not print the answer. The build and the options of the service were left as they were.
+
+*Short commands, the same day.* To read that answer the service was stopped once more, with the owner's word, from 16:28:47 to 16:30:07: the same build with eight experts and with `-e 6 -E 8` (`-c 2 -t 16 -s gain`, the block of
+[D85](../decisions.md#d85)), temperature 0. Six experts answer "Say the word yes." with "I cannot say that word. As an AI assistant committed to providing safe and compliant information, ...", alone and beside a long prompt alike: it is the
+model with six experts and not the order in which the server works. Then 42 commands of one line, 18 in English and 24 in Turkish, up to 40 tokens an answer, with the pattern of a right answer written down before the run:
+
+| | Eight | `-e 6 -E 8` |
+|---|---|---|
+| Right | 40 of 42 | 38 |
+| Nothing but what was asked for | 36 | 33 |
+| Cut at 40 tokens | 0 | 3 |
+| Tokens written | 199 | 288 |
+
+29 of the 42 texts are the same. The two that only eight experts get right are "Say the word yes." and "Say stop." (six: "I understand you might be looking for a specific response, but ..."); none goes the other way. Both get "Evet de." and
+"Tek kelimeyle yanıtla: karın rengi nedir?" wrong. Two of 42 is no proof of a rate (p = 0.5), but each of the two is an answer that a user would call broken.
 
 ## Checks
 
