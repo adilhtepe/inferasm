@@ -195,6 +195,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	$(A64SLOW) python3 tests/qsa_check.py build/a64
 	$(A64SLOW) python3 tests/keep_check.py build/a64
 	python3 tests/wake_check.py build/a64
+	python3 tests/lock_check.py build/a64 build/a64/run
 	python3 tests/day_check.py build/a64
 	$(A64SLOW) python3 tests/serve_stub_check.py build/a64
 	@echo "check-a64: passed, but for what a line above says was not run; the pass of the large model is not among it: see the Makefile"
@@ -382,6 +383,10 @@ check-few: $(Q)
 .PHONY: check-wake
 check-wake: inferasm
 	python3 tests/wake_check.py build
+# T-LOCK: option -w, which weights stay in memory (src/zzlock.s), by what the system says is locked; no model needed.
+.PHONY: check-lock
+check-lock: $(Q)
+	python3 tests/lock_check.py build $(Q)
 # T-DAY: the dates in the prompts of the chat templates, on every day until 2200, in a program of its
 # own against Python's calendar; no model needed.
 .PHONY: check-day
@@ -536,7 +541,7 @@ check-macho: inferasm-macos
 # engine with tests/darwin_emu.s in the place of the kernel.  They are the checks without
 # a model that start the program they are given.  The others have nothing to run there:
 # T-LIVE starts no engine, T-PLACE and T-ABS read objects, T-HPARAM asks the Linux build
-# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-FEW, T-WAKE, T-DAY, T-QSA, T-KEEP and T-STUB link
+# about src/model.s, T-VERSION starts inferasm-macemu itself, T-HC, T-FEW, T-WAKE, T-LOCK, T-DAY, T-QSA, T-KEEP and T-STUB link
 # the objects of the Linux build with drivers of their own, T-MACHO reads
 # inferasm-macos, T-MACENV starts both builds itself, T-INSTALL is about an installer for
 # Linux with systemd, and T-MAKE is about this file.
@@ -569,7 +574,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-roam check-rows check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

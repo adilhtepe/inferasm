@@ -751,8 +751,13 @@ On 2026-12-31 alone the requests took 4,831 s where 1,518 would have been usual.
 
 The cause is the memory. The process holds 28.4 GB: 5.6 GB of its own, which its container keeps out of the swap, and 22.8 GB of pages of the mapped model file. Those the system may drop whenever another program asks for memory, and it reads them from the
 disk again: the group of the service has read 154 million such pages back, about 630 GB, since the machine was started five days before. Most of these pages are counted to the session that read the file first, a measurement, and not to the service, so a protection of the
-service's group (`memory.low`) would not cover them as they are. The private copy of all matrices (`INFERASM_MEM=copy`, 36 GB) does not fit in the 32 GB the container may use. Not tried: to lock the pages in memory. It would take
-about 23 GB of 62 from the other programs for good.
+service's group (`memory.low`) would not cover them as they are. Two ways to keep them, neither tried here: option `-w` ([D159](../decisions.md#d159)), which locks the pages and needs a
+higher limit than the 8 MiB this container may lock, and `INFERASM_MEM=copy`: a private copy of all matrices is 24.4 GB, and a container without swap keeps it. Either takes the experts' 22 GB
+from the other programs of the machine for good. And with either the container's limit of 32 GiB (34.4 GB) is too low for the service as it runs: with `-c 8` the program had up to
+15.7 GB of its own ([above](#the-eighth-time-2026-12-30-d141)), 2.5 of them the copy it makes anyway, and the experts come on top: about 38 GB. With `-c 4` it had up to 11.6, which makes 33.5: hardly room.
+The system would end the program, perhaps hours after its start. So the limit or the number of conversations would have to change too.
+(The first version of this passage gave
+36 GB for the copy and said that it does not fit. That is the size of the files; 11.8 GB of it are the two lookup tables, which are not copied.)
 
 Some of the slow requests of the night of 2026-12-30 ran beside checks of this project; those of 2026-12-31 did not all, the slowest among them came an hour after a measurement had ended.
 

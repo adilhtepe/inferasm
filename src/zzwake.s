@@ -45,6 +45,9 @@ wk_buf:     .skip 2048
 
 .text
 .globl wake_ffn, wk_last            # (wk_last for T-WAKE)
+.ifndef MACOS
+.globl wk_have, wk_field, wk_read, wk_num, wk_buf, wk_bytes   # zzlock.s
+.endif
 
 wk_avail:   .asciz "/proc/meminfo"
 wk_cgroup:  .asciz "/sys/fs/cgroup/memory.max"
@@ -226,34 +229,9 @@ wake_start:
 # and by the limit of the container, which has to hold all weights and 4 GiB.
 # Clobbers the caller-saved registers.
 wk_room:
-    push rbx
-    push r14
-    mov r14, rdi
-    lea rdi, [rip+wk_avail]
-    call wk_read
-    lea rdi, [rip+wk_buf]
-    lea rbx, [rdi+rax]              # the end of what was read
-1:  lea rax, [rdi+wk_key_n]
-    cmp rax, rbx
-    jae 8f                          # no such line: no
-    lea rsi, [rip+wk_key]
-    mov ecx, wk_key_n
-    push rdi
-    repe cmpsb
-    pop rdi
-    je 2f
-    inc rdi
-    jmp 1b
-2:  add rdi, wk_key_n
-3:  cmp byte ptr [rdi], ' '
-    jne 4f
-    inc rdi
-    jmp 3b
-4:  call wk_num
-    shl rax, 10
-    add r14, 1 << 30
-    cmp rax, r14
-    jb 8f
+    call wk_have
+    test eax, eax
+    jz 9f
     lea rdi, [rip+wk_cgroup]        # ("max", or no such file: no limit)
     call wk_read
     lea rdi, [rip+wk_buf]
@@ -268,7 +246,57 @@ wk_room:
 7:  mov eax, 1
     jmp 9f
 8:  xor eax, eax
-9:  pop r14
+9:  ret
+
+# Has the system rdi bytes more to give, by MemAvailable, with 1 GiB to spare?  -> eax = 1 yes.
+# Clobbers the caller-saved registers.
+wk_have:
+    push rdi
+    lea rdi, [rip+wk_avail]
+    lea rsi, [rip+wk_key]
+    mov edx, wk_key_n
+    call wk_field
+    pop rdi
+    add rdi, 1 << 30
+    cmp rax, rdi                    # (no such line: no)
+    setae al
+    movzx eax, al
+    ret
+
+# The number behind the word rsi (edx bytes) in the first bytes of the file rdi, which gives it
+# in kB -> rax = bytes, 0 if the word is not there.  Clobbers the caller-saved registers.
+wk_field:
+    push rbx
+    push r12
+    push r13
+    mov r12, rsi
+    mov r13d, edx
+    call wk_read
+    lea rdi, [rip+wk_buf]
+    lea rbx, [rdi+rax]              # the end of what was read
+1:  lea rax, [rdi+r13]
+    cmp rax, rbx
+    jae 8f
+    mov rsi, r12
+    mov ecx, r13d
+    push rdi
+    repe cmpsb
+    pop rdi
+    je 2f
+    inc rdi
+    jmp 1b
+2:  add rdi, r13
+3:  movzx eax, byte ptr [rdi]
+    cmp eax, ' '
+    jne 5f
+    inc rdi
+    jmp 3b
+5:  call wk_num
+    shl rax, 10
+    jmp 9f
+8:  xor eax, eax
+9:  pop r13
+    pop r12
     pop rbx
     ret
 

@@ -150,7 +150,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzzjread zzzjwalk zzzjserve` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzzjread zzzjwalk zzzjserve` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
@@ -198,7 +198,7 @@ machine it cannot be built, and the checksums of its output that the Makefile re
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
 has, and the port must write the bits of each. The checks with a part in assembly (T-HC, T-FEW,
-T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
+T-QSA, T-KEEP, T-WHOLE, T-WAKE, T-LOCK, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
 translates that part (`tests/objtools.py`).
 
 With a model, any check runs on the port with `Q`: `make check-srv Q=build/a64/run`. `make check-a64` runs nothing of the
@@ -767,7 +767,7 @@ the file is byte for byte the one the development server builds with the cross b
 - `make check-a64` as a whole: passed, in 8 minutes 23 seconds. T-GGUF 257 of 257, T-ARGS 393 of 393, T-DENSE 26 models and 210 runs,
   T-DNGEN 139, T-EMBED 235, T-DNCHAT 1,404, T-DNDECIDE 1,457, T-KEEP 7,374, every group of T-STUB. There is no x86 engine
   beside it there: T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE and T-LOSSY find the recorded checksums of its bits.
-- T-WAKE: six states of the memory, no failure, on ext4. Under the emulator this could not be asked of the kernel.
+- T-WAKE: six states of the memory, no failure, on ext4. Under the emulator this could not be asked of the kernel. T-LOCK (2026-12-31): 70 checks, no failure, the limits of the memory among them; the seven settings with written files of a control group were not run, since that system does not let a user mount them.
 - T-POOL, the check of the order of accesses in `a64/thread.s`: 1,200 runs in six minutes, 200 each with 1, 2, 3, 4, 8 and 48 threads, no failure.
 - Left out there, as the checks say themselves: the interrupted write of T-IO and the server without `/dev/urandom` of T-STUB (no
   `strace`), and threads on two third-level caches in T-ARGS.

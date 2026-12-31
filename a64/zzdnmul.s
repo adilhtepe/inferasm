@@ -73,6 +73,7 @@ dn_ef:
     .skip 281*4096-(.-dnl_off)      // whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
+.globl dnl_fb                       // zzlock.s
 .globl dnl_weights, dn_mul, dn_mul_same, dn_each, dn_mulx, dn_mulx_same
 
 # ---- the weights ----
@@ -238,8 +239,8 @@ dnl_weights:
     ldr t0, [t1]
     cmp r12, t0
     b.lo 7b
-    POP x30
-    ret
+    POP x30                         // (zzlock.s) option -w
+    b lock_weights
 .Ldnl_file:
                                     // the matrices stay there; Q5 rows are read as Q8_0
     mov r12d, #0
@@ -255,7 +256,7 @@ dnl_weights:
     cmp r12, t0
     b.lo 1b
     POP x30
-    ret
+    b lock_weights
 
 # edi = a type, rsi = the length of its rows -> ZF: dnl_open has to write them anew for the
 # copy, Q5 rows and those of Q8_0 that are no multiple of 256.  Clobbers rax.

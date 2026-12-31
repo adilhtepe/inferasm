@@ -53,6 +53,7 @@ dn_ef:      .skip 8                 # dn_each: the routine
 
 .section zcode,"ax",@progbits
 .balign 32
+.globl dnl_fb                       # zzlock.s
 .globl dnl_weights, dn_mul, dn_mul_same, dn_each, dn_mulx, dn_mulx_same
 
 # ---- the weights ----
@@ -174,7 +175,7 @@ dnl_weights:
 8:  inc r12
     cmp r12, [rip+n_tensors]
     jb 7b
-    ret
+    jmp lock_weights                # (zzlock.s) option -w
 .Ldnl_file:                         # the matrices stay there; Q5 rows are read as Q8_0
     xor r12d, r12d
 1:  call dnl_entry
@@ -184,7 +185,7 @@ dnl_weights:
 2:  inc r12
     cmp r12, [rip+n_tensors]
     jb 1b
-    ret
+    jmp lock_weights
 
 # edi = a type, rsi = the length of its rows -> ZF: dnl_open has to write them anew for the
 # copy, Q5 rows and those of Q8_0 that are no multiple of 256.  Clobbers rax.

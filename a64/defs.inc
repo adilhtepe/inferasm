@@ -103,6 +103,8 @@ t7w .req w17
 .equ SYS_clone, 220
 .equ SYS_mmap, 222
 .equ SYS_mprotect, 226
+.equ SYS_mlock, 228
+.equ SYS_munlockall, 231
 .equ SYS_mincore, 232
 .equ SYS_madvise, 233
 .equ SYS_prctl, 167

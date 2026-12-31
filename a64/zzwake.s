@@ -49,6 +49,7 @@ wk_buf:
 
 .text
 .globl wake_ffn, wk_last            // (wk_last for T-WAKE)
+.globl wk_have, wk_field, wk_read, wk_num, wk_buf, wk_bytes // zzlock.s
 
 wk_avail:
     .asciz "/proc/meminfo"
@@ -253,36 +254,8 @@ wake_start:
 # Clobbers the caller-saved registers.
 wk_room:
     PUSH x30
-    PUSH rbx
-    PUSH r14
-    mov r14, rdi
-    LA rdi, wk_avail
-    bl wk_read
-    LA rdi, wk_buf
-    add rbx, rdi, rax               // the end of what was read
-1:  add rax, rdi, #wk_key_n
-    cmp rax, rbx
-    b.hs 8f                         // no such line: no
-    LA rsi, wk_key
-    mov ecx, #wk_key_n
-    PUSH rdi
-    REPE_CMPSB
-    POP rdi
-    b.eq 2f
-    add rdi, rdi, #1
-    b 1b
-2:  add rdi, rdi, #wk_key_n
-3:  ldrb t0w, [rdi]
-    cmp t0w, #' '
-    b.ne 4f
-    add rdi, rdi, #1
-    b 3b
-4:  bl wk_num
-    lsl rax, rax, #10
-    mov t0, #(1 << 30)
-    add r14, r14, t0
-    cmp rax, r14
-    b.lo 8f
+    bl wk_have
+    cbz eax, 9f
     LA rdi, wk_cgroup               // ("max", or no such file: no limit)
     bl wk_read
     LA rdi, wk_buf
@@ -297,7 +270,61 @@ wk_room:
 7:  mov eax, #1
     b 9f
 8:  mov eax, #0
-9:  POP r14
+9:  POP x30
+    ret
+
+# Has the system rdi bytes more to give, by MemAvailable, with 1 GiB to spare?  -> eax = 1 yes.
+# Clobbers the caller-saved registers.
+wk_have:
+    PUSH x30
+    PUSH rdi
+    LA rdi, wk_avail
+    LA rsi, wk_key
+    mov edx, #wk_key_n
+    bl wk_field
+    POP rdi
+    mov t0, #(1 << 30)
+    add rdi, rdi, t0
+    cmp rax, rdi                    // (no such line: no)
+    cset eax, hs
+    POP x30
+    ret
+
+# The number behind the word rsi (edx bytes) in the first bytes of the file rdi, which gives it
+# in kB -> rax = bytes, 0 if the word is not there.  Clobbers the caller-saved registers.
+wk_field:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    PUSH r13
+    mov r12, rsi
+    mov r13d, edx
+    bl wk_read
+    LA rdi, wk_buf
+    add rbx, rdi, rax               // the end of what was read
+1:  add rax, rdi, r13
+    cmp rax, rbx
+    b.hs 8f
+    mov rsi, r12
+    mov ecx, r13d
+    PUSH rdi
+    REPE_CMPSB
+    POP rdi
+    b.eq 2f
+    add rdi, rdi, #1
+    b 1b
+2:  add rdi, rdi, r13
+3:  ldrb eax, [rdi]
+    cmp eax, #' '
+    b.ne 5f
+    add rdi, rdi, #1
+    b 3b
+5:  bl wk_num
+    lsl rax, rax, #10
+    b 9f
+8:  mov eax, #0
+9:  POP r13
+    POP r12
     POP rbx
     POP x30
     ret

@@ -37,13 +37,13 @@ import tempfile
 if len(sys.argv) != 2:
     sys.exit(__doc__)
 BINARY = sys.argv[1]
-FLAGS = ["-l", "-P", "-G"]                                          # options without a value
+FLAGS = ["-l", "-P", "-w", "-G"]                                          # options without a value
 VALUED = [["-t", "2"], ["-b", "2"], ["-s", "0"], ["-q", "6"], ["-e", "4"], ["-E", "8"], ["-k", "f"], ["-K", "9"],
           ["-c", "3"], ["-M", "f"], ["-F", "f"], ["-L", "d"], ["--lora", "f"]]    # in the order of docs/usage.md
 SCALED = ["--lora-scaled", "f", "1.5"]
 # The options and the commands that docs/usage.md documents.  A command: the words
 # between it and the model files; None: it takes no model.
-OPTIONS = ["-t", "-b", "-s", "-q", "-e", "-E", "-l", "-k", "-K", "-c", "-M", "-F", "-L", "-G", "-P", "--lora",
+OPTIONS = ["-t", "-b", "-s", "-q", "-e", "-E", "-l", "-k", "-K", "-c", "-M", "-F", "-L", "-G", "-P", "-w", "--lora",
            "--lora-scaled"]
 COMMANDS = {
     "env": None, "version": None, "serve": ["8197"], "tokenize": ["text"], "gen2": ["1", "a", "b"],

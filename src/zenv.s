@@ -1117,8 +1117,10 @@ env_find_tensor:
     jmp find_tensor
 env_tab_local:
     cmp qword ptr [rip+env_tl], 0
-    je tab_local
-    ret
+    jne 1f
+    call tab_local
+    jmp lock_weights                # (zzlock.s) option -w
+1:  ret
 
 # From ffn (model.s), in the place of the "mov rbp, [rip+ws_base]" of its loop over the
 # tokens after the experts of the pass are counted.  -> rbp = ws_base.  Keeps rbx and

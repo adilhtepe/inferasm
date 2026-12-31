@@ -267,7 +267,7 @@ The machines, as the rules above sort them:
 | The server (2 x Xeon E5-2697 v2, 128 GB, two nodes) | AVX, `qdot.s`: unchanged | every matrix copied and placed by node, 22.7 GiB: unchanged | 24, pinned as before |
 | A laptop (Core Ultra 5 225H, 32 GB) | AVX-VNNI | 2.3 GiB copied, the experts (20.4 GiB) in the page cache | 12 of 14 cores (the two low-power cores are left out) |
 | MacBook Pro 2019 (Core i5-8279U, 8 GB, macOS) | AVX2 | 2.3 GiB copied, the experts read ahead from the disk | 4, not pinned |
-| A shared server (Ryzen 9 7950X, 64 GB) | AVX-512 with VNNI | 2.3 GiB copied, the experts in the page cache | 16, half on each chiplet |
+| A shared server (Ryzen 9 7950X, 64 GB) | AVX-512 with VNNI | 2.3 GiB copied, the experts in the page cache, which other programs push out of it ([its record](machines/ryzen7950x.md#where-the-service-loses-its-time); option `-w` keeps them there) | 16, half on each chiplet |
 
 What stays written for the server. The kernels of `qdot.s` and every constant of the
 table in [machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine) were

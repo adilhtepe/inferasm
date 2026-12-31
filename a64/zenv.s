@@ -966,9 +966,14 @@ env_find_tensor:
     POP x30
     b find_tensor
 env_tab_local:
+    PUSH x30
     adrp t1, env_tl
     ldr t0, [t1, :lo12:env_tl]
-    cbz t0, tab_local
+    cbnz t0, 1f
+    bl tab_local
+    POP x30                         // (zzlock.s) option -w
+    b lock_weights
+1:  POP x30
     ret
 
 # From ffn (model.s), in the place of the "mov rbp, [rip+ws_base]" of its loop over the

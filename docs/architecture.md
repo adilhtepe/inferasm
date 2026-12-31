@@ -828,7 +828,7 @@ what is verified and what is not.
 
 | What | Size | Where |
 |---|---|---|
-| The model file | 2 splits, mapped read-only | page cache |
+| The model file | 2 splits, mapped read-only | page cache; with `-w` the experts in it are locked there ([D159](decisions.md#d159)) |
 | Private copy of the weights | 22.7 GiB where every matrix is copied (the server); 2.3 GiB where the expert stacks (20.4 GiB) stay in the mapped file ([machines/laptop.md](machines/laptop.md#what-the-program-finds-and-takes)). The two lookup tables are not in it | half on each socket, by rows: 11.46 and 11.39 GiB of private memory on the server's two nodes after a start, the state included (2026-12-10, [machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine)) |
 | Private copy of the lookup tables (`-P`) | 11.0 GiB: the n-gram table (10.7 GiB) and the token embeddings (0.27 GiB), by their shapes ([SPEC.md](../SPEC.md), section 1) and their type, IQ4_NL | where memory is free; pages of the file that the copy brought into the page cache are given back |
 | Workspace of a token | about 1.7 MB, one per position of a batch | main thread's socket |

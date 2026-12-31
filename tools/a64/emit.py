@@ -17,7 +17,7 @@ INV = {'eq': 'ne', 'ne': 'eq', 'lo': 'hs', 'hs': 'lo', 'hi': 'ls', 'ls': 'hi', '
 SYS = {35: 'nanosleep', 157: 'prctl', 0: 'read', 1: 'write', 3: 'close', 5: 'fstat', 9: 'mmap', 10: 'mprotect', 11: 'munmap', 13: 'rt_sigaction',
        15: 'rt_sigreturn', 27: 'mincore', 28: 'madvise', 39: 'getpid', 41: 'socket', 43: 'accept', 44: 'sendto',
        45: 'recvfrom', 48: 'shutdown', 49: 'bind', 50: 'listen', 54: 'setsockopt', 56: 'clone', 60: 'exit_thread', 74: 'fsync',
-       77: 'ftruncate', 99: 'sysinfo', 186: 'gettid', 202: 'futex', 203: 'setaffinity', 204: 'getaffinity',
+       77: 'ftruncate', 99: 'sysinfo', 149: 'mlock', 152: 'munlockall', 186: 'gettid', 202: 'futex', 203: 'setaffinity', 204: 'getaffinity',
        228: 'clock_gettime', 231: 'exit', 234: 'tgkill', 237: 'mbind', 309: 'getcpu'}
 # those whose arguments differ: macros of a64/defs.inc
 SYSM = {2: 'SYS_OPEN', 7: 'SYS_POLL', 27: 'SYS_MINCORE', 28: 'SYS_MADVISE', 82: 'SYS_RENAME', 87: 'SYS_UNLINK', 201: 'SYS_TIME'}
