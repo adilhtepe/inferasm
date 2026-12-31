@@ -58,6 +58,7 @@ NOT_MACEMU = {
     "check-lock": "links objects of the Linux build with a driver of its own",
     "check-keep": "links the objects of the Linux build with a driver of its own",
     "check-whole": "links an object of the Linux build with a driver of its own",
+    "check-thread": "links an object of the Linux build with a driver of its own",
     "check-qsa": "links the objects of the Linux build with a driver of its own",
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts inferasm-macemu itself, beside the Linux build",
@@ -74,6 +75,7 @@ NOT_A64 = {
     "install_check.py": "the installer reads the x86-64 program",
     "make_check.py": "about the Makefile, not the engine",
     "roam_check.py": "src/zzroam.s, which the port does not have: the threads of a64/thread.s stay on their cpus",
+    "thread_check.py": "src/thread.s; a64/thread.s is another pool, with T-POOL for it",
     "rows_check.py": "a rule for the AVX-512 kernels, which the port does not have",
 }
 NOT_RUN = {

@@ -3,16 +3,20 @@
 
 `inferasm test-math <file>` applies sigmoidf, siluf, softplusf, sincos, vec_silu, vec_sigmoid,
 swiglu, vec_mul, vec_scale, rms_norm (without and with weights), rms_norm4 and f16_round
-to the floats of a file and writes the results. Four files are written here: 805 values
+to the floats of a file and writes the results. Five files are written here: 805 values
 between -30 and 30, so that softplusf passes its switch at 20 and sincos sees every
 quadrant; 85 values up to 1e-3, where the eps of the norm decides its scale; 85 values
-up to +-100, beyond the two bounds that expf and vexp8 hold their argument to; and the
-angles the rotation of the positions takes the sine and cosine of (SPEC.md 10), 32 for each
+up to +-100, beyond the two bounds that expf and vexp8 hold their argument to; 85 with
+every kind of NaN, infinities, the largest numbers, zeros of both signs and subnormal
+numbers, in every lane and in the tails; and the angles the rotation of the positions takes the sine and cosine of (SPEC.md 10), 32 for each
 of a sample of positions up to the last of the context, MAX_CTX - 1. Each result
 must be within a bound, about twice the error found (1.2e-7 to 3.5e-7 of the value, 6e-8
 for sincos, none for f16_round), of the function as NumPy computes it in double
-precision. With several binaries, their outputs must also
-be the same bit for bit (the AArch64 port against the x86 engine); `--bits <sha256>` asks
+precision. For the values that are no numbers the reference has the rule of the engine:
+expf and vexp8 take a NaN as their upper bound, and everything else passes one on; the sine and
+cosine of an infinity are no finite number. With several binaries, their outputs must also
+be the same bit for bit (the AArch64 port against the x86 engine), but for the bits of a
+NaN, whose sign the processors make differently; `--bits <sha256>` asks
 every binary for the output with that checksum, the one of the x86 engine, where that
 engine cannot be built. Without `--bits`, MATH_BITS=1 prints the checksum of the output
 (of the first binary; the others wrote the same): run on the x86 engine, that is how the
@@ -59,9 +63,10 @@ def angles(positions):
     return out
 
 
-# Four files.  Wide: 805 values (8 * 100 + 5: the vector loops and their tails) between -30
+# Five files.  Wide: 805 values (8 * 100 + 5: the vector loops and their tails) between -30
 # and 30.  Small: values up to 1e-3, where the eps of the norm decides its scale.  Far:
-# values up to +-100, beyond the bounds expf and vexp8 hold their argument to.  Angles: of
+# values up to +-100, beyond the bounds expf and vexp8 hold their argument to.  Edges: what is no
+# number, and the largest and the smallest ones, by their bits.  Angles: of
 # the first positions, of the borders (the 512 pools of 9.3, the powers of two, the limits
 # of the context so far) and of 24 others; from 65,520 on a value is infinite in half precision.
 wide = numbers(805, 60001, 1000, 1225)
@@ -76,12 +81,15 @@ borders += [p + d for p in (4096, 65536, 98304, 131072, 196608) for d in (-1, 0,
 borders += [MAX_CTX - d for d in (4, 3, 2, 1)]
 others = [int((v + 1) / 2 * MAX_CTX) for v in numbers(24, 2000001, 1000000, 23)]
 turned = angles(borders + others)
-INPUTS = [("wide", wide), ("small", small), ("far", far), ("angles", turned)]
+EDGES = [0x7FC00000, 0xFFC00000, 0x7F800000, 0xFF800000, 0x7FA00000, 0xFF800001, 0x7FFFFFFF, 0x7F7FFFFF, 0xFF7FFFFF,
+         0x00000000, 0x80000000, 0x00000001, 0x80000001, 0x007FFFFF, 0x807FFFFF, 0x00800000, 0x3F800000]
+edges = np.array([0x40000000] + [EDGES[(k * 5 + k // 17) % 17] for k in range(84)], dtype=np.uint32).view(np.float32)
+INPUTS = [("wide", wide), ("small", small), ("far", far), ("edges", edges), ("angles", turned)]
 
 
 def E(v):
     """exp as the engine takes it: of the argument held between its two bounds."""
-    return np.exp(np.clip(v, LO, HI))
+    return np.exp(np.clip(np.where(np.isnan(v), HI, v), LO, HI))
 
 
 def sigmoid(v):
@@ -89,7 +97,7 @@ def sigmoid(v):
 
 
 def softplus(v):
-    u = E(np.minimum(v, 20.0))
+    u = E(np.where(v > 20, 20.0, v))
     return np.where(v > 20, v, np.where(u < 1e-9, u, np.log1p(u)))
 
 
@@ -123,6 +131,15 @@ def sections(x):
     ]
 
 
+def edge_faults(part, want, x):
+    """The places of a result that are wrong for the file `edges`: a NaN where one is expected, an infinity with its
+    sign, and a number to 1e-6 of its value, the subnormal ones too."""
+    with np.errstate(all="ignore"):
+        want = want.astype(np.float32).astype(np.float64)       # (what does not fit is infinite)
+        near = np.abs(part - want) <= 1e-6 * np.abs(want)
+        return ~np.where(np.isnan(want), np.isnan(part), np.where(np.isinf(want), part == want, near & np.isfinite(part)))
+
+
 failures, outputs = 0, []
 with tempfile.TemporaryDirectory() as tmp:
     for binary in binaries:
@@ -133,8 +150,11 @@ with tempfile.TemporaryDirectory() as tmp:
             x.tofile(path)
             run = subprocess.run([binary, "test-math", path], capture_output=True, timeout=120)
             got = np.frombuffer(run.stdout, dtype="<f4").astype(np.float64)
-            written += run.stdout
-            expected = sections(x)
+            bare = np.frombuffer(run.stdout, dtype="<u4").copy() if len(run.stdout) % 4 == 0 else np.zeros(0, "<u4")
+            bare[np.isnan(bare.view("<f4"))] = 0x7FC00000       # (every NaN is the same one)
+            written += bare.tobytes()
+            with np.errstate(all="ignore"):
+                expected = sections(x)
             total = sum(want.size for _, want, _, _ in expected)
             count += total
             if run.returncode != 0 or got.size != total:
@@ -145,6 +165,18 @@ with tempfile.TemporaryDirectory() as tmp:
             for name, want, bound, floor in expected:
                 part = got[at:at + want.size]
                 at += want.size
+                if label == "edges":
+                    if name == "sincos":        # (of a number so large the sine is not defined here: the bits are compared)
+                        with np.errstate(invalid="ignore"):
+                            a = np.repeat(np.abs(x.astype(np.float64)), 2)
+                        wrong = np.where(np.isfinite(a), (a < 1e5) & ~(np.abs(part - want) <= 6e-8), np.isfinite(part))
+                    else:
+                        wrong = edge_faults(part, want, x)
+                    if wrong.any():
+                        bad += 1
+                        i = int(np.argmax(wrong))
+                        print(f"T-MATH: {binary}: {label}: {name}: {int(wrong.sum())} values, the first {i}: {part[i]!r}, expected {want[i]!r}")
+                    continue
                 with np.errstate(invalid="ignore"):     # infinite and expected so: set to 0 below
                     error = np.abs(part - want) / np.maximum(np.abs(want), max(floor, 1e-300))
                 error[(part == want)] = 0

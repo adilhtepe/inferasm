@@ -4,7 +4,7 @@
 Writes one GGUF file with matrices of the types that are multiplied through the float
 kernel: F32, F16 and BF16 (rows whose length is not a multiple of 16, rows of a multiple
 of 256, which have a kernel for several activations, a matrix large enough for many
-chunks, a stack of three) and IQ4_NL, which has no integer kernel. `test-linear` and
+chunks, a stack of three, rows of up to 8,192 values) and IQ4_NL, which has no integer kernel. `test-linear` and
 `test-linear-at` must write, for every row, its product with the activation as NumPy
 computes it in double precision from the weights as gguf-py dequantizes them, within
 1e-5 of the sum of the magnitudes of the products; with `-b N` the results of one
@@ -48,7 +48,10 @@ KINDS = {"f32": (0, 1, 4, ()), "f16": (1, 1, 2, ()), "bf16": (30, 1, 2, ()),
 # name -> (kind, elements per row, rows, matrices in the stack)
 TENSORS = {"f32.mat": ("f32", 300, 37, 1), "f32.big": ("f32", 1024, 4096, 1), "f32.stack": ("f32", 64, 10, 3),
            "f16.mat": ("f16", 264, 21, 1), "f16.wide": ("f16", 512, 11, 1), "bf16.mat": ("bf16", 44, 9, 1),
-           "bf16.wide": ("bf16", 256, 7, 2), "iq4_nl.mat": ("iq4_nl", 96, 4, 1), "iq4_nl.wide": ("iq4_nl", 256, 5, 1)}
+           "bf16.wide": ("bf16", 256, 7, 2), "iq4_nl.mat": ("iq4_nl", 96, 4, 1), "iq4_nl.wide": ("iq4_nl", 256, 5, 1),
+           # rows up to the 8,192 values that these commands take
+           "f32.long": ("f32", 8191, 6, 1), "f16.long": ("f16", 8192, 5, 1), "bf16.long": ("bf16", 8184, 5, 1),
+           "iq4_nl.long": ("iq4_nl", 8192, 5, 1)}
 
 
 def integers(count, seed):

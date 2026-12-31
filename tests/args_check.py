@@ -20,6 +20,9 @@ Lines that are complete must run their command (`test-exp`: exit status 0 and th
 of its output), with the options in the order of docs/usage.md and in others; `env`
 prints its eight lines, and `version` the build that the last of them names.  What an option does is not checked here, but for `-t` and `-b`
 behind other options, whose limits still hold there.
+What an option stores is read from the program itself while it waits for a file (a FIFO that
+nobody writes to): its variable has the value, and the variables of the others what they have
+without an option.
 The three variables of the environment are taken under the program's name, INFERASM_ISA,
 INFERASM_MEM and INFERASM_TEST, and under its name of before D107, Q4ASM_...; where both
 are set the name of now counts, in either order, and a name that is only like one of them
@@ -29,10 +32,13 @@ Usage: args_check.py <inferasm>
 """
 import os
 import glob
+import platform
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import time
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
@@ -110,13 +116,14 @@ for option in VALUED:
     usage.append(option)                # with its value and no command
 usage += [SCALED[:1], SCALED[:2], SCALED, [o for option in VALUED[:13] for o in option],
           ["no-such-command"], ["-l", "no-such-command"], ["list"]]
-# A value that is not what the option takes.
-for option, values in [("-t", ["x", "2x", "", "-1", "4294967296"]),
-                       ("-b", ["0", "129", "x", "2x", "", "18446744073709551617"]),
+# A value that is not what the option takes.  (The last ones of -t, -b, -K and of NO_NUMBER are numbers
+# that a multiplication or an addition without a look at its carry would take for a small one.)
+for option, values in [("-t", ["x", "2x", "", "-1", "4294967296", "18446744073709551620", "184467440737095516180"]),
+                       ("-b", ["0", "129", "x", "2x", "", "18446744073709551617", "18446744073709551620"]),
                        ("-s", ["x", "1x", "", "autox", "gains", "codex", "cod", "hermesx", "herme"]),
                        ("-q", ["7", "3", "x", "6x", ""]),
                        ("-e", ["0", "9", "x", "4x", "", "-1"]), ("-E", ["0", "65", "x", "8x", ""]), ("-R", ["0", "5", "x", "4x", "", "-1"]),
-                       ("-K", ["x", "9x", "", "2147484"]), ("-c", ["0", "17", "x", "3x", "", "-1"])]:
+                       ("-K", ["x", "9x", "", "2147484", "18446744073709551620"]), ("-c", ["0", "17", "x", "3x", "", "-1"])]:
     usage += [[option, value] + EXP for value in values]
 usage += [SCALED[:2] + [value] + EXP for value in ["x", "1.5x", "", "nan", "1e999", "-1e999"]]
 # An option twice; one that the engine puts in front itself (-t) twice behind another.
@@ -137,7 +144,7 @@ for command, words in COMMANDS.items():
         usage.append([command] + words[:-1] + ["m"])    # a word too few before it
 usage += [["-l", "env"], ["-l", "version"]]             # (without options)
 # The numbers of a command, wherever they stand; the files are not opened.
-NO_NUMBER = ["x", "1x", "", "-1", "+1", " 1", "1.5", "0x10", "18446744073709551616"]
+NO_NUMBER = ["x", "1x", "", "-1", "+1", " 1", "1.5", "0x10", "18446744073709551616", "18446744073709551620", "99999999999999999999999"]
 IDS = ["x", "1x", "", "-1", ",", ",1", "1,,2", "1,x", "1,2x", "1, 2", "1,2,,", "4294967296", "1,4294967296"]
 for command, before, values, behind in [
         ("gen", [], NO_NUMBER, ["text"]), ("gen2", [], NO_NUMBER, ["a", "b"]),
@@ -161,7 +168,7 @@ with tempfile.TemporaryDirectory() as empty:
                 (["-b", "2", "-t", "0"] + EXP, E_THREADS), (["-l", "-G", "-t", "49"] + EXP, E_THREADS),
                 (["--lora", "f"] * 9 + EXP, E_ADAPTERS),
                 (["--lora", "f"] * 4 + ["-l"] + SCALED * 5 + EXP, E_ADAPTERS)]
-    for port in ["0", "65536", "x", "80x", "", "-1", "8197.5", "18446744073709551617"]:
+    for port in ["0", "65536", "x", "80x", "", "-1", "8197.5", "18446744073709551617", "18446744073709551700"]:
         messages.append((["serve", port, missing], E_PORT))
     for port in ["1", "65535"]:
         messages.append((["serve", port, missing], E_MODEL))
@@ -210,6 +217,104 @@ for line in complete:
     total += 1
     if got.returncode != 0 or len(got.stdout) != EXP_BYTES:
         fail(line, got, f"status 0 and {EXP_BYTES} bytes")
+
+# What the options store.
+NUMBERS = {"-b": "batch_n", "-q": "lossy_bits", "-e": "few_e", "-E": "few_ref", "-R": "fb_most", "-K": "keep_secs", "-c": "n_park"}
+WORDS = {"-k": "keep_path", "-M": "mtp_path", "-F": "mtp_list", "-L": "req_dir"}
+SET = {"-l": "dump_logits_only", "-P": "tab_mem", "-w": "lock_on", "-G": "smp_plain"}
+SPEC = {"spec_on": 8, "sp_mode": 4, "sp_depth": 8, "gn_code": 4}
+VARIABLES = {"pool_n": 8, "lora_count": 8, "lora_paths": 64, "lora_scales": 32, **SPEC,
+             **{v: 8 for names in (NUMBERS, WORDS, SET) for v in names.values()}}
+
+
+def stored(line, places, fifo):
+    """-> name: bytes of the variables once the options are read, the words of paths as words."""
+    p = subprocess.Popen([BINARY, *line, "test-math", fifo], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    try:
+        end = time.time() + 60
+        while open(f"/proc/{p.pid}/syscall").read().split()[0] not in ("2", "56", "257"):       # in open or openat
+            if p.poll() is not None or time.time() > end:
+                raise RuntimeError(f"it does not wait for the file: status {p.poll()}")
+            time.sleep(0.002)
+        with open(f"/proc/{p.pid}/mem", "rb", buffering=0) as memory:
+            def at(place, size):
+                memory.seek(place)
+                return memory.read(size)
+
+            def word(place):                # (it can lie across the border of a page, and the last page ends the memory)
+                text = b""
+                while b"\0" not in text:
+                    text += at(place + len(text), 4096 - (place + len(text)) % 4096)
+                return text.split(b"\0")[0].decode()
+            got = {name: at(places[name], size) for name, size in VARIABLES.items()}
+            for name in [*WORDS.values(), "lora_paths"]:
+                got[name] = [word(a) if a else None for a, in struct.iter_unpack("<Q", got[name])]
+        return got
+    finally:
+        p.kill()
+        p.communicate()
+
+
+def readable():
+    """Whether this system lets a program read the memory of one that it started."""
+    p = subprocess.Popen(["sleep", "60"])
+    try:
+        open(f"/proc/{p.pid}/mem", "rb").close()
+        return bool(open(f"/proc/{p.pid}/syscall").read())
+    except OSError:
+        return False
+    finally:
+        p.kill()
+        p.wait()
+
+
+ARM = b"ARM" in run(["env"]).stdout
+if ARM != (platform.machine() == "aarch64") or not readable():
+    print("T-ARGS: what the options store: the memory of the program cannot be read here, not tested")
+else:
+    places = {}
+    for line in subprocess.run(["nm", BINARY], capture_output=True, text=True, check=True).stdout.splitlines():
+        words = line.split()
+        if len(words) == 3 and words[2] in VARIABLES:
+            if words[2] in places:
+                sys.exit(f"T-ARGS: two variables have the name {words[2]}")
+            places[words[2]] = int(words[0], 16)
+    if missing := set(VARIABLES) - set(places):
+        sys.exit(f"T-ARGS: no variable with the name {', '.join(sorted(missing))}")
+    eight, four = (lambda v: struct.pack("<Q", v)), (lambda v: struct.pack("<I", v))
+    asked = [([o, v], {NUMBERS[o]: eight(int(v))}) for o, v in (
+        ("-b", "1"), ("-b", "128"), ("-b", "0077"), ("-q", "4"), ("-q", "5"), ("-e", "3"), ("-e", "8"), ("-E", "1"), ("-E", "64"),
+        ("-R", "1"), ("-R", "3"), ("-K", "0"), ("-K", "2147483"), ("-c", "1"), ("-c", "16"))]
+    asked += [(["-t", v], {"pool_n": eight(int(v))}) for v in ("1", "3", "48")]
+    asked += [([o, "some path " + o], {v: ["some path " + o]}) for o, v in WORDS.items()] + [([o], {v: eight(1)}) for o, v in SET.items()]
+    asked += [(["-s", "0"], {"spec_on": eight(0)}), (["-s", "1"], {"spec_on": eight(1), "sp_depth": eight(1)}),
+              (["-s", "3"], {"spec_on": eight(3), "sp_depth": eight(3)}), (["-s", "9"], {"spec_on": eight(9), "sp_depth": eight(3)}),
+              (["-s", "auto"], {"sp_mode": four(1)}), (["-s", "gain"], {"sp_mode": four(2)}),
+              (["-s", "code"], {"sp_mode": four(2), "gn_code": four(1)}), (["-s", "hermes"], {"sp_mode": four(2), "gn_code": four(2)})]
+    asked += [(["--lora", "a", "--lora-scaled", "b b", "-0.375", "--lora", "c"],
+               {"lora_count": eight(3), "lora_paths": ["a", "b b", "c"] + [None] * 5, "lora_scales": struct.pack("<8f", 1, -0.375, 1, *[0] * 5)})]
+    together = [(["-K", "9"], {"keep_secs": eight(9)}), (["-w"], {"lock_on": eight(1)}), (["-b", "77"], {"batch_n": eight(77)}),   # all of them
+                (["-E", "7"], {"few_ref": eight(7)}), (["-s", "2"], {"spec_on": eight(2), "sp_depth": eight(2)}), (["-c", "5"], {"n_park": eight(5)}),
+                (["-F", "list"], {"mtp_list": ["list"]}), (["-t", "4"], {"pool_n": eight(4)}), (["-P"], {"tab_mem": eight(1)}),
+                (["-e", "2"], {"few_e": eight(2)}), (["-L", "dir"], {"req_dir": ["dir"]}), (["-q", "6"], {"lossy_bits": eight(6)}),
+                (["-l"], {"dump_logits_only": eight(1)}), (["-M", "block"], {"mtp_path": ["block"]}), (["-R", "2"], {"fb_most": eight(2)}),
+                (["-k", "kept"], {"keep_path": ["kept"]}), (["-G"], {"smp_plain": eight(1)}), asked[-1]]
+    asked.append(([w for line, _ in together for w in line], {k: v for _, want in together for k, v in want.items()}))
+    with tempfile.TemporaryDirectory() as folder:
+        fifo = folder + "/fifo"
+        os.mkfifo(fifo)
+        plainly = stored(["-t", "2"], places, fifo)
+        for line, want in asked:
+            total += 1
+            full = line if "-t" in line else ["-t", "2", *line]
+            try:
+                got = stored(full, places, fifo)
+            except RuntimeError as e:
+                got = {"-": e}
+            wrong = {k: (got.get(k), v) for k, v in {**plainly, **want}.items() if got.get(k) != v}
+            if wrong:
+                failures += 1
+                print(f"T-ARGS: inferasm {' '.join(full)}: stores something else (found, expected): {wrong}")
 
 # env: the eight lines, and a count of threads that -t takes; the last is the build, which
 # `version` names too (T-VERSION asks whether it is the right one).

@@ -2,8 +2,8 @@
 """T-KFILE: the integer kernels for rows read in the form of the model file.
 
 Writes one small GGUF file with Q4_K, Q5_K, Q6_K and Q8_0 tensors of random blocks: a
-matrix, a matrix large enough to be handed out in chunks, and a stack of three matrices
-as the experts have. The products run on the file's form. The x86 engine chooses its
+matrix, a matrix large enough to be handed out in chunks, a stack of three matrices
+as the experts have, and a matrix with the longest rows (8,192 values, Q8_0: 8,160). The products run on the file's form. The x86 engine chooses its
 kernels when it starts (src/zenv.s): it is run with the rows in the file's form
 (INFERASM_MEM=file, placed as a model run places them, INFERASM_TEST=localize: a stack stays
 in the mapped file, a K matrix is copied as it is, a Q8_0 matrix of whole blocks of 256
@@ -51,9 +51,9 @@ from gguf.quants import dequantize
 TYPES = {"q4k": (GGMLQuantizationType.Q4_K, 144, 256, (0, 2)), "q5k": (GGMLQuantizationType.Q5_K, 176, 256, (0, 2)),
          "q6k": (GGMLQuantizationType.Q6_K, 210, 256, (208,)), "q8": (GGMLQuantizationType.Q8_0, 34, 32, (0,))}
 # name suffix -> (elements per row, rows, matrices in the stack); the rows of Q8_0 need not
-# be multiples of 256
-SHAPES = {"mat": (512, 37, 1), "big": (1024, 8192, 1), "stack": (256, 24, 3)}
-SHAPES_Q8 = {"mat": (96, 37, 1), "big": (1024, 8192, 1), "stack": (160, 24, 3)}
+# be multiples of 256.  "long": as long as these commands take them, or nearly
+SHAPES = {"mat": (512, 37, 1), "big": (1024, 8192, 1), "stack": (256, 24, 3), "long": (8192, 9, 1)}
+SHAPES_Q8 = {"mat": (96, 37, 1), "big": (1024, 8192, 1), "stack": (160, 24, 3), "long": (8160, 9, 1)}
 BATCHES = (1, 2, 3, 5, 32, 33, 40)
 BATCHES_Q8 = (1, 2, 5)              # no kernel for several activations: single products
 # Of the rows that the engine has placed, also the numbers at which the AVX-512 kernels take

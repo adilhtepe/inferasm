@@ -162,9 +162,9 @@ build/a64/part/run: build/a64/part/inferasm
 A64SLOW := $(if $(A64NATIVE),,CHECK_SLOW=$(or $(CHECK_SLOW),4))
 A64_X86 := $(if $(A64NATIVE),,./inferasm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
-A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db363
-A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
-A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
+A64_MATH_BITS := 267a784b2bede2ca4773d32545d29d15c5e4b214a057b5ca8db8924645e75506
+A64_LINEAR_BITS := cfc89e20a2d55e5adfbddc859677df56e7fa5f4d95162e62c20ff85b66dc515b
+A64_KFILE_BITS := 11107ed8ddc7601c9c128214da9d832b04477696d6b8eab50ed98e1cab538e82
 A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece0f
 A64_TOKFILE_BITS := 29f61c3934a2d87ff1ba15e93d2e76f0c3ae5295250578eada21f307a274e723
 .PHONY: check-a64 check-list
@@ -434,6 +434,11 @@ check-sample: inferasm
 .PHONY: check-act
 check-act: inferasm
 	python3 tests/act_check.py build
+# T-THREAD: the thread pool (src/thread.s) in a program of its own: jobs of every kind in an order made at random, every row,
+# index and call exactly once, and every thread at work; no model needed.
+.PHONY: check-thread
+check-thread: inferasm
+	python3 tests/thread_check.py build
 # T-WHOLE: the kept short answers (src/zzwhole.s): which answer is offered as the drafts of
 # a round, in a program of its own against the rules written again in Python; no model needed.
 .PHONY: check-whole
@@ -603,7 +608,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

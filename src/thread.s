@@ -428,15 +428,15 @@ pool_pair:
     push r13
     push r14
     push r15
-    mov [rip+aux_fn], rdi
-    mov [rip+aux_n], rsi
-    mov qword ptr [rip+aux_fin], 0
     mov rax, [rip+aux_seq]
     inc rax
     mov rcx, rax
     shl rcx, 32
-    mov [rip+aux_claim], rcx
-    mov [rip+aux_seq], rax
+    mov [rip+aux_claim], rcx        # first: a helper on its way back from the last call of the hand-out
+    mov [rip+aux_fn], rdi           # before must not find its claim beside the new aux_n, where it would
+    mov [rip+aux_n], rsi            # take one index more, count it, and aux_fin would pass aux_n
+    mov qword ptr [rip+aux_fin], 0
+    mov [rip+aux_seq], rax          # last: from here on the helpers take part
 1:  mov rax, [rip+aux_claim]
     mov edx, eax
     cmp rdx, [rip+aux_n]
@@ -484,7 +484,9 @@ pool_run:
 # Row job: fn(rdi = node, rsi = first, rdx = end) is called for chunks of the rows of each
 # node until all are done.  Threads take chunks of their own node first, then of the other
 # node, so a thread that the system holds back does not hold the job back.
-# rdi = fn, rsi = rows of node 0, rdx = rows of node 1, rcx = chunk (> 0).
+# rdi = fn, rsi = rows of node 0, rdx = rows of node 1, rcx = chunk; with bit 32 set the chunks get
+# smaller towards the end; 0 = a fixed share for each thread, for which either node needs a thread
+# (two threads or more: with one, nobody would do the rows of node 1).
 # Returns when every row is done.  Clobbers all caller-saved registers.
 pool_rows:
     push rdx

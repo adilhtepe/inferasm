@@ -897,13 +897,6 @@ Checks:
   how `objdump` reads constants as instructions, and an order of the link that is neither
   that of `en_US.UTF-8` nor that of `C` fails without being named
   ([`tests/place_check.py`](../tests/place_check.py), [D90](decisions.md#d90)).
-- T-MACHO lets six faults pass that were put into copies of the file: another processor
-  subtype, a size of the commands 8 too large, a byte behind the commands, a renamed
-  segment, version 10.14.7 and a header without flags. Of the registers at the start it
-  looks at `rip` only ([`tests/macho_check.py`](../tests/macho_check.py)).
-- T-ARGS does not look at what an option stores, but for the limits of `-t` and `-b`, and
-  has no number whose multiplication wraps
-  ([`tests/args_check.py`](../tests/args_check.py)).
 - T-IO without `strace` leaves out the interrupted write and passes. A standard output in
   non-blocking mode that is full ends the run with the message; it is not waited for
   ([`tests/io_check.py`](../tests/io_check.py), [`src/zzio.s`](../src/zzio.s)).
@@ -915,15 +908,6 @@ Checks:
 - No saved check reaches a piece of text of 4 GiB without a break ([D90](decisions.md#d90), [D168](decisions.md#d168)).
 - Nothing reports a change of size in the code of [`src/macos.s`](../src/macos.s) above
   `os_end0`, which moves what lies behind it in the macOS builds.
-- The thread pool of `src/thread.s` has no check of its own: T-POOL is the port's, and
-  T-LINEAR passes when no worker computes anything
-  ([arm64.md](arm64.md#what-has-been-checked)).
-- No saved check runs a product of several segments, in either build; the experts'
-  products have many ([arm64.md](arm64.md#what-has-been-checked)).
-- Not in a saved check: rows of more than 1,024 elements
-  ([arm64.md](arm64.md#what-has-been-checked)).
-- No saved check gives `expf`, `vexp8` or the functions of T-MATH a NaN or an infinity
-  ([arm64.md](arm64.md#what-has-been-checked)).
 - The terms of the series that lie below single precision cannot be told apart by any
   value; the evidence is that the lines of the two builds read the same
   ([arm64.md](arm64.md#what-has-been-checked)).

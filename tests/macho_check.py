@@ -5,8 +5,9 @@ tools/elf2macho.py writes the file; this check reads it with another program,
 `llvm-objdump --macho --private-headers`, and asks for what the kernel's loader asks of
 a static executable (xnu-4903.270.47, bsd/kern/mach_loader.c; docs/machines/mbp2019.md):
 
-- the header of a 64-bit x86-64 executable, with as many load commands as it names, and
-  no flag but NOUNDEFS: with PIE the loader slides the file by a random distance
+- the header of a 64-bit executable for every x86-64 processor, with as many load
+  commands as it names and of their size, nothing but zeros between the last of them and
+  the end of their segment, and the flag NOUNDEFS and no other: with PIE the loader slides the file by a random distance
   (parse_machfile), which a program linked for fixed addresses does not survive, and
   DYLDLINK and the others are of files for the dynamic linker;
 - a page zero: a segment at address 0 of at least a page, without bytes in the file,
@@ -14,12 +15,16 @@ a static executable (xnu-4903.270.47, bsd/kern/mach_loader.c; docs/machines/mbp2
 - exactly one segment that maps the start of the file, readable and executable, which
   holds the header and the load commands;
 - every segment page-aligned (4,096 bytes) in memory and in the file, inside the file,
-  no two sharing memory, none with a right at the start that its maximum does not hold;
+  no two sharing memory, none with a right at the start that its maximum does not hold,
+  and each with the name that tools/elf2macho.py gives a segment of its rights (the
+  kernel does not read the names; tools do);
 - one LC_UNIXTHREAD of the x86-64 thread state whose rip, the entry point, lies in the
   bytes of a segment other than the one of the header that is readable and executable
-  at the start (what the loader asks) and at most;
+  at the start (what the loader asks) and at most; every other register is 0, rsp above
+  all: with another value the kernel makes no stack and starts the program with that one
+  (load_unixthread);
 - no LC_MAIN, no dynamic linker and no library: the kernel starts the program itself;
-- a minimum system version of 10.14 or below.
+- a minimum system version of 10.14.6 or below.
 
 With the ELF file the Mach-O file was made from (`build/mac/inferasm.elf`) it also asks,
 through `nm` and `readelf -lW`, that the entry point is env_start, and that every
@@ -41,6 +46,8 @@ import subprocess
 import sys
 
 PAGE = 4096
+NAMES = {"---": "__PAGEZERO", "r-x": "__TEXT", "r--": "__RODATA", "rw-": "__DATA"}
+REGISTERS = "rax rbx rcx rdx rdi rsi rbp rsp r8 r9 r10 r11 r12 r13 r14 r15 rip rflags cs fs gs".split()
 faults = []
 
 
@@ -123,7 +130,8 @@ def main():
     size = os.path.getsize(path)
 
     # The header.
-    for field, want in (("magic", "MH_MAGIC_64"), ("cputype", "X86_64"), ("filetype", "EXECUTE")):
+    for field, want in (("magic", "MH_MAGIC_64"), ("cputype", "X86_64"), ("cpusubtype", "ALL"), ("caps", "0x00"),
+                        ("filetype", "EXECUTE")):
         if header.get(field) != want:
             fault(f"the header's {field} is {header.get(field)}, not {want}")
     if str(len(commands)) != header.get("ncmds"):
@@ -132,6 +140,11 @@ def main():
     if other:
         fault(f"the header has the flags {' '.join(other)} beside NOUNDEFS: PIE makes the loader slide a program "
               "that is linked for fixed addresses, the others are of files for the dynamic linker")
+
+    if flags_of(text).count("NOUNDEFS") != 1:
+        fault("the header does not have the flag NOUNDEFS")
+    if str(length := sum(number(c, "cmdsize") for c in commands)) != header.get("sizeofcmds"):
+        fault(f"the header names {header.get('sizeofcmds')} bytes of load commands, they have {length}")
 
     # The segments.
     segments = []
@@ -177,6 +190,16 @@ def main():
             end = None
         if end is None or end > f["filesize"]:
             fault(f"the header and its load commands ({end} bytes) are not inside {f['name']}")
+        else:
+            with open(path, "rb") as file:
+                rest = file.read(f["filesize"])[end:]
+            if any(rest):
+                fault(f"byte {end + next(i for i, b in enumerate(rest) if b)} of the file is not 0: {f['name']} holds "
+                      "nothing behind the load commands")
+    for s in segments:
+        want = "__HEADER" if s in first else NAMES.get(s["init"])
+        if s["name"] != want:
+            fault(f"a segment with the rights {s['init']} has the name {s['name']}, not {want}")
 
     # The entry point.
     entry = None
@@ -189,6 +212,12 @@ def main():
             fault("LC_UNIXTHREAD does not hold an x86-64 thread state with rip")
         else:
             entry = int(rip.group(1), 16)
+            values = dict(re.findall(r"\b([a-z][a-z0-9]+)\s+(0x[0-9a-fA-F]+)", threads[0]["text"]))
+            for name in REGISTERS:
+                if name not in values:
+                    fault(f"LC_UNIXTHREAD does not show the register {name}")
+                elif name != "rip" and int(values[name], 16):
+                    fault(f"the register {name} is {values[name]} at the start, not 0")
             inside = [s for s in segments if s["vmaddr"] <= entry < s["vmaddr"] + s["filesize"]]
             if not inside:
                 fault(f"the entry point {entry:#x} is not in the bytes of a segment")
@@ -203,8 +232,8 @@ def main():
     version = re.fullmatch(r"(\d+)\.(\d+)(\.\d+)?", versions[0].get("version", "")) if len(versions) == 1 else None
     if not version:
         fault("no LC_VERSION_MIN_MACOSX with a version, or two")
-    elif (int(version.group(1)), int(version.group(2))) > (10, 14):
-        fault(f"the minimum system version is {versions[0]['version']}, above 10.14")
+    elif (int(version.group(1)), int(version.group(2)), int((version.group(3) or ".0")[1:])) > (10, 14, 6):
+        fault(f"the minimum system version is {versions[0]['version']}, above 10.14.6")
 
     # Against the ELF file: the entry point by name, and the segments by their bytes.
     compared = ""

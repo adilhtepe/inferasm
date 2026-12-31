@@ -284,8 +284,8 @@ with `fminnm` / `fmaxnm` and gave another number than x86 for a signaling NaN. W
 comparison and selection they have now, both builds were given 92,312 arguments (every
 kind of NaN, infinities, subnormals, random bit patterns, the neighbours of every
 rounding tie, values between -100 and 100) through a driver outside the repository: no
-value differs. No saved check holds NaN arguments; T-EXP and T-MATH take arguments that
-are numbers.
+value differs. T-MATH has a file with such arguments since 2027-01-01 ([D173](decisions.md#d173)), which
+has not run on an ARM processor yet.
 
 After a review of A3 (a) (2026-12-24): T-MATH had only its first file, in which no
 result depends on the eps of the norm or on the bounds of `vexp8`; the port passed
@@ -342,11 +342,12 @@ order of accesses and found no fault in it or in the products:
 - On an AArch64 machine T-LINEAR had nothing in place of the x86 engine's bits. The
   weights of the test are made without a random-number library now, and the checksum of
   the float types' outputs is recorded like those of T-EXP and T-MATH.
-- **No saved check** runs a product of several segments (the experts' products have many;
+- **No saved check** ran a product of several segments then (the experts' products have many;
   `src/` has no command for one either): the rows before a segment, the split of later
   segments, their pairs. The review ran 2,000 such products of the port in a harness of
   its own, with up to 40 segments of three tensors and 1 to 7 threads: every row had the
-  bits of the port's own dot product. The forward pass (A6) will be their check.
+  bits of the port's own dot product. T-DENSE runs them in both builds since it has models with
+  experts ([D173](decisions.md#d173)).
 - In both builds a row of F16 values whose length is no multiple of 8, or of BF16 values
   no multiple of 4, loses its last values in a product (the dequantizer converts whole
   groups). The model has no such row.
@@ -435,10 +436,11 @@ Milestone A4 (a), the same day and place:
   - A kernel called with 33 activations instead of 32 passed: its 33rd sum lands in a
     part of the row job's frame that only a product of several segments reads. The
     limit and the size of the kernels' frame are one constant now (`KM_PAIRS`).
-- **Not in a saved check:** a product of several segments (as before); rows of more than 1,024
-  elements; a Q8_0 product for a block quantized to -128, where the builds differ. The paths of
+- **Not in a saved check:** a Q8_0 product for a block quantized to -128, where the builds differ. The paths of
   `act_q8` and `act_q8k` for a block of zeros, a NaN and an infinity, saturation and the order of
   the maximum are in T-ACT since 2027-01-01 ([D170](decisions.md#d170)), which has not run on an ARM processor yet.
+  Rows of up to 8,192 elements are in T-LINEAR and T-KFILE since the same day ([D173](decisions.md#d173)); the port has to
+  give their recorded bits there.
 
 Milestone A5, the same day and place (the check as it stands after the reviews below):
 

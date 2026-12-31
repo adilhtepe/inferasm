@@ -244,7 +244,7 @@
 0000000000409d2f T js_str json.s
 0000000000409d63 T js_num json.s
 0000000000409e3f T js_copy json.s
-0000000000409eba t esc_put json.s
+0000000000409eba T esc_put json.s
 0000000000409f2d T js_esc json.s
 0000000000409ff6 T js_valid json.s
 000000000040a23c code 3112 lora.s
@@ -288,7 +288,7 @@
 000000000040e5e7 T loc_q8_main model.s 117:19be29c753e7
 000000000040e786 T loc_next model.s 14:db88a100c39b
 000000000040e8a9 t tensor_ptr model.s 8:bf420f0e7ccf
-000000000040e8bc t softmax model.s 36:72cb4fd45fe1
+000000000040e8bc T softmax model.s 36:72cb4fd45fe1
 000000000040e94f t tok_par model.s 46:091643841149
 000000000040e9fb t tp_one model.s 5:fd30dcadfef4
 000000000040ea16 t tp_job model.s 30:785c4ed187dc
@@ -402,7 +402,7 @@
 0000000000422c9a T pool_init thread.s 35:d02f7ef4163b
 0000000000422d1d t worker thread.s 272:efafacdbfc5f
 00000000004231b3 T wake thread.s 8:a9f2b5d1bf05
-00000000004231d5 T pool_pair thread.s 38:0c7b5b9086d3
+00000000004231d5 T pool_pair thread.s 38:5d70513cfad8
 000000000042326a T pool_run thread.s 15:fd325ea8a7a5
 00000000004232b7 T pool_rows thread.s 113:4fd5642a7125
 00000000004234b5 t share_sub thread.s 80:6aa1298caaa9
@@ -416,7 +416,7 @@
 000000000042388a t unmap tok.s
 0000000000423908 T tok_bpe_init tok.s
 0000000000423c42 t mrg_hash tok.s
-0000000000423c7c t mrg_rank tok.s
+0000000000423c7c T mrg_rank tok.s
 0000000000423d10 T tok_find tok.s
 0000000000423d89 T tok_piece tok.s
 0000000000423d9c T cls_at tok.s
