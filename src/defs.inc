@@ -85,6 +85,7 @@
 .equ RQB_LONG, 10        # it was looked at there: its prompt might be too long (sv_known)
 .equ RQB_MATCHED, 11     # since it last began its prompt was matched: the sequence is its own (y_left)
 .equ RQB_SYS, 12         # it is a decision (POST /v1/systemone, zzsys.s), not a chat request
+.equ RQB_TYPES, 13       # the line about tools held to their types only was written
 .equ N_SLOT, 8*TMAX+64   # activation slots of a product: the experts take token * 8 + rank
 .equ MAX_SEG, 1280       # segments of a product: {first row ptr, rows, pairs, first pair ptr}
 .equ MAX_PAIR, 2560      # activation / result pairs of a product: {y, q, d, bs}

@@ -1201,18 +1201,21 @@ def too_many(program):
         check(got == ([tuple(str(v) for v in want)] if want else []), f"{what}: the line on stderr", s.err[n:])
         check(re.fullmatch("[a-z]{5}", choice["message"].get("content") or ""), f"{what}: it is answered", choice)
     s.stop("too many tools")
-    s = Server(program, 20, 0, 20)                   # one that gives way: one line all the same
-    a = Client(s, None, body=json.dumps({"messages": user(words(210, 3000)), "pad": PAD, "max_tokens": 3,
-                                         "tools": few + [tool("one")]}))
-    s.wait(lambda: len(s.text) > 3, "a list that does not fit: the long request runs")
-    b = Client(s, user(words(211, 14000)), 3, pad=PAD)
-    s.wait(lambda: len({p[0] for p in s.passes()}) == 2, "a list that does not fit: both fibers read")
-    Client(s, user("short"), 3).right("a list that does not fit: a short request", lambda c: c < 60)
-    check(a.t.is_alive(), "a list that does not fit: the long request gave way")
-    a.end(60)
-    b.right("a list that does not fit: the other request", lambda c: c < 60)
-    check(len(re.findall(line, "".join(s.err))) == 1, "a list that does not fit: one line a request", s.err)
-    s.stop("too many tools")
+    types = r"inferasm: the calls of this answer are held to the types only, .*\n"
+    odd = {"type": "function", "function": {"name": "f", "parameters": {"type": "object", "properties": {"a": {"$ref": "#/no"}}}}}
+    for tools, line in ((few + [tool("one")], line), ([odd], types)):
+        s = Server(program, 20, 0, 20)                   # one that gives way: one line all the same
+        a = Client(s, None, body=json.dumps({"messages": user(words(210, 3000)), "pad": PAD, "max_tokens": 3,
+                                             "tools": tools}))
+        s.wait(lambda: len(s.text) > 3, "a list that does not fit: the long request runs")
+        b = Client(s, user(words(211, 14000)), 3, pad=PAD)
+        s.wait(lambda: len({p[0] for p in s.passes()}) == 2, "a list that does not fit: both fibers read")
+        Client(s, user("short"), 3).right("a list that does not fit: a short request", lambda c: c < 60)
+        check(a.t.is_alive(), "a list that does not fit: the long request gave way")
+        a.end(60)
+        b.right("a list that does not fit: the other request", lambda c: c < 60)
+        check(len(re.findall(line, "".join(s.err))) == 1, "a list that does not fit: one line a request", s.err)
+        s.stop("too many tools")
 
 
 def long_call(program):
@@ -1948,6 +1951,22 @@ def tool_values(program):
         got = calls(s, "cut", [tool_of("f", {"a": text})], max_tokens=1 + len("\n<function=f>\n<parameter=a>\nabcdef\n</parameter>"))
         check(got == [("f", {"a": "abcdef"})], "tool_values: cut before the last line feed", got)
         s.stop("tool_values, cut")
+        # what is held to its types only is said once a request, with the first one and why
+        s = Server(program, 0)
+        line = r"inferasm: the calls of this answer are held to the types only, not to the schema, for (.*)\n"
+        for k, (tools, want) in enumerate((
+                ([tool_of("f", {"a": one, "b": {"type": "string"}})], None),
+                ([tool_of("x", {"b": one}), tool_of("f", {"a": one, "b": {"$ref": "#/no"}}), tool_of("g", {"a": {"enum": [1, "x"]}})], ("2 of the parameters of the tools (the first is parameter 2 of tool 2): ", "leads nowhere")),
+                ([{"type": "function"}, tool_of("f", {"a": {"enum": ["a</param"]}})], ("1 of the parameters of the tools (the first is parameter 1 of tool 2): ", "could not be ended")),
+                ([tool_of("f", {f"p{i}": {"enum": [1, "x"]} for i in range(65)})], None),           # (in no table: another line says that)
+                ([tool_of("f", {"a": {"enum": []}})], ("1 of the parameters of the tools (the first is parameter 1 of tool 1): ", "nothing fits the schema")),
+                ([tool_of("f", {"a": {"type": "string"}, "b": {"type": "str"}})], ("1 of the parameters of the tools (the first is parameter 2 of tool 1): ", "names a type that JSON does not have")))):
+            n, lines = len(s.err), len(s.log("inferasm: prompt "))
+            Client(s, None, body=json.dumps({"messages": user(f"go {k}"), "max_tokens": 3, "temperature": 0, "tools": tools})).end(60)
+            s.wait(lambda: len(s.log("inferasm: prompt ")) > lines, "tool_values, the log line of a request", 5)
+            got = re.findall(line, "".join(s.err[n:]))
+            check(not got if want is None else len(got) == 1 and got[0].startswith(want[0]) and want[1] in got[0], f"tool_values: list {k}: the line on stderr", s.err[n:])
+        s.stop("tool_values, the lines")
         # any values, several tools
         draw, short = random.Random(162), {**whole, "properties": {"t": {"type": "string", "maxLength": 20}}}
         whole_ones = 0

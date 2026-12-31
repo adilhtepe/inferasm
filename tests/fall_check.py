@@ -20,7 +20,7 @@ import tempfile
 RUN = 8
 ENDS = ("jmp", "ret", "ud2", "hlt")
 KNOWN = {      # data in .text (strings, tables, constants) with filler behind it
-    "th_tab", "gn_sig", "n4_eight", "s_localize", "s_opt_t", "r_unk", "zr_dev", "zr_m5", "sv_m2", "sv_m5", "v_env", "dc_jm", "dm_ends",
+    "th_tab", "gn_sig", "n4_eight", "s_localize", "s_opt_t", "r_unk", "zr_dev", "zr_m5", "zr_t6", "sv_m2", "sv_m5", "v_env", "dc_jm", "dm_ends",
     "de_extra", "dl_ltens"}
 
 

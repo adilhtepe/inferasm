@@ -200,12 +200,18 @@ sa_back:    .skip 32                # what sa_undo gives back
 sa_raw:     .skip 8                 # 1: the bytes for sa_byte are those of a text, not of JSON
 sa_seq:     .skip 8                 # one of them, as JSON writes it (esc_put: the listed values are written so, too)
 sa_tmp:     .skip 8                 # four states: two for sa_seq, two for sa_text
+sa_at:      .skip 8                 # the tool of the request that is looked at, from 1
+sa_atp:     .skip 8                 # its parameter, from 1; 0: all of them (JSON)
+sa_down:    .skip 8                 # how many tools (parameters) are held to their types only, for rq_types (zreq.s)
+sa_dwhy:    .skip 8                 # why the first of them is, and
+sa_dat:     .skip 8                 # its two numbers
+sa_datp:    .skip 8
 sa_key:     .skip 256               # the name of a parameter of the request, decoded
 sa_endk:    .skip 8                 # what sa_ending says of the parameters of this tool, or -1: not asked yet
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
+.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_at, sa_down, sa_dwhy, sa_dat, sa_datp, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
 .globl sa_on, sa_build, sa_params, sa_pars, sa_par, sa_text, sa_late, sa_step, sa_gtext, sa_gend, sg_tok, sg_take, sg_first
 .globl sb_byte, sb_cur, sb_t1, sb_asks, sb_made, sb_ready, sb_full, sb_steps, sb_known    # tests/schema_driver.s
 .globl sb_some                          # zzcall.s
@@ -275,6 +281,11 @@ sb_e5:      .asciz "the schema describes one value twice in a way that is not pu
 sb_e6:      .asciz "the schema names a type that JSON does not have"
 sb_e7:      .asciz "an object of the schema has more than 64 properties"
 sb_e8:      .asciz "the schema is not UTF-8"
+sa_w1:      .asciz "a value that may be a text and something else than null is not told apart before its end"
+sa_w2:      .asciz "the template writes the texts of a call in quotation marks"
+sa_w4:      .asciz "the schema is too large, refers to itself without an end, or finds no room behind those before it"
+sa_w5:      .asciz "nothing that may stand there fits the schema (a number with bounds has at most 15 digits here, and no exponent)"
+sa_w3:      .asciz "the schema has /param, ]]> or an escape of one of their characters in it, so a text could not be ended"
 sb_never:   .asciz "false"          # a schema
 .balign 8
 sb_pow:     .quad 1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000
@@ -414,6 +425,9 @@ sb_clean:
     mov [rip+sa_on], rax
     mov [rip+sa_tops], rax
     mov [rip+sa_pars], rax
+    mov [rip+sa_at], rax
+    mov [rip+sa_atp], rax
+    mov [rip+sa_down], rax
     mov [rip+sb_err], rax
     mov [rip+sb_nodes], rax
     mov [rip+sb_made], rax
@@ -531,7 +545,9 @@ sa_opens:
 # Clobbers all caller-saved registers.
 sa_tool:
     cmp qword ptr [rip+sa_tops], 0
-    je 9f
+    jne 0f
+    ret
+0:
     push rbx
     mov rbx, rdi
     call sa_mark
@@ -549,8 +565,29 @@ sa_tool:
     pop rbx
     ret
 1:  pop rbx
+# The tool (parameter) at hand is held to its types only: for what is in sb_err, or since nothing fits (sa_fell: for the
+# text rcx).  What it took is given back.  Clobbers rax, rcx.
+sa_fall:
+    mov rcx, [rip+sb_err]
+    lea rax, [rip+sb_e3]
+    cmp rcx, rax
+    je 1f
+    test rcx, rcx
+    jnz sa_fell
+    lea rcx, [rip+sa_w5]
+    jmp sa_fell
+1:  lea rcx, [rip+sa_w4]            # (all of a request share the room)
+sa_fell:
+    mov rax, [rip+sa_down]
+    inc qword ptr [rip+sa_down]
+    test rax, rax
+    jnz sa_undo
+    mov [rip+sa_dwhy], rcx
+    mov rax, [rip+sa_at]
+    mov [rip+sa_dat], rax
+    mov rax, [rip+sa_atp]
+    mov [rip+sa_datp], rax
     jmp sa_undo
-9:  ret
 
 # The state rdi before a value of the node rax.  Clobbers rcx.
 sa_start:
@@ -777,6 +814,7 @@ sa_params:
     jz 9f
     cmp rbx, r13
     jae 9f
+    inc qword ptr [rip+sa_at]
     mov rsi, r12
     lea rdi, [rip+k_function]
     call js_get
@@ -809,7 +847,8 @@ sa_params:
     call js_next
     mov r12, rax
     jmp 2b
-9:  pop r15
+9:  call rq_types
+    pop r15
     pop r14
     pop r13
     pop r12
@@ -841,8 +880,8 @@ sa_each:
     jne 9f
     mov r13, rax
     mov qword ptr [rip+sa_endk], -1
-    sub rsp, 64*8                   # for each parameter of the table its schema: no tool in it has more
-    mov rdi, rsp
+    sub rsp, 2*64*8                 # for each parameter of the table its schema, and behind those its place in the request, from 1:
+    mov rdi, rsp                    # no tool in the table has more
     mov ecx, 64
     xor eax, eax
     rep stosq
@@ -887,6 +926,8 @@ sa_each:
     cmp r15d, [rbx+12]
     jae 41f
     mov [rsp+r15*8], rax
+    lea rcx, [r12+1]
+    mov [rsp+r15*8+64*8], rcx
 41: mov rsi, rax
     call js_obj_next
     mov r13, rax
@@ -898,6 +939,8 @@ sa_each:
     mov rsi, [rsp+r12*8]
     test rsi, rsi
     jz 7f
+    mov rax, [rsp+r12*8+64*8]
+    mov [rip+sa_atp], rax
     mov r15d, [rbx+8]
     add r15, r12
     shl r15, 4
@@ -906,7 +949,7 @@ sa_each:
     call sa_one
 7:  inc r12
     jmp 6b
-8:  add rsp, 64*8
+8:  add rsp, 2*64*8
 9:  pop r15
     pop r14
     pop r13
@@ -952,20 +995,23 @@ sa_one:
     test ebx, 64
     jz 7f
     mov eax, ebx                    # a text, or a text and null
+    lea rcx, [rip+sa_w1]
     and eax, ~(64+32)
-    jnz 8f                          # which of the types a text has is not known before its end
+    jnz 81f                         # which of the types a text has is not known before its end
     cmp qword ptr [rip+dh_form], 3
     jne 4f
+    lea rcx, [rip+sa_w2]
     cmp qword ptr [rip+mt_kind], 1  # (it may have quotation marks there: dh_type)
-    je 8f
+    je 81f
 4:  mov rax, [rip+sa_endk]          # (once for a tool: its schema may be long, and its parameters many)
     test rax, rax
     jns 5f
     mov rsi, r14
     call sa_ending
     mov [rip+sa_endk], rax
-5:  test eax, eax
-    jnz 8f
+5:  lea rcx, [rip+sa_w3]
+    test eax, eax
+    jnz 81f
     mov rax, r12
     mov ecx, '"'
     call sa_opens
@@ -974,20 +1020,24 @@ sa_one:
 7:  mov [r13], r12
     mov [r15+8], ebx
     jmp 9f
-8:  call sa_undo
+8:  call sa_fall
+    jmp 9f
+81: call sa_fell
 9:  pop r13
     pop r12
     pop rbx
     ret
 
-# Does the schema rsi say nothing but one or more types, of which none is a whole number?  Then the reader holds a value
-# to all of it, and faster.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
+# Does the schema rsi say nothing but one or more types of JSON, of which none is a whole number, or nothing at all?  Then the
+# reader holds a value to all of it, and faster.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
 sa_simple:
     push rbx
     push r12
     mov eax, 1
-    cmp byte ptr [rsi], '{'         # (true or false)
-    jne 9f
+    cmp byte ptr [rsi], 't'         # (true)
+    je 9f
+    cmp byte ptr [rsi], '{'
+    jne 8f
     call js_obj_first
     mov rbx, rax
 1:  mov eax, 1
@@ -1004,6 +1054,7 @@ sa_simple:
     cmp byte ptr [r12], 0
     jne 2b
 8:  xor eax, eax
+    mov [rip+sb_err], rax           # (sb_type's: sb_part will find it)
     jmp 9f
 4:  mov rsi, rbx
     call js_obj_val
@@ -1021,6 +1072,28 @@ sa_simple:
     pop rax
     test rcx, rcx
     jnz 8b
+    mov rsi, rax
+    cmp byte ptr [rax], '['
+    je 5f
+    call sb_type
+    test eax, eax
+    jz 8b
+    jmp 53f
+5:  call js_first                   # a list of them
+    test rax, rax
+    jz 8b
+    mov r12, rax
+51: mov rsi, r12
+    call sb_type
+    test eax, eax
+    jz 8b
+    mov rsi, r12
+    call js_next
+    mov r12, rax
+    test rax, rax
+    jnz 51b
+53: mov rsi, rbx
+    call js_obj_val
 6:  mov rsi, rax
     call js_obj_next
     mov rbx, rax

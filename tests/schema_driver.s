@@ -100,7 +100,10 @@ r_often:    .asciz "\"}],:"             # what ends something is drawn as often 
 r_hex:      .ascii "0123456789abcdef"
 
 .text
-.globl _start
+.globl _start, rq_types
+# (what would write a line about what is held to its types only: here the answer "no" says it)
+rq_types:
+    ret
 _start:
     mov edi, IN_MAX+16
     call alloc

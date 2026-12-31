@@ -6959,6 +6959,22 @@ All schemas made for the three reviews are ready or refused within 0.1 s, and a 
 
 *Not measured.* The language model itself has not run with this: that needs its service stopped. The checks are without the model. In `gen.s` a few instructions of `tg_byte` begin elsewhere, and no file changed its length, so `tests/place.txt` was written again.
 
+<a id="d164"></a>**D164 - A tool that is held to its types only is reported on stderr (2026-12-31, on request: go on with the open topics).**
+
+With [D162](#d162) and [D163](#d163) a tool or parameter whose schema cannot be kept to falls back to the names and types, so that one odd tool does not end the request. Nobody was told. Who runs the server and sees a call that breaks its schema could not know whether that is a fault or this.
+
+*What was built.* One line a request, with how many fell back, which is the first and why ([usage.md](usage.md)).
+
+- *No names in it.* They are the client's. The log of the server has had numbers only, and a name could be long or have anything in it. The place in the request's list says as much to who has the request.
+- *Only the first with its reason.* A long list behind a full room falls back tool by tool for the same reason, and a line for each would hide what is new.
+- *Not in the answer.* A field that the protocol does not know helps no client that exists, and a request that worked before still works.
+
+*Found by the check.* Of five faults put in by hand four were found. The fifth, the line for a list that does not fit the grammar, could not come at all: those requests turn off before the schemas are looked at. The question about it was taken out.
+
+*Found by the review.* A fresh reviewer found nothing wrong with the line where it came, and one kind of parameter for which it did not come. A schema with a type that JSON does not have (`"type": "float"`, as lists written by hand have it) counted as one that only names a type, for which nothing is to be done, and was held to nothing at all. So were `false` and what is no schema. They are reported now. The reason "too large" named the wrong tool when those before it had filled the room, so it says that, too. The reviewer also saw that a parameter given twice moved the schemas of the others ([D163](#d163)).
+
+*Changed for clients.* Nothing. A client that sends the same list with each request gets the server a line for each.
+
 <a id="d165"></a>**D165 - Four requests at a time (2026-12-31, on request: "let it answer four chat requests at the same time").**
 
 Since [D35](#d35) the server computed two requests at a time, and a third waited until one of them had ended. Now it computes up to four, `-R` says fewer, and the queue of eight stands behind them. Each request gets the text it gets alone.

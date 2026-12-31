@@ -241,13 +241,25 @@ sa_seq:
     .skip 8                         // one of them, as JSON writes it (esc_put: the listed values are written so, too)
 sa_tmp:
     .skip 8                         // four states: two for sa_seq, two for sa_text
+sa_at:
+    .skip 8                         // the tool of the request that is looked at, from 1
+sa_atp:
+    .skip 8                         // its parameter, from 1; 0: all of them (JSON)
+sa_down:
+    .skip 8                         // how many tools (parameters) are held to their types only, for rq_types (zreq.s)
+sa_dwhy:
+    .skip 8                         // why the first of them is, and
+sa_dat:
+    .skip 8                         // its two numbers
+sa_datp:
+    .skip 8
 sa_key:
     .skip 256                       // the name of a parameter of the request, decoded
 sa_endk:
     .skip 8                         // what sa_ending says of the parameters of this tool, or -1: not asked yet
 
 .section zcode,"ax",@progbits
-.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
+.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_at, sa_down, sa_dwhy, sa_dat, sa_datp, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
 .globl sa_on, sa_build, sa_params, sa_pars, sa_par, sa_text, sa_late, sa_step, sa_gtext, sa_gend, sg_tok, sg_take, sg_first
 .globl sb_byte, sb_cur, sb_t1, sb_asks, sb_made, sb_ready, sb_full, sb_steps, sb_known // tests/schema_driver.s
 .globl sb_some                      // zzcall.s
@@ -331,6 +343,16 @@ sb_e7:
     .asciz "an object of the schema has more than 64 properties"
 sb_e8:
     .asciz "the schema is not UTF-8"
+sa_w1:
+    .asciz "a value that may be a text and something else than null is not told apart before its end"
+sa_w2:
+    .asciz "the template writes the texts of a call in quotation marks"
+sa_w4:
+    .asciz "the schema is too large, refers to itself without an end, or finds no room behind those before it"
+sa_w5:
+    .asciz "nothing that may stand there fits the schema (a number with bounds has at most 15 digits here, and no exponent)"
+sa_w3:
+    .asciz "the schema has /param, ]]> or an escape of one of their characters in it, so a text could not be ended"
 sb_never:
     .asciz "false"                  // a schema
 .balign 8
@@ -515,6 +537,12 @@ sb_clean:
     str rax, [t0, :lo12:sa_tops]
     adrp t0, sa_pars
     str rax, [t0, :lo12:sa_pars]
+    adrp t0, sa_at
+    str rax, [t0, :lo12:sa_at]
+    adrp t0, sa_atp
+    str rax, [t0, :lo12:sa_atp]
+    adrp t0, sa_down
+    str rax, [t0, :lo12:sa_down]
     adrp t0, sb_err
     str rax, [t0, :lo12:sb_err]
     adrp t0, sb_nodes
@@ -684,8 +712,10 @@ sa_tool:
     PUSH x30
     adrp t1, sa_tops
     ldr t0, [t1, :lo12:sa_tops]
-    cbz t0, 9f
-    PUSH rbx
+    cbnz t0, 0f
+    POP x30
+    ret
+0:  PUSH rbx
     mov rbx, rdi
     bl sa_mark
     bl sb_schema
@@ -704,10 +734,39 @@ sa_tool:
     POP x30
     ret
 1:  POP rbx
+# The tool (parameter) at hand is held to its types only: for what is in sb_err, or since nothing fits (sa_fell: for the
+# text rcx).  What it took is given back.  Clobbers rax, rcx.
     POP x30
+sa_fall:
+    adrp t0, sb_err
+    ldr rcx, [t0, :lo12:sb_err]
+    LA rax, sb_e3
+    cmp rcx, rax
+    b.eq 1f
+    cbnz rcx, sa_fell
+    LA rcx, sa_w5
+    b sa_fell
+1:  LA rcx, sa_w4                   // (all of a request share the room)
+sa_fell:
+    adrp t0, sa_down
+    ldr rax, [t0, :lo12:sa_down]
+    adrp t1, sa_down
+    ldr t0, [t1, :lo12:sa_down]
+    add t0, t0, #1
+    adrp t2, sa_down
+    str t0, [t2, :lo12:sa_down]
+    cbnz rax, sa_undo
+    adrp t0, sa_dwhy
+    str rcx, [t0, :lo12:sa_dwhy]
+    adrp t0, sa_at
+    ldr rax, [t0, :lo12:sa_at]
+    adrp t0, sa_dat
+    str rax, [t0, :lo12:sa_dat]
+    adrp t0, sa_atp
+    ldr rax, [t0, :lo12:sa_atp]
+    adrp t0, sa_datp
+    str rax, [t0, :lo12:sa_datp]
     b sa_undo
-9:  POP x30
-    ret
 
 # The state rdi before a value of the node rax.  Clobbers rcx.
 sa_start:
@@ -994,6 +1053,11 @@ sa_params:
 2:  cbz r12, 9f
     cmp rbx, r13
     b.hs 9f
+    adrp t1, sa_at
+    ldr t0, [t1, :lo12:sa_at]
+    add t0, t0, #1
+    adrp t2, sa_at
+    str t0, [t2, :lo12:sa_at]
     mov rsi, r12
     LA rdi, k_function
     bl js_get
@@ -1028,7 +1092,8 @@ sa_params:
     bl js_next
     mov r12, rax
     b 2b
-9:  POP r15
+9:  bl rq_types
+    POP r15
     POP r14
     POP r13
     POP r12
@@ -1064,8 +1129,8 @@ sa_each:
     mov t0, #-1
     adrp t1, sa_endk
     str t0, [t1, :lo12:sa_endk]
-    sub sp, sp, #512                // for each parameter of the table its schema: no tool in it has more
-    mov rdi, sp
+    sub sp, sp, #1024               // for each parameter of the table its schema, and behind those its place in the request, from 1:
+    mov rdi, sp                     // no tool in the table has more
     mov ecx, #64
     mov eax, #0
     REP_STOSQ
@@ -1117,6 +1182,9 @@ sa_each:
     cmp r15d, t0w
     b.hs 41f
     str rax, [sp, r15, lsl #3]
+    add rcx, r12, #1
+    add t0, sp, r15, lsl #3
+    str rcx, [t0, #(64*8)]
 41: mov rsi, rax
     bl js_obj_next
     mov r13, rax
@@ -1128,6 +1196,10 @@ sa_each:
     b.hs 8f
     ldr rsi, [sp, r12, lsl #3]
     cbz rsi, 7f
+    add t0, sp, r12, lsl #3
+    ldr rax, [t0, #(64*8)]
+    adrp t0, sa_atp
+    str rax, [t0, :lo12:sa_atp]
     ldr r15d, [rbx, #8]
     add r15, r15, r12
     lsl r15, r15, #4
@@ -1138,7 +1210,7 @@ sa_each:
     bl sa_one
 7:  add r12, r12, #1
     b 6b
-8:  add sp, sp, #512
+8:  add sp, sp, #1024
 9:  POP r15
     POP r14
     POP r13
@@ -1188,16 +1260,18 @@ sa_one:
     cbz ebx, 8f
     tbz ebx, #6, 7f
     mov eax, ebx                    // a text, or a text and null
+    LA rcx, sa_w1
     ands eax, eax, #0xffffff9f
-    b.ne 8f                         // which of the types a text has is not known before its end
+    b.ne 81f                        // which of the types a text has is not known before its end
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #3
     b.ne 4f
+    LA rcx, sa_w2
     adrp t1, mt_kind                // (it may have quotation marks there: dh_type)
     ldr t0, [t1, :lo12:mt_kind]
     cmp t0, #1
-    b.eq 8f
+    b.eq 81f
 4:  adrp t0, sa_endk                // (once for a tool: its schema may be long, and its parameters many)
     ldr rax, [t0, :lo12:sa_endk]
     tbz rax, #63, 5f
@@ -1205,7 +1279,8 @@ sa_one:
     bl sa_ending
     adrp t0, sa_endk
     str rax, [t0, :lo12:sa_endk]
-5:  cbnz eax, 8f
+5:  LA rcx, sa_w3
+    cbnz eax, 81f
     mov rax, r12
     mov ecx, #'"'
     bl sa_opens
@@ -1213,23 +1288,28 @@ sa_one:
 7:  str r12, [r13]
     str ebx, [r15, #8]
     b 9f
-8:  bl sa_undo
+8:  bl sa_fall
+    b 9f
+81: bl sa_fell
 9:  POP r13
     POP r12
     POP rbx
     POP x30
     ret
 
-# Does the schema rsi say nothing but one or more types, of which none is a whole number?  Then the reader holds a value
-# to all of it, and faster.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
+# Does the schema rsi say nothing but one or more types of JSON, of which none is a whole number, or nothing at all?  Then the
+# reader holds a value to all of it, and faster.  -> eax = 1 or 0.  Clobbers all caller-saved registers.
 sa_simple:
     PUSH x30
     PUSH rbx
     PUSH r12
     mov eax, #1
-    ldrb t0w, [rsi]                 // (true or false)
+    ldrb t0w, [rsi]                 // (true)
+    cmp t0w, #'t'
+    b.eq 9f
+    ldrb t0w, [rsi]
     cmp t0w, #'{'
-    b.ne 9f
+    b.ne 8f
     bl js_obj_first
     mov rbx, rax
 1:  mov eax, #1
@@ -1245,6 +1325,8 @@ sa_simple:
     ldrb t0w, [r12]
     cbnz t0w, 2b
 8:  mov eax, #0
+    adrp t0, sb_err                 // (sb_type's: sb_part will find it)
+    str rax, [t0, :lo12:sb_err]
     b 9f
 4:  mov rsi, rbx
     bl js_obj_val
@@ -1261,6 +1343,25 @@ sa_simple:
     mov rcx, rax
     POP rax
     cbnz rcx, 8b
+    mov rsi, rax
+    ldrb t0w, [rax]
+    cmp t0w, #'['
+    b.eq 5f
+    bl sb_type
+    cbz eax, 8b
+    b 53f
+5:  bl js_first                     // a list of them
+    cbz rax, 8b
+    mov r12, rax
+51: mov rsi, r12
+    bl sb_type
+    cbz eax, 8b
+    mov rsi, r12
+    bl js_next
+    mov r12, rax
+    cbnz rax, 51b
+53: mov rsi, rbx
+    bl js_obj_val
 6:  mov rsi, rax
     bl js_obj_next
     mov rbx, rax

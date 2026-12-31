@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 1017 KB'lık tek bir statik program.**
+libc yok, 1019 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -313,7 +313,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-76.000 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+76.100 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen

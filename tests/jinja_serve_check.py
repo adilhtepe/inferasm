@@ -622,6 +622,8 @@ def requests(binary, folder, _):
             status, r = s.chat([user("a")], max_tokens=20, tools=kit, **more)
             have = [json.loads(c["function"]["arguments"]) for c in r["choices"][0]["message"].get("tool_calls") or []] if status == 200 else r
             check(have == [wanted], f"a text in quotation marks: {value}, {more}, {min(wanted)}", (have, wanted))
+    tools.write(path, quoted, [b"so"], starts=(b"t",), context=4096)
+    tools.falling(binary, path, "a template with quotation marks", True, quoted=True)
     # An id that the client did not send is none (with Mistral's calls it is an empty text: T-DNTOOL).
     m, s = server(shows + calls.replace("CALL", ours + "{% if c.id is defined %}[{{ c.id }}]{% endif %}"))
     with s:

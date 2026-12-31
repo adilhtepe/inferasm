@@ -1052,6 +1052,51 @@ def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool
     check(said_so[0] == said_so[1], f"{form}: the short cuts change nothing", [k for k, (a, b) in enumerate(zip(*said_so)) if a != b])
 
 
+NOWHERE, FLOAT = {"$ref": "#/nowhere"}, {"type": "float"}
+FALLS = b"inferasm: the calls of this answer are held to the types only, not to the schema, for "
+
+
+def falls(tools, xml, quoted=False):
+    """The line on stderr about tools (in XML: parameters) whose schema cannot be kept to, or none: (how many, the parameter, its tool, why)."""
+    out = []
+    for n, t in enumerate(tools, 1):
+        p = t.get("function", t).get("parameters") or {}
+        parameters = list(p.get("properties", {}).values())
+        if not xml:
+            why = b"leads nowhere" if NOWHERE in parameters else b"names a type that JSON does not have" if FLOAT in parameters else b"nothing fits the schema" if p.get("enum") == [] else b"nothing that may stand there fits the schema" if p.get("type") == "string" else None
+            out += [(0, n, why)] if why else []
+            continue
+        for k, x in enumerate(parameters, 1):
+            why = b"leads nowhere" if x == NOWHERE else b"names a type that JSON does not have" if x == FLOAT else b"nothing fits the schema" if x is False or x is not True and x.get("enum") == [] else None
+            if why is None and isinstance(x, dict):
+                why = b"not told apart before its end" if x.get("enum") == [1, "x"] else None if x.get("maxLength") is None else b"in quotation marks" if quoted else b"could not be ended" if "/param" in json.dumps(p) else None
+            out += [(k, n, why)] if why else []
+    return (len(out), *out[0]) if out else None
+
+
+def falling(binary, path, form, xml, quoted=False):
+    """The log says once a request which tools are held to their types only (rq_types), and nothing where none is.  path: a file whose model says anything."""
+    def tool(name, **p):
+        return of(name, {"type": "object", "properties": p})
+    text, most = {"type": "string"}, {"type": "number", "maximum": 3}
+    lists = [[NOW], [tool("f", a=text, b=most)], [tool("f", a=text, b=NOWHERE)], [NOW, tool("f", a=most, b=NOWHERE, c=NOWHERE), tool("g", a=most), tool("h", a=NOWHERE)],
+             [{"type": "function", "function": {"description": "no name"}}, NOW, tool("f", a=text, b=most, c=NOWHERE)], [of("f", {"type": "object", "enum": []}), tool("g", a={"enum": []}, b=most)],
+             [tool("f", a=most, b={"enum": [1, "x"]})], [tool("f", a=text | {"maxLength": 3})], [tool("f", b=most, a=text | {"maxLength": 3, "description": "not </param"})],
+             [tool("f", a=FLOAT, b=True)], [tool("f", a={"type": ["string", "number"]}, b=most, c={}, d=True)], [tool("f", b=most, a=False)], [NOW, of("f", {"type": "string"})], *([] if quoted else [RULED])]        # (RULED has a text behind a $ref)
+    with Server(binary, path) as s:
+        for k, tools in enumerate(lists):
+            before = len(s.said())
+            s.chat([user(f"go {k}")], max_tokens=2, tools=tools)
+            lines = [x for x in s.said()[before:].splitlines() if x.startswith(FALLS)]
+            want = falls(tools, xml, quoted)
+            if want is None:
+                check(not lines, f"{form}: list {k}: no line, all are held", lines)
+                continue
+            count, parameter, n, why = want
+            text_of = b"%d of the parameters of the tools (the first is parameter %d of tool %d): " % (count, parameter, n) if xml else b"%d of the tools (the first is tool %d): " % (count, n)
+            check(len(lines) == 1 and lines[0].startswith(FALLS + text_of) and why in lines[0], f"{form}: list {k}: the line on stderr", (lines, want))
+
+
 def held(binary, folder, form):
     """Calls in JSON under the grammar of the tools of the request (src/zzcall.s)."""
     path, dice = folder / "held.gguf", random.Random(131)
@@ -1108,6 +1153,8 @@ def held(binary, folder, form):
         many = of("f", {"type": "object", "properties": {f"p{k}": {} for k in range(65)}})
         asked(s, q, f"{form}: a list that does not fit", "", [made("nobody", "{}")], "tool_calls", tools=[*RULED[:2], many])
         check(b"does not fit" in s.said(), f"{form}: and the log says so", s.said())
+        check(FALLS not in s.said(), f"{form}: and nothing of types", s.said())
+    falling(binary, path, form, False)
     # Names the list cannot be held to: written with an escape, half a character that the next name of the list would
     # complete, one of UTF-16, one that is too long for its number.
     half = [of("x@", {"type": "object", "properties": {"\1y": {}}})]
@@ -1414,6 +1461,8 @@ def written(binary, folder, form):
     here = (b"\n", b"\n\n", b"</think>")
     now = xml("now").encode()
     made_now = made("now", "{}")
+    write(path, TOOLED[form].template, [b"so"], starts=here)
+    falling(binary, path, form, True)
     cases = {
         xml("get_weather", ("city", "Ankara"), ("days", "3")): made("get_weather", '{"city":"Ankara","days":3}'),
         xml("get_weather", ("city", " İzmir <&> \"x\"\n</para\\ 🌊\n")): made("get_weather", json.dumps({"city": " İzmir <&> \"x\"\n</para\\ 🌊\n"}, ensure_ascii=False, separators=(",", ":"))),
@@ -1719,6 +1768,8 @@ def tight_held(binary, folder, form):
         raw = one(name, *parameters)
         for n in range(len(raw)):
             check(tight_begins(form, raw[:n], [WIDE] if name == "wide" else RULED), f"the test itself: {raw[:n]!r}")
+    write(path, template, [b"so"], **more)
+    falling(binary, path, form, True)
     # A parameter that the list has twice is one, and the last of them holds; those behind it keep their own schemas.
     string, listed = {"type": "string"}, {"enum": ["hello", "w"]}
     for what, properties, names in (("the first is a text", {"c": string, "@": {"enum": ["x"]}, "b": string}, {b"@": b"c"}), ("the last is a text", {"c": {"enum": ["q"]}, "b": listed, "@": string}, {b"@": b"c"}),
@@ -1730,6 +1781,10 @@ def tight_held(binary, folder, form):
                 r = raw_chat(s, names, tools=[of("g", {"type": "object", "properties": properties, "required": ["c", "b"]})])
                 got = [json.loads(x["function"]["arguments"]) for x in r["message"].get("tool_calls") or []]
                 check(len(got) == 1 and got[0]["c"] == "x" and (got[0]["b"] == b) == may and (may or got[0]["b"] in ("hello", "w")), f"{form}: a parameter twice, {what}, {b}", r)
+                check(FALLS not in s.said(), f"{form}: a parameter twice, {what}: all are held", s.said())
+    with Server(binary, path) as s:
+        raw_chat(s, {b"@": b"c"}, tools=[NOW, of("g", {"type": "object", "properties": {"c": NOWHERE, "@": string, "b": NOWHERE}})], max_tokens=2)
+        check(FALLS + b"1 of the parameters of the tools (the first is parameter 3 of tool 2): " in s.said(), f"{form}: a parameter twice: its place in the request", s.said())
     with ThreadPoolExecutor(4) as pool:
         def try_one(k, name, parameters, wanted):
             here = folder / f"tight{k}.gguf"

@@ -455,6 +455,8 @@ def by_hand(program):
     case("enum with a type", {"type": "integer", "enum": [1, 1.5, -2, 25, 2.5, 1e3]}, ['1', '-2', '25', '1000.0'], ['1.5', '2', '2.5', '1000'])
     case("enum with a type", '{"type": "integer", "enum": [1.0, 25e-1, 250e-1, 1.50e1, 0.0, -0e5, 12.5e+1, 1.25e1]}', ['1.0', '250e-1', '1.50e1', '0.0', '-0e5', '12.5e+1'], ['25e-1', '1.25e1'])
     case("enum with escapes", {"enum": ["é\n", "\"", "a/b"]}, ['"é\\n"', '"\\""', '"a/b"'], ['"\\u00e9\\n"', '"a\\/b"'])
+    case("enum with characters of three and four bytes", '{"enum": ["€", "a€b", "🌊", "🌊€"]}', ['"€"', '"a€b"', '"🌊"', '"🌊€"'], ['"a"', '"€b"'])
+    case("enum with a type and an exponent of two digits", '{"type": "integer", "enum": [1.2345678901e10, 1.2345678901e9]}', ['1.2345678901e10'], ['1.2345678901e9'])
     case("const", {"const": "x"}, ['"x"'], ['"y"', 'null'])
     case("const", obj(kind={"const": "cat"}), ['{"kind": "cat"}', '{}'], ['{"kind": "dog"}', '{"kind": 1}'])
     # texts and arrays
@@ -462,6 +464,7 @@ def by_hand(program):
     pair = ['"\\ud83d\\ude00"', '"\\uD83D\\uDE00"']     # one character: where they are counted it comes as itself
     case("lengths", {"type": "string", "minLength": 2}, ['"😀😀"', '"\\u00e9\\u0041"', '"\\n\\u1234"'], pair + ['"😀"'])
     case("lengths", {"type": "string", "maxLength": 1}, ['"😀"', '"\\u00e9"'], pair)
+    case("lengths", {"type": "string", "maxLength": 1}, ['"\\u0ddd"', '"\\u1D0d"'], ['"\\ud800"', '"\\u0ddda"'])
     case("lengths", {"type": "string", "maxLength": 2}, ['"😀😀"'], pair)
     case("lengths", {"type": "string"}, pair, [])
     case("lengths", {"type": "string", "maxLength": 0}, ['""'], ['"a"'])
@@ -602,6 +605,7 @@ def by_hand(program):
     b.draws("listed values that are too deep, or null", under(31, {"anyOf": [{"enum": [[[1]]]}, {"type": "null"}]}), 24, 2000)
     case("listed values that are not", under(30, {"enum": [[[1]]]}), ["[" * 30 + "[[1]]" + "]" * 30], [])
     b.draws("others that are too deep", under(31, {**obj(a={"type": "null"}), "additionalProperties": {"type": "array"}}), 12, 2000)
+    b.draws("first items of which the second is too deep", under(29, {"anyOf": [{"type": "array", "prefixItems": [{"type": "null"}, under(3, {"type": "null"})], "minItems": 2}, {"type": "null"}]}), 24, 2000)
     # white space
     b.schema({"type": "object"})
     b.text("{" + " " * 32 + "}", True, "32 blanks")

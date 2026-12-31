@@ -151,6 +151,11 @@ jt_begin:
 4:  cbz r12, 8f
     cmp rbx, r13
     b.hs 8f
+    adrp t1, sa_at
+    ldr t0, [t1, :lo12:sa_at]
+    add t0, t0, #1
+    adrp t2, sa_at
+    str t0, [t2, :lo12:sa_at]
     mov rsi, r12
     LA rdi, k_function
     bl js_get
@@ -215,7 +220,8 @@ jt_begin:
     cmp t0, #10
     b.lo 82f
     bl sa_params
-82: POP r15
+82: bl rq_types
+    POP r15
     POP r14
     POP r13
     POP r12

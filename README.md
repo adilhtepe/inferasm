@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 1017 KB.**
+libc, one static binary of 1019 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -309,7 +309,7 @@ drafter for this model was not tried.
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 76,000 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 76,100 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
 tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.

@@ -7,6 +7,7 @@
 # rq_chance   a request has random numbers and an id of its own
 # rb_id       a text of the protocol with that id in the middle
 # tg_nofit    a tool list that does not fit the table of the grammar is reported
+# rq_types    tools whose schema cannot be kept to are reported
 # tc_full, rq_end     a tool call whose text does not fit ends the answer, and the client
 # is told so
 # zr_save     -L: a request goes to two new files, or a line says why not
@@ -42,6 +43,17 @@ zr_m4:
     .asciz " bytes of names were in when it was full, "
 zr_m5:
     .asciz " tools were left\n"
+    NAMED zr_t1, "inferasm: the calls of this answer are held to the types only, not to the schema, for "
+zr_t2:
+    .asciz " of the tools (the first is tool "
+zr_t3:
+    .asciz " of the parameters of the tools (the first is parameter "
+zr_t4:
+    .asciz " of tool "
+zr_t5:
+    .asciz "): "
+zr_t6:
+    .asciz "\n"
     NAMED zr_m6, "inferasm: a tool call was cut after "
 zr_m7:
     .asciz " bytes, the answer ends there\n"
@@ -49,7 +61,7 @@ zr_m8:
     .asciz " (error "
 zr_m9:
     .asciz ")\n"
-.globl rq_chance, rq_name, rb_id, tg_nofit, tc_full, rq_end, zr_save
+.globl rq_chance, rq_name, rb_id, tg_nofit, rq_types, tc_full, rq_end, zr_save
 
 # ---- random numbers and ids ----
 
@@ -295,6 +307,66 @@ tg_nofit:
     POP rbp
     POP rbx
     POP x30
+    ret
+
+# When all tools of a request were looked at (jt_begin in zzcall.s, sa_params in zzzschema.s): those that are held to their
+# types only, for their schema cannot be kept to.  A line with their number, and which is the first and why, once a request.
+# The names are the client's and do not stand in it.  Clobbers all caller-saved registers.
+rq_types:
+    PUSH x30
+    adrp t1, sa_down
+    ldr t0, [t1, :lo12:sa_down]
+    cbz t0, 9f
+    bl rq_ent
+    ldr t0, [rax, #RQ_FLAG]
+    ubfx t1, t0, #13, #1
+    cmp xzr, t1
+    orr t0, t0, #0x2000
+    str t0, [rax, #RQ_FLAG]
+    b.lo 8f
+    sub sp, sp, #512
+    mov rdi, sp
+    // ZR_TEXT zr_t1
+    LA rsi, zr_t1
+    bl zr_str
+    adrp t0, sa_down
+    ldr rax, [t0, :lo12:sa_down]
+    bl fmt_u64
+    adrp t1, sa_datp
+    ldr t0, [t1, :lo12:sa_datp]
+    cbnz t0, 1f
+    // ZR_TEXT zr_t2
+    LA rsi, zr_t2
+    bl zr_str
+    b 2f
+1:
+    // ZR_TEXT zr_t3
+    LA rsi, zr_t3
+    bl zr_str
+    adrp t0, sa_datp
+    ldr rax, [t0, :lo12:sa_datp]
+    bl fmt_u64
+    // ZR_TEXT zr_t4
+    LA rsi, zr_t4
+    bl zr_str
+2:  adrp t0, sa_dat
+    ldr rax, [t0, :lo12:sa_dat]
+    bl fmt_u64
+    // ZR_TEXT zr_t5
+    LA rsi, zr_t5
+    bl zr_str
+    adrp t0, sa_dwhy
+    ldr rsi, [t0, :lo12:sa_dwhy]
+    bl zr_str
+    // ZR_TEXT zr_t6
+    LA rsi, zr_t6
+    bl zr_str
+    mov rsi, sp
+    bl zr_print
+    add sp, sp, #512
+8:  adrp t0, sa_down
+    str xzr, [t0, :lo12:sa_down]
+9:  POP x30
     ret
 
 # take_token (chat.s) jumps here when a token does not fit the buffer for the text of a tool

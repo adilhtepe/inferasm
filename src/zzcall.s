@@ -128,6 +128,7 @@ jt_begin:
     jz 8f
     cmp rbx, r13
     jae 8f
+    inc qword ptr [rip+sa_at]
     mov rsi, r12
     lea rdi, [rip+k_function]
     call js_get
@@ -179,7 +180,8 @@ jt_begin:
 81: cmp qword ptr [rip+dh_form], 10
     jb 82f
     call sa_params
-82: pop r15
+82: call rq_types
+    pop r15
     pop r14
     pop r13
     pop r12

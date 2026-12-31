@@ -253,6 +253,9 @@ Points worth knowing:
   marks, so the node is told of them, and of each byte as JSON would write it (`sa_put`). The bytes with which the end of the parameter may begin are held back (`sa_text`): they
   may come while the text could end before them or have them in it, and are given to the node when it is clear that they are text (`sa_late` for those of `<![CDATA[`).
   Which types a value may have is taken from the node, not from the text of the schema, so a `$ref` to an object is read as JSON.
+- **What is held to its types only** ([D164](decisions.md#d164)). `sa_fall` and `sa_fell` give back what a tool or parameter took and keep the
+  number and the reason of the first; `rq_types` (`zreq.s`) writes the line when all were looked at. A bit in the request's
+  entry of `rq_tab` keeps it to one line, for a request that gave way looks at its tools again.
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
   400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked
