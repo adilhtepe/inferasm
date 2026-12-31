@@ -7,7 +7,7 @@ StartLimitIntervalSec=600
 StartLimitBurst=4
 
 [Service]
-ExecStart=/home/claude/.local/lib/inferasm/releases/8cee5212bbc2f9b2/inferasm -s hermes -c 4 -k /arsiv/q4asm-state-claude/kept-heretic-v3-q4.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/inferasm/releases/8cee5212bbc2f9b2/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00001-of-00002.gguf /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00002-of-00002.gguf
+ExecStart=/home/claude/.local/lib/inferasm/releases/60907e92db9d1d15/inferasm -s hermes -c 4 -k /arsiv/q4asm-state-claude/kept-heretic-v3-q4.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/inferasm/releases/60907e92db9d1d15/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00001-of-00002.gguf /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00002-of-00002.gguf
 UMask=0077
 TimeoutStartSec=413
 TimeoutStopSec=600

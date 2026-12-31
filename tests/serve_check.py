@@ -37,7 +37,9 @@ def case(name, ok, note=""):
 
 
 # The server looks at its connections between the batches of a prompt (128 tokens, D48), so the bounds on
-# how soon it answers there follow the time of a batch, measured below at the first long prompt.
+# how soon it answers there follow the time of a batch, measured below at the first long prompt and
+# once more beside a prompt: where the experts are read from the disk, the first batch after other
+# work takes many times the mean of a long prompt.
 batch = 0.0
 
 
@@ -85,9 +87,9 @@ def stream(req):
     return text, tools, finish, usage, done
 
 
-def alive():
+def alive(timeout=None):
     try:
-        return call("GET", "/health", timeout=max(20 * SLOW, 3 * batch)) == (200, b'{"status":"ok"}')
+        return call("GET", "/health", timeout=timeout or max(20 * SLOW, 3 * batch)) == (200, b'{"status":"ok"}')
     except Exception:
         return False
 
@@ -566,12 +568,20 @@ t0 = time.time()
 th = threading.Thread(target=run, args=("long", kL))
 th.start()
 time.sleep(3)
-h0 = time.time()
-ok = alive()
-h1 = time.time() - h0
-# The server looks at new connections between the batches of a prompt, so an answer may wait
-# for one batch.
-case("health answers while a prompt is processed", ok and h1 < max(5 * SLOW, 2 * batch) and th.is_alive(), "%.2f s" % h1)
+# The server looks at new connections between the batches of a prompt, so an answer may wait for one
+# batch, however long that one is.  So the answers are counted, not timed: five, one after the
+# other, before the 50 batches of this prompt are done.  A server that answers only at the end of a
+# prompt, or every ten batches, does not get there.
+waits = []
+while len(waits) < 5 and th.is_alive():
+    h0 = time.time()
+    if not alive(max(1200 * SLOW, 10 * batch)):
+        break
+    waits.append(time.time() - h0)
+ok = len(waits) == 5 and th.is_alive()
+case("health answers while a prompt is processed", ok, "five times, after " * ok + " ".join("%.2f" % w for w in waits) + " s")
+if ok:
+    batch = max(batch, max(waits))
 ts = threading.Thread(target=run, args=("short", kS))
 ts.start()
 ts.join()
@@ -579,14 +589,18 @@ short_done = time.time() - t0
 still = th.is_alive()
 th.join()
 long_done = time.time() - t0
+# A request that failed leaves nothing in res, and its thread ends as well: the time alone says nothing.
 case("a short request goes first after a while",
-     still and "yes" in res["short"][0]["choices"][0]["message"]["content"].lower() and short_done < long_done - 5,
-     "short done after %.0f s, long after %.0f s" % (short_done, long_done))
+     still and "long" in res and "short" in res and short_done < long_done - 5
+     and "yes" in res["short"][0]["choices"][0]["message"]["content"].lower(),
+     "short done after %.0f s, long after %.0f s" % (short_done, long_done)
+     + "".join(", the %s one failed" % k for k in ("short", "long") if k not in res))
 again = chat(kL)
 case("and the long request gives the answer it gives alone",
-     res["long"][0]["choices"][0]["message"]["content"] == again["choices"][0]["message"]["content"]
+     "long" in res and res["long"][0]["choices"][0]["message"]["content"] == again["choices"][0]["message"]["content"]
      and res["long"][0]["usage"]["prompt_tokens"] > 5000,
-     repr(res["long"][0]["choices"][0]["message"]["content"]) + " " + str(res["long"][0]["usage"]))
+     repr(res["long"][0]["choices"][0]["message"]["content"]) + " " + str(res["long"][0]["usage"])
+     if "long" in res else "the long request failed")
 
 # ---- two requests at a time --------------------------------------------------------------------
 kA = {"messages": [{"role": "user", "content": "Write a short essay about the history of bridges."}],

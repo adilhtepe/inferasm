@@ -6431,7 +6431,8 @@ crowd has gone, is not known. The served
 model in the form the service uses was not measured either.
 
 **Installed** in the service of the development server on 2026-12-30, 14:16, the build `a34d998d024b8a3f`, together with another model ([D145](#d145)). At a load
-of 27 its main thread waited for a cpu 0 to 2% of the time.
+of 27 its main thread waited for a cpu 0 to 2% of the time. Since 2026-12-31, 21:08, it runs the build `02c35d862b8c0d17`: this change with
+[D139](#d139) to [D143](#d143), installed on the user's word after T-SRV had passed on it.
 
 **Review:** independent, three times. The first found two faults that mattered, the second six small ones, the third none in the code, but a gap in the test
 and points in these documents. All are corrected; the last correction was looked at by T-ROAM and the faults below only.
@@ -6453,7 +6454,14 @@ Put together with what had come to `main` by [D139](#d139) (the build `a32ad7cdc
 check with the model but T-FWD: T-TOK, T-CHAT, T-BATCH, T-TWO, T-AGAIN, T-PART, T-DECIDE, T-SRV with its restarts and T-SPEC with all seven prompts, 30 minutes at a load of about 40. T-FWD has the two
 places above, and the same bytes as `a34d998d024b8a3f` for one token and for five. Put together with
 [D140](#d140) (the build `1d5847bb286be2a8`) it passes `make check-nomodel`, T-TOK, T-CHAT, T-TWO, T-DECIDE and T-SRV, and with [D143](#d143) (the build `b1f528df9e380403`)
-and then [D141](#d141) (the build `02c35d862b8c0d17`, the one of this commit) `make check-nomodel`, T-TOK, T-CHAT and T-DECIDE each time; T-FWD has the same bytes in all three. T-WAKE has not run in any of these: the file system there does not show its pages. The port to AArch64 leaves
+and then [D141](#d141) (the build `02c35d862b8c0d17`, the one of this commit) `make check-nomodel`, T-TOK, T-CHAT and T-DECIDE each time; T-FWD has the same bytes in all three. The last build passes T-TWO as well, and
+T-SRV at the fourth run (125 cases, none failed, 58 minutes, 2026-12-31). The three before failed on limits of time, on a server whose other work left 11 to 24 GB of page
+cache for a model of 36 GB: twice /health and the clients that leave were held to limits taken from one early batch (4.6 and 8.3 s, where a batch after other
+work took up to 25 s), and once a prompt of about 50 batches met the 7,200 s of the client, the batches taking 108 to 381 s each. No answer was wrong in them. The model
+lay on three spinning disks, 135 to 149 MB/s; the fourth run read a copy from the NVMe pool, and there /health was answered within 7 s. The build before (`1d5847bb286be2a8`), run in turn with it on
+the disks, was not faster at the same three places (medians of nine: 77.6 against 45.7 s, 122.3 against 104.6, 42.4 against 25.9, at a load that varied). T-SRV was corrected
+for it: /health is counted (five answers before the prompt is done), later limits follow the slowest batch seen, a start has ten minutes, and the case of the short
+request that goes first fails when the long one does; it had passed in the third run although that one had timed out. T-BATCH, T-AGAIN, T-PART and T-SPEC were not run on this build there. T-WAKE has not run in any of these: the file system there does not show its pages. The port to AArch64 leaves
 the change out by a passage of `tools/a64/hand/zenv.s`: its instructions are the same as before, and `make check-a64` was not run for it.
 
 <a id="d145"></a>**D145 - The development server serves Heretic v3 in 4 bits (2026-12-30, on request).**
@@ -6466,7 +6474,8 @@ tables, 20.8 GiB, stayed in a file on ZFS, where text not seen before waits for 
 tables are 35.3 GiB together, so `-P` is back.
 
 **The model of `make check` stays the 8-bit one.** With the 4-bit files T-FWD is over its limits at two places, which are explained in [D144](#d144) and are
-in the build before too; every other check with the model passed with them, some with the build that is served and all with the one of `main` ([D144](#d144)). The limits of T-FWD were not widened for this file.
+in the build before too; every other check with the model passed with them on the change put together with [D139](#d139) (`a32ad7cdcd2fc694`); which of them the build that is served since
+2026-12-31 has passed is in [D144](#d144). The limits of T-FWD were not widened for this file.
 
 **Not measured.** What 4 bits cost in the answers against 8, and the speed of the one against the other: build, quantization and tables changed at once,
 at another load. Four short questions after the start were answered rightly, 239 tokens at 43.5 tokens a second.

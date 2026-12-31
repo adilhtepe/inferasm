@@ -29,7 +29,7 @@ check = [sys.executable, os.path.join(here, "serve_check.py"), port]
 def start(more=()):
     server = subprocess.Popen([exe, "-k", kept, "-K", "5", "-L", reqs] + list(more) + ["serve", port] + files,
                               stdout=log, stderr=log)
-    for _ in range(int(120 * SLOW)):
+    for _ in range(int(600 * SLOW)):    # one that ended is seen at once; the disk may be busy
         if server.poll() is not None:
             raise SystemExit("the server did not start, see build/check-srv.log")
         try:
@@ -38,7 +38,7 @@ def start(more=()):
         except OSError:
             time.sleep(1)
     server.kill()
-    raise SystemExit("the server did not answer /health within two minutes")
+    raise SystemExit("the server did not answer /health within ten minutes")
 
 
 smp = os.path.join(build, "check-sampler.json")

@@ -59,7 +59,8 @@ of [D85](decisions.md#d85) does, by 9% on fourteen Turkish requests with the sam
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
 tokens a second with a small model, because its main thread waited for one cpu. Since
 [D144](decisions.md#d144) (2026-12-29) the threads leave such a cpu and idle ones sleep sooner, and the same runs give 10 to 13. The live
-service runs that build since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)).
+service has that change since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)), and since
+2026-12-31 the build with what came to `main` by [D143](decisions.md#d143) too.
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the
@@ -417,7 +418,7 @@ Engine code:
 Checks:
 
 - `deploy/install` on a real systemd, the rest of it (T-INSTALL uses stand-ins). `apply
-  --restart` has run three times, on the development server on 2026-12-28, 2026-12-29 and 2026-12-30
+  --restart` has run four times, on the development server on 2026-12-28, 2026-12-29, 2026-12-30 and 2026-12-31
   ([machines/dl360p.md](machines/dl360p.md#the-served-model-since-2026-12-30)). Open:
   `rollback --restart` and a server made to fail, with the times and the memory of the
   process beside the numbers `plan` printed. The speeds behind its two timeouts (36 MB/s
