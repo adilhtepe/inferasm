@@ -384,7 +384,7 @@ class Program:
         for n in s.ins:
             if getattr(n, 'whole', False):  # a routine written by hand keeps its own return address
                 s.entry(n)
-        s.stops = set()                     # own routines that end the program
+        s.stops = set()                     # own routines that end the program, or put the stack back to where a request began
         for f in s.files.values():
             for g in s.stopnames:
                 if g in f.code:

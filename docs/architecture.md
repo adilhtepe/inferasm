@@ -485,7 +485,7 @@ answer's turn began in its last prompt (what follows there may differ: Qwen3's c
 to an empty place or over the conversation that was used the longest time ago. (With linear attention
 it is [otherwise](#blocks-with-linear-attention).)
 
-The template is a program in Jinja, which is not run. `dc_template` computes its hash and looks it up in a
+The template is a program in Jinja, which the server does not run. `dc_template` computes its hash and looks it up in a
 table ([`src/zztpl.inc`](../src/zztpl.inc)), which [`tools/chat_templates.py`](../tools/chat_templates.py)
 wrote: it ran the templates of published models with jinja2 and took those whose prompts are, for every
 conversation of T-DNCHAT, those of one form of the engine, with 16 bits that say what the form needs to know
@@ -503,6 +503,13 @@ form then writes the prompts of all conversations of T-DNCHAT, on three days, an
 the first mark behind an answer as its end, and lowers `sv_most`, the bytes of a request that surely fits the context, by what the texts of either form add to each message (a stream that waits for its turn gets the head of its answer early only below that). `pl_ready`, for every form, looks whether the text of the answer begins with a blank that is not
 of it: SPM puts one behind a mark, and Vicuna's template between `ASSISTANT:` and the text. `stop_first` leaves it out, so that the next request, where the template puts it there again, goes on behind the kept tokens.
 A form may name a row of tools ([D147](decisions.md#d147)): eight more texts, those around the list with a system text and without one, and around what the tools gave, and four flags, for where the list stands, for the line feed before a call, and for a result that is the first message. `pl_list` and `pl_calls` write the two through `dh_tool` and `dh_calls` below. The flags also hold the number of the form of a call (`dh_form`), and from there on such a template is one of those with that form: Qwen3's JSON, Qwen3.5's XML, or one of the two of [`src/zzxcall.s`](../src/zzxcall.s) ([D149](decisions.md#d149)), MiMo's and MiniCPM5's. With Llama 3's calls ([D151](decisions.md#d151)) `pl_prompt` takes the list, the turn of a call and the results from `zzllama.s` below, and writes the first message in the turn of the tools; the texts around them are those of the template. With Mistral Small 2409's ([D152](decisions.md#d152)) the list, the calls and the results are those of `zzmtool.s` with a blank behind each mark that opens (`MT_SPACED`), and the list stands before the last question; the eight texts are empty. What the two of `zzxcall.s` write is in one list of twelve texts each; their grammar is that of `zzcall.s` with states of its own behind the mark that opens a call, and it uses the table of the tools and the reader of JSON values there. A parameter may be given in any order, and `jt_par_scan` passes over one that was. A mark inside a call (`<param` and `</param>` are tokens) is read as its letters.
+
+**The interpreter** ([D154](decisions.md#d154)) runs a chat template as it is. For now only the command `template` calls it; `serve` will, for the templates
+that are in neither table. `jj_begin` gives the template to the reader ([`src/zzzjread.s`](../src/zzzjread.s)), which makes nodes of 64 bytes of it and refuses what
+the language here does not have. `jj_run` ([`src/zzzjwalk.s`](../src/zzzjwalk.s)) reads the request into values, walks the nodes and gives the prompt. A value is a tag and a
+payload; texts are never changed once made, and all that a prompt needed is dropped at once in front of the next. For each byte of a text a second one says who wrote it, the
+template or the client, and every operation takes it along: the prompt comes with a map, by which a mark that a client typed can be told from one of the template. The
+steps, the bytes moved and the depth are counted, and past a limit the request is refused.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand

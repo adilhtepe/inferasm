@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""T-DAY: the dates in the prompts of the chat templates (dc_today in src/zzchat.s), on every day from
+"""T-DAY: the dates in the prompts of the chat templates (dc_today in src/zzchat.s, and strftime_now of the
+interpreter, jj_date in src/zzzjwalk.s), on every day from
 1970-01-02 to 2200-12-31, against Python's calendar (D136).
 
 usage: day_check.py <directory of the engine's objects>
@@ -23,9 +24,12 @@ MONTHS = "January February March April May June July August September October No
 
 
 def forms(day):
+    time = datetime.datetime.combine(day, datetime.time()) + datetime.timedelta(seconds=(day - FIRST).days * 977 % 86400)
+    names = "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split()[day.weekday()]
     month, before = MONTHS[day.month - 1], day - datetime.timedelta(1)
     return (f"{day.day:02d} {month[:3]} {day.year}", f"{month} {day.day:02d}, {day.year}", f"{day.day:02d} {month} {day.year}",
-            day.isoformat(), before.isoformat())
+            day.isoformat(), before.isoformat(),
+            f"{day.isoformat()} {month[:3]} {month} {names[:3]} {names} {(day.weekday() + 1) % 7} {time:%H:%M:%S} %")
 
 
 def main():

@@ -42,3 +42,16 @@ zzdnmoe: the upper lanes of a scalar result: vsubss xmm0, xmm1, xmm0
 zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm1, xmm1, [rip+q5_pick]
 zzdnmul: pshufb as tbl: an index of 16 to 127 gives 0 there: vpshufb xmm3, xmm3, [rip+q5_pick]
 zzwake: clone: its fourth and fifth argument change places: syscall
+zzzjread: pops what the kernel pushed: pop r12
+zzzjread: pops what the kernel pushed: pop r13
+zzzjread: pops what the kernel pushed: pop r14
+zzzjread: pops what the kernel pushed: pop r15
+zzzjread: pops what the kernel pushed: pop rbp
+zzzjread: pops what the kernel pushed: pop rbx
+zzzjwalk: carry of a shift together with other flags: shr rax, 8
+zzzjwalk: pops what the kernel pushed: pop r12
+zzzjwalk: pops what the kernel pushed: pop r13
+zzzjwalk: pops what the kernel pushed: pop r14
+zzzjwalk: pops what the kernel pushed: pop r15
+zzzjwalk: pops what the kernel pushed: pop rbp
+zzzjwalk: pops what the kernel pushed: pop rbx

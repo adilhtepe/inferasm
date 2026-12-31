@@ -25,7 +25,7 @@ from emit import *
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GEN = ('zzpart zzdnlin zzdnmul blas model gen fiber chat http json main zzchat zzdense zreq znum zserve zzwhole zzwith zpark '
-       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows').split()
+       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzzjread zzzjwalk').split()
 HAND = 'io util gguf math math2 vec dequant tok thread lora qdot qdotf page hand'.split()
 CODE = ('.text', 'zcode')
 DATA = ('.ascii', '.asciz', '.string', '.byte', '.short', '.word', '.hword', '.long', '.int', '.quad', '.float',
@@ -42,8 +42,8 @@ class Port(Program):
     def __init__(s, driver=None, names=()):
         super().__init__()
         s.driver, s.names = driver, dict(names)
-        s.raw = {'_start', 'env_start', 'wake_main', 'sig_restore'}
-        s.stopnames = {'dn_stop', 'dn_stopz'}
+        s.raw = {'_start', 'env_start', 'wake_main', 'sig_restore', 'jj_failn', 'jr_fail'}
+        s.stopnames = {'dn_stop', 'dn_stopz', 'jr_fail', 'jj_fail', 'jj_failn', 'jj_nosteps', 'jj_full', 'jj_nojson'}
         s.readers = {}
 
     def load(s):

@@ -49,7 +49,7 @@ COMMANDS = {
     "env": None, "version": None, "serve": ["8197"], "tokenize": ["text"], "gen2": ["1", "a", "b"],
     "gen2s": ["1", "a", "b"], "gen": ["1", "text"], "fwd": ["-", "1,2"],
     "fwd-route": ["-", "1,2", "experts"], "render": ["request"], "toolcall": ["request", "text"],
-    "decide": ["request"], "embed": ["text"],
+    "decide": ["request"], "embed": ["text"], "template": ["template"],
     "bench-mv": ["tensor", "1"], "list": [], "dequant": ["tensor", "256"],
     "test-linear": ["tensor"], "test-exp": None, "test-math": None,
     "test-linear-at": ["tensor", "0", "1"], "test-lookup": ["tensor", "0"],
@@ -165,7 +165,7 @@ with tempfile.TemporaryDirectory() as empty:
     for port in ["1", "65535"]:
         messages.append((["serve", port, missing], E_MODEL))
     for command, words in COMMANDS.items():
-        if command == "fwd-route":      # its file of experts is opened first
+        if command in ("fwd-route", "template"):    # the file of experts is opened first; the other has no model
             messages.append(([command] + words[:-1] + [missing, missing], E_FILE))
         elif words is not None:
             messages.append(([command] + words + [missing], E_MODEL))

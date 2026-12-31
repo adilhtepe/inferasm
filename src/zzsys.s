@@ -74,6 +74,7 @@ sy_path:    .asciz "POST /v1/systemone"
 sy_path2:   .asciz "POST /v1/embeddings"
 sy_word:    .asciz "decide"
 sy_word2:   .asciz "embed"
+sy_word4:   .asciz "template"
 sy_arr:     .asciz "["
 sy_syms:    .ascii "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 sy_kstate:  .asciz "state"
@@ -170,7 +171,8 @@ sy_m_file:  .asciz "inferasm: decide: the file is not one JSON object\n"
 sy_m_embed: .asciz "inferasm: embed: the model of these files gives no embeddings: the command is for a model trained for them (docs/usage.md, Embeddings)\n"
 sy_m_long:  .asciz "inferasm: decide: the prompt of a question is too long\n"
 sy_u1:      .asciz "       inferasm decide <request file> <model.gguf> [<second split file>]\n"
-sy_u2:      .asciz "       inferasm embed <text> <embedding model.gguf>\n"
+sy_u2:      .ascii "       inferasm embed <text> <embedding model.gguf>\n"
+            .asciz "       inferasm template <chat template> <file of requests>\n"
 sy_c1:      .asciz "inferasm: decide: question "
 sy_c2:      .asciz ": the symbols are the tokens "
 sy_c3:      .asciz " behind the "
@@ -1646,7 +1648,13 @@ sy_cmd:
     jne 3f
     cmp rbx, 4
     jae 2f
-3:  mov rsi, [rbp+8]                # inferasm embed <text> <files...>: the command of the models
+3:  mov rsi, [rbp+8]                # inferasm template <file> <requests>: what a chat template writes
+    lea rdi, [rip+sy_word4]         # (jj_command, zzzjwalk.s)
+    call str_eq
+    jne 4f
+    cmp rbx, 4
+    je jj_command
+4:  mov rsi, [rbp+8]                # inferasm embed <text> <files...>: the command of the models
     lea rdi, [rip+sy_word2]         # for embeddings, which runs behind model_init (dn_check,
     call str_eq                     # zzdense.s) and does not come back from there
     jne 1f

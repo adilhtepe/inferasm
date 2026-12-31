@@ -6696,3 +6696,30 @@ The 789 have 345 templates.
 *Checks.* All 41 checks of `make check-nomodel` passed on the server.
 
 **Not done.** None of these files was run with its own weights. Repositories behind the 15,000 most downloaded were not looked at.
+
+<a id="d154"></a>**D154 - An interpreter for chat templates, first as a command of its own (2026-12-31, on request: go on with the open topics).**
+[D143](#d143) decided against one: a language with filters, macros and namespaces, in assembly, fed with programs out of downloaded files. [D153](#d153) counted what that leaves: 276 published templates with 12.9 million downloads, nearly each with a difference of its own, and more every week, since a changed letter makes a new hash. A flag for each does not come to an end.
+
+*What was measured first.* The 953 published templates that jinja2 reads use 229 kinds of nodes, filters, tests, methods and functions, a part of them the names of their own macros. So the language is closed, and what it must do can be compared with jinja2 on real programs.
+
+*What was done.* `src/zzzjread.s` reads a template into nodes and refuses, with the line, what the language here does not have. `src/zzzjwalk.s` reads a request into values, walks the nodes and gives the prompt, or the words of the refusal. The command `template` does this for a file of requests, without a model. **`serve` does not use it yet**: nothing changes there. That is the next step, for templates in neither table; the known ones keep their forms.
+
+- *Whose each byte is.* A client may type `<|im_end|>`. In the forms of the server the text of a message is never looked at for marks. Out of an interpreter comes one text, in which the two look alike. So every text has a second one beside it with a byte for each byte, 0 the template's, 1 the client's, and each operation that copies, cuts, joins or changes a text takes both along. The other ways were looked at and left: marks replaced by other characters before the template runs would be seen by it (`'</think>' in content` decides things), and to look for the texts of the client in the prompt afterwards is a guess.
+- *Limits.* A template is a program that somebody else wrote. The nodes walked and the bytes moved, in pieces of 16, are counted together, at most 67 million for a prompt; the published ones took 687,000 at most in the comparison, for a conversation of the test. Calls and values inside one another: 1,000. Memory is taken once and emptied in front of each prompt.
+- *A request is read once, whole.* The design had values that stay in the text of the request until they are asked for. A reviewer of the design found that this makes the origin of a text, a key that comes twice, and the cost of a loop hard to state, and the texts are the larger part anyway.
+
+*Compared with jinja2.* All 276 unknown templates with 166,866 prompts: the texts and the refusals are the same (five that jinja2 cannot read are refused here too). The 810 known ones with 221,079 prompts: the same; four are not read, for a filter or a method that no unknown template has. Templates changed at random and random programs: what is left are the differences that [usage.md](usage.md#what-a-chat-template-writes) names.
+
+*Time.* 10 to 20 ns a step: a typical template takes 1 to 2 ms for a conversation of 80 messages, the slowest published one 19 ms, and 96 ms for 320 messages.
+
+*What the reviews found.* The first version passed all of this but for one known template, and had faults that no published template shows. `[1, 2, 3][1::2**63-1]`, spelled so that the language takes it, wrapped around and read in front of the list: a crash, or addresses of the program in the prompt. A template of 9 KB that filled the reader's room to the last node ended the program. Bytes that are not UTF-8 let a text be read past its end. A number of a million letters was converted at each use, and other loops were not counted at all, while a search in an honest text of 8,000 lines was counted for all that lay behind each line and refused. Numbers of the client, and texts that went through `strftime_now`, stood in the map as the template's. `break` inside `{% set %}…{% endset %}` was lost, and an empty `select` was false. The answers:
+
+- *Whole numbers have 62 bits and a sign.* Each result is looked at in one place, so a sum of two, a step of a slice and an index never leave 64. jinja2 has numbers of any length; no published template came near the bound in the comparison.
+- *A number that is no whole one keeps its letters, and its double in front of them.* It is converted once, when it is read.
+- *A generator is a kind of value of its own.* As a list it was wrong in what a template can ask: whether it is true, how long it is, whether it can be gone through twice.
+- *A template that is not UTF-8 is refused* when it is read, so that the walker may look at whole characters. `'\ud800'` in a text of the template makes such bytes behind that look, and is refused, too.
+- *What a step costs* was measured for the slowest loops, and the counts were set so that no kind of loop is far from the others: 67 million steps are 0.3 to 3 seconds.
+
+The fixes were reviewed again, and had a fault of their own: the mark that says that a number is the client's stands where a text has its length, and `namespace` of an object took each key for a text. With the client's number as a key, it was the address that was read: a crash. T-JINJA had seen none of all this. It has the cases now, and looks at the map in random programs too.
+
+A third look found no crash. A name with a thousand dots in a filter was looked up a thousand times without being counted: 12 seconds. `int` made 0 of a number in the digits of another script, and `'\N{BULLET}'` stayed as it is written: both are refused now, since a wrong text is worse than none. One crash was found after it, by the trial of the server that is to use the interpreter: the empty text that `default` gives when nothing is named had no address, and a search in it (`in`, `split`, `replace`, `count`) read there.

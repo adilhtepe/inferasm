@@ -266,7 +266,7 @@ dnc_slots:
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
-.globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_ready, dc_long // zzmist.s
+.globl mi_bits, mi_said, mi_sys, mi_esys, mi_bare, mi_ago, dnc_tpl, dnc_date, dnc_eos, dnc_eh, dc_today, dc_civil, dc_ready, dc_long // zzmist.s
 .globl mt_made, mt_kind, mt_marks, mt_at, mt_due, mt_idn, mt_idb, dnc_think, dnc_plain // zzmtool.s, zzmist.s
 .globl dc_bad, dc_valid, dc_e_tok, dc_markup, dnc_tpl, dnc_bos, dnc_opened, dc_ready, dc_long, dc_bare, dc_t_tr, dc_t_etr // zzplain.s
 .globl l3_on, l3_held, dnc_valid, dnc_tok, dnc_keep, dnc_named, dnc_decide, dnc_bos
@@ -4245,30 +4245,11 @@ dc_head:
     POP x30
     b pb_special
 
-# "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
-# program without a clock; Granite's "December 28, 2026", SmolLM3's "28 December 2026" and Mistral's "2026-12-28", or the day before that.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
-dc_today:
-    PUSH x30
-    adrp t1, dnc_date
-    ldr t0, [t1, :lo12:dnc_date]
-    cmp t0, #2
-    LA rsi, dc_date2
-    b.hs 199f
-    POP x30
-    b pb_cstr
-199:
-    adrp t0, created
-    ldr rax, [t0, :lo12:created]
-    mov edx, #0
-    movz ecx, #0x5180
-    movk ecx, #0x1, lsl #16
-    udiv rax, rax, rcx
-    adrp t1, mi_ago
-    ldr t0, [t1, :lo12:mi_ago]
-    sub rax, rax, t0
-    add r8, rax, #716800            // days since 0000-03-01
-    add r8, r8, #2668
-    mov rax, r8
+# The day rax since 1970-01-01 -> rdi = the day of its month, r8 = the month, 0 January .. 11 December, r9 = the year.  Clobbers rax, rcx,
+# rdx, rsi.
+dc_civil:
+    add rax, rax, #716800           // days since 0000-03-01
+    add rax, rax, #2668
     mov edx, #0
     movz ecx, #0x3ab1
     movk ecx, #0x2, lsl #16
@@ -4329,7 +4310,31 @@ dc_today:
     b.lo 1f
     sub r8, r8, #12
     add r9, r9, #1
-1:  sub sp, sp, #32                 // r8 = 0 January .. 11 December, r9 = the year
+1:  ret
+
+# "Today Date" of the template: today (UTC), as "28 Dec 2026", or the date it has for a
+# program without a clock; Granite's "December 28, 2026", SmolLM3's "28 December 2026" and Mistral's "2026-12-28", or the day before that.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+dc_today:
+    PUSH x30
+    adrp t1, dnc_date
+    ldr t0, [t1, :lo12:dnc_date]
+    cmp t0, #2
+    LA rsi, dc_date2
+    b.hs 199f
+    POP x30
+    b pb_cstr
+199:
+    adrp t0, created
+    ldr rax, [t0, :lo12:created]
+    mov edx, #0
+    movz ecx, #0x5180
+    movk ecx, #0x1, lsl #16
+    udiv rax, rax, rcx
+    adrp t1, mi_ago
+    ldr t0, [t1, :lo12:mi_ago]
+    sub rax, rax, t0
+    bl dc_civil
+    sub sp, sp, #32
     mov rax, rdi
     mov edx, #0
     mov ecx, #10

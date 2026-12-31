@@ -78,6 +78,8 @@ sy_word:
     .asciz "decide"
 sy_word2:
     .asciz "embed"
+sy_word4:
+    .asciz "template"
 sy_arr:
     .asciz "["
 sy_syms:
@@ -266,7 +268,8 @@ sy_m_long:
 sy_u1:
     .asciz "       inferasm decide <request file> <model.gguf> [<second split file>]\n"
 sy_u2:
-    .asciz "       inferasm embed <text> <embedding model.gguf>\n"
+    .ascii "       inferasm embed <text> <embedding model.gguf>\n"
+    .asciz "       inferasm template <chat template> <file of requests>\n"
 sy_c1:
     .asciz "inferasm: decide: question "
 sy_c2:
@@ -2073,7 +2076,16 @@ sy_cmd:
     b.ne 3f
     cmp rbx, #4
     b.hs 2f
-3:  ldr rsi, [rbp, #8]              // inferasm embed <text> <files...>: the command of the models
+3:  ldr rsi, [rbp, #8]              // inferasm template <file> <requests>: what a chat template writes
+    LA rdi, sy_word4                // (jj_command, zzzjwalk.s)
+    bl str_eq
+    b.ne 4f
+    cmp rbx, #4
+    b.ne 199f
+    POP x30
+    b jj_command
+199:
+4:  ldr rsi, [rbp, #8]              // inferasm embed <text> <files...>: the command of the models
     LA rdi, sy_word2                // for embeddings, which runs behind model_init (dn_check,
     bl str_eq                       // zzdense.s) and does not come back from there
     b.ne 1f

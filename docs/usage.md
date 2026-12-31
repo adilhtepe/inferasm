@@ -796,6 +796,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `toolcall <request file> <text file> <files>` | the `tool_calls` element for a tool-call text of the model (tests) |
 | `decide <request file> <files>` | the answer of `POST /v1/systemone` to the document of the file ([Decisions](#decisions)) |
 | `embed <text> <files>` | the vector of the text, with a model trained for embeddings ([Embeddings](#embeddings)) |
+| `template <chat template> <file of requests>` | the prompts that a chat template writes, without a model ([below](#what-a-chat-template-writes)) |
 | `[-b N] bench-mv <tensor> <n> <files>` | the product of every tensor with the shape and type of the named one, n rounds, then the timers: bytes and cycles per element type (speed work); with `-b N` each product has N activations, as in a batch of N tokens |
 | `list`, `dequant`, `test-linear`, `test-exp` | checks of the early milestones |
 | `test-math <file of f32>` | the functions of `math2.s` and `vec.s` on the numbers of a file (at least 40), as raw f32; the order is above the command in `main.s` (T-MATH) |
@@ -808,6 +809,57 @@ program ends with the usage text and exit status 1 before it opens a file. So it
 rounds of `bench-mv` and 0 rows of `test-linear-at`. The ids of `fwd` and `fwd-route` are
 such numbers below 2^32 with single commas between them; one comma may follow the last. The
 port of `serve` has limits and a message of its own.
+
+### What a chat template writes
+
+`template` runs the chat template in its first file, a program in the language Jinja, by an interpreter of its own
+([D154](decisions.md#d154)). Each line of the second file is a JSON object with the variables: `messages`, `tools`,
+`add_generation_prompt`, `bos_token`, `eos_token` and whatever else the template asks for. `serve` does not use the interpreter yet:
+a file whose template is not [among the known ones](#another-chat-template) is refused there as before.
+
+```sh
+echo '{"messages": [{"role": "user", "content": "Hello"}], "add_generation_prompt": true}' > requests
+./inferasm template template.jinja requests
+```
+
+For every request it writes a line `0 <bytes> <steps>`, the prompt, a map with a byte for each byte of the prompt (1 where the client
+wrote it, 0 where the template did) and a line feed. Where the template refuses the request the line is `1 <bytes> <steps> <line of the
+template>`, and the reason follows. A template that cannot be read ends the program: `inferasm: the chat template, line 12: ...`.
+
+The text is the one jinja2 writes as transformers and llama.cpp set it up (`trim_blocks`, `lstrip_blocks`, `break` and `continue`,
+`tojson` without escapes for HTML, `raise_exception`, `strftime_now`). It differs, or is refused, here:
+
+- `include`, `import`, `extends`, `block`, `call`, `raw`, `with`, the operators `/` and `**`, and a filter, a test or a method that no
+  published template of [D153](decisions.md#d153) needs are refused when the template is read, also in a part that would never run. (A filter or a
+  test that is named in a text, as in `map('upper')`, is looked for when the template comes to it.) So is a template that is not UTF-8, and one with half of a character pair (`'\ud800'`) or the name of a character (`'\N{BULLET}'`) in a text.
+- Whole numbers go from -2^62 to 2^62 - 1; what would leave that is refused. A fraction can be compared, sorted and written, and is written in
+  the letters it came with (`1.50` and `1e3`, where jinja2 has `1.5` and `1000.0`); to compute with one is refused, and so is `-1.5`. A whole number of more than 18 digits
+  is held as such a number, and compared as a fraction is, to about 16 digits. One of more than 100 letters in the request is refused. `int` does not know `'1_000'` and
+  `'1e3'` in a text and refuses them, and so it does with the digits of other scripts.
+- A list times a number, the operator `%` with a text on its left, `<` and `>` between lists, `for a, (b, c) in …`, and `tojson` of an object with a key that is neither a text nor a
+  whole number are refused.
+- Methods that change a list or an object (`append`, `update` and the like) are read and refused when they are called, as jinja2's sandbox does.
+- `items()`, `keys()`, `values()` and `range` give lists, and are written as lists. What `map`, `select`, `reject`, `selectattr`, `rejectattr`, `items`, `unique` and `reverse`
+  give can be gone through once and has no length, as in jinja2; after a `break` the rest of it is gone, too. Here it is
+  computed at once and a loop takes it whole, so that a filter made from it has its values even when it is gone through first, and a loop goes on when its body
+  looks into the one it goes through. The name and the arguments of a macro cannot be asked for, and a parameter
+  that is given twice is refused, also where the macro has `kwargs`. A macro takes no more arguments than it has names for, also where it reads
+  `varargs` or `kwargs`. A parameter with the name `caller` is one like the others. `','.join(x)` with a variable that is not there is
+  refused, where jinja2 writes nothing.
+- A variable of the request that an inner block (`for`, `filter`, `set`) reads in front of a later `set` of the same name outside of it has the
+  request's value; jinja2 has none there.
+- `strftime_now` gives the time in UTC, in English, and refuses a letter that no published template uses.
+- `upper`, `lower`, `capitalize` and `title` know the letters of Latin (but not those for phonetics, nor `ŉ` and the signs for kelvin and ångström), Greek (but not
+  the archaic ones and the sign for ohm), Cyrillic and Armenian; other letters stay as they are, a Greek sigma at the end of a word becomes the common one, and of the letters whose capital is
+  two letters only `ß` is known. A list written as text shows a character that Unicode has not given
+  away yet as it is, where Python writes its number.
+- `tojson(indent=…)` takes 0 to 1,000.
+- A prompt may take 67 million steps (less than a second to about three, by what they are), 64 MB of texts, 32 MB of output and 128 MB of lists; a `range` has at
+  most 100,000 numbers; expressions, blocks and calls may stand inside one another 1,000 deep when they run (a macro that calls itself in an `if` comes about 330
+  deep) and 200 deep in the template, where each `elif` counts as a block in the one before. Beyond that the request or the template is refused, and the next one is answered.
+
+The map has a 1 for a number that the client sent and for one that was computed from it. The members `bos_token` and `eos_token` of a request count as the template's:
+they stand for the model file's.
 
 ### With another model
 
