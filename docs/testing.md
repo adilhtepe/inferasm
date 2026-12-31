@@ -191,7 +191,8 @@ Run by hand, not part of `make check`:
 - T-SRV starts a server of its own on port 8197 (`PORT=` changes it). Only one inferasm
   should run at a time: two do not fit the memory of one socket. With the weights read from the
   file (`INFERASM_MEM=file`) and less page cache than the model, its time is that of the disk: 58
-  minutes from an NVMe, not done after six hours from three spinning disks ([D144](decisions.md#d144)).
+  minutes from an NVMe, not done after six hours from three spinning disks ([D144](decisions.md#d144)). Beside a live service, start
+  checks so that they give way to it: [`nice` alone may not do that](machines/dl360p.md#checks-in-their-slice).
 
 ## What is not covered
 

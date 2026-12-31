@@ -60,7 +60,9 @@ The development server is rarely quiet since the end of December: at loads of 66
 tokens a second with a small model, because its main thread waited for one cpu. Since
 [D144](decisions.md#d144) (2026-12-29) the threads leave such a cpu and idle ones sleep sooner, and the same runs give 10 to 13. The live
 service has that change since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)), and since
-2026-12-31 the build with what came to `main` by [D143](decisions.md#d143) too.
+2026-12-31 the build with what came to `main` by [D143](decisions.md#d143) too. Two thirds of that service's time are prompts, nearly all of them new text, and
+checks beside it took a share of the processors that `nice` does not give back; they run in a slice of their own now
+([machines/dl360p.md](machines/dl360p.md#checks-in-their-slice)).
 
 Other machines ([D87](decisions.md#d87), 2026-12-24): one branch and one build, which finds
 the machine when it starts. Verified on the laptop (Core Ultra 5 225H): T-ISA and the

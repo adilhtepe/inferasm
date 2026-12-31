@@ -1,0 +1,10 @@
+# ~/.config/systemd/user/checks.slice of the account that runs the service and the checks.
+# What runs in it gets a processor only when nothing else of the account wants it. `nice` alone does
+# not do that: a login by ssh is a control group of its own, with the same share as the whole user
+# manager in which the service runs, and nice counts only within a group.
+#   systemd-run --user --scope --slice=checks.slice nice make check-srv
+[Unit]
+Description=Checks and measurements beside the live service
+
+[Slice]
+CPUWeight=idle
