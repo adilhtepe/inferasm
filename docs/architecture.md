@@ -519,7 +519,8 @@ client sends can count as the template's. `jv_marks` goes over the prompt with t
 template's; what ends a text is a mark whatever kind the file gives it. One more run, with an answer and a question behind the conversation, says how far the prompt stays the same in the next request, which is the place that a kept conversation is
 cut at. With tools the text of the prompt is the template's as well, and the answer is read, held to the list and written by the code of the known forms: at the start
 `jv_kit` runs the template on a conversation with an invented tool, a call of it and a result, and looks for one of the texts of `jv_forms` in what comes out, with nothing in front that is not in front of an answer. The one that
-it finds sets `dh_form` and `mt_kind`, as the table does for a known template. The areas of the walker are one for all fibers, so nothing gives way between the reading of a request and the end of `jv_marks`.
+it finds sets `dh_form` and `mt_kind`, as the table does for a known template. Where answers have channels a call is a message with a header, and `hy_learn` takes the header from the template's own words; `hy_take` gives such a
+call to the reader of Mistral's form with `[ARGS]`, and `hy_tok` is its grammar, asked by `jt_tok`. The areas of the walker are one for all fibers, so nothing gives way between the reading of a request and the end of `jv_marks`.
 
 The marks of the reasoning are tokens in every vocabulary but that of Granite 3, where they are text that may be cut into tokens in any way. For
 those answers `dnc_next` calls `dnc_split` in the place of `take_token`: it holds a byte back as long as it and those behind it may begin a mark that may stand

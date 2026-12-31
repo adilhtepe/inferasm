@@ -50,6 +50,7 @@
 .equ M_N, 8
 
 .section zcode,"ax",@progbits
+.globl mt_t_args                    // zzzjserve.s
 .globl mt_known, mt_start, mt_begin, mt_here, mt_rest, mt_say, mt_turn, mt_forced, mt_named, mt_state, mt_one, mt_find, mt_idhead, mt_idnum
 
 mt_texts:
@@ -151,6 +152,12 @@ mt_known:
 # call the server has no tools.  Clobbers all caller-saved registers.
 mt_start:
     PUSH x30
+    adrp t1, hy_on                  // calls in a channel are read as those of the form 9
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 199f
+    POP x30
+    b hy_start
+199:
     PUSH rbx
     PUSH r12
     mov t0w, #-1
@@ -787,7 +794,16 @@ mt_named:
 3:  ldrb t0w, [rdi]
     cmp t0w, #'['
     b.eq 2f
-    add rdi, rdi, #1
+    adrp t1, hy_on                  // (in a header a blank or a mark ends it)
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 4f
+    ldrb t0w, [rdi]
+    cmp t0w, #' '
+    b.eq 2f
+    ldrb t0w, [rdi]
+    cmp t0w, #'<'
+    b.eq 2f
+4:  add rdi, rdi, #1
     subs rcx, rcx, #1
     b.ne 3b
     b 1f
@@ -1127,12 +1143,17 @@ mt_find:
     ldr t0, [t1, :lo12:mt_made]
     cbz t0, .Lm_all
 .Lm_text:
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbnz t0, 1f
     adrp t0, ct_p
     ldr rdi, [t0, :lo12:ct_p]
     LA rsi, mt_t_call
     bl dh_copy
     adrp t0, ct_p
     str rdi, [t0, :lo12:ct_p]
+    b .Lm_move
+1:  bl hy_broken
 .Lm_move:
     mov rsi, rbx
     adrp t0, cap
@@ -1225,6 +1246,12 @@ mt_emit:
 # In tf_emit, in the place of its call of cpy_cstr for "id":"call_, whose arguments these are: here an id has nine characters.
 mt_idhead:
     PUSH x30
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 199f
+    POP x30
+    b cpy_cstr
+199:
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #7
@@ -1246,6 +1273,9 @@ mt_idhead:
 
 # And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax.  Clobbers rax, rcx, rdx, rsi.
 mt_idnum:
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbnz t0, fmt_u64
     adrp t1, dh_form
     ldr t0, [t1, :lo12:dh_form]
     cmp t0, #7

@@ -48,6 +48,7 @@
 
 .section zcode,"ax",@progbits
 .balign 32
+.globl mt_t_args                     # zzzjserve.s
 .globl mt_known, mt_start, mt_begin, mt_here, mt_rest, mt_say, mt_turn, mt_forced, mt_named, mt_state, mt_one, mt_find, mt_idhead, mt_idnum
 
 mt_texts:   .asciz "[AVAILABLE_TOOLS]"
@@ -115,6 +116,8 @@ mt_known:
 # The marks, -1 for one that the vocabulary does not have as a mark, and the fixed text.  Without the one that opens a
 # call the server has no tools.  Clobbers all caller-saved registers.
 mt_start:
+    cmp qword ptr [rip+hy_on], 0    # calls in a channel are read as those of the form 9
+    jne hy_start
     push rbx
     push r12
     mov dword ptr [rip+dh_etc], -1
@@ -637,7 +640,13 @@ mt_named:
     je 2f
 3:  cmp byte ptr [rdi], '['
     je 2f
-    inc rdi
+    cmp qword ptr [rip+hy_on], 0    # (in a header a blank or a mark ends it)
+    je 4f
+    cmp byte ptr [rdi], ' '
+    je 2f
+    cmp byte ptr [rdi], '<'
+    je 2f
+4:  inc rdi
     dec rcx
     jnz 3b
     jmp 1f
@@ -902,10 +911,14 @@ mt_find:
     cmp qword ptr [rip+mt_made], 0
     je .Lm_all
 .Lm_text:
+    cmp qword ptr [rip+hy_on], 0
+    jne 1f
     mov rdi, [rip+ct_p]
     lea rsi, [rip+mt_t_call]
     call dh_copy
     mov [rip+ct_p], rdi
+    jmp .Lm_move
+1:  call hy_broken
 .Lm_move:
     mov rsi, rbx
     mov rdi, [rip+cap]
@@ -981,6 +994,8 @@ mt_emit:
 
 # In tf_emit, in the place of its call of cpy_cstr for "id":"call_, whose arguments these are: here an id has nine characters.
 mt_idhead:
+    cmp qword ptr [rip+hy_on], 0
+    jne cpy_cstr
     cmp qword ptr [rip+dh_form], 7
     jb cpy_cstr
     cmp qword ptr [rip+dh_form], 10
@@ -991,6 +1006,8 @@ mt_idhead:
 
 # And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax.  Clobbers rax, rcx, rdx, rsi.
 mt_idnum:
+    cmp qword ptr [rip+hy_on], 0
+    jne fmt_u64
     cmp qword ptr [rip+dh_form], 7
     jb fmt_u64
     cmp qword ptr [rip+dh_form], 10

@@ -225,6 +225,8 @@ dh_begin:
     cmp qword ptr [rip+ban_id], -1  # tool_choice "none": the model cannot open a call either
     je 1f                           # (req_tool_choice took the id of the request before)
     mov qword ptr [rip+ban_id], -1
+    cmp qword ptr [rip+hy_on], 0    # (what stands for it with channels, <|call|>, ends an answer)
+    jne 1f
     mov rsi, [rip+body]             # (it also made "xools" of the key, if there was one:
     lea rdi, [rip+dh_k_xools]       # without tools the marks are text)
     call js_get
@@ -253,14 +255,16 @@ dh_begin:
     mov qword ptr [rip+l3_on], 1
     mov qword ptr [rip+dh_one], 1
     ret
-2:  mov rsi, [rip+body]
+2:  cmp qword ptr [rip+hy_single], 0        # a template that writes the first call of an answer alone
+    jne 3f
+    mov rsi, [rip+body]
     lea rdi, [rip+dh_k_par]
     call js_get
     test rax, rax
     jz 9f
     cmp byte ptr [rax], 'f'
     jne 9f
-    mov qword ptr [rip+dh_one], 1   # the answer ends behind its first call (dnc_next)
+3:  mov qword ptr [rip+dh_one], 1   # the answer ends behind its first call (dnc_next)
 9:  ret
 
 # Append the text eax of dh_t.  Clobbers rax, rcx, rsi, rdi.
@@ -756,6 +760,8 @@ dh_results:
 dh_force:
     cmp qword ptr [rip+tc_force], 0
     je 9f
+    cmp qword ptr [rip+hy_on], 0
+    jne hy_forced
     cmp qword ptr [rip+l3_on], 0
     jne 91f
     mov edx, [rip+id_tc]

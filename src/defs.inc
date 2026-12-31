@@ -249,6 +249,14 @@
 .equ XC_KEY, 25                     # the name of a parameter
 .equ XC_VSTR, 26                    # a value that is text, to the text TS_NBUF
 .equ XC_JSON, 27                    # a value that is JSON
+                                    # Those of the header of a call in a channel (zzzjserve.s, hy_feed):
+.equ HC_NEXT, 28                    # behind "<|end|>" of a call: the token <|start|>
+.equ HC_ROLE, 29                    # blanks, then a fixed text
+.equ HC_FN, 30                      # the fixed text, then the state TS_LN
+.equ HC_NAME, 31                    # the name of the tool
+.equ HC_CHAN, 32                    # behind <|channel|>: blanks, then "commentary" or "analysis"
+.equ HC_REST, 33                    # what else a header says ("json"), up to <|message|>
+.equ HC_ASK, 34                     # behind the role of a further call, or its channel: a blank and "to=functions."
 .equ JT_ANY, 24                     # in the entry of a tool: the types of what other keys give, 0: none may come
 
 # The place of -b in opt_tab (main.s), and so its bit in the set of the options read.

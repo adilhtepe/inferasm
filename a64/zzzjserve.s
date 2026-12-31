@@ -39,16 +39,20 @@
 .equ HY_END, 3
 .equ HY_RETURN, 4
 .equ HY_CALL, 5
-.equ HY_N, 6
+.equ HY_CONS, 6
+.equ HY_N, 7
 # and where one is: at its very begin, in front of a text, in the reasoning, in the answer proper, in a text that others follow, in one
-# that is left out.
+# that is left out, in the arguments of a call.
 .equ HY_FIRST, 0
 .equ HY_HEADER, 1
 .equ HY_ANALYSIS, 2
 .equ HY_FINAL, 3
 .equ HY_COMMENT, 4
 .equ HY_LOST, 5
-.equ HY_HEAD, 16
+.equ HY_ARGS, 6
+.equ HY_HEAD, 1024                  // (names of the grammar have 511 bytes at most)
+.equ HY_PRE, 64
+.equ HY_POST, 128
 .equ HY_BLANK, 1                    // hy_due: a blank at the begin of the text is not of it,
 .equ HY_LINE, 2                     // an empty line goes in front of it
 .equ DN_NONE, -2                    // (as in zzchat.s)
@@ -71,8 +75,20 @@ hy_due:
     .skip 8                         // what is to be done with the first text of a part, HY_BLANK and HY_LINE
 hy_gap:
     .skip 8                         // 1: "<|channel|>" was read, 2: and a blank stood behind it, so one behind "<|message|>" is not of the text either
+hy_nn:
+    .skip 8                         // bytes of hy_name, 0: the header names no tool
+hy_single:
+    .skip 8                         // not 0: the template writes one call of an answer
 hy_head:
-    .skip HY_HEAD                   // the begin of the name of a channel
+    .skip HY_HEAD                   // a header, or its part behind "<|channel|>"
+hy_name:
+    .skip HY_HEAD                   // the tool that it is for
+hy_pre:
+    .skip HY_PRE                    // what the template writes in front of a call: up to "to=functions",
+hy_post:
+    .skip HY_POST                   // and between the name and the arguments
+hy_form:
+    .skip HY_PRE+HY_POST+64         // the whole call, as an entry of jv_forms
 hy_ids:
     .skip HY_N*4                    // the marks, in the order of hy_marks, -1 = none
 .balign 8
@@ -117,6 +133,7 @@ jv_msg:
 
 .section zcode,"ax",@progbits
 .globl jv_known, jv_tokens, jv_prompt, jv_decide, jv_thinks, jv_unasked, hy_on, hy_take, hy_rest
+.globl hy_tok, hy_feed, hy_byte, hy_forced, hy_start, hy_broken, hy_single // zzcall.s, zzmtool.s, zztool.s
 .weak dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find, tok_n, tok_piece // (as in zzchat.s)
 
 hy_marks:
@@ -126,6 +143,7 @@ hy_marks:
     .asciz "<|end|>"
     .asciz "<|return|>"
     .asciz "<|call|>"
+    .asciz "<|constrain|>"
 hy_text:
     .ascii "<|channel|>final<|message|>"
 .equ HY_TEXT, .-hy_text
@@ -133,6 +151,32 @@ hy_to:
     .asciz "to="
 hy_final:
     .asciz "final"
+hy_role:
+    .asciz "assistant"
+hy_fn:
+    .ascii "functions"
+hy_dot:
+    .asciz "."
+hy_ofn:
+    .asciz "to=functions."
+hy_kname:
+    .asciz "to=functions.kqname"
+hy_kcall:
+    .asciz "{\"kqkey\": \"kqvalue\"}<|call|>"
+hy_kmess:
+    .ascii "<|message|>"
+.equ HY_KMESS, .-hy_kmess
+    .byte 0
+hy_comm:
+    .asciz "ommentary"
+hy_anal:
+    .asciz "nalysis"
+hy_p7:
+    .ascii "{\"messages\":[{\"role\":\"user\",\"content\":\"kqquestion\"},{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":["
+    .ascii "{\"id\":\"kq1234567\",\"type\":\"function\",\"function\":{\"name\":\"kqname\",\"arguments\":{}}},"
+    .asciz "{\"id\":\"kq1234568\",\"type\":\"function\",\"function\":{\"name\":\"kqother\",\"arguments\":{}}}]}]}"
+hy_wother:
+    .asciz "kqother"
 hy_analysis:
     .ascii "analysis"
 jv_ktpl:
@@ -557,7 +601,8 @@ jv_tokens:
 # Tools: the template is given a call, with its arguments as an object and as a text, and without a system text and with one.
 # Where it writes the call as one of jv_forms, with no mark in front, and shows the tools, with a system text if it does without
 # one, that is dh_form: the rest of the server goes by it (zztool.s, zzmtool.s).  Else it stays 0, and a request with tools is
-# refused.  Clobbers all caller-saved registers.
+# refused.  With channels the form is what the template writes in one of them (hy_learn), and hy_single says whether it writes one call
+# of an answer alone.  Clobbers all caller-saved registers.
 jv_kit:
     PUSH x30
     PUSH rbx
@@ -590,7 +635,14 @@ jv_kit:
     LA rsi, jv_woffer
     bl jv_has
     b.eq 7f
-    LA r12, jv_forms
+    adrp t1, hy_on                  // calls in a channel: the form is in the template's own words
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 25f
+    bl hy_learn
+    b.eq 7f
+    LA r12, hy_form
+    b 4f
+25: LA r12, jv_forms
 3:  add rsi, r12, #2
     mov rdi, r13
     mov rdx, r14
@@ -686,7 +738,18 @@ jv_kit:
     and ecx, ecx, #1
     adrp t0, dh_own
     str rcx, [t0, :lo12:dh_own]
-    sub eax, eax, #7                // 7 to 9, Mistral's: does it take a longer id?
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 56f
+    LA rdi, hy_p7                   // does it write a second call?
+    LA rsi, hy_wother
+    bl jv_has
+    b.ne 9f
+    mov t0, #1
+    adrp t1, hy_single
+    str t0, [t1, :lo12:hy_single]
+    b 9f
+56: sub eax, eax, #7                // 7 to 9, Mistral's: does it take a longer id?
     cmp eax, #2
     b.hi 9f
     adrp t0, tmp
@@ -1382,6 +1445,32 @@ jv_talk:
     LA rsi, jv_reason
     mov edx, #17
     bl jv_pair
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 8f
+    adrp t0, jv_n                   // templates with channels have another name for it, "thinking", and refuse it beside the text of a
+    ldr rcx, [t0, :lo12:jv_n]
+    lsl rcx, rcx, #4                // message with calls
+    adrp t1, jv_msgs
+    ldr t0, [t1, :lo12:jv_msgs]
+    add rcx, rcx, t0
+    ldr rdx, [rcx, #-8]             // its pairs, and how many
+    ldr rcx, [rcx, #-16]
+    lsr rcx, rcx, #8
+    cmp rcx, #4                     // (role, content, tool_calls, reasoning_content)
+    b.lo 725f
+    ldr t0, [rdx, #48]              // (V_STR and 256 for each byte)
+    cmp t0, #256
+    b.hs 8f
+725:
+    lsl rcx, rcx, #5
+    add t0, rdx, rcx
+    ldr rax, [t0, #-16]
+    add t0, rdx, rcx
+    ldr r8, [t0, #-8]
+    LA rsi, jv_nthink
+    mov edx, #8
+    bl jv_pair
     b 8f
 73: mov rsi, rbx                    // what a tool gave: which call it was, and which tool
     LA rdi, jv_kcallid
@@ -2067,7 +2156,8 @@ hy_begin:
     ret
 
 # The prompt up to r15 is there: where does its answer begin?  In a header, when "<|start|>" is the last mark, else in the text; an answer that must
-# be JSON and a decision have no reasoning, so the prompt goes on up to their text.  Clobbers rax, rcx, rsi, rdi.
+# be JSON and a decision have no reasoning, so the prompt goes on up to their text, and up to the name or the arguments of a call that
+# must be made (hy_must).  Clobbers all caller-saved registers.
 hy_open:
     PUSH x30
     adrp t1, hy_on
@@ -2079,6 +2169,8 @@ hy_open:
     str xzr, [t0, :lo12:hy_due]
     adrp t0, hy_gap
     str xzr, [t0, :lo12:hy_gap]
+    adrp t0, hy_nn
+    str xzr, [t0, :lo12:hy_nn]
     adrp t0, hy_st
     str xzr, [t0, :lo12:hy_st]
     adrp t0, pbuf
@@ -2097,7 +2189,14 @@ hy_open:
     ldr t0w, [t1, :lo12:hy_ids+HY_START*4]
     cmp eax, t0w
     b.ne 5f
-    adrp t1, in_think
+    adrp t1, tc_force
+    ldr t0, [t1, :lo12:tc_force]
+    cbz t0, 4f
+    adrp t1, id_tc
+    ldr t0w, [t1, :lo12:id_tc]
+    cmn t0w, #1
+    b.ne hy_must
+4:  adrp t1, in_think
     ldr t0w, [t1, :lo12:in_think]
     cbnz t0w, 9f
     adrp t0, hy_ids+HY_CHANNEL*4
@@ -2247,12 +2346,25 @@ hy_take:
     adrp t1, hy_n
     ldr t0, [t1, :lo12:hy_n]
     cbnz t0, 7f
-4:  adrp t0, hy_gap
+4:  bl hy_shut                      // (the arguments of a call end)
+    adrp t0, hy_gap
     str xzr, [t0, :lo12:hy_gap]
+    adrp t0, hy_nn
+    str xzr, [t0, :lo12:hy_nn]
     b 42f
-41: mov t0, #1
+41: bl hy_shut
+    mov t0, #1
     adrp t1, hy_gap
     str t0, [t1, :lo12:hy_gap]
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_HEADER
+    b.eq 411f
+    adrp t0, hy_nn                  // (a header without a role, behind the arguments of a call)
+    str xzr, [t0, :lo12:hy_nn]
+    b 42f
+411:
+    bl hy_whom                      // (the header may say here whom it is for)
 42: bl hy_rest                      // (what is held was text)
     mov t0, #HY_HEADER
     adrp t1, hy_st
@@ -2266,6 +2378,13 @@ hy_take:
     ldr rcx, [t0, :lo12:hy_st]
     cmp rcx, #HY_HEADER             // behind the header: which channel?
     b.hi 8f
+    adrp t1, hy_nn                  // or is it a call?
+    ldr t0, [t1, :lo12:hy_nn]
+    cbnz t0, 57f
+    bl hy_whom
+    adrp t1, hy_nn
+    ldr t0, [t1, :lo12:hy_nn]
+    cbnz t0, 57f
     LA rdi, hy_ids+HY_MESSAGE*4+4
     mov r12d, #0                    // r12 = what is to be done with the begin of the text: the blank that the tokenizer puts
     bl sp_marked                    // behind a mark is not of it
@@ -2324,6 +2443,17 @@ hy_take:
     str rcx, [t0, :lo12:hy_st]
     adrp t0, hy_due
     str r12, [t0, :lo12:hy_due]
+    b 8f
+
+57: mov t0, #HY_ARGS
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    adrp t0, hy_due
+    str xzr, [t0, :lo12:hy_due]
+    adrp t0, id_tc                  // to take_token the call begins here (it ends the reasoning), with the name in front of its arguments
+    ldr eax, [t0, :lo12:id_tc]
+    bl take_token
+    bl hy_cap
     b 8f
 
 6:  adrp t0, hy_due                 // text
@@ -2403,6 +2533,758 @@ hy_plain:
     POP x30
     b tk_add
 9:  ret
+
+# ---- calls in a channel (D160) ----
+#
+# <|start|>assistant to=functions.NAME<|channel|>commentary <|constrain|> json<|message|>{...}<|call|>
+#
+# "to=" may stand behind the name of the channel, too, and "<|constrain|>" may be missing.  Another call follows behind "<|end|>" in
+# the place of "<|call|>".  The header is read here.  What stands behind it goes to the client as a call of the form 9 of zzmtool.s:
+# NAME[ARGS]{...}.  To the code that knows one token which opens a call that is "<|call|>", which an answer has at its end alone.
+
+# In jv_kit: r13, r14 = a prompt with the call.  Is it written so?  -> the flag Z when not; else hy_form, hy_pre and hy_post.
+# Clobbers all caller-saved registers.
+hy_learn:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    PUSH r15
+    adrp t1, hy_ids+HY_CALL*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_CALL*4]
+    cmn t0w, #1
+    b.eq 8f
+    add rax, r13, r14               // the prompt has to end in a header: a call begins there
+    sub rax, rax, #1
+2:  sub rax, rax, #1
+    cmp rax, r13
+    b.lo 8f
+    ldrh t0w, [rax]                 // "<|"
+    mov t1w, #0x7c3c
+    cmp t0w, t1w
+    b.ne 2b
+    mov rsi, rax
+    LA rdi, hy_marks                // <|start|>
+    mov ecx, #9
+    REPE_CMPSB
+    b.ne 8f
+    LA rsi, hy_kname
+    mov rdi, r13
+    mov rdx, r14
+    bl jv_in
+    b.eq 8f
+    mov rbx, rax                    // rbx = behind the name
+    sub r12, rax, #7                // r12 = the end of "to=functions"
+    mov r15, r12                    // r15 = behind the role
+1:  sub r15, r15, #1
+    sub rax, r15, #9
+    cmp rax, r13
+    b.lo 8f
+    mov rsi, rax
+    LA rdi, hy_role
+    mov ecx, #9
+    REPE_CMPSB
+    b.ne 1b
+    mov rax, r12
+    sub rax, rax, r15
+    cmp rax, #HY_PRE
+    b.hs 8f
+    LA rsi, hy_kcall
+    mov rdi, rbx
+    add rdx, r13, r14
+    sub rdx, rdx, rbx
+    bl jv_in
+    b.eq 8f
+    PUSH rax                        // behind the call
+    LA rsi, hy_kcall
+    bl cstr_len
+    POP rax
+    mov rcx, rax
+    sub rcx, rcx, rdx
+    sub rcx, rcx, rbx               // rcx = the bytes between the name and the arguments
+    cmp rcx, #HY_POST
+    b.hs 8f
+    cmp rcx, #HY_KMESS
+    b.lo 8f
+    LA rdi, hy_form
+    mov t0w, #0x3039                // "90"
+    strh t0w, [rdi]
+    add rdi, rdi, #2
+    mov rsi, r15
+    mov rdx, rcx
+    mov rcx, rax
+    sub rcx, rcx, r15
+    REP_MOVSB
+    strb wzr, [rdi]
+    LA rdi, hy_pre
+    mov rsi, r15
+    mov rcx, r12
+    sub rcx, rcx, r15
+    REP_MOVSB
+    strb wzr, [rdi]
+    LA rdi, hy_post
+    mov rsi, rbx
+    mov rcx, rdx
+    REP_MOVSB
+    strb wzr, [rdi]
+    sub rsi, rdi, #11
+    LA rdi, hy_kmess
+    mov ecx, #HY_KMESS
+    REPE_CMPSB
+    b.ne 8f
+    orr eax, eax, #1
+    cmp eax, #0
+    b 9f
+8:  mov eax, #0
+    cmp xzr, xzr
+9:  POP r15
+    POP r12
+    POP rbx
+    POP x30
+    ret
+
+# In mt_start, in the place of the marks of Mistral's.  Clobbers rax, rcx, rdi.
+hy_start:
+    mov t0w, #-1
+    adrp t1, dh_etc
+    str t0w, [t1, :lo12:dh_etc]
+    LA rdi, mt_marks
+    mov rax, #-1
+    mov ecx, #8
+    REP_STOSQ
+    adrp t0, hy_ids+HY_CALL*4
+    ldr eax, [t0, :lo12:hy_ids+HY_CALL*4]
+    adrp t0, dh_tc
+    str eax, [t0, :lo12:dh_tc]
+    ret
+
+# From hy_open: a call must be made.  The prompt goes on with its header as the template writes it: up to "to=functions", or, where the
+# function is named, up to the arguments.  As hy_open.
+hy_must:
+    adrp t0, in_think
+    str wzr, [t0, :lo12:in_think]
+    LA rax, lit28
+    adrp t0, fl_lit
+    str rax, [t0, :lo12:fl_lit]
+    LA rsi, hy_pre
+    bl hy_puts
+    adrp t1, tc_force
+    ldr t0, [t1, :lo12:tc_force]
+    cmp t0, #2
+    b.ne 1f
+    bl hy_named
+    b.eq 1f
+    LA rsi, hy_dot
+    bl pb_cstr
+    LA rsi, hy_name
+    bl pb_cstr
+    LA rsi, hy_post
+    bl hy_puts
+    mov t0, #HY_ARGS
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    POP x30
+    ret
+1:  adrp t0, hy_nn
+    str xzr, [t0, :lo12:hy_nn]
+    LA rdi, hy_head                 // what is read already
+    LA rsi, hy_ofn
+    mov ecx, #12
+    adrp t0, hy_n
+    str rcx, [t0, :lo12:hy_n]
+    REP_MOVSB
+    mov t0, #HY_HEADER
+    adrp t1, hy_st
+    str t0, [t1, :lo12:hy_st]
+    POP x30
+    ret
+
+# The name in tool_choice -> hy_name, closed by a 0, and hy_nn; the flag Z when there is none that a header can have.  Clobbers all
+# caller-saved registers.
+hy_named:
+    PUSH x30
+    adrp t0, body
+    ldr rsi, [t0, :lo12:body]
+    LA rdi, k_tool_choice
+    bl js_get
+    mov rsi, rax
+    cbz rax, 8f
+    LA rdi, k_function
+    bl js_get
+    mov rsi, rax
+    cbz rax, 8f
+    LA rdi, k_name
+    bl js_get
+    cbz rax, 8f
+    ldrb t0w, [rax]
+    cmp t0w, #'"'
+    b.ne 8f
+    PUSH rax
+    mov rsi, rax
+    bl js_skip
+    POP rsi
+    sub rax, rax, rsi
+    cmp rax, #HY_HEAD
+    b.hs 8f
+    LA rdi, hy_name
+    bl js_str
+    strb wzr, [rdi]
+    LA rsi, hy_name
+    mov rcx, rdi
+    sub rcx, rcx, rsi
+    adrp t0, hy_nn
+    str rcx, [t0, :lo12:hy_nn]
+1:  cbz rcx, 7f
+    ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
+    add rsi, rsi, #1
+    sub rcx, rcx, #1
+    uxtb t0w, eax                   // (a byte 0, too)
+    cmp t0w, #' '
+    b.ls 8f
+    uxtb t0w, eax
+    cmp t0w, #'<'
+    b.eq 8f
+    uxtb t0w, eax
+    cmp t0w, #'['
+    b.eq 8f
+    uxtb t0w, eax                   // (a mark to prompt_tokens)
+    cmp t0w, #0xff
+    b.eq 8f
+    b 1b
+7:  adrp t1, hy_nn
+    ldr t0, [t1, :lo12:hy_nn]
+    cmp t0, #0
+    POP x30
+    ret
+8:  mov eax, #0
+    cmp xzr, xzr
+    POP x30
+    ret
+
+# The text rsi, closed by a 0, to the prompt, with its marks as tokens.  A "<|channel|>" in it is one of the header that follows.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8.
+hy_puts:
+    PUSH x30
+.Lhy_puts_in:
+    bl pb_guard
+    ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
+    uxtb t0w, eax
+    cbz t0w, 9f
+    uxtb t0w, eax
+    cmp t0w, #'<'
+    b.ne 5f
+    mov edx, #0
+    LA rdi, hy_marks
+1:  mov ecx, #0
+2:  ldrb t0w, [rdi, rcx]
+    bfi rax, t0, #0, #8
+    uxtb t0w, eax
+    cbz t0w, 3f
+    add rcx, rcx, #1
+    uxtb t0w, eax
+    add t2, rsi, rcx
+    ldrb t1w, [t2, #-1]
+    cmp t0w, t1w
+    b.eq 2b
+21: ldrb t0w, [rdi, rcx]            // another one: to the end of its text
+    bfi rax, t0, #0, #8
+    add rcx, rcx, #1
+    uxtb t0w, eax
+    cbnz t0w, 21b
+    add rdi, rdi, rcx
+22: add edx, edx, #1
+    cmp edx, #HY_N
+    b.lo 1b
+    b 5f
+3:  LA r8, hy_ids
+    ldr eax, [r8, rdx, lsl #2]
+    add rdi, rdi, rcx
+    add rdi, rdi, #1
+    cmn eax, #1                     // (no token: it is text)
+    b.eq 22b
+    add rsi, rsi, rcx
+    cmp edx, #HY_CHANNEL
+    b.ne 4f
+    mov t0, #1
+    adrp t1, hy_gap
+    str t0, [t1, :lo12:hy_gap]
+4:  bl pb_special
+    b .Lhy_puts_in
+5:  ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
+    strb eax, [r15]
+    add rsi, rsi, #1
+    add r15, r15, #1
+    b .Lhy_puts_in
+9:  POP x30
+    ret
+
+# In dh_force: the prompt ends as hy_must has left it.  The reader of the grammar and the text of the call are behind it -> rax = n_ids.
+# Clobbers all caller-saved registers.
+hy_forced:
+    PUSH x30
+    adrp t1, id_tc
+    ldr t0w, [t1, :lo12:id_tc]
+    cmn t0w, #1
+    b.eq 9f
+    LA r8, tg_st
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_ARGS
+    b.eq 1f
+    adrp t1, hy_st
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_HEADER
+    b.ne 9f
+    adrp t1, tg_on
+    ldr t0, [t1, :lo12:tg_on]
+    cbz t0, 9f
+    LA rax, hy_dot
+    bl hy_lit
+    b 9f
+1:  mov t0, #1
+    adrp t1, in_tool
+    str t0, [t1, :lo12:in_tool]
+    bl hy_cap
+    adrp t1, tg_on
+    ldr t0, [t1, :lo12:tg_on]
+    cbz t0, 9f
+    str xzr, [r8, #TS_TOOL]         // (the table has this one alone)
+    bl hy_inner
+9:  adrp t0, n_ids
+    ldr rax, [t0, :lo12:n_ids]
+    POP x30
+    ret
+
+# The name of the tool, as the text of a call begins in the form 9.  Clobbers rcx, rsi, rdi.
+hy_cap:
+    adrp t0, cap
+    ldr rdi, [t0, :lo12:cap]
+    LA rsi, hy_name
+    adrp t0, hy_nn
+    ldr rcx, [t0, :lo12:hy_nn]
+    REP_MOVSB
+    LA rsi, mt_t_args               // ([ARGS])
+    mov ecx, #6
+    REP_MOVSB
+    adrp t0, cap_p
+    str rdi, [t0, :lo12:cap_p]
+    ret
+
+# In hy_take: a call that is open ends here.  Clobbers all caller-saved registers.
+hy_shut:
+    PUSH x30
+    adrp t1, in_tool
+    ldr t0, [t1, :lo12:in_tool]
+    cbz t0, 1f
+    adrp t0, in_tool
+    str xzr, [t0, :lo12:in_tool]
+    bl tool_finish
+1:  POP x30
+    ret
+
+# In mt_find: the text cap .. cap_p is no call, it was cut or is broken.  It is given as text, with whom it was for in front of it.
+# -> rbx = its arguments.  Clobbers rax, rcx, rsi, rdi.
+hy_broken:
+    adrp t0, ct_p
+    ldr rdi, [t0, :lo12:ct_p]
+    LA rsi, hy_ofn
+    mov ecx, #13
+    REP_MOVSB
+    LA rsi, hy_name
+    adrp t0, hy_nn
+    ldr rcx, [t0, :lo12:hy_nn]
+    REP_MOVSB
+    LA rsi, hy_kmess
+    mov ecx, #HY_KMESS
+    REP_MOVSB
+    adrp t0, ct_p
+    str rdi, [t0, :lo12:ct_p]
+    adrp t0, cap
+    ldr rbx, [t0, :lo12:cap]
+    adrp t1, hy_nn
+    ldr t0, [t1, :lo12:hy_nn]
+    add rbx, rbx, t0
+    add rbx, rbx, #6                // ([ARGS])
+    ret
+
+# Does the header so far, or its part behind "<|channel|>", say that it is for a function?  Then hy_name is its name.  With tools alone.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8.
+hy_whom:
+    PUSH x30
+    adrp t1, id_tc
+    ldr t0w, [t1, :lo12:id_tc]
+    cmn t0w, #1
+    b.eq 9f
+    LA rsi, hy_head
+11: LA rdx, hy_head
+    adrp t1, hy_n
+    ldr t0, [t1, :lo12:hy_n]
+    add rdx, rdx, t0
+    PUSH rdx
+    LA rdi, hy_ofn
+    bl mem_find
+    POP rdx
+    cbz rax, 9f
+    LA rcx, hy_head                 // (at its begin or behind a blank)
+    cmp rax, rcx
+    b.eq 1f
+    ldrb t0w, [rax, #-1]
+    cmp t0w, #' '
+    b.eq 1f
+    add rsi, rax, #1                // (or it is a part of another word)
+    b 11b
+1:  add rsi, rax, #13
+    LA rdi, hy_name
+    mov ecx, #0
+2:  cmp rsi, rdx
+    b.hs 3f
+    ldrb t0w, [rsi]
+    bfi rax, t0, #0, #8
+    uxtb t0w, eax
+    cmp t0w, #' '
+    b.ls 3f
+    uxtb t0w, eax                   // (<|constrain|>)
+    cmp t0w, #'<'
+    b.eq 3f
+    strb eax, [rdi, rcx]
+    add rcx, rcx, #1
+    add rsi, rsi, #1
+    b 2b
+3:  adrp t0, hy_nn
+    str rcx, [t0, :lo12:hy_nn]
+9:  POP x30
+    ret
+
+# ---- the grammar of such a call (zzcall.s) ----
+
+# May token edi come next?  -> eax = 1 yes, 0 no.  As jt_tok.
+hy_tok:
+    PUSH x30
+    PUSH rdi
+    LA rsi, tg_st
+    LA rdi, tg_tmp
+    mov ecx, #(TS_SIZE/8)
+    REP_MOVSQ
+    POP rdi
+    LA r8, tg_tmp
+    bl hy_feed
+    cset eax, hs
+    POP x30
+    ret
+
+# The reader at r8 takes token edi -> CF set when it cannot come here.  It is asked before hy_take has seen the token.  Clobbers as
+# tg_feed.
+hy_feed:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    PUSH r13
+    mov ebx, edi
+    ldr rcx, [r8]
+    cbnz rcx, 4f
+
+    adrp t1, hy_st                  // ---- not in a call: does a header say "to=" here?
+    ldr t0, [t1, :lo12:hy_st]
+    cmp t0, #HY_HEADER
+    b.hi .Lh_good
+    LA r12, hy_head
+    adrp t0, hy_n
+    ldr r13, [t0, :lo12:hy_n]
+    add r13, r13, r12
+    mov edx, #0                     // edx = how many letters of it are there, 3: none, for no blank stood in front
+1:  cmp r12, r13
+    b.hs 2f
+    bl hy_seek
+    add r12, r12, #1
+    b 1b
+2:  PUSH rdx
+    bl tok_piece
+    mov r12, rax
+    add r13, rax, rdx
+    POP rdx
+3:  cmp r12, r13
+    b.hs .Lh_good
+    bl hy_seek
+    add r12, r12, #1
+    cmp edx, #4
+    b.ne 3b
+    LA rax, hy_fn
+    bl hy_lit
+    b .Lh_text
+
+4:  cmp rcx, #10                    // ---- behind a call: its end, or that of the answer
+    b.ne 5f
+    adrp t1, hy_ids+HY_CALL*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_CALL*4]
+    cmp ebx, t0w
+    b.eq .Lh_good
+    adrp t1, hy_ids+HY_END*4        // (where one call may be made the answer ends with it: dh_one)
+    ldr t0w, [t1, :lo12:hy_ids+HY_END*4]
+    cmp ebx, t0w
+    b.ne .Lh_bad
+    mov t0, #28
+    str t0, [r8]
+    b .Lh_good
+5:  cmp rcx, #28
+    b.ne 6f
+    adrp t1, hy_ids+HY_START*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_START*4]
+    cmp ebx, t0w
+    b.ne .Lh_bad
+    LA rax, hy_role
+    bl hy_lit
+    mov t0, #29
+    str t0, [r8]
+    mov t0, #34
+    str t0, [r8, #TS_LN]
+    mov t0, #-1                     // (none is named yet)
+    str t0, [r8, #TS_TOOL]
+    b .Lh_good
+
+6:  adrp t1, hy_ids+HY_CHANNEL*4    // ---- the marks of a header
+    ldr t0w, [t1, :lo12:hy_ids+HY_CHANNEL*4]
+    cmp ebx, t0w
+    b.eq 7f
+    adrp t1, hy_ids+HY_MESSAGE*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_MESSAGE*4]
+    cmp ebx, t0w
+    b.eq 71f
+    adrp t1, hy_ids+HY_CONS*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_CONS*4]
+    cmp ebx, t0w
+    b.eq 71f
+    mov eax, ebx
+    adrp t1, jc_spec
+    ldr t0, [t1, :lo12:jc_spec]
+    cmp rax, t0
+    b.hs .Lh_bad
+    mov edi, ebx
+    bl tok_piece
+    cbz rdx, .Lh_bad
+    mov r12, rax
+    add r13, rax, rdx
+.Lh_text:
+    cmp r12, r13
+    b.hs .Lh_good
+    ldrb t0w, [r12]
+    bfi rax, t0, #0, #8
+    bl jt_byte
+    b.lo .Lh_bad
+    add r12, r12, #1
+    b .Lh_text
+
+7:  ldr t0, [r8, #TS_NL]            // <|channel|>: once
+    cbnz t0, .Lh_bad
+    bl hy_whole
+    b.lo .Lh_bad
+    mov t0, #1
+    str t0, [r8, #TS_NL]
+    mov t0, #32
+    str t0, [r8]
+    b .Lh_good
+71: ldr t0, [r8, #TS_NL]            // <|constrain|> or <|message|>: behind the channel and the name
+    cbz t0, .Lh_bad
+    ldr t0, [r8]
+    cmp t0, #34
+    b.eq .Lh_bad
+    bl hy_whole
+    b.lo .Lh_bad
+    adrp t1, hy_ids+HY_MESSAGE*4
+    ldr t0w, [t1, :lo12:hy_ids+HY_MESSAGE*4]
+    cmp ebx, t0w
+    b.eq 72f
+    ldr t0, [r8, #TS_NL]            // (the first of the two once)
+    cmp t0, #1
+    b.ne .Lh_bad
+    mov t0, #2
+    str t0, [r8, #TS_NL]
+    mov t0, #33
+    str t0, [r8]
+    b .Lh_good
+72: bl hy_inner
+.Lh_good:
+    cmp xzr, xzr
+    POP r13
+    POP r12
+    POP rbx
+    POP x30
+    ret
+.Lh_bad:
+    cmn xzr, xzr
+    POP r13
+    POP r12
+    POP rbx
+    POP x30
+    ret
+
+# The byte at r12 behind edx letters of "to=" -> edx, 4: it is there.  Clobbers rax, rcx.
+hy_seek:
+    ldrb eax, [r12]
+    cmp eax, #' '
+    b.eq 1f
+    cmp edx, #3
+    b.hs 2f
+    LA rcx, hy_to
+    ldrb t0w, [rcx, rdx]
+    cmp eax, t0w
+    b.ne 3f
+    add edx, edx, #1
+    cmp edx, #3
+    b.ne 2f
+    add edx, edx, #1
+    ret
+1:  mov edx, #0
+2:  ret
+3:  mov edx, #3
+    ret
+
+# The reader at r8 waits for the text rax, and then for a name; TS_NL says whether the channel was named (2: and <|constrain|> was there).
+# Clobbers rax.
+hy_lit:
+    str rax, [r8, #TS_LP]
+    mov t0, #30
+    str t0, [r8]
+    mov t0, #31
+    str t0, [r8, #TS_LN]
+    str xzr, [r8, #TS_NLEN]
+    str xzr, [r8, #TS_WS]
+    mov eax, #0
+    adrp t1, hy_gap
+    ldr t0, [t1, :lo12:hy_gap]
+    cmp t0, #0
+    cset t0w, ne
+    bfi rax, t0, #0, #8
+    str rax, [r8, #TS_NL]
+    ret
+
+# It is behind the header: as behind [ARGS] in mt_one.  Clobbers rax, rcx, rdx, rdi.
+hy_inner:
+    mov t0, #12
+    str t0, [r8]
+    mov t0, #1
+    str t0, [r8, #TS_VPOS]
+    str xzr, [r8, #TS_NL]
+    str xzr, [r8, #TS_WS]
+    str xzr, [r8, #TS_LN]
+    b jt_inner
+
+# May a mark or a blank stand here in the header?  In HC_NAME one of a tool has to be whole.  -> CF set: no.  Keeps r8, rbx, r12, r13.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
+hy_whole:
+    PUSH x30
+    ldr rax, [r8]
+    cmp rax, #33
+    b.hs 8f                         // (and HC_ASK)
+    cmp rax, #31
+    b.ne 9f
+    mov r11, #-1
+    bl tg_tool_scan
+    tbnz rax, #63, 9f
+    str rax, [r8, #TS_TOOL]
+    str xzr, [r8, #TS_WS]
+8:  cmp xzr, xzr
+    POP x30
+    ret
+9:  cmn xzr, xzr
+    POP x30
+    ret
+
+# From jt_one: the reader at r8 in the state rcx, one of HC_*, takes the byte r11.  As jt_one.
+hy_byte:
+    PUSH x30
+    cmp rcx, #31
+    b.eq 3f
+    b.hi 4f
+    cmp rcx, #30
+    b.eq 2f
+    cmp rcx, #29
+    b.ne 9f                         // (HC_NEXT: a mark alone)
+    cmp r11d, #' '
+    b.eq 7f
+    mov t0, #30
+    str t0, [r8]
+    str xzr, [r8, #TS_WS]
+2:  ldr rcx, [r8, #TS_LP]
+    uxtb t0w, r11d
+    ldrb t1w, [rcx]
+    cmp t0w, t1w
+    b.ne 9f
+    add rcx, rcx, #1
+    str rcx, [r8, #TS_LP]
+    ldrb t0w, [rcx]
+    cbnz t0w, 8f
+    ldr rcx, [r8, #TS_LN]
+    str rcx, [r8]
+    b 8f
+3:  bl tg_tool_scan                 // HC_NAME: the name of a tool goes on
+    tbnz rax, #63, 31f
+    str rsi, [r8, #TS_NBUF]
+    ldr t0, [r8, #TS_NLEN]
+    add t0, t0, #1
+    str t0, [r8, #TS_NLEN]
+    b 8f
+31: uxtb t0w, r11d                  // or it is whole, and a blank stands behind it
+    cmp t0w, #' '
+    b.ne 9f
+    bl hy_whole
+    b.lo 9f
+    mov t0, #33
+    str t0, [r8]
+    b 8f
+4:  cmp rcx, #32
+    b.ne 5f
+    cmp r11d, #' '
+    b.eq 7f
+    LA rax, hy_comm
+    cmp r11d, #'c'
+    b.eq 41f
+    LA rax, hy_anal
+    cmp r11d, #'a'
+    b.ne 9f
+41: str rax, [r8, #TS_LP]
+    mov t0, #33
+    str t0, [r8, #TS_LN]
+    ldr t0, [r8, #TS_TOOL]
+    tbz t0, #63, 42f
+    mov t0, #34                     // (whom it is for comes behind it)
+    str t0, [r8, #TS_LN]
+42: mov t0, #30
+    str t0, [r8]
+    str xzr, [r8, #TS_WS]
+    b 8f
+5:  cmp r11d, #' '
+    b.eq 7f
+    cmp rcx, #34
+    b.ne 6f
+    ldr t0, [r8, #TS_WS]
+    cbz t0, 9f
+    LA rax, hy_ofn
+    bl hy_lit
+    b 2b
+6:
+                                    // HC_REST
+    ldr t0, [r8, #TS_NL]            // (in front of the channel blanks alone)
+    cbz t0, 9f
+    cmp r11d, #'-'
+    b.eq 7f
+    cmp r11d, #'_'
+    b.eq 7f
+    bl mt_letter
+    b.lo 9f
+7:  ldr t0, [r8, #TS_WS]
+    add t0, t0, #1
+    str t0, [r8, #TS_WS]
+    ldr t0, [r8, #TS_WS]
+    cmp t0, #32
+    b.hi 9f
+8:  cmp xzr, xzr
+    POP x30
+    ret
+9:  cmn xzr, xzr
+    POP x30
+    ret
 
 # That of a decision: what is asked is the system text, the text the question.  The other prompt has a text that begins otherwise.
 jv_decide:

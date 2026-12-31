@@ -240,7 +240,7 @@ def_top_k:
 .globl k_parameters, k_properties   // zzcall.s
 .globl k_effort, k_nested_effort, k_reasoning, th_tab // zzchat.s
 .globl body, cap, cap_p, stop_hit, finish, fr_length, cstr_len, e_reqsave, e_reqsave_n // zreq.s
-.globl chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
+.globl take_token, chat_init, chat_complete, rb_cstr, rb_mem, rb_u64, rb_reset, fmt_u64, now_ms, mem_find
 
 # Milliseconds of the monotonic clock -> rax.  Clobbers rcx, rdx, rsi, rdi, r11.
 now_ms:

@@ -29,7 +29,7 @@
 .section zcode,"ax",@progbits
 .balign 32
 .globl jt_zero, jt_begin, jt_tok, jt_take, jt_first, jt_open, jt_given
-.globl jt_inner, jt_kind, jt_there, jt_left, jt_par_scan      # zzmtool.s, zzxcall.s
+.globl jt_byte, jt_inner, jt_kind, jt_there, jt_left, jt_par_scan      # zzmtool.s, zzxcall.s
 .weak gn_end, gn_nend                           # (a program without the model, tests/serve_stub.s, links this file too)
 
 jt_k1:      .asciz "name\""
@@ -41,7 +41,7 @@ jt_kf:      .asciz "function\""
 jt_j:       .ascii "{\"\":"
 jt_kadd:    .asciz "additionalProperties"
 jt_m1:      .ascii "inferasm: the tool list has a name that JSON writes with an escape, that is no UTF-8 or that is empty, "
-            .ascii "or, with Mistral's templates, one with a [ or a blank at an end, or with MiMo's one with a >: "
+            .ascii "or, with Mistral's templates, one with a [ or a blank at an end, or with MiMo's one with a >, or, with channels, one with a blank, a [ or a <: "
             .ascii "the calls of this answer are not held to the list\n"
 .equ JT_M1, .-jt_m1
 .balign 16
@@ -339,6 +339,8 @@ jt_given:
 
 # May token edi come next?  -> eax = 1 yes, 0 no.  Clobbers as tg_tok.
 jt_tok:
+    cmp qword ptr [rip+hy_on], 0    # (the header of a call in a channel has marks: zzzjserve.s)
+    jne hy_tok
     call jt_json
     jae dh_tok
     cmp qword ptr [rip+tg_st+TS_ST], TG_AFTER
@@ -368,6 +370,8 @@ jt_take:
     call jt_json
     jae tg_take
     lea r8, [rip+tg_st]
+    cmp qword ptr [rip+hy_on], 0
+    jne hy_feed
 
 # The reader at r8 takes token edi -> carry set when it cannot come here.  Clobbers as tg_feed.
 jt_feed:
@@ -522,6 +526,8 @@ jt_byte:
 jt_one:
     movzx r11d, al
     mov rcx, [r8+TS_ST]
+    cmp rcx, HC_NEXT
+    jae hy_byte
     cmp rcx, XC_WORD
     jae xc_one
     cmp rcx, JT_NAME

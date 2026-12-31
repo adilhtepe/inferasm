@@ -320,6 +320,9 @@ dh_begin:
     mov t0, #-1
     adrp t1, ban_id
     str t0, [t1, :lo12:ban_id]
+    adrp t1, hy_on                  // (what stands for it with channels, <|call|>, ends an answer)
+    ldr t0, [t1, :lo12:hy_on]
+    cbnz t0, 1f
     adrp t0, body                   // (it also made "xools" of the key, if there was one:
     ldr rsi, [t0, :lo12:body]
     LA rdi, dh_k_xools              // without tools the marks are text)
@@ -363,7 +366,10 @@ dh_begin:
     str t0, [t1, :lo12:dh_one]
     POP x30
     ret
-2:  adrp t0, body
+2:  adrp t1, hy_single              // a template that writes the first call of an answer alone
+    ldr t0, [t1, :lo12:hy_single]
+    cbnz t0, 3f
+    adrp t0, body
     ldr rsi, [t0, :lo12:body]
     LA rdi, dh_k_par
     bl js_get
@@ -371,7 +377,7 @@ dh_begin:
     ldrb t0w, [rax]
     cmp t0w, #'f'
     b.ne 9f
-    mov t0, #1                      // the answer ends behind its first call (dnc_next)
+3:  mov t0, #1                      // the answer ends behind its first call (dnc_next)
     adrp t1, dh_one
     str t0, [t1, :lo12:dh_one]
 9:  POP x30
@@ -974,6 +980,12 @@ dh_force:
     adrp t1, tc_force
     ldr t0, [t1, :lo12:tc_force]
     cbz t0, 9f
+    adrp t1, hy_on
+    ldr t0, [t1, :lo12:hy_on]
+    cbz t0, 199f
+    POP x30
+    b hy_forced
+199:
     adrp t1, l3_on
     ldr t0, [t1, :lo12:l3_on]
     cbnz t0, 91f

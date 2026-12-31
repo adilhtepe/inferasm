@@ -664,11 +664,11 @@ START, CHANNEL, MESSAGE, END, RETURN, CALL = (b"<|%s|>" % x for x in (b"start", 
 WORDS = [b"analysis", b"final", b"commentary", b"assistant", b" to=user", b"hm", b"ho", b"Ok", b"Hi", b" X", b" analysis", b" final", b" commentary", b" assistant", b" hm", b" ho", b" Ok", b" Hi", b"to", b"day"]
 
 
-def speaker(first, then=(), marks=(START, CHANNEL, MESSAGE, END, RETURN, CALL), end=RETURN, template=HARMONY, spm=False):
+def speaker(first, then=(), marks=(START, CHANNEL, MESSAGE, END, RETURN, CALL), end=RETURN, template=HARMONY, spm=False, words=(), behind=(b"t", MESSAGE), heavy=1.4):
     """A model that says first, and behind the last text of it then: a token may be followed by another one there, for the attention tells whether that text was said
-    (its weight is one of the prompt's tokens and the answer's: about 32 to 300 of them are right).  spm: with the tokenizer SPM."""
+    (its weight is one of the prompt's tokens and the answer's: about 32 to 300 of them are right, with a larger heavy more).  spm: with the tokenizer SPM.  words: more tokens; behind: the last tokens of a prompt."""
     names = [*chat.TOKENS, *marks]
-    names[chat.FIRST - len(WORDS):chat.FIRST] = WORDS
+    names[chat.FIRST - len(WORDS) - len(words):chat.FIRST] = [*words, *WORDS]
     n = 512
     ids = {t: i for i, t in enumerate(names)}
     m = model("qwen3", template, b"<|im_end|>", tokens=names, blocks=1, qknorm=True, D=n, FF=8, H=1, KV=1, KL=16, context=4096, rows=n, own_output=True)
@@ -678,7 +678,7 @@ def speaker(first, then=(), marks=(START, CHANNEL, MESSAGE, END, RETURN, CALL), 
         m.tensors[name] = (np.ones(shape, np.float32) if "norm" in name else np.zeros(shape, np.float32), spec[1])
     out, SEEN = np.zeros((n, n), np.float32), n - 1
     out[ids[end], :] = 0.01
-    for a in {b"t", MESSAGE} & set(names):      # (the prompt ends with "assistant", or with the mark behind "final")
+    for a in {*behind} & set(names):      # (the prompt ends with "assistant", or with the mark behind "final")
         out[ids[first[0]], ids[a]] = 1
     chain = [*first, *then, end]
     for k, (a, b) in enumerate(zip(chain, chain[1:])):
@@ -693,7 +693,7 @@ def speaker(first, then=(), marks=(START, CHANNEL, MESSAGE, END, RETURN, CALL), 
     m.tensors["token_embd.weight"] = (np.eye(n, dtype=np.float32), (n, n))
     m.tensors["output.weight"] = (out, (n, n))
     v, o = (np.array(m.tensors[f"blk.0.attn_{x}.weight"][0]) for x in ("v", "output"))
-    v[0, ids[first[-1]]], o[SEEN, 0] = 1, 1.4
+    v[0, ids[first[-1]]], o[SEEN, 0] = 1, heavy
     for x, a in (("v", v), ("output", o)):
         m.tensors[f"blk.0.attn_{x}.weight"] = (a, m.tensors[f"blk.0.attn_{x}.weight"][1])
     return chat.spm(m, True) if spm else m
@@ -789,6 +789,218 @@ def channels(binary, folder, _):
         check(have[0][:2] == (None, "<|channel|>finalOk"), f"channels: {what}", have)
 
 
+CONSTRAIN = b"<|constrain|>"
+CALLING = """<|start|>system<|message|>You<|end|>{% if tools %}<|start|>developer<|message|>{% for t in tools %}{{ t | tojson }}{% endfor %}<|end|>{% endif %}{% set last = namespace(name=none) %}
+{%- for m in messages %}{% if m.role == 'assistant' and m.tool_calls %}{% if m.content and m.thinking %}{{ raise_exception('both') }}{% endif %}
+{%- if m.content or m.thinking %}<|start|>assistant<|channel|>analysis<|message|>{{ m.content or m.thinking }}<|end|>{% endif %}
+{%- for c in m.tool_calls %}<|start|>assistant to=functions.{{ c.function.name }}<|channel|>commentary <|constrain|> json<|message|>{{ c.function.arguments | tojson }}{{ '<|call|>' if loop.last else '<|end|>' }}{% set last.name = c.function.name %}{% endfor %}
+{%- elif m.role == 'assistant' %}{% if m.thinking %}<|start|>assistant<|channel|>analysis<|message|>{{ m.thinking }}<|end|>{% endif %}<|start|>assistant<|channel|>final<|message|>{{ m.content }}<|end|>
+{%- elif m.role == 'tool' %}<|start|>functions.{{ last.name }} to=assistant<|channel|>commentary<|message|>{{ m.content | tojson }}<|end|>
+{%- else %}<|start|>{{ m.role }}<|message|>{{ m.content }}<|end|>{% endif %}{% endfor %}{% if add_generation_prompt %}<|start|>assistant{% endif %}"""
+ALONE = CALLING.replace("in m.tool_calls %}", "in m.tool_calls[:1] %}")
+CALLED = {"to a role": CALLING, "one call": ALONE, "in the channel": CALLING.replace(" to=functions.{{ c.function.name }}<|channel|>commentary <|constrain|> json", "<|channel|>commentary to=functions.{{ c.function.name }} <|constrain|>json"),
+          "a word alone": ALONE.replace("<|constrain|> json", "json"), "no word": CALLING.replace(" <|constrain|> json", "")}
+CALL_WORDS = [b" to=functions.now", b" to=functions", b".", b"now", b" to=functions.get_weather", b" to=functions.nobody", b"commentary to=functions.now ", b"commentary to=functions.now", b" json", b"json", b"{}", b'{"city": "', b"x", b'"}', b'{"', b" to=", b"functions.",
+              b" to", b"=functions.now", b"=user", b'{"city": "y"}', b"xto=functions.now", b" to=functions.a b", b" to=functions.a<b", b"get_", b"weather", b" xto=functions.a to=functions.now"]
+ALL_MARKS = (START, CHANNEL, MESSAGE, END, RETURN, CALL, CONSTRAIN)
+
+
+def calling(first, then=(), template=CALLING, **more):
+    return speaker(first, then, **{"marks": ALL_MARKS, "template": template, "words": CALL_WORDS, "heavy": 3.5} | more)
+
+
+def channel_calls(binary, folder, part):
+    """Calls in a channel (src/zzzjserve.s): how the prompt has them, how they are read, and what the grammar lets come."""
+    path = folder / "calls.gguf"
+    kit, free = [tools.NOW, tools.WEATHER], [tools.NOW, tools.WEATHER, tools.FREE]      # (with the second one the calls are held to nothing)
+    q = [user("a")]
+    tail = [CHANNEL, b"commentary", b" ", CONSTRAIN, b" json", MESSAGE]
+    now, weather = [b" to=functions.now", *tail, b"{}"], [b" to=functions.get_weather", *tail, b'{"city": "', b"x", b'"}']
+    think, more_of = [CHANNEL, b"analysis", MESSAGE, b"hm"], [END, START, b"assistant"]
+    NOW, WEATHER = tools.made("now", "{}"), tools.made("get_weather", '{"city": "x"}')
+
+    def answer(s, **more):
+        """-> the reasoning, the text, the calls, why it ends; as one document and as a stream the same."""
+        status, r = s.chat(q, **{"max_tokens": 60} | more)
+        if status != 200:
+            return status, r
+        m = r["choices"][0]["message"]
+        ids = [c["id"] for c in m.get("tool_calls") or []]
+        check(len(set(ids)) == len(ids) and all(re.fullmatch(r"call_\d{10,}", i) for i in ids), "calls in a channel: their ids", ids)
+        whole = m.get("reasoning_content") or None, m["content"] or None, tools.bare(m.get("tool_calls") or []), r["choices"][0]["finish_reason"]
+        text, reason, calls, finish = tools.streamed(s.stream(q, **{"max_tokens": 60} | more))
+        check((reason or None, text or None, calls, finish) == whole, "calls in a channel: a stream says the same", (whole, reason, text, calls, finish))
+        return whole
+
+    if part == "prompts":
+        talk = [user("a"), said("so", tool_calls=[tools.call("get_weather", '{"city": "\u0130", "days": 2}')]), tools.tool('{"t": 1}\n'), said("b"), user("c"), said("", reasoning_content="hm", tool_calls=[tools.call("now", "{}")]), tools.tool("7")]
+        two = [user("a"), said("", tool_calls=[tools.call("now", "{}"), tools.call("get_weather", '{"city": "x"}', "c2")]), tools.tool("1"), tools.tool("2", "c2"), user("b")]
+        for form, template in CALLED.items():
+            m = calling(now, template=template)
+            m.write(path)
+            with Server(binary, path) as s:
+                check(b"tools are not built" not in s.said(), f"calls in a channel, {form}: the form is known", s.said())
+                for messages in (talk, two, talk[:-1] + [tools.tool("7"), said("x", reasoning_content="ho"), user("d")]):
+                    status, r = s.chat(messages, max_tokens=1, tools=kit)
+                    want = render(m, [x | ({"thinking": x["reasoning_content"]} if "reasoning_content" in x else {}) for x in tools.plain(messages)], enable_thinking=False, tools=kit)
+                    have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+                    check(have == want, f"calls in a channel, {form}: the prompt", (have, want))
+                # Reasoning beside a text: the template refuses the two under its own names, so the text alone goes there.
+                status, r = s.chat([user("a"), said("so", reasoning_content="hm", tool_calls=[tools.call("now", "{}")]), tools.tool("7")], max_tokens=1, tools=kit)
+                have = chat.text_of(m, s.ids()).decode() if status == 200 else r
+                check(status == 200 and "<|channel|>analysis<|message|>so<|end|>" in have and "hm" not in have, f"calls in a channel, {form}: a text and reasoning", have)
+                # A call that must be made: the prompt goes on with its header.
+                shape = {"in the channel": ("<|channel|>commentary to=functions", ".now <|constrain|>json<|message|>"), "a word alone": (" to=functions", ".now<|channel|>commentary json<|message|>"), "no word": (" to=functions", ".now<|channel|>commentary<|message|>")}
+                begin, end = shape.get(form, (" to=functions", ".now<|channel|>commentary <|constrain|> json<|message|>"))
+                for choice, wanted in (("required", begin), ({"type": "function", "function": {"name": "now"}}, begin + end), ("auto", ""), ("none", None)):
+                    s.chat(q, max_tokens=1, tools=kit, tool_choice=choice, reasoning_effort="high")
+                    have, want = s.ids(), render(m, q, enable_thinking=False, tools=kit if wanted is not None else None) + (wanted or "")
+                    check(chat.text_of(m, have).decode() == want and sum(i >= chat.FIRST for i in have) == want.count("<|"), f"calls in a channel, {form}: {choice}", (chat.text_of(m, have), want))
+        # What is no such form: the tools are refused.
+        for what, template, marks in (("no mark of a call", CALLING, ALL_MARKS[:5] + (CONSTRAIN,)), ("another word before the name", CALLING.replace("to=functions.", "to=tools."), ALL_MARKS), ("another end", CALLING.replace("<|call|>", "<|return|>"), ALL_MARKS),
+                                      ("no list of tools", CALLING.replace("{% if tools %}", "{% if false %}"), ALL_MARKS), ("a blank in front of the arguments", CALLING.replace("json<|message|>", "json<|message|> "), ALL_MARKS),
+                                      ("a prompt that opens a text", CALLING.replace("%}<|start|>assistant{% endif %}", "%}<|start|>assistant<|channel|>final<|message|>{% endif %}"), ALL_MARKS)):
+            m = calling([CHANNEL, b"final", MESSAGE, b"Ok"], template=template, marks=marks)
+            m.write(path)
+            with Server(binary, path) as s:
+                status, r = s.chat(q, max_tokens=9, tools=kit)
+                check(status == 400 and "tools are not built for the chat template" in r["error"]["message"], f"calls in a channel, {what}: refused", (status, r))
+                check(s.chat(q, max_tokens=9)[1]["choices"][0]["message"]["content"] == "Ok", f"calls in a channel, {what}: an answer without tools")
+        return
+
+    if part == "answers":
+        broken = [b" to=functions.now", *tail, b'{"', CALL]
+        for what, first, then, wanted, ways, more in (
+                ("a call alone", now, [CALL], (None, None, [NOW], "tool_calls"), "hf", {}), ("reasoning and a call", think, [*more_of, *now, CALL], ("hm", None, [NOW], "tool_calls"), "hf", {}),
+                ("reasoning and a call without an end between them", think, [START, b"assistant", *weather, CALL], ("hm", None, [WEATHER], "tool_calls"), "hf", {}),
+                ("a text and a call", [CHANNEL, b"commentary", MESSAGE, b"Hi"], [*more_of, *weather, CALL], (None, "Hi", [WEATHER], "tool_calls"), "hf", {}),
+                ("the name in pieces", [b" to=functions", b".", b"now", *tail, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}), ("the name in other pieces", [b" to=", b"functions.", b"now", *tail, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("the name in pieces that begin elsewhere", [b" to", b"=functions.now", *tail, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("no word of JSON", [b" to=functions.now", CHANNEL, b"commentary", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}), ("a word of JSON alone", [b" to=functions.now", CHANNEL, b"commentary", b" json", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("in the channel of the reasoning", [b" to=functions.now", CHANNEL, b"analysis", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("the name in the channel", [CHANNEL, b"commentary to=functions.now ", CONSTRAIN, b"json", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}), ("the name in the channel, and nothing else", [CHANNEL, b"commentary to=functions.now", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("the name in the channel, without a blank", [CHANNEL, b"commentary to=functions.now", CONSTRAIN, b"json", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("blanks behind the marks", [b" to=functions.now", CHANNEL, b" commentary", CONSTRAIN, b" json", MESSAGE, b" ", b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("blanks behind the marks of a second call", now, [END, START, b" assistant", b" to=functions.get_weather", CHANNEL, b" commentary", b" json", MESSAGE, b'{"city": "', b"x", b'"}', CALL], (None, None, [NOW, WEATHER], "tool_calls"), "hf", {}),
+                ("two calls, the names in the channel", [CHANNEL, b"commentary", b" to=functions.now", b" ", CONSTRAIN, b"json", MESSAGE, b"{}"], [*more_of, CHANNEL, b"commentary", b" to=functions.get_weather", b" ", CONSTRAIN, b"json", MESSAGE, b'{"city": "', b"x", b'"}', CALL],
+                 (None, None, [NOW, WEATHER], "tool_calls"), "hf", {}), ("two calls, the second name in the channel", now, [*more_of, CHANNEL, b"commentary", b" to=functions.get_weather", b" ", CONSTRAIN, b" json", MESSAGE, b'{"city": "', b"x", b'"}', CALL], (None, None, [NOW, WEATHER], "tool_calls"), "hf", {}),
+                ("a text that speaks of a function", [CHANNEL, b"final", MESSAGE, b" to=functions.nobody"], [b"Ok"], (None, " to=functions.nobodyOk", [], "stop"), "hf", {}),
+                ("the word in another one", [b"xto=functions.now", CHANNEL, b"commentary", MESSAGE, b"{}"], [CALL], (None, "xto=functions.now\n\n{}", [], "stop"), "f", {}),
+                ("the word in another one in front of it", [CHANNEL, b"commentary", b" xto=functions.a to=functions.now", MESSAGE, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {}),
+                ("the word in another one, in a header", think, [*more_of, b"xto=functions.now", CHANNEL, b"commentary", MESSAGE, b"{}", CALL], ("hm", "{}", [], "stop"), "f", {}),
+                ("two calls", now, [*more_of, *weather, CALL], (None, None, [NOW, WEATHER], "tool_calls"), "hf", {}), ("two calls where one is allowed", now, [*more_of, *weather, CALL], (None, None, [NOW], "tool_calls"), "hf", {"parallel_tool_calls": False}),
+                ("a call that ends as an answer", now, [], (None, None, [NOW], "tool_calls"), "f", {}), ("a call and a text", now, [*more_of, CHANNEL, b"final", MESSAGE, b"Ok"], (None, "Ok", [NOW], "tool_calls"), "f", {}),
+                ("a call, and a text without a header of its own", now, [CHANNEL, b"final", MESSAGE, b"Ok"], (None, "Ok", [NOW], "tool_calls"), "f", {}),
+                ("a function that there is not", [b" to=functions.nobody", *tail, b"{}"], [CALL], (None, None, [tools.made("nobody", "{}")], "tool_calls"), "f", {}),
+                ("arguments that are none", broken[:-1], [CALL], (None, 'to=functions.now<|message|>{"', [], "stop"), "f", {}), ("arguments that are none, and a text", broken[:-1], [*more_of, CHANNEL, b"final", MESSAGE, b"Ok"], (None, 'to=functions.now<|message|>{"\n\nOk', [], "stop"), "f", {}),
+                ("a call that is cut", [b" to=functions.get_weather", *tail, b'{"city": "', b"x", b'"}'], [CALL], (None, 'to=functions.get_weather<|message|>{"city": "x', [], "length"), "hf", {"max_tokens": 9}),
+                ("a header that is cut", now, [CALL], (None, None, [], "length"), "hf", {"max_tokens": 5}), ("for another than a function", [b" to=user", CHANNEL, b"commentary", MESSAGE, b"Ok"], [], (None, "Ok", [], "stop"), "f", {}),
+                ("no call but an answer", think, [*more_of, CHANNEL, b"final", MESSAGE, b"Ok"], ("hm", "Ok", [], "stop"), "hf", {}), ("no mark at all", [b"to", b"day"], [], (None, "today", [], "stop"), "hf", {}),
+                ("a stop string in front of a call", [CHANNEL, b"commentary", MESSAGE, b"Hi"], [*more_of, *weather, CALL], (None, "H", [], "stop"), "hf", {"stop": "i"}), ("a stop string in a call", now, [CALL], (None, None, [NOW], "tool_calls"), "hf", {"stop": "}"}),
+                ("a function that must be called", [b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {"tool_choice": {"type": "function", "function": {"name": "now"}}}),
+                ("a function that must be called, and another call", [b"{}"], [*more_of, *weather, CALL], (None, None, [NOW], "tool_calls"), "h", {"tool_choice": {"type": "function", "function": {"name": "now"}}, "parallel_tool_calls": False}),
+                ("a call that must be made", [b".", b"now", *tail, b"{}"], [CALL], (None, None, [NOW], "tool_calls"), "hf", {"tool_choice": "required"}), ("two calls that must be made", [b".", b"now", *tail, b"{}"], [*more_of, *weather, CALL], (None, None, [NOW, WEATHER], "tool_calls"), "hf", {"tool_choice": "required"}),
+                ("no call may be made behind the reasoning", think, [*more_of, *now, CALL], ("hm", "{}", [], "stop"), "h", {"tool_choice": "none"}),
+                ("no call may be made", [b" to=functions.now", *tail, b"{}"], [CALL], (None, "{}", [], "stop"), "h", {"tool_choice": "none"})):
+            for template in (CALLING, ALONE) if what in ("a call alone", "two calls", "reasoning and a call") else (CALLING,):
+                m = calling(first, then, template, behind=(b"t", b"s", MESSAGE) if "must" in what else (b"t", MESSAGE), heavy=1.4 if more.get("tool_choice") == "none" else 3.5)     # (that prompt is short)
+                m.write(path)
+                with Server(binary, path) as s:
+                    for way in ways:
+                        want = (*wanted[:2], wanted[2][:1], wanted[3]) if template is ALONE else wanted
+                        have = answer(s, tools=kit if way == "h" else free, **more)
+                        check(have == want, f"calls in a channel: {what}, {way}, {'one' if template is ALONE else 'all'}", (have, want))
+                    have = answer(s, tools=[])
+                    check(have[2] == [] and (what != "a call alone" or have == (None, "{}", [], "stop")), f"calls in a channel: {what}: none without tools", have)
+        # A vocabulary without <|constrain|>, a template that names a function in the channel, and names of tools that cannot stand in a header.
+        for what, first, then, template, names, more, wanted in (
+                ("no such mark", [b" to=functions.now", CHANNEL, b"commentary", b" ", b" json", MESSAGE, b"{}"], [CALL], CALLING, kit, {}, [NOW]), ("no such mark, and a call that must be made", [b"{}"], [CALL], CALLING, kit, {"tool_choice": {"type": "function", "function": {"name": "now"}}}, [NOW]),
+                ("a call that must be made in the channel", [b".", b"now", b" ", CONSTRAIN, b"json", MESSAGE, b"{}"], [CALL], CALLED["in the channel"], kit, {"tool_choice": "required"}, [NOW]),
+                ("a blank in a name", [b" to=functions.nobody", *tail, b"{}"], [CALL], CALLING, [tools.NOW, tools.function("a b")], {}, [tools.made("nobody", "{}")]), ("a mark in a name", [b" to=functions.nobody", *tail, b"{}"], [CALL], CALLING, [tools.NOW, tools.function("a<b")], {}, [tools.made("nobody", "{}")]),
+                *((f"a call of {n!r} that must be made", [b".", b"now", *tail, b"{}"], [CALL], CALLING, [tools.NOW, tools.function(n)], {"tool_choice": {"type": "function", "function": {"name": n}}}, [NOW]) for n in ("a b", "a<b", "a[b", ""))):
+            m = calling(first, then, template, behind=(b"t", b"s", MESSAGE) if "must" in what else (b"t", MESSAGE), **({"marks": ALL_MARKS[:-1]} if "no such" in what else {}))
+            m.write(path)
+            with Server(binary, path) as s:
+                have = answer(s, tools=names, **more)
+                check(have == (None, None, wanted, "tool_calls"), f"calls in a channel: {what}", (have, wanted))
+        # With tool_choice "none" the mark that ends a call may still end the answer.
+        m = calling(now, [CALL])
+        w = m.tensors["output.weight"][0]
+        w[m.names.index(b"Ok"), m.names.index(b"{}")] = 0.5
+        m.write(path)
+        with Server(binary, path) as s:
+            have = answer(s, tools=kit, tool_choice="none")
+            check(have == (None, "{}", [], "stop"), "calls in a channel: no call may be made, and the mark of its end", have)
+        # An answer that must be JSON.
+        m = calling([b"{", b"}"])
+        m.write(path)
+        with Server(binary, path) as s:
+            have = answer(s, tools=kit, response_format={"type": "json_object"})
+            check(have == (None, "{}", [], "stop"), "calls in a channel: JSON", have)
+            have = s.ids()
+            check(chat.text_of(m, have).endswith(b"<|start|>assistant<|channel|>final<|message|>"), "calls in a channel: the prompt of JSON", chat.text_of(m, have))
+        return
+
+    # ---- the grammar ----
+    # What it does not let through.  The model wants the wrong token most, and the right one next: under the grammar the answer is the right one, and without it another.
+    held = {"tools": tools.RULED}
+    pieces, second = [b" to=functions", b".", b"now", *tail, b"{}"], [END, START, b"assistant", *weather]
+    city, one, named = [*weather[:-3], b'{"city": "y"}'], [NOW], {"tool_choice": {"type": "function", "function": {"name": "get_weather"}}}
+    CITY = [tools.made("get_weather", '{"city": "y"}')]
+    for what, first, then, at, wrong, wanted, more in (
+            ("a function that there is not", now, [CALL], b"t", b" to=functions.nobody", one, {}), ("no function", now, [CALL], b"t", b" to=user", one, {}), ("no function, in pieces", [b" to", b"=functions.now", *tail, b"{}"], [CALL], b" to", b"=user", one, {}),
+            ("the text in front of the channel", now, [CALL], now[0], MESSAGE, one, {}), ("the mark of a word in front of the channel", now, [CALL], now[0], CONSTRAIN, one, {}), ("a word in front of the channel", now, [CALL], now[0], b" json", one, {}),
+            ("a mark in the name", pieces, [CALL], b" to=functions", CHANNEL, one, {}), ("another name", pieces, [CALL], b".", b"json", one, {}), ("a part of a name", [b" to=functions", b".", b"get_", b"weather", *city[1:]], [CALL], b"get_", CHANNEL, CITY, {}),
+            ("another channel", now, [CALL], CHANNEL, b"final", one, {}), ("two channels", now, [CALL], b"commentary", CHANNEL, one, {}), ("the mark of a word twice", now, [CALL], b" json", CONSTRAIN, one, {}), ("blanks without an end", now, [CALL], b" ", b" ", one, {}),
+            *((f"{mark.decode()} in the arguments", weather, [CALL], b'{"city": "', mark, [WEATHER], {}) for mark in ALL_MARKS), *((f"{mark.decode()} behind them", now, [CALL], b"{}", mark, one, {}) for mark in (b"Ok", START, CHANNEL, MESSAGE, CONSTRAIN)),
+            ("no text behind a call", now, [*second, CALL], END, b"Ok", [NOW, WEATHER], {}), ("no channel in front of the role", now, [*second, CALL], END, CHANNEL, [NOW, WEATHER], {}), ("another role", now, [*second, CALL], START, b"Ok", [NOW, WEATHER], {}),
+            ("a text of another part", now, [*second, CALL], b"assistant", MESSAGE, [NOW, WEATHER], {}), ("no blank in front of a second name", now, [*second, CALL], b"assistant", b"to", [NOW, WEATHER], {}), ("a second function that there is not", now, [*second, CALL], b"assistant", b" to=functions.nobody", [NOW, WEATHER], {}),
+            ("a channel for nobody", now, [END, START, b"assistant", CHANNEL, b"commentary", b" to=functions.get_weather", b" ", CONSTRAIN, b" json", MESSAGE, *weather[-3:], CALL], b"assistant", b"json", [NOW, WEATHER], {}),
+            ("a channel, and no function", now, [END, START, b"assistant", CHANNEL, b"analysis", b" to=functions.get_weather", b" ", CONSTRAIN, b" json", MESSAGE, *weather[-3:], CALL], b"analysis", MESSAGE, [NOW, WEATHER], {}),
+            ("a channel behind the one of the prompt", [b".", b"now", b" ", CONSTRAIN, b"json", MESSAGE, b"{}"], [CALL], b"now", CHANNEL, one, {"tool_choice": "required"}),
+            ("no arguments where one must be", city, [CALL], MESSAGE, b"{}", CITY, {}), ("no arguments where one must be, of a function that must be called", city[-1:], [CALL], MESSAGE, b"{}", CITY, named), ("a second call without what it must have", weather, [END, START, b"assistant", *city, CALL], MESSAGE, b"{}", [WEATHER, *CITY], {})):
+        m = calling(first, then, CALLED["in the channel"] if "of the prompt" in what else CALLING, behind=(b"t", b"s", MESSAGE) if more else (b"t",))
+        w, ids = m.tensors["output.weight"][0], {t: i for i, t in enumerate(m.names)}
+        w[ids[wrong], ids[at]] = 9
+        m.write(path)
+        with Server(binary, path) as s:
+            right = (None, None, wanted, "tool_calls"), len(first) + len(then) - 1       # (the mark at the end is not counted)
+            for way, names in (("held", kit), ("free", free)):
+                r = s.chat(q, max_tokens=60, tools=names, **more)[1]
+                c = r["choices"][0]
+                have = (c["message"].get("reasoning_content") or None, c["message"]["content"] or None, tools.bare(c["message"].get("tool_calls") or []), c["finish_reason"]), r["usage"]["completion_tokens"]
+                good = have[0] == right[0] if "blanks" in what else have == right
+                check(good == (way == "held" or more == named), f"calls in a channel, {way}: {what}", (have, right))
+    # Nearly any token, as the sampler takes them: whatever comes out fits, with its short cuts and without.
+    words = [b" to=", b" to=functions.", b"functions", b".", b"get", b"_weather", b"bare", b"none", b"any", b"commentary", b"analysis", b" json", b" ", b'{"', b'": ', b'", "', b'"}', b"ab", b"abc", b"city", b"days", b"x", b"true", b"null", b"[]", b"12", "ğ".encode()]
+    m = calling([b"Ok"], words=words)
+    ids = {t: i for i, t in enumerate(m.names)}
+    out = np.full((512, 512), -30, np.float32)
+    out[:256], out[[ids[w] for w in {*words, *WORDS}]] = -2, 2
+    for t, w in ((b'"', 7), (b"}", 5), (b",", 2), (b":", 2), (START, 4), (CHANNEL, 6), (MESSAGE, 2), (END, 5), (CALL, 1), (RETURN, -3), (CONSTRAIN, 2), (b" to=functions.", 5), (b"get", 4), (b"_weather", 5), ("ğ".encode(), 6), (b"ab", 6), (b"city", 5), (b"true", 5), (b"[]", 5), (b"\0", -30)):
+        out[ids[t]] = w
+    m.tensors["output.weight"] = (out / np.sqrt(512, dtype=np.float32), (512, 512))
+    m.write(path)
+    told = []
+    for options in ((), ("-G",)):
+        seen, texts = {}, []
+        with Server(binary, path, *options) as s:
+            for seed in range(60):
+                more = {} if seed % 3 else {"tool_choice": "required"} if seed % 2 else {"tool_choice": {"type": "function", "function": {"name": ("get", "bare", "none", "any")[seed // 6 % 4]}}}
+                status, r = s.chat(q, max_tokens=400, seed=seed, temperature=1.0, top_k=(0, 40)[seed % 2], top_p=1.0, min_p=0.0, **more, **held)
+                c = r["choices"][0]
+                calls = [x["function"] for x in c["message"].get("tool_calls") or []]
+                texts.append((c["message"]["content"], calls))
+                for x in calls:
+                    seen[x["name"]] = seen.get(x["name"], 0) + 1
+                    check(tools.fits(x["name"], x["arguments"]), f"calls in a channel: seed {seed} {options}", x)
+                check(status == 200 and (c["finish_reason"] == "length" or calls or not more), f"calls in a channel: seed {seed} {options}: how it ends", r)
+                check(not isinstance(more.get("tool_choice"), dict) or all(x["name"] == more["tool_choice"]["function"]["name"] for x in calls), f"calls in a channel: seed {seed} {options}: the function that must be called", (more, calls))
+        check(len(seen) == len(tools.RULED) and sum(seen.values()) >= 60, "calls in a channel: the seeds make calls", seen)
+        told.append(texts)
+    check(told[0] == told[1], "calls in a channel: the short cuts change nothing", [k for k, (a, b) in enumerate(zip(*told)) if a != b])
+
+
 TOOLED = ("Mistral, A", "Mistral, tells how", "Mistral, nine", "Mistral, last nine", "Nemo", "Nemo, any id", "plain tools, Mistral", "plain tools, MiMo", "plain tools, MiniCPM", "plain tools, lines", "Qwen2.5, SPM", "Hermes, a text of its own", "Qwen3",
           "Qwen3.8, merged", "Granite 4", "Granite 4.2", "Coder, other keys", "Coder, JSON lists")
 
@@ -800,7 +1012,7 @@ def main():
     some = ("Qwen3", "Llama 3.2", "ChatML, SPM", "Granite 3.1", "Qwen3.5", "Mistral", "plain: Vicuna", "plain: Vicuna, SPM", "plain: no system text")
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        jobs = [(requests, None), (rules, None), (reasoning, None), (channels, None), *((unlike, k) for k in range(4)), *((prompts, f) for f in FORMS if f not in LACKS), *((answers, f) for f in some), *((decisions, f) for f in some),
+        jobs = [(requests, None), (rules, None), (reasoning, None), (channels, None), *((channel_calls, p) for p in ("prompts", "answers", "held")), *((unlike, k) for k in range(4)), *((prompts, f) for f in FORMS if f not in LACKS), *((answers, f) for f in some), *((decisions, f) for f in some),
                 *((tooled, ("prompts", f)) for f in TOOLED), *((tooled, ("mistral_answers", f)) for f in ("Mistral, last nine", "plain tools, Mistral")), (tooled, ("mistral_held", "Mistral, A")), (tooled, ("held", "Qwen3")),
                 *((tooled, ("written", f)) for f in ("Qwen3.5", "Coder")), *((tooled, (p,)) for p in ("answers", "kept", "plain_calls")),
                 *((others, p) for p in ("behaviour", "places", "sampling", "left", "opened", "opened_plain", "leading", "crowded", "finder", "closing", "tight", "unended"))]

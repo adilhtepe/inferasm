@@ -927,7 +927,7 @@ variables. What the template gets, and what differs from the known forms:
   A blank behind a mark is of neither where the tokenizer puts one there or the model wrote one behind `<|channel|>`. An answer that begins with no mark, nor with `to=`, is text, without
   the white space in front of it. Such a model reasons unasked. An answer that must be JSON, and a decision, begin in `final`.
 - **Tools** work where the template shows them and writes a call in a form that the server reads. That is tried at the start, with a
-  conversation that has a tool and a call of it: the JSON of Hermes, the XML of Qwen3.5, of MiMo or of MiniCPM5, or one of Mistral's four.
+  conversation that has a tool and a call of it: the JSON of Hermes, the XML of Qwen3.5, of MiMo or of MiniCPM5, or one of Mistral's four, or a message in a channel (below).
   A template that writes Qwen3.5's with quotation marks around a text has them, too ([D156](decisions.md#d156)): a value in an answer that is a whole JSON
   string is the text in it.
   Everything about the answer, the grammar, `tool_choice` and the ids is then as [above](#server) for that form, and what stands in the prompt is
@@ -935,6 +935,12 @@ variables. What the template gets, and what differs from the known forms:
   With any other template (Llama 3's calls, which have no mark, are among them) a request with `tools` is
   answered with status 400, also with one that writes a mark of its own in front of the calls (`<tool_calls>`), and one that loses the tools or the system
   text when a request has both. So is a request without a system text where the template shows the tools only behind one.
+  - **In a channel** ([D160](decisions.md#d160)), as gpt-oss and llm-jp's models: `<|start|>assistant to=functions.NAME<|channel|>commentary <|constrain|> json<|message|>{…}<|call|>`.
+    The name may stand behind the channel's as well, and `<|constrain|>` and the word behind it may be missing. More calls stand behind `<|end|>`, but where the template
+    writes the first call of a message alone an answer has one. A call that is cut or has no object for arguments is text, `to=functions.NAME<|message|>` and what followed.
+    With `tool_choice` `none` the arguments of a call that the model makes all the same are text. `<|call|>` must be a token, and the prompt must leave the channel to the model.
+    A name with a blank, a `[` or a `<` in it does not fit there: the calls are not held to the list then. The reasoning of an earlier message is there for the template as
+    `thinking`, too, but not beside a text in a message with calls. llm-jp's templates refuse a tool without a `description`.
   - A tool of the `type` `function` goes to the template as it was sent. Of any other the function alone goes there, as `{"type": "function", "function": …}`.
   - `arguments` go to it as an object, or as the JSON text of one if the calls have the right form only then. A text that holds no object stays one, which a
     template writes as a JSON string or refuses; where the parameters stand one by one there are none then. An empty text is no arguments, `{}`.
