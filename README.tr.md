@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 968 KB'lık tek bir statik program.**
+libc yok, 991 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -18,8 +18,8 @@ uydurur; 64 bit ARM için de bir taşıması vardır.
 
 - **Birçok model.** Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı
   ya da uzmansız. Hangilerinin neye karşı sınandığı [Modeller](#modeller) bölümündedir.
-- **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse
-  akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır ve
+- **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, şemaya bağlı JSON yanıtlar,
+  istenirse akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır ve
   her birinin istemini kendisi yazar; bunların dışındaki şablonları çalıştırır.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
   üretilmeden her seçenek için bir olasılık çıkar.
@@ -313,7 +313,7 @@ model için ayrıca sunduğu DFlash2 taslakçısı denenmedi.
 ## Nasıl çalışır
 
 **Soketten bellek yoluna kadar tek program.** Linux ile yalnız sistem çağrılarıyla konuşan
-70.700 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
+74.400 satır GNU assembler kodudur. `http.s` isteği okur, `json.s` ayrıştırır, `chat.s` sohbet
 şablonunu yazar, araçları ve örneklemeyi yürütür, bir ileri geçiş token'ları hesaplar, `qdot.s`
 ve `blas.s` hesap rutinleridir, `thread.s` iş parçacığı havuzudur. Hepsini baştan sona
 [docs/architecture.md](docs/architecture.md) anlatır. Şekil, ilk sunucuda Qwen4-35B-A3B'ye gelen
@@ -408,7 +408,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen 44 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+model gerektirmeyen 45 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
 rutinleri, tokenizer, ikinci ileri geçiş ve metni, jinja2'ye karşı sohbet şablonları ve araçlar,
 modelin yerinde bir taklitle sunucu, kalabalık makinede iş parçacıkları, kurulum betiği ve
 çekirdeğinin yerine geçen bir programla macOS derlemesi.
@@ -448,8 +448,9 @@ Kullanmadan önce bilinmesi gerekenler:
 - Bağlam Qwen4-35B-A3B ile 262.144 token'da, ötekilerle en çok 32.768'de biter. Büyük modelin
   252.147 token'lık bir istemi okuması ilk sunucuda 49 dakika sürdü ve yanıt, içine gizlenen
   bilgiyi buldu ([D100](docs/decisions.md#d100)).
-- Olmayanlar: `n`, `logprobs`, görseller. Bir JSON şeması yanıtı JSON nesnesi yapar, ama
-  şemaya uyulması zorlanmaz.
+- Olmayanlar: `n`, `logprobs`, görseller. Yanıt, verilen JSON şemasına uymak zorundadır
+  ([D161](docs/decisions.md#d161)); şemadaki `pattern`, `format` ve birkaç sözcük daha
+  uygulanmaz ([usage.md](docs/usage.md#limits)).
 - Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta, nedenini söyleyen bir
   iletiyle reddedilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
@@ -477,7 +478,7 @@ kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 62 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 63 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -502,7 +503,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D160 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D161 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

@@ -438,6 +438,11 @@ sv_known2:
     jz 8f
     cmp byte ptr [rax], 't'
     jne 8f
+    push rsi
+    call sb_given                   # a schema of the answer may be refused, which is seen when it is its turn
+    pop rsi
+    test rax, rax
+    jnz 8f
     lea rdi, [rip+k_messages]
     call js_get
     test rax, rax

@@ -46,6 +46,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import dense_check as dc
 from embed_check import BOOL            # (and its form of dc.value, for a bool and texts)
 from spm_check import BYTE, CONTROL, NORMAL, Vocabulary
+from schema_check import fits
 from tokfile_check import mapped
 
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
@@ -1066,6 +1067,22 @@ def jsons(s, what):
         except ValueError:
             pass
     check(fine == 40 and sum(re.search(r'"[^"]{8}', t) is not None for t in texts) >= 10, what, (fine, texts))
+    # with a schema (src/zzzschema.s): one that ends fits it, and most end
+    schema = {"type": "object", "properties": {"name": {"type": "string", "maxLength": 6}, "th": {"type": "array", "items": {"anyOf": [{"enum": ["the", "th", 12]}, {"type": "null"}]}, "minItems": 1, "maxItems": 3},
+                                               "n": {"type": "integer", "minimum": -20, "maximum": 300}}, "required": ["th", "n"]}
+    drawn = [s.chat([user("go")], response_format={"type": "json_schema", "json_schema": {"name": "x", "schema": schema}}, temperature=5, top_k=0, top_p=1, min_p=0, max_tokens=300, seed=k) for k in range(30)]
+    ends, wrong = 0, []
+    for status, r in drawn:
+        c = r["choices"][0] if status == 200 else {"finish_reason": None, "message": {"content": r}}
+        text = c["message"]["content"]
+        ends += c["finish_reason"] == "stop"
+        try:
+            good = c["finish_reason"] == "length" or c["finish_reason"] == "stop" and ("\ufffd" in text or fits(schema, [schema], json.loads(text)))
+        except (ValueError, TypeError):
+            good = False
+        if not good:
+            wrong.append(c)
+    check(not wrong and ends >= 25, what + ", with a schema", (ends, wrong[:3]))
 
 
 def sampling(binary, folder):

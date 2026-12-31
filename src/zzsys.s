@@ -255,14 +255,15 @@ sy_is:
     ret
 
 # In chat_complete, in the place of its call of js_get for "messages": a decision has
-# none and needs none.  -> rax = an array, or what js_get finds.
+# none and needs none.  -> rax = an array, or what js_get finds (sb_msgs: behind the schema of the answer).
 sy_msgs:
+    mov qword ptr [rip+sb_on], 0    # an answer's own schema (zzzschema.s)
     push rsi
     push rdi
     call sy_is
     pop rdi
     pop rsi
-    jz js_get
+    jz sb_msgs
     lea rax, [rip+sy_arr]
     ret
 

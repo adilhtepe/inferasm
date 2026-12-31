@@ -567,6 +567,10 @@ sv_known2:
     ldrb t0w, [rax]
     cmp t0w, #'t'
     b.ne 8f
+    PUSH rsi
+    bl sb_given                     // a schema of the answer may be refused, which is seen when it is its turn
+    POP rsi
+    cbnz rax, 8f
     LA rdi, k_messages
     bl js_get
     cbz rax, 8f

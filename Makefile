@@ -194,6 +194,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/whole_check.py build/a64
 	$(A64SLOW) python3 tests/qsa_check.py build/a64
 	$(A64SLOW) python3 tests/keep_check.py build/a64
+	python3 tests/schema_check.py build/a64
 	python3 tests/wake_check.py build/a64
 	python3 tests/lock_check.py build/a64 build/a64/run
 	python3 tests/day_check.py build/a64
@@ -416,6 +417,11 @@ check-qsa: inferasm
 .PHONY: check-keep
 check-keep: inferasm
 	python3 tests/keep_check.py build
+# T-SCHEMA: answers in JSON with a schema (src/zzzschema.s): schemas written by hand and made at
+# random, against a definition written again in Python, in a program of its own; no model needed.
+.PHONY: check-schema
+check-schema: inferasm
+	python3 tests/schema_check.py build
 # T-WHOLE: the kept short answers (src/zzwhole.s): which answer is offered as the drafts of
 # a round, in a program of its own against the rules written again in Python; no model needed.
 .PHONY: check-whole
@@ -574,7 +580,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

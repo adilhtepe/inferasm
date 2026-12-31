@@ -770,6 +770,9 @@ def channels(binary, folder, _):
     m = speaker([b"{", b"}"])
     have = answer(m, response_format={"type": "json_object"})
     check(have[0][:3] == (None, "{}", "stop") and have[1].endswith(b"<|start|>assistant<|channel|>final<|message|>"), "channels: JSON", have)
+    have = answer(m, response_format={"type": "json_schema", "json_schema": {"name": "x", "schema": {"type": "array", "maxItems": 0}}}, max_tokens=80)
+    text = have[0][1] or ""         # (what the model likes best, an object, does not fit; blanks may stand in it)
+    check("".join(text.split()) == "[]" and have[0][2] == "stop" and have[1].endswith(b"<|start|>assistant<|channel|>final<|message|>"), "channels: JSON with a schema", have)
     m.write(path)
     with Server(binary, path) as s:
         r = s.ask("POST", "/v1/systemone", {"state": "a", "questions": {"q": {"type": "choice", "instructions": "b", "criteria": {"yes": "", "no": ""}}}})

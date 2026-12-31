@@ -1665,15 +1665,16 @@ dc_valid:
     ret
 
 # In jc_ok (gen.s), in the place of its call of jc_tok: may token edi come next in a JSON
-# answer?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
+# answer (sb_tok: with its schema)?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
 # asked about as if the bound were 0.  Clobbers as jc_tok.
 dnc_tok:
     PUSH x30
+.Ldnc_tok_in:
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
     cbnz t0, 199f
     POP x30
-    b jc_tok
+    b sb_tok
 199:
     mov eax, edi
     adrp t0, dnc_types
@@ -1690,7 +1691,7 @@ dnc_tok:
 2:  subs rcx, rcx, #1
     b.pl 199f
     POP x30
-    b jc_tok
+    b sb_tok
 199:
     ldr t0w, [rsi, rcx, lsl #2]
     cmp t0w, eax
@@ -1700,7 +1701,7 @@ dnc_tok:
     PUSH t0
     adrp t0, jc_spec
     str xzr, [t0, :lo12:jc_spec]
-    bl jc_tok
+    bl sb_tok
     POP t0
     adrp t1, jc_spec
     str t0, [t1, :lo12:jc_spec]
@@ -1711,6 +1712,9 @@ dnc_tok:
 # zzcall.s asks dh_tok when the calls are not JSON; jt_take and jt_first ask tg_take and tg_first.)
 dnc_tgt:
     PUSH x30
+    adrp t1, sb_on                  // (the answer has a schema: zzzschema.s)
+    ldr t0, [t1, :lo12:sb_on]
+    cbnz t0, .Ldnc_tok_in
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
     cbnz t0, 199f
@@ -1754,6 +1758,9 @@ dnc_tgt:
 
 # In jc_take (gen.s), in the place of its jump to tg_take: token edi was chosen.
 dnc_take:
+    adrp t1, sb_on
+    ldr t0, [t1, :lo12:sb_on]
+    cbnz t0, sb_take
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
     cbz t0, tg_take
@@ -1767,15 +1774,17 @@ dnc_first:
     PUSH x30
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
-    cbnz t0, 199f
-    POP x30
-    b tg_first
-199:
+    cbz t0, 4f
     LA t1, tok_fb                   // 0: the first time, tg_first makes the table
     ldr t0, [t1]
     PUSH t0
+    adrp t1, sb_on
+    ldr t0, [t1, :lo12:sb_on]
+    cbnz t0, 5f
     bl jt_first
-    adrp t1, tg_fs+31
+    b 6f
+5:  bl sb_first
+6:  adrp t1, tg_fs+31
     ldrb t0w, [t1, :lo12:tg_fs+31]
     orr t0w, t0w, #0x80
     adrp t2, tg_fs+31
@@ -1809,6 +1818,14 @@ dnc_first:
     mov t0w, #0xff
     strb t0w, [rdi, rax]
     b 3b
+4:  adrp t1, sb_on
+    ldr t0, [t1, :lo12:sb_on]
+    cbnz t0, 199f
+    POP x30
+    b tg_first
+199:
+    POP x30
+    b sb_first
 9:  POP x30
     ret
 

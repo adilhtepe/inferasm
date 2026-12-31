@@ -803,7 +803,7 @@ continue one JSON object, and the answer ends when the object is closed.
   when the object is complete, and then nothing else is. The model cannot open a tool
   call. White space between the parts is limited to 32 bytes in a row, and there is
   none before the object.
-- `{"type": "json_schema", ...}` gives the same: an object, the schema is not enforced.
+- `{"type": "json_schema", ...}` gives the same: an object, the schema is not enforced (it is since [D161](#d161)).
   As with other servers the request should say that JSON is wanted and which keys;
   without that the model fills the object with what it thinks a JSON answer is. An
   answer cut by `max_tokens` is an unfinished object.
@@ -6848,7 +6848,6 @@ The service on the Ryzen 9 7950X loses more time to its memory than any setting 
 *Not measured: what it gives.* No run of the whole model with `-w` is on record. In a quiet hour it should give nothing: the weights are there then. What it should save are the 3 to 10 times as long requests of the busy hours, and that has to show in the service itself. What it costs the other programs of the machine is as open. Both are decisions of the machine's owner, so nothing was put into the service.
 
 *Verified.* T-LOCK, new, asks the system which pages are locked and not the program: the routine on seven tensors in 28 settings, ten of them under a limit of the memory (`systemd-run --user`) and seven with files of a control group that the check writes, and the program with three small models, on x86-64 and, but for those seven, on the ARM processor. Thirty-six versions with a fault each fail it: nothing given back after a refusal, the lookup tables locked too, a call forgotten, a limit not read, the memory of others not counted and so on. Several passed an earlier form of the check, three of these found by the review, and the check got a part for each. One such part found a fault that was no trial: `active_file ` was found inside `inactive_file`, and one of the two was taken off twice.
-
 <a id="d160"></a>**D160 - Tool calls in channels (2026-12-31, on request: go on with the open topics).**
 
 [D157](#d157) read the answers of the templates with channels and still refused their tools. Five published ones, 0.46 million downloads, all of llm-jp's models and what was made from them, write a call as a message of its own: `<|start|>assistant to=functions.NAME<|channel|>commentary <|constrain|> json<|message|>{…}<|call|>`.
@@ -6869,3 +6868,47 @@ The service on the Ryzen 9 7950X loses more time to its memory than any setting 
 *A page of variables.* The linker puts `.data` where the variables behind it end, so their number decides in which place of a page it begins. With 600 bytes for the header `.data` moved by 2,976 bytes, and T-PLACE failed. With 1,024 it lies where it did ([agent-engineering.md](agent-engineering.md#verification)).
 
 *Not built, and not known.* With `tool_choice` `none` a model that calls all the same is not kept from it (its mark `<|call|>` ends an answer, too): the arguments come as text. A tool whose name has a blank, a `[` or a `<` cannot be written in a header: the calls of such a request are not held to the list. No model with such a template was run, only small ones made for the checks.
+
+<a id="d161"></a>**D161 - An answer is held to its JSON schema (2026-12-31, on request: go on with the open topics).**
+
+Since [D33](#d33) a request with `json_schema` got an object, any object. Clients that send a schema build on it, and the answer looked as if it had been kept to. It concerns every model, the one in the service too.
+
+*What was built* (`src/zzzschema.s`; [architecture.md](architecture.md) has how it works, [usage.md](usage.md#limits) which words are kept to).
+
+- *Asked at the time, not compiled.* llama.cpp writes a grammar from the schema and holds the answer to that. Here the schema stays what it is, as nodes, and one byte is a question to the places the text can be at. So properties may come in any order without a rule for each order, and a schema that refers to itself needs nothing.
+- *Every way that is kept has an end.* The sampler gives one token after the other and takes none back. If a byte is let through behind which nothing can come, the answer hangs there. So a comma needs something that may follow it, a digit needs a number within the bounds that begins so, and a container needs a value that fits into the 32 levels JSON is read with. A schema that no value fits is refused before the prompt is read.
+- *What is not kept to is not refused.* `pattern`, `format` and a few more are passed over in silence, as a client expects of a server that does not know them; the list is in the documents. A schema that is broken, or whose parts cannot be put together, is status 400.
+- *Closed objects.* With `properties` and no word about `additionalProperties`, JSON Schema allows any others. llama.cpp allows none, which is what most authors of such a schema expect. The same here, and with `"properties": {}`, too, where only `{}` comes.
+
+*Two requests at a time.* The big model's server runs two, and all that belongs to a request is exchanged when they take turns (`fbss`, `src/fiber.s`). The first form had its variables with those of the other new files, which serve one request at a time: two answers with a schema each would have been mixed up. No check with one request can see that. T-STUB now has pairs with different schemas, each compared with the answer it has alone.
+
+*Found by the check.* Of the faults of the first form, all found by T-SCHEMA before anything else ran: a listed value that is an array ended behind its first number; a bound of 0.3 was read one bit too high, so 0.3 itself was refused (`js_num` is not exact there; bounds are now read as digits and divided once); `"type": "integer"` let a listed 7.125 through; `items` in one part of an `allOf` and `prefixItems` in another counted as one list; and a property that two parts describe let a comma through behind which no name could come.
+
+*Found by the review.* An independent review of the first form found what the check had not asked for.
+
+- *The server could be stopped.* A schema of 18 KB that used up the room for nodes linked a property to itself, and the server went round in it for ever. One of 243 KB, a tree of references to one large object, took 30 to 47 s before the answer began; one of 7 KB with 1,000 choices beside 1,000 listed values took 18 to 20 s for the first token. Nobody else is served meanwhile. Now nothing is linked once the room is out, the bytes looked at and the listed values have limits, and the bytes that may come next are looked up once instead of for each token of the vocabulary.
+- *Numbers without an end.* Whether a number can still get within its bounds was asked of the interval between them, not of the numbers with at most 15 digits in it. With `minimum` 0.999999999999995 an answer could begin with 0 and find no end. It is now asked of whole numbers. Bounds beyond 10^14 were dropped in silence; those that no number of 15 digits meets are now refused. A bound such as 1e-7 was one bit off.
+- *`additionalProperties` in one part.* It was applied to what all parts of an `allOf` describe together, which lets through what JSON Schema does not. It now speaks of the properties its own object does not describe.
+- *Smaller ones.* A property that three parts describe was refused. `exclusiveMinimum: true` and counts that are no numbers were read as something else. An integer list lost 1.0 and 2e0. `patternProperties` with `additionalProperties: false` allowed no name. One character written as two `\u` counted as two. A stream that waited was told 200 before its schema was refused. A schema with bytes that are no UTF-8 left an answer no byte to go on with.
+
+For each there is a test now, and with each correction taken back T-SCHEMA or T-STUB fails, but for two guards that stand twice. The filter by first bytes had a fault of its own, found when the check began to ask each token both ways: in a listed `[1, "a"]` the blank is text, and what comes behind it need not have been possible before it.
+
+*Found by the second review.* It looked at the corrections, and found that the server could still be held up, in other places than before.
+
+- *What was not counted.* `additionalItems`, or `exclusiveMinimum: true`, thousands of times in one object looked the object through each time: 9 to 29 s for a schema of 34 to 240 KB. One property thousands of times in an object made thousands of entries, 15 s. The records of other properties were gone through for each property of each member of a choice, 5 s. Each is now done once or counted.
+- *One token in the middle of an answer.* Each byte compared all that was there with every name or value, in each of 64 readings, and tried each member of a choice: 7 to 16 s for one token. Counting does not help there, since an answer cannot be refused halfway. Names that begin alike are bits now, listed values are sorted, a member says with which bytes it begins, and the state behind the first byte is kept.
+- *The first token.* The filter by first bytes never worked for it, since the state was made anew with each question: 2 to 3 s. T-SCHEMA now asks that the filter is reached there too.
+- *Wrong answers.* A recursive definition of which two parts describe the property it is in was refused. A pattern and a schema in `additionalProperties` were both asked of each name. Bounds with 16 to 18 digits were rounded twice, so 9.2 passed for a minimum of 9.200000000000001; now 15 digits are read and whether there was more.
+
+*Found by the third review.* What was done for one token was small for each schema tried, but it had no bound, and other schemas were found.
+
+- *Tokens again.* 3,900 listed values as members of a choice, in 64 readings, took 28 s for one token; names that begin alike 7 to 13 s; the same with 30 arrays around it 2 s. The steps for the tokens at one place are counted now. An answer cannot be refused halfway, but it can go on: when too much was done, only the tokens of one byte are taken of those that are left. Which bytes may come is known by then, so this costs nothing, and as every byte that may come has an end behind it, so has the answer. It is the choice of the model that suffers, at such a place only: of 150 schemas made at random, asked about with the vocabulary of T-SCHEMA (below) at 417 places, half of the places need no more than 11,000 steps and the worst one 10 million, of 24.
+- *The nodes again.* Blanks inside `additionalProperties`, read once for each property of each member of a choice, 42 to 46 s; the comparison of what is the same in two parts, 1 to 2 s; a count written as 1e-400, a thousand times, 1 s. Whether a schema says anything is asked once now, the comparison is counted, and counts are read as bounds are.
+- *Definitions that lead to each other.* From 31 to 127 of them, by how they were linked, were taken for one that never ends, because each was made inside the one before. Now what is still to be made stands in a list, and only references and choices without a value between are inside each other (256 of them).
+- *Smaller ones.* `items` in two parts of an `allOf` were refused, and hold together now. A `$ref` with `%00` in it found a name that ends there. Two faults put into the code on purpose went unseen by T-SCHEMA; it has a schema for each now.
+
+*A last look* by a fresh reader at these corrections found one wrong answer: `items`, then an `allOf` with `items` of its own, then `prefixItems` was taken, and the first items were not held to the `items` of the other part. In another order of the keys it was refused, as it is now in each. A `$ref` found a name of the schema that goes on behind a `\u0000`, too.
+
+All schemas made for the three reviews are ready or refused within 0.1 s, and a token takes at most 0.11 s (30 arrays in each other around an object with 64 readings; most take below 0.01 s). Measured on a laptop with vocabularies of 150,000 and 248,000 tokens, with nothing but the sampler. These are the schemas that were tried; what holds for others is the number of steps. T-SCHEMA has the worst of them with a limit on the time, and asks about a vocabulary of its own, of 328,000 tokens, whether the tokens taken are the right ones on both sides of the limit. Of the versions with one counter taken out, it does not see those where another counter ends the same schema: for the order of listed values, for what holds together, for the least depth, and for the members of an object that a comma may lead to.
+
+*Not built.* The words above. The values of tool calls are still held to their type only ([plan.md](plan.md)). The cost for a token was not measured on a model.

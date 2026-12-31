@@ -70,7 +70,7 @@ HERE = Path(__file__).parent
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
            "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzmist", "zzmtool", "zzplain", "zzxcall", "zzwhole", "zzwith",
-           "zzzjread", "zzzjwalk", "zzzjserve")
+           "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
@@ -1512,6 +1512,7 @@ def with_prompt(program):
         one("two at a time, after", words(1400, 30), say_text)
         s.stop("with the prompt, two at a time")
         json_answers(program, tmp)
+        json_answers(program, tmp, by_schema(AB_AC))
         two_kinds(program, tmp)
         prompt_cuts(program, tmp)
 
@@ -1550,13 +1551,15 @@ def two_kinds(program, tmp):
     s.stop("two kinds")
 
 
-def json_answers(program, tmp):
+AB_AC = {"type": "object", "properties": {"ab": {"type": "integer"}, "ac": {"type": "integer", "minimum": 5, "maximum": 20}}}
+
+
+def json_answers(program, tmp, guided={"response_format": {"type": "json_object"}}):
     """Two JSON answers that part at the last token of the shorter one (src/zzwith.s, am_wide of
     src/zzwhole.s): the longer one is the guess for both, and the token that closes the object is the
     last the model is asked for.  A text with the byte 8 gets the shorter one, one with the byte 1 an
     answer that is another from its fourth token on."""
     long, short, other = '{"ab":12}', '{"ab":1}', '{"ac":12}'
-    guided = {"response_format": {"type": "json_object"}}
     free = {"response_format": {"type": "text"}}
     mark = {long: "", short: "\u0008", other: "\u0001"}
     seed = iter(range(1500, 1900))
@@ -1646,6 +1649,97 @@ def json_answers(program, tmp):
         text, ids, made = one(f"the object alone, {i}", short, words(1710 + i, 30))
     check(made[-1][0] < ids and made[-1][0] + made[-1][1] == ids + len(short) - 1, "JSON answers: the object alone: the drafts are the object but for its last token", (ids, made))
     s.stop("JSON answers, a text that begins with the object")
+
+
+def by_schema(schema, **more):
+    return {"response_format": {"type": "json_schema", "json_schema": {"name": "x", "schema": schema}}, **more}
+
+
+def schemas(program):
+    """Answers with a schema (src/zzzschema.s): each fits its own, whatever runs beside it, came before it
+    or was kept, and is the one the request gets alone.  The model of the stub says nothing in particular, so
+    every token but the one it has to take is the grammar's doing."""
+    from schema_check import fits
+    person = {"type": "object", "properties": {"name": {"type": "string", "minLength": 3, "maxLength": 9}, "age": {"type": "integer", "minimum": 18, "maximum": 99},
+                                               "sort": {"enum": ["cat", "cow", "dog"]}}, "required": ["name", "age", "sort"], "additionalProperties": False}
+    kinds = [person,
+             {"type": "array", "items": {"enum": ["a", "ab", 7, None]}, "minItems": 3, "maxItems": 5},
+             {"type": "integer", "minimum": -40, "maximum": -7},
+             {"enum": ["yes", "no", "perhaps"]},
+             {"type": "array", "items": {"anyOf": [{"$ref": "#/$defs/p"}, {"type": "boolean"}]}, "minItems": 2, "maxItems": 3, "$defs": {"p": person}},
+             {"type": "object", "properties": {"left": {"type": "number", "minimum": 0, "maximum": 1}, "right": {"type": "null"}}, "required": ["right", "left"]}]
+    s = Server(program, 0)
+    alone = {}
+
+    def right(what, i, body):
+        try:
+            choice = json.loads(body.partition(b"\r\n\r\n")[2])["choices"][0]
+            text = choice["message"]["content"]
+            # (bytes that make no character are taken, as in every answer: one of them counts, several U+FFFD arrive)
+            good = choice["finish_reason"] == "length" or "\ufffd" in text or fits(kinds[i], [kinds[i]], json.loads(text))
+        except (ValueError, KeyError, IndexError, TypeError):
+            choice, text, good = body[:300], None, False
+        check(good, f"schemas: {what}: the answer fits schema {i}", choice)
+        return text, good and choice["finish_reason"] == "stop"
+
+    def client(i, k, **more):
+        return Client(s, user(f"schema {k}"), 400, **by_schema(kinds[i], **more))
+    ends = 0
+    for k in range(8):
+        for i in range(len(kinds)):
+            alone[i, k], whole = right(f"alone, {k}", i, client(i, k).end())
+            ends += whole
+    check(ends >= 40, "schemas: most answers come to their end", ends)
+    check(all(len({alone[i, k] for i in range(len(kinds))}) > 3 for k in range(8)), "schemas: the same prompt with other schemas has other answers", alone)
+    s.stop("schemas, alone")
+    # two at a time, each with its own
+    s = Server(program, 1)
+    n = len(s.text)
+    pairs = [(i, j, k) for k in range(3) for i in range(len(kinds)) for j in range(i)]
+    random.Random(5).shuffle(pairs)
+    for i, j, k in pairs:
+        a, b = client(i, k), client(j, k + 3)
+        check(right("beside another", i, a.end())[0] == alone[i, k], f"schemas: beside another: {i}, {k}: the answer it has alone")
+        check(right("beside another", j, b.end())[0] == alone[j, k + 3], f"schemas: beside another: {j}, {k + 3}: the answer it has alone")
+    check(any(line[0] == "J" for line in s.text[n:]), "schemas: two at a time did share passes")
+    # beside one without a schema, and one with any object
+    for k in range(3):
+        a, b = client(0, k), Client(s, user(f"no schema {k}"), 60)
+        b.right(f"schemas: beside a text, {k}: the text", 0)
+        check(right("beside a text", 0, a.end())[0] == alone[0, k], f"schemas: beside a text, {k}: the answer it has alone")
+    # sampled: whatever is drawn fits
+    for k in range(12):
+        for i in range(len(kinds)):
+            right(f"drawn, {k}", i, client(i, k, temperature=3, seed=k, top_k=0, top_p=1, min_p=0).end())
+    # a stream has the same text
+    for i in range(len(kinds)):
+        c = Client(s, user("schema 1"), 400, stream=True, **by_schema(kinds[i]))
+        text = "".join(json.loads(line[6:])["choices"][0]["delta"].get("content") or "" for line in c.end().decode(errors="replace").split("\r\n\r\n", 1)[-1].split("\n")
+                       if line.startswith("data: {") and json.loads(line[6:])["choices"])
+        check(text == alone[i, 1], f"schemas: streamed, {i}: the same text", (text, alone[i, 1]))
+    # where the schema may stand, and what is none
+    where = {"type": "integer", "minimum": -40, "maximum": -7}
+    for what, form in (("in the format", {"type": "json_schema", "schema": where}), ("of any object", {"type": "json_object", "schema": where}),
+                       ("both: OpenAI's counts", {"type": "json_schema", "json_schema": {"schema": where}, "schema": {"type": "null"}})):
+        got = right(what, 2, Client(s, user("schema 2"), 400, response_format=form).end())[0]
+        check(got == alone[2, 2], f"schemas: {what}: the same answer", got)
+    for form in ({"type": "json_schema"}, {"type": "json_schema", "json_schema": {"name": "x"}}, {"type": "json_schema", "json_schema": {"schema": None}}):
+        _, choice, _ = ask(s, "schema 2", max_tokens=400, temperature=0, response_format=form)
+        check((choice["message"].get("content") or "").startswith("{"), f"schemas: {form}: any object", choice)
+    b = Client(s, user("no schema 9"), 30, response_format={"type": "text", "schema": where})
+    b.right("schemas: the format text: nothing is asked of the answer", 0)
+    # what cannot be kept to
+    for schema, says in ((1, "a schema is an object"), ({"$ref": "#/x"}, "a $ref of the schema leads nowhere"), ({"type": "float"}, "a type"),
+                         ({"type": "object", "properties": {"a": {"$ref": "#"}}, "required": ["a"]}, "nothing fits"), ({"anyOf": [{"$ref": "#"}]}, "without an end")):
+        got = Client(s, user("schema 2"), 400, **by_schema(schema)).end()
+        check(got.startswith(b"HTTP/1.1 400 ") and b'{"error":{"message":"response_format: ' in got and says.encode() in got and got.endswith(b'","type":"invalid_request_error"}}'),
+              f"schemas: refused: {schema}", got)
+        json.loads(got.partition(b"\r\n\r\n")[2])
+        check(right("after one that is refused", 1, client(1, 1).end())[0] == alone[1, 1], "schemas: after one that is refused: the answer it has alone")
+    # an answer that is cut
+    got = right("cut", 0, Client(s, user("schema 1"), 9, **by_schema(person)).end())[0]
+    check(got and alone[0, 1].startswith(got), "schemas: cut: the beginning of the whole one", got)
+    s.stop("schemas")
 
 
 def prompt_cuts(program, tmp):
@@ -1819,6 +1913,8 @@ def queue_signs(program):
     refused = [(Client(s, None, body='{"stream":true}'), refusal("400 Bad Request", NO_MESSAGES)),
                (Client(s, None, body='{"stream":true,"messages":{}}'), refusal("400 Bad Request", NO_MESSAGES)),
                (Client(s, None, body='{"stream":true,"messages":%s' % said), refusal("400 Bad Request", INVALID))]
+    # what is wrong with a schema is found when it is its turn: such a stream hears nothing before
+    held = [Client(s, user("a schema"), 60, True, **by_schema(x)) for x in ({"type": "null"}, {"type": "float"})]
     time.sleep(1.5)
     check(all(c.t.is_alive() for c in both), "queue: the two that run still do")
     for c, name in ((a, "a long"), (b, "a short")):
@@ -1832,7 +1928,7 @@ def queue_signs(program):
     ids = [set(re.findall(rb'"id":"([^"]*)"', c.got())) for c in (a, b, *both)]
     check(all(len(i) == 1 for i in ids[:2]) and len(set().union(*ids[:2])) == 2 and not (ids[0] | ids[1]) & (ids[2] | ids[3]),
           "queue: the chunks name their own request, not the one that runs", ids)
-    for c in silent + [c for c, _ in refused]:
+    for c in silent + held + [c for c, _ in refused]:
         check(not c.pieces, "queue: nothing for a request without stream or one that will be refused", c.got())
     leave(both)
     a.right("queue: the long stream", lambda c: c < 60, lambda e: e >= 8)
@@ -1847,6 +1943,10 @@ def queue_signs(program):
     for c, want in refused:
         got = c.end()
         check(got == want, "queue: a refusal has its status and its body", got)
+    got = held[0].end()
+    check(got.startswith(HEAD) and b'null' in got, "queue: a stream with a schema", got)
+    got = held[1].end()
+    check(got.startswith(b"HTTP/1.1 400 ") and b"response_format: " in got and got.count(b"HTTP/1.1") == 1, "queue: a stream with a schema that is refused has the status", got)
     s.stop("queue")
     s = Server(program, 20)                          # the constant is far above 1 s
     both = busy(s, "queue as built")
@@ -2673,7 +2773,7 @@ def main():
     began = time.time()
     groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way,
-              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt,
+              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]

@@ -36,8 +36,8 @@
 <div class="wrap hero">
 <div>
 <h1>A language model server written entirely in <span class="nb">x86-64</span> assembly</h1>
-<p class="lead">No libraries, no libc, one static binary of 968 KB. inferasm runs open language, decision and embedding models from GGUF files on the processor alone, and serves them through an OpenAI-compatible API.</p>
-<p class="fine">70,700 lines of GNU assembler that talk to Linux through system calls only.</p>
+<p class="lead">No libraries, no libc, one static binary of 991 KB. inferasm runs open language, decision and embedding models from GGUF files on the processor alone, and serves them through an OpenAI-compatible API.</p>
+<p class="fine">74,400 lines of GNU assembler that talk to Linux through system calls only.</p>
 <div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Read the code on GitHub</a><a class="btn plain" href="#start">Quick start</a></div>
 </div>
 <svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -148,7 +148,7 @@ build:     0123456789abcdef</span></code></pre></div></div>
 <section id="tests" class="on-white" style="padding-top:0">
 <div class="wrap two" style="margin-top:0">
 <div><h2>Checked against references</h2><p>Every kernel and every layer was compared with an independent reference before other code was built on it: gguf-py for the file format and the dequantizers, NumPy for the products and functions, llama.cpp for the tokenizer, for the intermediate vectors of all 40 blocks of Qwen4-35B-A3B and for the logits.</p><div class="code"><button class="copy" type="button" aria-label="Copy: make check-nomodel" data-copy="make check-nomodel" data-done="Copied">Copy</button><pre tabindex="0"><code>make check-nomodel</code></pre></div><p>This runs the checks that need no model. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md">Every test with what it proves</a>.</p></div>
-<div><h2>Before you use it</h2><ul class="plain-list"><li>One model a process, on the loopback interface, without authentication of its own.</li><li>A file with an architecture the program does not know, or a chat template it cannot read, is refused when it starts.</li><li>Not implemented: <code>n</code>, <code>logprobs</code>, images. A JSON schema makes the answer a JSON object, but the schema is not enforced.</li><li>Above 9 billion parameters only Qwen4-35B-A3B has been run.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">All limits</a>.</p></div>
+<div><h2>Before you use it</h2><ul class="plain-list"><li>One model a process, on the loopback interface, without authentication of its own.</li><li>A file with an architecture the program does not know, or a chat template it cannot read, is refused when it starts.</li><li>Not implemented: <code>n</code>, <code>logprobs</code>, images. An answer is held to its JSON schema, but not to <code>pattern</code>, <code>format</code> and a few other words of one.</li><li>Above 9 billion parameters only Qwen4-35B-A3B has been run.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">All limits</a>.</p></div>
 </div>
 </section>
 <section id="docs" class="band-yellow">

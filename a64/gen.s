@@ -38,7 +38,7 @@ rng:
     .quad 0x9e3779b97f4a7c15
 spec_on:
     .quad 1                         // speculative decoding with the MTP block
-.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, tg_tok, tg_first, tg_fs, tok_fb, tg_reset, tg_forced
+.globl ban_id, jc_on, jc_end1, jc_end2, jc_spec, jc_reset, jc_tok, jc_st, tg_tok, tg_first, tg_fs, tok_fb, tg_reset, tg_forced
 ban_id:
     .quad -1                        // a token sample never gives, or -1
 jc_on:

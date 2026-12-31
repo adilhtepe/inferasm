@@ -1135,8 +1135,41 @@ disk or a journal that restarts does not end it.
   `finish_reason` is `length` instead of `tool_calls`, and stderr says `inferasm: a tool call was
   cut after N bytes, the answer ends there`. (A call that `max_tokens` cuts keeps the
   `finish_reason` `tool_calls`.)
-- `response_format` of type `json_object` makes the answer one JSON object; `json_schema`
-  does the same, the schema is not enforced ([D33](decisions.md#d33)).
+- `response_format` of type `json_object` makes the answer one JSON object ([D33](decisions.md#d33)).
+- `response_format` with a schema (`{"type": "json_schema", "json_schema": {"schema": …}}`, or `"schema"`
+  directly in it, with `json_object` too) makes the answer a JSON value that fits it ([D161](decisions.md#d161)),
+  which need not be an object. The request should still say what is wanted: the schema is not shown to the model.
+  - Kept to: `type` (a name or a list), `nullable`, `properties`, `required`, `additionalProperties`, `items`,
+    `prefixItems`, `minItems`, `maxItems`, `minLength`, `maxLength` (characters), `enum`, `const`, `anyOf`, `oneOf` (as
+    `anyOf`), `allOf`, `$ref` to a place in the schema itself (`#/$defs/…`), and `minimum`, `maximum`, `exclusiveMinimum` and
+    `exclusiveMaximum` (the last two also as `true` beside the first two, as before draft 6), `additionalItems` beside a list
+    in `items`.
+  - Properties may come in any order. Where there are `properties`, if only `{}`, and `additionalProperties` is not said, no others
+    come, as with llama.cpp. `additionalProperties` speaks of the properties that its own object does not describe, as JSON
+    Schema has it: with `false` in one part of an `allOf`, or beside a `$ref`, the properties of the other parts cannot come,
+    unless that part has `patternProperties` too.
+  - **Not kept to, and nothing says so:** every word not named above, such as `pattern`, `format`, `multipleOf`, `uniqueItems`,
+    `not`, `if`, `minProperties`, `maxProperties`, `propertyNames`, `contains`, `dependentRequired`, `dependentSchemas`,
+    `dependencies`, `unevaluatedProperties`, `unevaluatedItems` and `$dynamicRef`. Which names fit the patterns of
+    `patternProperties` is not looked at: any other name may come. Its value fits the schema of the pattern when there is one
+    pattern and `additionalProperties` gives no schema of its own, and else it is any value; a pattern with `false` is passed over. Of a value from `enum` or `const` only the
+    `type` beside it is asked, and lengths or counts beside it that contradict each other leave none. An answer that has to keep to one of these must be checked by who gets it.
+  - Status 400, with what is wrong: a schema of a wrong form, a `$ref` that leads nowhere, one that refers to itself
+    without a value between, one that nothing fits, more than 256 KiB of text, more than 4,096 nodes (a node is a place that
+    describes a value; a choice has one for each of its members, with all that stands beside it), more than 32,768 listed values
+    (those beside a choice count once for each of its members), references so many that putting them together would hold up the
+    others, more than 256 references and choices one in the other without a value between, bytes that are no UTF-8, an object with more than 64 properties, a property that more than 64 parts describe, two choices or two lists of values that would have to hold at once (`allOf`),
+    `prefixItems` in one part beside `prefixItems` or `items` in another (`items` in several parts all hold).
+    A request with `stream` that waits for its turn hears nothing before it, since its schema is looked at then.
+  - A number with bounds has at most 15 digits and no exponent; bounds that no such number meets are status 400. The
+    bounds themselves may have more digits. In a text
+    with `minLength` or `maxLength` a character beyond U+FFFF comes as itself, not as two `\u`. Where a text could be several members of an `anyOf`, up to 64
+    ways to read it are followed; what only a further one would allow does not come. The name of a property that is not described comes
+    without a `\u`: of the control characters only those with a short form (`\n`, `\t`, `\r`, `\b`, `\f`) can be in it.
+  - Where a schema leaves so much open at one place of the answer that looking through the vocabulary would hold up the others, the
+    rest of the vocabulary is asked only for tokens of one byte. The answer still fits; it may be written in shorter tokens there than
+    the model would have chosen.
+  - An answer that `max_tokens` cuts is unfinished, and fits nothing (`finish_reason` `length`).
 - The model reasons before it answers when the request asks for it
   ([D83](decisions.md#d83)): `reasoning_effort` with `xhigh`, `high`, `low` or `off`, the
   names of the model's template (`medium` counts as `high`, `minimal` as `low`, `none`

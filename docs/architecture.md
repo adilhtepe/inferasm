@@ -210,6 +210,31 @@ Points worth knowing:
   whose first byte the reader would refuse (`tg_first`), sixteen tokens at a time, and
   asks the reader only about the rest ([D63](decisions.md#d63),
   [D65](decisions.md#d65)).
+- **A schema for the answer** ([`src/zzzschema.s`](../src/zzzschema.s), [D161](decisions.md#d161)). `sy_msgs`, the first thing
+  a chat request asks for its messages, goes through `sb_msgs`, which makes nodes of the schema: one for each place in its text that
+  describes a value, so that one that refers to itself ends. `$ref` beside other keys and `allOf` go into one node; a choice is
+  an array of nodes, each with all that stands beside it. `sb_needs` counts for each node how many containers a value of it needs at
+  least, by which one is not begun that JSON's 32 have no room for, and one that no value can end is refused. An object that says
+  something of other properties leaves a record of which it describes itself; when all parts are read, each property gets what its
+  own descriptions say and what the records say that do not have it. While the answer
+  is written `jc_step` reads the JSON, and beside it go the *readings* of the schema: where it is, what of the open containers was
+  seen. A choice makes more of them (each node has the bytes a value of it can begin with, `N_BEG`, so of thousands of members few are tried), the text drops them, and those that have become the same are one again. The rule that keeps an
+  answer from a dead end is that every reading that is kept can be brought to its end, so each byte asks for what comes behind it too: a comma only
+  where another item or name may follow, a digit only where the number can still get within its bounds. A bound is met by whole numbers: with *n* digits left behind the
+  digits *p*, what can still be written lies between 10^n·*p* and 10^n·(*p* + 1) − 1, divided by a power of ten, and `sb_reach` asks whether
+  one of those is within the bounds. The sampler may ask about a whole vocabulary where few tokens fit. After eight questions the bytes that
+  may come next are looked up once (`sb_bytes`), and a token whose first byte is none of them, or the first behind its white space, is out; the
+  state behind a first byte is kept for all tokens that begin with it. No byte is compared twice: the names that begin as what is there are bits of the
+  reading, and the listed values are in the order of their bytes, so those that begin alike are a range that `sb_match` halves. What
+  a schema can make the server do is bounded in `sb_open` too, by its nodes, its listed values and the steps made (`sb_spend`). The steps for the
+  tokens asked about at one place are counted as well (`sb_steps`): behind 24 million of them (`SB_STEPS`, 0.02 to 0.1 s) only the tokens of one byte are
+  taken of those not asked about yet, which `sb_bytes` has looked up, so the answer goes on and still fits. In a vocabulary that has no such token for
+  any byte that may come, the asking goes on until one token is found. The nodes are made from a list of what is still to be made (`sb_make`), not one inside
+  the other, so definitions that lead to each other are not deep. Schemas that
+  hold together have one node, whatever list names them (`sb_all`): so a definition that is inside itself ends when two parts speak of it, too. The sampler comes
+  here through the hooks of the small models' grammar (`dnc_first`, `dnc_tok`, `dnc_take` in `zzchat.s`), with the big model too: `tg_on` is set at
+  the first question, not before, since `zzwith.s` takes it for the grammar of calls. The variables are in `fbss`, so
+  two requests that run at a time have a schema each.
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
   400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked

@@ -1169,11 +1169,11 @@ dc_valid:
 9:  ret
 
 # In jc_ok (gen.s), in the place of its call of jc_tok: may token edi come next in a JSON
-# answer?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
+# answer (sb_tok: with its schema)?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
 # asked about as if the bound were 0.  Clobbers as jc_tok.
 dnc_tok:
     cmp qword ptr [rip+dnc_on], 0
-    je jc_tok
+    je sb_tok
     mov eax, edi
     mov rcx, [rip+dnc_types]
     test rcx, rcx
@@ -1186,18 +1186,20 @@ dnc_tok:
 1:  lea rsi, [rip+gn_end]
     mov rcx, [rip+gn_nend]
 2:  dec rcx
-    js jc_tok
+    js sb_tok
     cmp [rsi+rcx*4], eax
     jne 2b
 3:  push qword ptr [rip+jc_spec]
     mov qword ptr [rip+jc_spec], 0
-    call jc_tok
+    call sb_tok
     pop qword ptr [rip+jc_spec]
     ret
 
 # The same for its call of tg_tok, the grammar of calls: in a call no mark may come.  (jt_tok of
 # zzcall.s asks dh_tok when the calls are not JSON; jt_take and jt_first ask tg_take and tg_first.)
 dnc_tgt:
+    cmp qword ptr [rip+sb_on], 0    # (the answer has a schema: zzzschema.s)
+    jne dnc_tok
     cmp qword ptr [rip+dnc_on], 0
     je tg_tok
     mov eax, edi
@@ -1223,6 +1225,8 @@ dnc_tgt:
 
 # In jc_take (gen.s), in the place of its jump to tg_take: token edi was chosen.
 dnc_take:
+    cmp qword ptr [rip+sb_on], 0
+    jne sb_take
     cmp qword ptr [rip+dnc_on], 0
     je tg_take
     jmp jt_take
@@ -1233,9 +1237,14 @@ dnc_take:
 # in the set, so jc_ok is asked about all of them.  Clobbers all caller-saved registers.
 dnc_first:
     cmp qword ptr [rip+dnc_on], 0
-    je tg_first
+    je 4f
     push qword ptr [rip+tok_fb]     # 0: the first time, tg_first makes the table
+    cmp qword ptr [rip+sb_on], 0
+    jne 5f
     call jt_first
+    jmp 6f
+5:  call sb_first
+6:
     or byte ptr [rip+tg_fs+31], 0x80
     pop rax
     test rax, rax
@@ -1260,6 +1269,9 @@ dnc_first:
     mov eax, [rsi+rcx*4]
     mov byte ptr [rdi+rax], 0xff
     jmp 3b
+4:  cmp qword ptr [rip+sb_on], 0
+    je tg_first
+    jmp sb_first
 9:  ret
 
 # In chat_complete, in the place of its call of gen_next: -> rax = the next token of the

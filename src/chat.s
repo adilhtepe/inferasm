@@ -1814,7 +1814,7 @@ req_stop:
 # "tools" key is made unreadable).  "required", or a function by name: the answer is made
 # to begin with a tool call (force_tool).  Clobbers all caller-saved registers.
 # "response_format" of the request: with the type "json_object" or "json_schema" the
-# answer is one JSON object (jc_on in gen.s; a schema is not looked at).  Then the model
+# answer is one JSON object (jc_on in gen.s), or what its schema says (zzzschema.s).  Then the model
 # cannot open a tool call either.  Clobbers all caller-saved registers.
 req_format:
     mov qword ptr [rip+jc_on], 0

@@ -644,10 +644,10 @@ Engine code:
 
 - `n`, several choices for one request: not implemented ([usage.md](usage.md#limits)).
 - `logprobs`: not implemented ([usage.md](usage.md#limits)); wanted for decisions ([below](#decisions-from-the-probabilities-of-the-options)).
-- `response_format` of type `json_schema`: the schema is not enforced, the answer is one
-  JSON object ([D33](decisions.md#d33)).
+- `response_format` with a schema is kept to since [D161](decisions.md#d161), but for `pattern`, `format`, `multipleOf`,
+  `uniqueItems`, `not`, `if` and what else [usage.md](usage.md#limits) names.
 - The values of a tool call are checked for their JSON type, not against the whole
-  schema as llama.cpp does ([D37](decisions.md#d37)).
+  schema as llama.cpp does ([D37](decisions.md#d37)). `src/zzzschema.s` could hold them to it.
 - A server option that turns reasoning on for requests that say nothing
   ([D83](decisions.md#d83)).
 - `preserve_thinking` is not read ([D83](decisions.md#d83)).
