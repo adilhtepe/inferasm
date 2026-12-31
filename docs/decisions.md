@@ -6673,3 +6673,26 @@ Of the known templates without tools this was the one with the most downloads: 4
 *Not as the template has it.* The template also takes the role `tool_results`, which the server answers with status 400 as with every other model; and `tools: []` is no tools here, where the template writes a broken list.
 
 **Not done.** No file with this template was run with its own weights. Nothing was timed.
+
+<a id="d153"></a>**D153 - The published chat templates looked for once more: 69 more, most of Qwen3.5 to 3.8 and others (2026-12-31, on request: go on with the open topics).**
+A template is known by its hash, so a file whose template has one letter changed is refused though its prompt is the same. The table was last filled from a list of public files in the steps from [D117](#d117) to [D146](#d146), and since then many files of Qwen3.5's successors have come.
+
+*What was measured first.* The 15,000 most downloaded public GGUF repositories, on 2026-12-31. Of those whose architecture the program runs:
+
+| | Repositories | Downloads |
+|---|---:|---:|
+| The template is known | 5,036 | 195,512,976 |
+| It is not | 789 | 23,083,406 |
+| The file has none | 754 | 11,015,983 |
+
+The 789 have 345 templates.
+
+*What was done.* `tools/chat_templates.py table` tried the 345 with every form the server has. 46 fit one without any change of the program: 225 repositories with 8,991,589 downloads, among them ggml-org's Qwen3.8-27B and Qwen3.6-27B and Unsloth's Qwen3.5-27B, which the server refused until now. 39 of them have tools. `tools/plain_templates.py table` took 23 more, 8 of them with tools, with 1,225,868 downloads (OBLITERATUS's Qwen3.8-27B and surya-ocr-2 the most). The server knows 667 published templates now, and tools work with 255.
+
+*Compared with jinja2.* The 46 gave 15,180 prompts through the built program, the plain ones 6,420 with seven that the table had, none different.
+
+*What is left:* 276 templates with 12.9 million downloads. Six are DavidAU's, of 220,000 to 243,000 characters each, choose among some forty system texts by a word in the question, and have some 4.2 million downloads together; Dirk-Qwen3.8's has 2.1 million, takes signs for the reasoning out of the texts and adds warnings to what a tool gave. Most others are Qwen3.5's with one difference each: a sentence about who the model is, a reasoning that is always closed, several system texts at the begin that are joined. A flag for each would not come to an end; this speaks for an interpreter, against which [D143](#d143) decided.
+
+*Checks.* All 41 checks of `make check-nomodel` passed on the server.
+
+**Not done.** None of these files was run with its own weights. Repositories behind the 15,000 most downloaded were not looked at.

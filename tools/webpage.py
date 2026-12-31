@@ -125,7 +125,7 @@ if (BOUND, MADE) != (found("tr", r"saniyede (\d+) geçişe yeterdi"), found("tr"
 # breaks of the README count as blanks).
 NEED = {
     "en": ["two-socket Xeon server from 2013", "1.4 to 2 times as fast as llama.cpp with the same model file, measured back to back on 2026-12-07",
-           "eleven architectures", "above 9 billion parameters only Qwen4-35B-A3B has been run", "598 published chat templates", "Tools work with 208 of the templates", "Where the model's template has it",
+           "eleven architectures", "above 9 billion parameters only Qwen4-35B-A3B has been run", "667 published chat templates", "Tools work with 255 of the templates", "Where the model's template has it",
            "MiniCPM5", "made fourteen Turkish requests 9% faster, with the same text", "That of the file, at most 32,768 tokens", "Two at a time, more in a queue",
            "a prompt of 983 or 987 tokens and an answer of 96, the median of three requests (2026-12-28",
            "ran on 2026-12-07; the inferasm columns are the server's own timers of 2026-12-14",
@@ -142,7 +142,7 @@ NEED = {
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
-           "On bir mimariyi", "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı", "yayımlanmış 598 sohbet şablonunu", "Araçlar şablonların 208'inde çalışır", "Modelin şablonunda varsa",
+           "On bir mimariyi", "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı", "yayımlanmış 667 sohbet şablonunu", "Araçlar şablonların 255'inde çalışır", "Modelin şablonunda varsa",
            "MiniCPM5", "on dört Türkçe isteği, metin aynı kalarak %9 hızlandırdı", "Dosyanınki, en çok 32.768 token", "Aynı anda iki, fazlası kuyrukta",
            "983 ya da 987 token'lık bir istem ve 96 token'lık bir yanıt, üç isteğin ortancası (2026-12-28",
            "2026-12-07'de koştu; inferasm sütunları sunucunun kendi sayaçlarından, 2026-12-14 tarihlidir",
@@ -215,7 +215,7 @@ T = {
             ("Many models", "Eleven architectures: Llama, Qwen, Mistral, SmolLM3, Granite and the distillations of DeepSeek-R1, with experts "
                             "and without, up to Qwen4-35B-A3B with 35 billion parameters."),
             ("Chat", "<code>/v1/chat/completions</code> with streaming, tool calls, JSON answers, reasoning on request and the usual "
-                     "sampling parameters. The server knows 598 published chat templates."),
+                     "sampling parameters. The server knows 667 published chat templates."),
             ("Decisions", "A text, a question and its options in; a probability for every option out, from one reading of the prompt "
                           "and without generating text."),
             ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B: whole or shortened vectors, of texts or token ids."),
@@ -237,7 +237,7 @@ T = {
                  ("Chat requests", "Two at a time, more in a queue", "One at a time, more in a queue"),
                  ("Speculative decoding, LoRA adapters", "Yes", "No"),
                  ("Kept conversations", "In memory, and with <code>-k</code> in a file", "In memory"),
-                 ("Tools", "Yes", "With 208 of the 598 chat templates the server knows"),
+                 ("Tools", "Yes", "With 255 of the 667 chat templates the server knows"),
                  ("Reasoning on request", "Yes", "Where the model's template has it"),
                  ("Decisions", "Yes", "Yes"),
                  ("Embeddings", "No", "With a model trained for them")],
@@ -373,7 +373,7 @@ T = {
             ("Birçok model", "On bir mimari: Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı ya da uzmansız, 35 "
                              "milyar parametreli Qwen4-35B-A3B'ye kadar."),
             ("Sohbet", "<code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve "
-                       "bilinen örnekleme ayarları. Sunucu yayımlanmış 598 sohbet şablonunu tanır."),
+                       "bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır."),
             ("Kararlar", "Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir "
                          "olasılık çıkar."),
             ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da kısaltılmış vektörler, metinden ya da "
@@ -396,7 +396,7 @@ T = {
                  ("Sohbet istekleri", "Aynı anda iki, fazlası kuyrukta", "Aynı anda bir, fazlası kuyrukta"),
                  ("Spekülatif üretim, LoRA uyarlayıcıları", "Var", "Yok"),
                  ("Saklanan konuşmalar", "Bellekte, <code>-k</code> ile dosyada da", "Bellekte"),
-                 ("Araçlar", "Var", "Sunucunun tanıdığı 598 sohbet şablonunun 208'iyle"),
+                 ("Araçlar", "Var", "Sunucunun tanıdığı 667 sohbet şablonunun 255'iyle"),
                  ("İstenirse akıl yürütme", "Var", "Modelin şablonunda varsa"),
                  ("Kararlar", "Var", "Var"),
                  ("Embedding'ler", "Yok", "Bunun için eğitilmiş bir modelle")],
