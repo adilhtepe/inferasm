@@ -198,7 +198,7 @@ machine it cannot be built, and the checksums of its output that the Makefile re
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
 has, and the port must write the bits of each. The checks with a part in assembly (T-HC, T-FEW,
-T-QSA, T-KEEP, T-SCHEMA, T-WHOLE, T-WAKE, T-LOCK, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
+T-QSA, T-KEEP, T-SCHEMA, T-WHOLE, T-LONG, T-SAMPLE, T-ACT, T-WAKE, T-LOCK, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
 translates that part (`tests/objtools.py`).
 
 With a model, any check runs on the port with `Q`: `make check-srv Q=build/a64/run`. `make check-a64` runs nothing of the
@@ -435,11 +435,10 @@ Milestone A4 (a), the same day and place:
   - A kernel called with 33 activations instead of 32 passed: its 33rd sum lands in a
     part of the row job's frame that only a product of several segments reads. The
     limit and the size of the kernels' frame are one constant now (`KM_PAIRS`).
-- **Not in a saved check:** the paths of `act_q8` and `act_q8k` for a block of zeros, a
-  NaN and an infinity, saturation and the order of the maximum (faults there pass
-  `make check-a64`; a saved check needs a command that reads an activation from a file,
-  in both builds); a product of several segments (as before); rows of more than 1,024
-  elements; a Q8_0 product for a block quantized to -128, where the builds differ.
+- **Not in a saved check:** a product of several segments (as before); rows of more than 1,024
+  elements; a Q8_0 product for a block quantized to -128, where the builds differ. The paths of
+  `act_q8` and `act_q8k` for a block of zeros, a NaN and an infinity, saturation and the order of
+  the maximum are in T-ACT since 2027-01-01 ([D170](decisions.md#d170)), which has not run on an ARM processor yet.
 
 Milestone A5, the same day and place (the check as it stands after the reviews below):
 

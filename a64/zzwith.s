@@ -377,22 +377,30 @@ pf_feed:
     mov eax, #256
     cmp eax, #(CK_STEP_M+1)
     b.ne .Lplain
-    bl am_early                     // the answer before this one counts: was it one of the
-    adrp t0, pf_ema                 // kept answers, given before?
+    adrp t0, fb_cur                 // a request that ended before its answer began (it gave way, its
+    ldr rdx, [t0, :lo12:fb_cur]
+    LA rcx, am_pre                  // client left) had the answer before it counted already, and
+    ldr t0, [rcx, rdx, lsl #3]      // made none that could count
+    cbz t0, 10f
+    bl am_begins
+    b 12f
+10: bl am_early                     // the answer before this one counts, if there was one: was it
+    adrp t1, am_said                // one of the kept answers, given before?
+    ldr t0, [t1, :lo12:am_said]
+    cbz t0, 12f
+    adrp t0, pf_ema
     ldr rcx, [t0, :lo12:pf_ema]
     mov rdx, rcx
     lsr rdx, rdx, #2
     sub rcx, rcx, rdx
-    adrp t1, am_prev
-    ldr t0, [t1, :lo12:am_prev]
-    cbz t0, 11f
-    adrp t1, am_new
-    ldr t0, [t1, :lo12:am_new]
-    cbnz t0, 11f
+    adrp t1, am_said
+    ldr t0, [t1, :lo12:am_said]
+    cmp t0, #2
+    b.ne 11f
     add rcx, rcx, #64
 11: adrp t0, pf_ema
     str rcx, [t0, :lo12:pf_ema]
-    LA r10, pf_tok
+12: LA r10, pf_tok
     mov r9d, #0
     bl pf_find                      // the kept answer that is expected
     cbz rsi, .Lplain

@@ -868,43 +868,25 @@ x86 engine, `make check-a64` those of the port), or by reading. A change to a fi
 
 Robustness:
 
-- `dequant <tensor> <n>` with n below 256 ends with `inferasm: out of memory`: the count is
-  rounded down to whole blocks of 256, and nothing is then asked of the allocator. The
-  message should say what was asked wrongly (found 2026-12-28 by a new case of
-  T-Q8CONVERT, which asked for 64 values; by trying).
 - A model file made to collide in the tokenizer's hash tables can still make the
   loading slow; it cannot make the program write outside its memory
   ([D80](decisions.md#d80)).
-- A long piece of text without a break is tokenized 3 to 5 times slower since
-  [D90](decisions.md#d90), which merges it as one: 16 MiB, the limit of a request, took 85
-  and 123 s where it took 18 and 32. It also maps 9 bytes for each of its bytes, and when
-  the system refuses them the program ends, the server too. A faster merge or a limit on
-  such a piece is not chosen.
+- When the system refuses the memory for a long piece of text without a break, 12 bytes for each of its
+  bytes and 2.4 MB, the program ends, the server too ([D168](decisions.md#d168)).
 - By reading: the GGUF reader of the GPU program moves through the file without a look
   at its end, and the results of its writes are not read
   ([`gpu/q4g.c`](../gpu/q4g.c)).
-- A slot of the checkpoints that `gen_reset` or `gen_rewind` has emptied keeps its pin bit, and
-  `ck_pin` reads it as a pin one token before the start of the sequence: within its first
-  1,023 tokens it then pins nothing, and the checkpoint a new conversation should go back to
-  can give way when all sixteen are in use. For decisions `sy_pin` clears the bits first
-  ([D108](decisions.md#d108)); for chat requests nothing does (found by the review of D108, on
-  the stub).
 
 Engine code:
 
-- A request that ends between the reading of its prompt and its answer (it gives way, or its
-  client leaves) makes the server forget which short answers came last, and counts against the
-  guess that comes with a prompt (`am_early` in `src/zzwhole.s`, `pf_ema` in `src/zzwith.s`): the
-  next guess may be wrong or come a pass later, the text is the same. Older than
-  [D141](decisions.md#d141), found by its review.
+- A client that leaves inside an answer of 2 to 16 tokens leaves what it got as an answer of its own among the
+  kept ones ([`src/zzwhole.s`](../src/zzwhole.s)). It may be guessed later, which costs a short pass at most
+  ([D167](decisions.md#d167)).
 - The build a program names ([`src/zver.s`](../src/zver.s)) does not cover the versions of
   `as` and `ld`, and the AArch64 port names none.
 
 Checks:
 
-- "in the queue: the head of a stream after ten seconds" (`in_queue` in `tests/dnchat_check.py`) needs
-  an answer that is still being written after twelve seconds. On a machine that writes it faster it
-  fails: twice in T-DNTOOL with `inferasm-macemu` on the idle laptop, six seconds (2026-12-30).
 - T-PLACE does not see data that moves inside one file, the inside of `src/main.s` and of
   the `z*.s` files without kernels, or code that moves between two symbols of a file
   without kernels. Three of its records depend on
@@ -926,9 +908,7 @@ Checks:
 - T-HPARAM compares the numbers of [`src/zhparam.s`](../src/zhparam.s) with the constants
   and tables of [`src/model.s`](../src/model.s). A width that stands only in an instruction
   of the forward pass is seen by no check without the model.
-- `tokenize` takes its text as an argument, at most 131,071 bytes. So no saved check
-  reaches two long pieces in one text, a mapping that is refused or not given back, or a
-  piece of 4 GiB ([D90](decisions.md#d90)).
+- No saved check reaches a piece of text of 4 GiB without a break ([D90](decisions.md#d90), [D168](decisions.md#d168)).
 - Nothing reports a change of size in the code of [`src/macos.s`](../src/macos.s) above
   `os_end0`, which moves what lies behind it in the macOS builds.
 - The thread pool of `src/thread.s` has no check of its own: T-POOL is the port's, and
@@ -936,9 +916,6 @@ Checks:
   ([arm64.md](arm64.md#what-has-been-checked)).
 - No saved check runs a product of several segments, in either build; the experts'
   products have many ([arm64.md](arm64.md#what-has-been-checked)).
-- Not in a saved check: `act_q8` and `act_q8k` for a block of zeros, a NaN, an
-  infinity, saturation and the order of the maximum. It needs a command that reads an
-  activation from a file, in both builds ([arm64.md](arm64.md#what-has-been-checked)).
 - Not in a saved check: rows of more than 1,024 elements
   ([arm64.md](arm64.md#what-has-been-checked)).
 - No saved check gives `expf`, `vexp8` or the functions of T-MATH a NaN or an infinity
@@ -968,10 +945,6 @@ Checks:
   of the exponential, 2,000 products of several segments, about 15,000 adapters and
   command lines, about 65,700 runs of the tokenizer
   ([arm64.md](arm64.md#what-has-been-checked)).
-- The sampler has no test against llama.cpp's and none against an independent oracle:
-  only greedy choices are compared. A command that samples from a file of logits could
-  be checked against NumPy without the model
-  ([testing.md](testing.md#what-is-not-covered)).
 - The JSON reader, the chat template, the reader of tool calls and the grammars have no
   check without the model files: `render` and `toolcall` load the model
   ([`src/main.s`](../src/main.s), [`tests/chat_check.py`](../tests/chat_check.py)).
@@ -996,16 +969,6 @@ Documents:
 - R3: `alloc` and `gguf_load` name no clobbered registers. A scan of the comments above
   the exported labels of `src/` finds about 60 without the word "clobbers" or "keeps",
   these two among them; they were not read one by one ([standards.md](standards.md#r3)).
-- A comment at `_start` in [`src/main.s`](../src/main.s) still calls 24 threads "one per
-  core of this server"; the value is always overwritten by the `-t` of `src/zenv.s`.
-- [SPEC.md](../SPEC.md), section 14, reads as before the engine existed: point 12 says
-  that nothing was checked by running the model, which T-FWD* did since, and point 9
-  counts LoRA adapters among the paths that are off. The adapters of `src/lora.s` have no
-  section for their mathematics.
-- [machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine) still places
-  the processor map in `pin_self` and the default of 24 threads in `src/main.s`; since
-  [D87](decisions.md#d87) both come from `src/zenv.s`. Its rule to push "`main`, then
-  this branch" names a branch that is deleted ([D89](decisions.md#d89)).
 
 ### The AArch64 port
 

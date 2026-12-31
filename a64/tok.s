@@ -15,7 +15,9 @@
 .equ CL_END, 128
 .equ HBITS, 20
 .equ HMASK, (1 << HBITS) - 1
-.equ MAX_SYM, 65536
+.equ MAX_SYM, 65536                 // the tables of BPE hold so many symbols,
+.equ BPE_MAX, 8192                  // and a piece has fewer: a longer one is for bpe_long (zzlong.s)
+.equ BL_MAX, 0xfff00000             // zzlong.s: a piece has fewer bytes
 .equ FNV_BASIS, 0xcbf29ce484222325  // 14695981039346656037
 
 .section .rodata
@@ -26,7 +28,7 @@ e_toklim:   .asciz "inferasm: the tokenizer of the model file is larger than the
 e_tokn0:    .asciz "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
 e_mrgn0:    .asciz "inferasm: tokenizer.ggml.merges of the model file is empty\n"
 e_tokbyte:  .asciz "inferasm: the vocabulary of the model file has no token for one of the 256 bytes\n"
-e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\n"
+e_toklong:  .asciz "inferasm: a piece of text without a break has about 4 GiB or more\n"
 
 .bss
 .balign 64
@@ -43,15 +45,14 @@ e_toklong:  .asciz "inferasm: a piece of text without a break has 4 GiB or more\
 .lcomm sym_off, (MAX_SYM+1)*4       // BPE: start offset of every symbol, then the end
 .lcomm sym_rank, MAX_SYM*4          // BPE: rank of the pair (i, i + 1), -1 = no merge
 .lcomm sym_new, MAX_SYM+1           // BPE: the symbol was made by the pass that just ran
-.lcomm sym_off_p, 8                 // the tables bpe_piece works in: the three above, or
-.lcomm sym_rank_p, 8                // for a piece of more than MAX_SYM bytes the memory
-.lcomm sym_new_p, 8                 // of tok_long
-.lcomm sym_map, 8                   // the memory of tok_long, 0 = none
-.lcomm sym_len, 8                   // its bytes
+.lcomm sym_off_p, 8                 // the tables bpe_piece works in: the three above
+.lcomm sym_rank_p, 8
+.lcomm sym_new_p, 8
 
 .text
 .globl find_kv, tok_bpe_init, tok_find, tok_piece, tok_bpe     // (tok_init, tok_encode: zzspm.s)
 .globl tok_ready                    // zzspm.s
+.globl mrg_rank                     // zzlong.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, t0, t1.
 find_kv:
@@ -376,52 +377,6 @@ tok_ready:
     b .Lown
 2:  LA rsi, e_tokbyte
     b die
-
-# bpe_piece calls this for a piece of more than MAX_SYM bytes: memory for the offsets
-# (u32, one more than symbols), the ranks (u32) and the marks (a byte each) of its
-# symbols, which are its bytes at first.  r13 = bytes of the piece.  Sets sym_off_p,
-# sym_rank_p and sym_new_p; tok_short gives the memory back.  Stops the program when the
-# piece has 2^32 bytes or more (the offsets would not hold them) or the kernel refuses
-# the memory.  Clobbers rax, rdx, rsi, rdi, r8-r10, t0, t6.
-tok_long:
-    PUSH x30
-    lsr rax, r13, #32
-    cbnz rax, 1f
-    add rdi, r13, r13, lsl #3       // 4 (n + 1) + 4 n + n + 1 = 9 n + 5 bytes, and room
-    add rdi, rdi, #16
-    LA t0, sym_len
-    str rdi, [t0]
-    bl alloc
-    LA t0, sym_map
-    str rax, [t0]
-    LA t0, sym_off_p
-    str rax, [t0]
-    add rax, rax, r13, lsl #2
-    add rax, rax, #4
-    LA t0, sym_rank_p
-    str rax, [t0]
-    add rax, rax, r13, lsl #2
-    LA t0, sym_new_p
-    str rax, [t0]
-    POP x30
-    ret
-1:  LA rsi, e_toklong
-    b die
-
-# bpe_piece calls this when the symbols of a piece have become ids: after a long piece
-# the memory of tok_long goes back to the system and the tables are those of this file
-# again; after any other piece nothing happens.  Clobbers rax, rsi, rdi, t0, t6.
-tok_short:
-    LA t0, sym_map
-    ldr rdi, [t0]
-    cbz rdi, 1f
-    LA t0, sym_len
-    ldr rsi, [t0]
-    SYSCALL SYS_munmap
-    LA t0, sym_map
-    str xzr, [t0]
-    b .Lown
-1:  ret
 
 # The tables of this file are the tables of bpe_piece.  Clobbers rax, t0.
 .Lown:
@@ -1086,9 +1041,8 @@ pretok_len:
 # Tokens of one pre-tokenizer piece.  rsi = bytes, rdx = length (> 0); the ids are
 # appended at [r14] (u32), r14 advances, r15 = room left (ids).  A piece that is a token
 # is taken whole; else byte-level BPE: merge the pair of lowest rank, leftmost first.
-# A piece of any length is merged as one: a piece longer than MAX_SYM bytes gets tables
-# of its own for the time (tok_long, tok_short; one of 2^32 bytes or more stops the
-# program).  Returns rax = the length of the piece.
+# A piece of any length is merged as one: a piece longer than BPE_MAX bytes in another
+# way (bpe_long in zzlong.s; one of about 2^32 bytes or more stops the program).  Returns rax = the length of the piece.
 # Clobbers all caller-saved registers.  The frame: 40 a byte offset while its token is
 # looked up.
 bpe_piece:
@@ -1101,10 +1055,14 @@ bpe_piece:
     bl tk_whole                     // tok_find; not with the tokenizer qwen2
     cmn rax, #1
     b.ne .Lemit1
-    mov t0, #MAX_SYM
+    mov t0, #BPE_MAX
     cmp r13, t0
     b.ls 1f
-    bl tok_long                     // more symbols than the tables of this file hold
+    ldr t0, =BL_MAX                 // a long one
+    cmp r13, t0
+    b.hs 18f
+    bl bpe_long
+    b 15f
 1:  LA rdi, sym_off_p
     ldr rdi, [rdi]
     mov rcx, #0
@@ -1275,8 +1233,7 @@ bpe_piece:
     b.lo 13b
 14: add rbx, rbx, #1
     b 11b
-15: bl tok_short                    // after a long piece: the tables of this file again
-    mov rax, r13                    // the length of the piece
+15: mov rax, r13                    // the length of the piece
     b 17f
 .Lemit1:
     bl .Lput
@@ -1286,6 +1243,8 @@ bpe_piece:
     ldp x30, rbx, [sp]
     add sp, sp, #48
     ret
+18: LA rsi, e_toklong
+    b die
 .Lput:                              // append eax when there is room (and it is a token: always, since tok_ready)
     cmn rax, #1
     b.eq 16f

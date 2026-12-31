@@ -172,7 +172,7 @@ _start:
     cmp rbx, 2
     jb .Lusage
     mov qword ptr [rip+batch_n], 1
-    mov r14d, 24                    # threads: one per core of this server
+    mov r14d, 24                    # threads: always replaced, zenv.s puts a -t in front of a line without one
     xor r13d, r13d                  # the options read so far, a bit each
 # The options stand before the command, in any order, each at most once; --lora and
 # --lora-scaled as often as there are adapters.  The first word that is no option is
@@ -1319,7 +1319,7 @@ tm_eps:     .float 1.0e-6
     cmova r14, rax
     and r14, -256                   # whole blocks only
     lea rdi, [r14*4]
-    call alloc
+    call dq_mem                     # alloc, and a message when that is no block (zzio.s)
     mov r15, rax
     mov edi, [r13+T_TYPE]
     mov rsi, [r13+T_DATA]

@@ -593,6 +593,8 @@ def by_hand(program):
     of = lambda t: {"allOf": [{"$ref": f"#/$defs/{k}"} for k in t]}
     case("two parts and those with a third", {"$defs": three, **obj(a=of("def"), b=of("de"), c=of("fde"), g=of("ed"))}, ['{"a": {"p": "x"}, "b": {"p": 1}, "c": {"p": "x"}, "g": {"p": 2}}', '{"b": {"p": "x"}}'],
          ['{"a": {"p": 1}}', '{"c": {"p": 1}}', '{"b": {"p": null}}', '{"g": {"p": null}}'])
+    case("three parts and then two of them", {"$defs": three, **obj(a=of("fde"), b=of("de"), c=of("efd"), g=of("fd"), h=of("d"))}, ['{"a": {"p": "x"}, "b": {"p": 1}, "c": {"p": "x"}, "g": {"p": "x"}, "h": {"p": null}}'],
+         ['{"a": {"p": 1}}', '{"b": {"p": null}}', '{"c": {"p": 1}}', '{"g": {"p": 1}}'])
     chain = {f"d{i}": {"allOf": [obj(l={"$ref": f"#/$defs/d{i + 1}"}, r={"$ref": f"#/$defs/d{i + 1}"}), obj(l={"type": "object"}, r={"type": "object"})]} for i in range(25)}
     case("a chain of definitions in two parts", {"$defs": {**chain, "d25": obj(end={"type": "null"})}, "$ref": "#/$defs/d0"}, ['{"l": {"r": {"l": {}}}}', '{"r": ' * 25 + '{"end": null}' + "}" * 25], ['{"l": {"r": {"l": 1}}}', '{"r": {"end": null}}'])
     case("a name with escapes", '{"$ref": "#/$defs/\\u011f", "$defs": {"ğ": {"type": "null"}}}', ['null'], ['1'])
@@ -605,6 +607,10 @@ def by_hand(program):
     b.draws("listed values that are too deep, or null", under(31, {"anyOf": [{"enum": [[[1]]]}, {"type": "null"}]}), 24, 2000)
     case("listed values that are not", under(30, {"enum": [[[1]]]}), ["[" * 30 + "[[1]]" + "]" * 30], [])
     b.draws("others that are too deep", under(31, {**obj(a={"type": "null"}), "additionalProperties": {"type": "array"}}), 12, 2000)
+    never = {"allOf": [{"type": "string"}, {"type": "integer"}]}
+    b.draws("others that can have no value", {**obj(a={"type": "null"}), "additionalProperties": never}, 12, 2000)
+    b.draws("others that can have no value, inside", {"type": "array", "items": {**obj(a={"type": "null"}), "additionalProperties": {**obj(b=never), "required": ["b"]}}}, 12, 2000)
+    case("words where anything may stand", {"type": "array", "items": {}}, ['[true]', '[false, null, true]', '[[true], {"a": null}]'], ['[tru]', '[nul, 1]', '[truee]'])
     b.draws("first items of which the second is too deep", under(29, {"anyOf": [{"type": "array", "prefixItems": [{"type": "null"}, under(3, {"type": "null"})], "minItems": 2}, {"type": "null"}]}), 24, 2000)
     # white space
     b.schema({"type": "object"})

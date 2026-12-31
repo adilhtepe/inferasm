@@ -18,7 +18,7 @@ compares what am_look hands to gen_next, call by call, with a model of the rules
   was given behind each, less what lost its place since;
 - that nothing is offered when the caller expects tokens of its own, when the answer has
   15 tokens or more, or when no kept answer fits, and that ext_ids is then untouched;
-- the four fibers apart, answers of one token and of more than 16, more than 32 different
+- the four fibers apart, answers of one token (passed over) and of more than 16, more than 32 different
   answers, counts that reach 255;
 - the answer before kept early, when the prompt of the next one is read (am_early, for
   src/zzwith.s): the am_begin that follows then changes nothing.
@@ -52,9 +52,9 @@ FAULTS = {
     "fibers": "the fibers write one answer together",
     "caller": "a kept answer goes before the tokens the caller expects",
     "forget": "a new answer in a used place leaves what followed what as it was",
-    "unkept": "an answer that is not kept leaves the answer before as it was",
+    "unkept": "an answer that is too long to be kept leaves the answer before as it was",
+    "one": "behind an answer of one token nothing is known of the answer before",
     "wrap": "a count of what followed goes from 255 to 0 and is not halved",
-    "early": "am_begin does its work again behind am_early",
     "blind": "what a prompt begins with is not looked at",
     "last": "the last of the 64 tokens is not looked at",
     "brief": "a prompt of fewer than 64 tokens has a beginning too",
@@ -77,7 +77,7 @@ class Rules:
         self.after = [[0] * N for _ in range(N)]
         self.after2 = [[[0] * N for _ in range(N)] for _ in range(N)]
         self.cur = {f: [] for f in range(4)}    # the answer each fiber is writing
-        self.pre = dict.fromkeys(range(4), False)    # am_early did what the next am_begin does
+        self.seen = set()                       # (for the fault "stale": fibers with am_early behind them)
         self.head = dict.fromkeys(range(4))     # how the prompt of that answer begins
         self.heads = [None] * HEADS             # [beginning, places of the answers behind it, stamp]
 
@@ -87,23 +87,19 @@ class Rules:
             tuple(prompt[:HEAD - (self.fault == "last")])
 
     def early(self, fiber, prompt):
-        self.pre[fiber] = True
+        self.seen.add(fiber)
         if self.fault == "late":
             self.prompt(fiber, prompt)
         self.last(fiber)
         self.prompt(fiber, prompt)
 
     def begin(self, fiber, prompt):
-        if self.pre[fiber] and self.fault != "early":
-            self.pre[fiber] = False
-            if self.fault != "stale":           # (am_early may have seen the prompt of a request that ended there)
-                self.prompt(fiber, prompt)
-            return
-        self.pre[fiber] = False
         if self.fault == "late":
             self.prompt(fiber, prompt)
         self.last(fiber)
-        self.prompt(fiber, prompt)
+        if self.fault != "stale" or fiber not in self.seen:
+            self.prompt(fiber, prompt)
+        self.seen.discard(fiber)
 
     def behind(self, head):
         """-> the places of the answers given behind that beginning"""
@@ -128,7 +124,7 @@ class Rules:
         most = TOK - 1 if self.fault == "length" else TOK
         if 2 <= len(answer) <= most:
             self.keep(tuple(answer), self.head[fiber])
-        elif self.fault != "unkept":
+        elif len(answer) > 1 and self.fault != "unkept" or self.fault == "one":
             self.prev = self.prev2 = None
 
     def add(self, fiber, tokens):

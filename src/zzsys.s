@@ -15,7 +15,8 @@
 # is a decision (RQB_SYS in its entry of rq_tab): the array "messages" need not be there
 # (sy_msgs), the prompt is this file's (sy_render), a checkpoint is pinned where the text
 # begins, so that the next request with the same question reads the text alone (sy_pin),
-# and behind the prompt chat_complete is left (sy_stop).  While a decision runs, rbp
+# and behind the prompt chat_complete is left (sy_stop).  One is for every request: ck_pin0,
+# in the place of ck_pin.  While a decision runs, rbp
 # points to what the driver (sy_complete) knows of it: chat_complete does not use rbp,
 # and each fiber has its own.
 #
@@ -185,7 +186,7 @@ sy_most:    .double 9.0e18
 
 .balign 16
 .globl sy_ask, sy_about, sy_begun, sy_complete, sy_m_file    # zzchat.s
-.globl sy_route, sy_valid, sy_enter, sy_msgs, sy_render, sy_pin, sy_stop, sy_cmd, sy_usage, sy_lost, sy_lost2
+.globl sy_route, sy_valid, sy_enter, sy_msgs, sy_render, sy_pin, ck_pin0, sy_stop, sy_cmd, sy_usage, sy_lost, sy_lost2
 # What the command alone uses: a program without main.s and the model (tests/serve_stub.s)
 # links this file too, and has no command.
 .weak load_files, read_text, s_toolcall, tok_init, model_init, model_localize, s_usage_tm, err_cstr
@@ -280,9 +281,6 @@ sy_msgs:
 # if ten tokens or more follow it.  Behind this one follow "assistant", a line feed, the
 # two tokens of the reasoning and two line feeds: six tokens with the tokenizer of the
 # model (T-DECIDE counts them), so nothing is pinned.
-# A slot that gen_reset or gen_rewind has emptied keeps the pin bit of the checkpoint it
-# held, and ck_pin reads it as a pin one token before the start: near enough to serve, so
-# that it pins nothing below PIN_NEAR tokens.  The bits of the empty slots go first here.
 # Clobbers rax, rcx, rdx, rsi.
 sy_pin:
     mov qword ptr [rip+pe_pos], 0
@@ -290,15 +288,6 @@ sy_pin:
     jz 9f
     mov [rbp+SY_CACHED], rbx
     mov [rip+n_shared], rbx         # (the line on stderr: of the question, not of the first)
-    lea rsi, [rip+ck_pos]
-    lea rdx, [rip+ck_age]
-    xor ecx, ecx
-5:  cmp qword ptr [rsi+rcx*8], -1
-    jne 6f
-    btr qword ptr [rdx+rcx*8], SY_CKPIN
-6:  inc ecx
-    cmp ecx, offset N_CK
-    jb 5b
     xor r12d, r12d
     mov [rbp+SY_F], r12
     mov rsi, [rip+ids]
@@ -316,6 +305,22 @@ sy_pin:
     ja 9f
     mov r12, rdx
 9:  ret
+
+# From chat_complete, in the place of ck_pin (gen.s): a slot that gen_reset or gen_rewind has
+# emptied keeps the pin bit of the checkpoint it held, and ck_pin reads it as a pin one token
+# before the start: near enough to serve, so that it pins nothing below PIN_NEAR tokens.  The
+# bits of the empty slots go first here.  Clobbers rax, rcx, rdx, rsi, rdi.
+ck_pin0:
+    lea rsi, [rip+ck_pos]
+    lea rdx, [rip+ck_age]
+    xor ecx, ecx
+5:  cmp qword ptr [rsi+rcx*8], -1
+    jne 6f
+    btr qword ptr [rdx+rcx*8], SY_CKPIN
+6:  inc ecx
+    cmp ecx, offset N_CK
+    jb 5b
+    jmp ck_pin
 
 # In dnc_prompt (zzchat.s), what sy_pin does for the big model: rbx = the tokens the prompt goes
 # on from.  For a decision they are noted, and where its text begins: at the second of the

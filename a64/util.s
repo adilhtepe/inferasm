@@ -5,9 +5,10 @@
 .section .rodata
 e_map:      .asciz "inferasm: cannot open or map the file\n"
 e_mem:      .asciz "inferasm: out of memory\n"
+e_block:    .asciz "inferasm: dequant writes whole blocks of 256 elements, and this is less than one\n"
 
 .text
-.globl str_eq, parse_u64, find_tensor, tensor_count, alloc, write_all, map_file
+.globl str_eq, parse_u64, find_tensor, tensor_count, alloc, dq_mem, write_all, map_file
 
 # Compare two zero-terminated strings rsi and rdi. The flags say "equal" (b.eq) when they
 # are. Clobbers rsi, rdi.
@@ -89,6 +90,13 @@ alloc:
     b.hi 1f
     ret
 1:  LA rsi, e_mem
+    b die
+
+# From the command dequant (main.s): alloc, but for no bytes a message of its own (src/zzio.s).
+# Clobbers as alloc.
+dq_mem:
+    cbnz rdi, alloc
+    LA rsi, e_block
     b die
 
 # Write rdx bytes at rsi to stdout, past the output buffer, all of them.  Flushes the

@@ -124,6 +124,11 @@ def main():
             if run.returncode != 1 or b"no tensor of that name" not in run.stderr:
                 bad += 1
                 print(f"T-DEQUANT: {binary}: a name the file does not have: status {run.returncode}, {run.stderr[:80]!r}")
+            for asked in ("255", "0"):      # no whole block: not a lack of memory, which it said once
+                run = subprocess.run([binary, "dequant", "t.f32", asked, path], capture_output=True)
+                if run.returncode != 1 or run.stdout or b"whole blocks of 256 elements" not in run.stderr:
+                    bad += 1
+                    print(f"T-DEQUANT: {binary}: {asked} elements: status {run.returncode}, {run.stderr[:80]!r}")
             failures += bad
             if not bad:
                 print(f"T-DEQUANT: {binary}: {len(KINDS)} element types, {ELEMENTS} values each, bit for bit as gguf-py dequantizes them")

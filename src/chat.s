@@ -2627,7 +2627,7 @@ chat_complete:
     cmp rbx, r12                    # the cache went back to a point after it: that
     ja 133f                         # checkpoint is pinned instead
     mov rsi, [rip+ids]              # the prompt up to that point, a checkpoint there, pinned
-    lea rsi, [rsi+rbx*4]            # (ck_pin in gen.s), then the rest
+    lea rsi, [rsi+rbx*4]            # (ck_pin0, zzsys.s), then the rest
     mov rdx, r12
     sub rdx, rbx
     jz 132f
@@ -2635,10 +2635,10 @@ chat_complete:
     cmp rax, 1
     je .Lgone
 132:call ck_take
-    call ck_pin
+    call ck_pin0
     mov rbx, r12
     jmp 131f
-133:call ck_pin
+133:call ck_pin0
 131:mov rsi, [rip+ids]
     lea rsi, [rsi+rbx*4]
     mov rdx, [rip+n_ids]

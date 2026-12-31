@@ -1069,10 +1069,10 @@ disk or a journal that restarts does not end it.
   again until it can`, and tries again every 100 ms. While a request runs it tries too, but
   says nothing.
 - A piece of text without any break is tokenized as one whatever its length, which takes
-  time: one piece of 1 MiB of random lower-case letters 3.2 s, one of 4 MiB 17 s (one
-  thread, measured on the laptop on 2026-12-25 with a file that holds only the model's
-  tokenizer, [D90](decisions.md#d90)). Such a piece in a request holds the server for
-  that time. Above 65,536 bytes it also needs 9 bytes of memory for each of its bytes;
+  time: one piece of 1 MiB of random lower-case letters 0.2 s, one of 16 MiB, the longest
+  request, 3.5 s (one thread of the first server beside other work, 2027-01-01,
+  [D168](decisions.md#d168)). Such a piece in a request holds the server for
+  that time. Above 8,192 bytes it also needs 12 bytes of memory for each of its bytes, and 2.4 MB;
   when the system refuses them the program ends with "out of memory", the server too.
   Text with breaks is not affected.
 - A prompt that does not continue the previous one goes back to the last state checkpoint

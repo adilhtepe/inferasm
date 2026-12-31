@@ -298,18 +298,24 @@ pf_feed:
     mov eax, offset CK_STEP
     cmp eax, CK_STEP_M+1
     jne .Lplain
-    call am_early                   # the answer before this one counts: was it one of the
-    mov rcx, [rip+pf_ema]           # kept answers, given before?
+    mov rdx, [rip+fb_cur]           # a request that ended before its answer began (it gave way, its
+    lea rcx, [rip+am_pre]           # client left) had the answer before it counted already, and
+    cmp qword ptr [rcx+rdx*8], 0    # made none that could count
+    je 10f
+    call am_begins
+    jmp 12f
+10: call am_early                   # the answer before this one counts, if there was one: was it
+    cmp qword ptr [rip+am_said], 0  # one of the kept answers, given before?
+    je 12f
+    mov rcx, [rip+pf_ema]
     mov rdx, rcx
     shr rdx, 2
     sub rcx, rdx
-    cmp qword ptr [rip+am_prev], 0
-    je 11f
-    cmp qword ptr [rip+am_new], 0
+    cmp qword ptr [rip+am_said], 2
     jne 11f
     add rcx, 64
 11: mov [rip+pf_ema], rcx
-    lea r10, [rip+pf_tok]
+12: lea r10, [rip+pf_tok]
     xor r9d, r9d
     call pf_find                    # the kept answer that is expected
     test rsi, rsi

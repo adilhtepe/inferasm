@@ -230,7 +230,7 @@ _start:
     mov t0, #1
     adrp t1, batch_n
     str t0, [t1, :lo12:batch_n]
-    mov r14d, #24                   // threads: one per core of this server
+    mov r14d, #24                   // threads: always replaced, zenv.s puts a -t in front of a line without one
     mov r13d, #0                    // the options read so far, a bit each
 # The options stand before the command, in any order, each at most once; --lora and
 # --lora-scaled as often as there are adapters.  The first word that is no option is
@@ -1565,7 +1565,7 @@ tm_eps:
     csel r14, rax, r14, hi
     and r14, r14, #0xffffffffffffff00 // whole blocks only
     lsl rdi, r14, #2
-    bl alloc
+    bl dq_mem                       // alloc, and a message when that is no block (zzio.s)
     mov r15, rax
     ldr edi, [r13, #T_TYPE]
     ldr rsi, [r13, #T_DATA]

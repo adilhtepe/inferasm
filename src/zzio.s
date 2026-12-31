@@ -29,7 +29,20 @@ e_out:      .ascii "inferasm: cannot write to standard output\n"
             .byte 0
     MSG_OUT
 
-.globl out_write, die_flush, out_serves
+    MSG_IN
+e_block:    .asciz "inferasm: dequant writes whole blocks of 256 elements, and this is less than one\n"
+    MSG_OUT
+
+.globl out_write, die_flush, out_serves, dq_mem
+
+# From the command dequant (main.s), in the place of its call of alloc: rdi = the bytes of the
+# elements it writes -> rax = their memory.  None is an error of the command line, which alloc
+# would report as a lack of memory.  Clobbers as alloc.
+dq_mem:
+    test rdi, rdi
+    jnz alloc
+    lea rsi, [rip+e_block]
+    jmp die
 
 # Write rdx bytes at rsi to stdout, all of them, past the output buffer (the caller has
 # flushed it).  A short write is continued; a write that a signal interrupted (EINTR) is

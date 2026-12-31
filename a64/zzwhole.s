@@ -35,8 +35,9 @@
 #
 # What a fiber is writing is kept for each fiber (am_cur); the kept answers and their
 # order are the server's: "the answer before" is the one kept last, whichever fiber wrote
-# it, and an answer is kept when its fiber begins the next one.  After an answer that is
-# not kept (one token, or more than AM_TOK) nothing is known of the answer before.
+# it, and an answer is kept when its fiber begins the next one.  After an answer of more
+# than AM_TOK tokens nothing is known of the answer before.  One of a single token, or of none, is passed
+# over: most often its client left there (D167).
 # The beginnings are known by a number made of their tokens; that two give the same number would
 # cost a wrong guess.  A prompt shorter than AM_HEAD has none: all answers are looked at.
 .include "defs.inc"
@@ -73,7 +74,7 @@ am_prev:
 am_prev2:
     .skip 8                         // the same for the answer before that one
 am_pre:
-    .skip FB_N*8                    // per fiber: 1 = am_early did what am_begin does next
+    .skip FB_N*8                    // per fiber: 1 = am_early ran, and no am_begin since (zzwith.s)
 am_place:
     .skip 8                         // am_find: the place of the answer it gives
 am_other:
@@ -90,13 +91,14 @@ am_key:
     .skip FB_N*8                    // per fiber: the number of its prompt's beginning, 0 = none
 am_heads:
     .skip AM_HEADS*AM_HSIZE
-am_new:
-    .skip 8                         // 1: the answer kept last was not in the table before (zzwith.s)
+am_said:
+    .skip 8                         // what am_last found: 0 = no answer, 1 = one that was not in the table, 2 = one
+# that was (zzwith.s)
     .skip 10*4096-(.-am_zero)       // whole pages, as the other z files
 
 .section zcode,"ax",@progbits
 .globl am_begin, am_look, am_add
-.globl am_early, am_find, am_wide, am_rest, am_other, am_place, am_prev, am_new, AM_TOK // zzwith.s
+.globl am_early, am_begins, am_pre, am_find, am_wide, am_rest, am_other, am_place, am_said, AM_TOK // zzwith.s
 
 # From gen_begin (gen.s), in the place of its store of -1 to pend_x: that store; then the
 # answer the fiber wrote before this one is kept, if it had 2 to AM_TOK tokens, and the
@@ -118,13 +120,10 @@ am_begin:
     adrp t0, fb_cur
     ldr rdx, [t0, :lo12:fb_cur]
     LA rax, am_pre
-    ldr t0, [rax, rdx, lsl #3]
-    cmp t0, #0
     str xzr, [rax, rdx, lsl #3]
-    b.ne 1f                         // am_early did it, before the prompt of this answer
-    bl am_last
-1:  bl am_begins                    // (always: the prompt am_early saw may be that of a request that
-    POP r10                         // gave way or whose client left)
+    bl am_last                      // (nothing is left to keep where am_early did it, before the prompt of this
+    bl am_begins                    // answer; but the prompt it saw may be that of a request that gave way or
+    POP r10                         // whose client left)
     POP r9
     POP r8
     POP rdi
@@ -137,7 +136,7 @@ am_begin:
 
 # What am_begin does to the answer before, done early: when the prompt of the next answer
 # is read (pf_feed in zzwith.s), so that the answer before counts when the next one is
-# guessed.  The am_begin that follows then leaves the answers as they are.
+# guessed.  The am_begin that follows then finds nothing to keep.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
 am_early:
     PUSH x30
@@ -174,9 +173,9 @@ am_begins:
     LA rcx, am_key
     str rax, [rcx, rdx, lsl #3]
     ret
-# The answer the fiber wrote last is kept, if it had 2 to AM_TOK tokens; after another one
-# nothing is known of the answer before.  The fiber's next answer is empty.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+# The answer the fiber wrote last is kept, if it had 2 to AM_TOK tokens; after a longer one
+# nothing is known of the answer before, and a shorter one changes nothing.  The fiber's next answer is empty.
+# am_said gets what it was.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
 am_last:
     PUSH x30
     adrp t0, fb_cur
@@ -184,8 +183,13 @@ am_last:
     LA rax, am_cur_n
     ldr rcx, [rax, rdx, lsl #3]
     str xzr, [rax, rdx, lsl #3]
+    adrp t0, am_said                // (none, or one of a single token)
+    str rcx, [t0, :lo12:am_said]
     cmp rcx, #2
-    b.lo 1f
+    b.lo 2f
+    mov t0, #1
+    adrp t1, am_said
+    str t0, [t1, :lo12:am_said]
     cmp rcx, #AM_TOK
     b.hi 1f
     lsl rdx, rdx, #6
@@ -196,7 +200,7 @@ am_last:
     str xzr, [t0, :lo12:am_prev]
     adrp t0, am_prev2
     str xzr, [t0, :lo12:am_prev2]
-    POP x30
+2:  POP x30
     ret
 
 # Keep the answer of rcx tokens at rsi (2 .. AM_TOK): one that is in the table counts once
@@ -241,8 +245,9 @@ am_keep:
     add t0w, t0w, #1
     str t0w, [rdi, #AM_CNT]
     str r9d, [rdi]
-    adrp t0, am_new
-    str xzr, [t0, :lo12:am_new]
+    mov t0, #2
+    adrp t1, am_said
+    str t0, [t1, :lo12:am_said]
     b 12f
 5:  add rdi, rdi, #AM_SIZE
     add r10d, r10d, #1
@@ -267,9 +272,6 @@ am_keep:
     str r9d, [r8]
     mov t0w, #1
     str t0w, [r8, #AM_CNT]
-    mov t0, #1
-    adrp t1, am_new
-    str t0, [t1, :lo12:am_new]
     str ecx, [r8, #AM_LEN]
     mov eax, #0
 9:  ldr edx, [rsi, rax, lsl #2]

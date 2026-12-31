@@ -13,7 +13,8 @@
 .equ CL_END, 128
 .equ HBITS, 20
 .equ HMASK, (1 << HBITS) - 1
-.equ MAX_SYM, 65536
+.equ MAX_SYM, 65536                 # the tables of BPE hold so many symbols,
+.equ BPE_MAX, 8192                  # and a piece has fewer: a longer one goes to bpe_long (zzlong.s), which is faster there
 
 .section .rodata
 k_tokens:   .asciz "tokenizer.ggml.tokens"
@@ -28,8 +29,8 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 .lcomm mrg_tab, 8                   # per merge: pointer to left + right bytes (8), lengths (4, 4)
 .lcomm voc_map, 8                   # hash of token bytes -> id + 1 (u32 slots)
 .lcomm mrg_map, 8                   # hash of (left, right) -> rank + 1 (u32 slots)
-# The tables of BPE for a piece of up to MAX_SYM bytes.  bpe_piece reaches them, and
-# those of a longer piece, through sym_off_p, sym_rank_p and sym_new_p (ztok.s).
+# The tables of BPE for a piece of up to BPE_MAX bytes.  bpe_piece reaches them
+# through sym_off_p, sym_rank_p and sym_new_p (ztok.s); a longer piece has others (zzlong.s).
 .globl sym_off, sym_rank, sym_new
 .lcomm sym_off, (MAX_SYM+1)*4       # BPE: start offset of every symbol, then the end
 .lcomm sym_rank, MAX_SYM*4          # BPE: rank of the pair (i, i + 1), -1 = no merge
@@ -38,6 +39,7 @@ k_merges:   .asciz "tokenizer.ggml.merges"
 .text
 .globl find_kv, tok_bpe_init, tok_find, tok_piece, tok_bpe    # (tok_init, tok_encode: zzspm.s)
 .globl cls_at, pretok_len           # ztok.s
+.globl mrg_rank                     # zzlong.s
 
 # rsi = zero-terminated key -> rax = metadata entry, or 0.  Clobbers rcx, rdx, rdi, r8, r9.
 find_kv:
@@ -641,8 +643,8 @@ pretok_len:
 # Tokens of one pre-tokenizer piece.  rsi = bytes, rdx = length (> 0); the ids are
 # appended at [r14] (u32), r14 advances, r15 = room left (ids).  A piece that is a token
 # is taken whole; else byte-level BPE: merge the pair of lowest rank, leftmost first.
-# A piece of any length is merged as one: a piece longer than MAX_SYM bytes gets tables
-# of its own for the time (tok_long, tok_short in ztok.s; one of 2^32 bytes or more stops
+# A piece of any length is merged as one: a piece longer than BPE_MAX bytes in another
+# way (tok_long in ztok.s and bpe_long in zzlong.s; one of about 2^32 bytes or more stops
 # the program).  Returns rax = the length of the piece.
 # Clobbers all caller-saved registers.
 bpe_piece:
@@ -655,9 +657,9 @@ bpe_piece:
     call tk_whole                   # tok_find; not with the tokenizer qwen2 (ztok.s)
     cmp rax, -1
     jne .Lemit1
-    cmp r13, MAX_SYM
+    cmp r13, BPE_MAX
     jbe 1f
-    call tok_long                   # more symbols than the tables of this file hold
+    jmp tok_long                    # a long one
 1:  mov rdi, [rip+sym_off_p]
     xor ecx, ecx
 2:  mov [rdi+rcx*4], ecx            # one symbol per byte
@@ -812,7 +814,7 @@ bpe_piece:
     jb 13b
 14: inc rbx
     jmp 11b
-15: call tok_short                  # after a long piece: the tables of this file again
+15: .byte 0x0f, 0x1f, 0x44, 0, 0    # (a call of tok_short, until D168)
     mov rax, r13                    # the length of the piece
     pop r13
     pop r12

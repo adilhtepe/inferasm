@@ -3398,7 +3398,7 @@ The first two, run again for this entry with the same builds: 0.75 and 3.01 s, 3
 where it held it for half a minute. A long piece also maps 9 bytes for each of its bytes,
 and when the system refuses them the program ends, the server too. Text with breaks is not
 affected (8 MB of short pieces: 0.906 s before, 0.905 s now). The ids are right now and
-were not before; what the cost should be is open.
+were not before; what the cost should be is open. (Settled by [D168](#d168): 16 MiB take some four seconds.)
 
 **Changed while the eight were put together.** T-ABS runs its tools in the C locale: in
 French and four other languages it did not find its own examples. `out_write` asks whether
@@ -4348,8 +4348,7 @@ alignment its comment claimed; `chat_complete`'s own search for a pin could move
 4,096 tokens or more was kept twice; the bound for the size of the answers was looser and later than
 stated. All corrected. The second read the corrections and found three more: the pin was not set after a
 sequence whose pin had lain in another slot (a slot that is emptied keeps its pin bit, which `ck_pin`
-reads as a pin: `sy_pin` clears those bits now, and for chat requests the same is open in
-[plan.md](plan.md#any-machine-without-the-model)); the new cases of T-STUB raced the thread that reads the
+reads as a pin: `sy_pin` cleared those bits then; since [D167](#d167) `ck_pin0` does, for chat requests too); the new cases of T-STUB raced the thread that reads the
 stub's output; the bound of the answers counted descriptions that only a score repeats. Corrected, and
 each has a case that fails without it. Those last corrections were not read by a third agent.
 
@@ -7043,3 +7042,77 @@ Four together give 24% more than two and 65% more than one after the other (this
 *Changed for clients.* `logprobs` that is neither true nor false, and `top_logprobs` without it or outside 0 to 20, are status 400; they were ignored. `n` still is.
 
 *Not measured.* The time this takes with the language model: a pass over its vocabulary for each token, only for requests that ask. The language model itself has not run with it, which needs its service stopped.
+
+<a id="d167"></a>**D167 - Three small defects of the open list (2027-01-01, on request: go on with the open topics).**
+
+All three were found earlier, by reviews or by a new check, and stood in [plan.md](plan.md#any-machine-without-the-model).
+
+- **A pin that was none.** A checkpoint is pinned where a new conversation parts from the one before it, so that the next one with the same system text goes back there ([D50](#d50), [D53](#d53)). A slot that was emptied kept the bit of its pin, and `ck_pin` read it as a pin one token before the start of the sequence. Where the system text ended within the first 1,023 tokens, nothing was pinned then. With the stub the second conversation with a system text of 300 or 900 bytes began at token 0 again; it goes back to 351 and 951 now. It needs a pin in another slot than the first ones, which a conversation that parts inside a long text leaves. The loop that [D108](#d108) had for decisions moved to `ck_pin0` in `src/zzsys.s`, which every request passes that pins something. `chat.s` keeps its length: a call took the place of a call.
+- **A client that leaves while its prompt is read says nothing about the answers.** A short answer that is expected comes with the last batch of its prompt when the answers were kept ones two times in three lately ([D114](#d114)). A request that ended while its prompt was read (its client left, or it gave way) counted as an answer that was none, and made the server forget which one came before. After six such requests an answer was a round of its own again. `pf_feed` sees now that the answer before was counted already. Speed only; the text was right. The same held for one that left in the moment between its prompt and its first token: an answer of one token, or of none, is passed over now, where nothing was known of the answer before behind it. With that `am_begin` needs no look at whether the answer was counted already, and T-WHOLE has the rule. Passed over does not mean usual: an answer of one token still counts as one that was not guessed (`am_said`), so a server that goes over to such answers stops guessing the old one. The first version did not, which a second review found: 20 of 20 prompts carried a guess there, 12 tokens each for nothing.
+- **`dequant` with fewer than 256 elements** said "out of memory", because it asks for whole blocks and there was none. It says so now (`dq_mem`; in the AArch64 port in its own `util.s`).
+
+*Checks.* T-STUB has the groups `pins` and `left_unread`, T-DEQUANT two counts below a block. Each of the two groups fails with the build before. The group `with_prompt` has answers of one token.
+
+*T-SCHEMA.* The jumps of `src/zzzschema.s` that no check had seen when they were turned round ([D161](#d161) to [D164](#d164)) were gone through to the end, with T-STUB beside T-SCHEMA. T-STUB sees those that read the request. One of the others was a gap: nothing asked for three parts of an `allOf` and then for two of the same, where a mistake would hold the second to the parts of the first. That is a case now. Five stay that change no answer in any case tried: two that only keep something twice, one in how a bound is rounded, which both sides of a comparison share, one that takes out properties that can have no value, which are not offered anyway, and one inside `true`, `false` and `null`, which the reader of JSON holds by itself.
+
+*Documents.* [SPEC.md](../SPEC.md), section 14, said that nothing in it was checked by running the model, and [machines/dl360p.md](machines/dl360p.md) named the old places of the processor map and of the number of threads. Both are corrected.
+
+*Reviewed* by an agent that had not written it. It found nothing wrong in the engine. A case of T-STUB gave a client little more than a second to leave, which a busy machine could miss; it has some nine now. Nothing noticed when the beginning of the new request was not looked at behind one that left: two system texts with an answer each are a case now. The rest were sentences here.
+
+*Not run.* With the big model, and on an ARM processor.
+
+<a id="d168"></a>**D168 - A long piece of text without a break in time that grows with its length (2027-01-01, on request: go on with the open topics).**
+
+Since [D90](#d90) a piece of text without a break is merged as one, whatever its length. `bpe_piece` in `src/tok.s` looks at every symbol of the piece once for each rank that it merges. That is fast for a word. A million random letters have thousands of ranks, and 16 MiB, the most a request may have, took one to two minutes on the laptop and five on the first server, in which the server did nothing else.
+
+*What was done.* A piece of more than 8,192 bytes goes to `bpe_long` (new, `src/zzlong.s`). Every pair of neighbours waits in the list of its rank. The lists are gone through from the lowest rank, which a map of bits gives in 128 steps at most, and a merge looks only at the two pairs beside it. The lists are in no order. That matters only where two pairs of a rank share a symbol, which is so in a run of the same symbol, and a run is merged from its left end in one go. The ids are those of before for every vocabulary, also for one in which a merge makes a pair of a lower rank than its own.
+
+| One piece of random lower-case letters | Before | Now |
+|---|---|---|
+| 64 KiB | 0.19 s | 0.07 s |
+| 256 KiB | 0.93 s | 0.09 s |
+| 1 MiB | 5.24 s | 0.19 s |
+| 4 MiB | 55.7 s | 0.79 s |
+| 16 MiB | 314 s | 3.5 s |
+
+Measured on the first server beside its service and the checks (load 30 to 55), one thread, with the vocabulary of a Qwen3.5 file: the whole time of a program that reads the vocabulary and the piece. The last two of the column "Before" were taken half an hour earlier than the rest. In a run of one letter both take the same, 1.2 s for 16 MiB.
+
+*The limit.* The tables of `tok.s` hold 65,536 symbols, and the new way began there at first. Pieces of 8,193 bytes took 5.2 ms each before and 2.5 ms now, those of 65,536 bytes 125 and 7 ms. So it begins at 8,192.
+
+*Memory.* 12 bytes for each byte of the piece and at most 2.4 MB, where it was 9 bytes. They go back when the piece is done. As before the program ends when the system refuses them.
+
+*Placement.* In `tok.s` a call became a jump of the same length and a call that is not needed any more became five bytes that do nothing. T-PLACE passes with its list as it was.
+
+*Checks.* T-LONG (new, without a model) gives some 4,000 pieces to both ways and compares the ids, holds 300,000 bytes to the definition, asks that 4 MiB take less than six seconds, and that the memory of a piece goes back. It sees each of the 34 conditional jumps of the file turned round. T-TOKFILE has its long texts around the new limit now; its recorded checksum changed for that.
+
+*Reviewed* by an agent that had not written it. It found no wrong id. The time part of T-LONG had a vocabulary whose merges hardly occurred in its text, so the old way would have passed too: it takes 29 s now where the limit is six. The lowest rank was looked for in a table of 524,288 places, and a file with its merges in an order that no trained one has made that search start again and again: 487,000 bytes took 9.2 s there, 0.08 s with the map of bits. Nothing noticed when the memory of a piece was kept. Some comments and a number were wrong.
+
+*Not run.* With the big model, and on an ARM processor: `a64/zzlong.s` is written by `port.py`, and the call in `a64/tok.s` by hand.
+
+<a id="d169"></a>**D169 - The sampler against its definition (2027-01-01, on request: go on with the open topics).**
+
+Until now only greedy choices were compared with anything. What a request with a temperature gets depends on `sample` in `src/gen.s`, with its scan of eight logits at a time, its list of the k largest, three cuts and a draw, and no check looked at it by itself. T-SAMPLE does, without a model: it links `gen.o` and `math.o` with a driver that hands over logits and settings, and holds every draw to the definition, written again with a sort and in double precision. The random state is known, so each draw has one right token and no statistics are needed.
+
+A grammar is a table of tokens there. So the short cuts are checked too: the sampler asks the grammar only about a token that it would take, and inside a tool call looks at the first byte before. The test counts the questions.
+
+*Found.* Nothing wrong: some 390,000 draws with four seeds are those of the definition. Two things it does were not written down. Of equal logits the lower token wins, also at the end of the list of k. And with `top_p` 1 the tail whose share is lost in the sum in single precision (less than one in ten million) is left out.
+
+*Sensitivity.* Each of the 50 conditional jumps was turned round. 45 give another token or another number of questions. The other five choose between a short cut and the plain way, which give the same.
+
+*Reviewed* by an agent that had not written it. At the borders of `top_p` and `min_p` the check allowed for rounding also where the sums are exact, so `>` in the place of `>=` passed. Two cases have no such allowance now, and both changes are seen.
+
+*A check that was too slow for a fast machine.* "in the queue: the head of a stream after ten seconds" of T-DNCHAT and T-DNTOOL needs answers that are still being written after twelve seconds. A fast machine had written them by then. The clients read slowly now, 4,000 bytes in 8 ms with a small buffer, and the server waits for them: one answer alone takes 13 seconds or more on any machine. With the case as it was a single answer failed on the development laptop after 1.7 seconds; it passes now.
+
+*Not run.* On an ARM processor; the driver goes through `port.py` like the others.
+
+<a id="d170"></a>**D170 - Activations as bytes, with the values no model has (2027-01-01, on request: go on with the open topics).**
+
+A product with a quantized matrix begins with `act_q8`, `act_q8k` or `act_q8kp` in `src/qdot.s`. What they do with a block of zeros, a NaN, an infinity or numbers so small that 127 divided by them overflows had been looked at when the AArch64 port was written, and no check that is kept did so: faults there passed all of them. T-ACT links `qdot.o` with a driver and compares every byte, scale and sum with the same arithmetic in NumPy.
+
+*Found.* Nothing wrong. The reference had to learn one rule that was nowhere written: a block whose maximum is a NaN is treated like one of zeros, because the comparison with 0 calls a NaN equal. Its ordinary values become 0, its NaN and infinities -128, and its scale is a NaN. The port says the same with an instruction of its own.
+
+*Sensitivity.* 29 changes, two operands exchanged, another rounding, a comparison that does not see a NaN, are all seen.
+
+*Reviewed* by an agent that had not written it. The values between two bytes were none for the blocks of 256: their largest was 127.5, not 127, and rounding away from zero passed. They are now, and it fails.
+
+*Not run.* On an ARM processor.

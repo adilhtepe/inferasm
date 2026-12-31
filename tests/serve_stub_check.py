@@ -1629,6 +1629,11 @@ def with_prompt(program):
               "with the prompt: and the same conversation goes on from behind that answer", (body[:200], made))
         usual = [one(f"and the usual one, {i}", words(980 + i, 30), say_text) for i in range(9)]
         check(all(u[1] for u in usual[4:]), "with the prompt: the usual answers come with their prompts again", [u[1] for u in usual])
+        # an answer of one token (a text with the byte 14) is not kept: it is no usual one, and the usual one is soon guessed no more
+        yes = [one(f"an answer of one token, {i}", "\u000e" + words(1080 + i, 30), "y") for i in range(8)]
+        check(yes[0][1] and not any(y[1] for y in yes[4:]), "with the prompt: answers of one token: the usual one is guessed no more", [y[1] for y in yes])
+        usual = [one(f"the usual one behind those of one token, {i}", words(1090 + i, 30), say_text) for i in range(9)]
+        check(all(u[1] for u in usual[5:]), "with the prompt: behind answers of one token the usual ones come with their prompts again", [u[1] for u in usual])
         # guesses that are wrong but whose answers are kept ones do not stop such batches; answers that were never given do:
         # after two of them (texts with the bytes 3 and 4: six and seven tokens) the next answer is a round of its own
         turns = [one(f"the other answer and the usual one in turn, {i}", ("\u0001" if i % 2 == 0 else "") + words(1045 + i, 30),
@@ -2920,6 +2925,77 @@ def decisions_full(program):
     s.stop("decisions, full: long text")
 
 
+def left_unread(program):
+    """Clients that leave while their prompt is read say nothing about the answers: the next short
+    answer still comes with its prompt (pf_feed in src/zzwith.s)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        say = list(b'{"k": "no"}')
+        s = Server(program, 20, script=scripted(tmp, "say", say))
+
+        def with_it(text):
+            n, ids = len(s.text), len(tokens(user(text)))
+            _, choice, _ = ask(s, text, max_tokens=40, temperature=0)
+            check(choice["message"].get("content") == bytes(say).decode(), "clients that leave: the answer", choice)
+            s.wait(lambda: any(p[1] + p[2] >= ids + len(say) for p in s.passes(n)), "clients that leave: the passes")
+            return any(p[1] < ids < p[1] + p[2] for p in s.passes(n))
+        before = [with_it(words(1100 + i, 40)) for i in range(12)]
+        check(all(before[-3:]), "clients that leave: before them the answers come with their prompts", before)
+        for i in range(6):
+            n, done = len(s.text), len(s.log("generated 0"))
+            # (the turn of the assistant: chat.s pins there, and what follows is read by pf_feed)
+            c = Client(s, [*user(words(1120 + i, 300)), {"role": "assistant", "content": "x"}, *user(words(1140 + i, 60000))], 40, temperature=0)
+            s.wait(lambda: len(s.passes(n)) > 6, f"clients that leave: {i}: its prompt is being read")
+            c.leave()
+            s.wait(lambda: len(s.log("generated 0")) > done, f"clients that leave: {i}: the server saw it", 10)
+        check(with_it(words(1130, 40)), "clients that leave: behind them an answer comes with its prompt")
+        # Two system texts, each with its answer (the model gives another one for a text with the byte 1): what is
+        # expected is that of the request at hand, not that of the one whose client left.
+        def ruled(system, text, **more):
+            return [{"role": "system", "content": system}, *user(text)]
+        one, two = words(1150, 300), "\u0001" + words(1151, 300)
+        other = bytes(say[:3] + [say[3] ^ 1] + say[4:])
+
+        def in_one(system, text, want):
+            n, m = len(s.text), ruled(system, text)
+            data = Client(s, m, 40, temperature=0).end()
+            check(json.dumps(want.decode())[1:-1].encode() in data, "clients that leave, two system texts: the answer", data[-300:])
+            ids = len(tokens(m))
+            s.wait(lambda: any(p[1] + p[2] >= ids + 4 for p in s.passes(n)), "clients that leave, two system texts: the passes")
+            time.sleep(0.05)
+            return [p for p in s.passes(n) if p[1] + p[2] > ids]
+        for i in range(8):
+            in_one(one, words(1160 + i, 40), bytes(say))
+            in_one(two, words(1170 + i, 40), other)
+        for i in range(3):
+            n, done = len(s.text), len(s.log("generated 0"))
+            c = Client(s, ruled(one, words(1180 + i, 60000)), 40, temperature=0)
+            s.wait(lambda: len(s.passes(n)) > 6, f"clients that leave, two system texts: {i}: its prompt is being read")
+            c.leave()
+            s.wait(lambda: len(s.log("generated 0")) > done, f"clients that leave, two system texts: {i}: the server saw it", 10)
+            made = in_one(two, words(1190 + i, 40), other)
+            check(len(made) == 1 and made[0][1] < len(tokens(ruled(two, words(1190 + i, 40)))), f"clients that leave, two system texts: {i}: the answer behind the other one is expected", made)
+        s.stop("clients that leave")
+
+
+def pins(program):
+    """A new conversation goes back to where its system text ends, also when the checkpoint pinned
+    before it lay in a slot that is empty now, and that end is less than 1,024 tokens from the start."""
+    for size, n in ((300, 9000), (600, 9000), (900, 30000), (1500, 30000)):
+        def one(system, text):
+            return [{"role": "system", "content": words(system, size)}, *user(text)]
+        what = f"pins, {size} of {n}"
+        s = Server(program, 0)
+        Client(s, one(700, words(710, n)), 4).right(f"{what}: the first", 0)
+        # it parts inside the text, so that the pin goes to a slot behind the first ones
+        Client(s, one(700, words(710, n // 2) + words(711, n // 2)), 4).right(f"{what}: one that parts from it", lambda c: c > 0)
+        Client(s, one(701, words(720, n)), 4).right(f"{what}: another system text", lambda c: c < 60)
+        m = one(701, words(721, n))
+        at = [i for i, t in enumerate(tokens(m)) if t == IM_START][2]       # (behind the reasoning's turn and its own)
+        for i in range(2):
+            Client(s, one(701, words(721 + i, n)), 4).right(f"{what}: that system text again, {i}", at)
+        s.stop(what)
+
+
 def no_end(program):
     """A header that fills the buffer of 16 MiB without an end."""
     s = Server(program, 0)
@@ -3064,7 +3140,7 @@ def main():
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values, logprobs,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
-              no_end, stops, pieces, no_output, interrupted, no_descriptor]
+              left_unread, pins, no_end, stops, pieces, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
         if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:
             sys.exit(f"T-STUB: no group {', '.join(unknown)}")

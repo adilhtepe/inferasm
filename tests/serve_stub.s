@@ -532,17 +532,24 @@ pass:
 50: cmp eax, 8                      # the byte 8: bit 63
     jne 57f
     bts r14, 63
-57: cmp eax, 2                      # a byte 2 to 7: the bits 56 to 61 hold 3 more than it, and stay
+57: cmp eax, 14                     # the byte 14: they hold 1, as if a byte -2 had come
+    jne 59f
+    mov eax, -2
+    jmp 60f
+59: cmp eax, 2                      # a byte 2 to 7: the bits 56 to 61 hold 3 more than it, and stay
     jb 55f
     cmp eax, 7
     ja 55f
-    mov ecx, 63
+60: mov ecx, 63
     shl rcx, 56
     not rcx
     and r14, rcx
-    lea rcx, [rax+3]
+    lea ecx, [rax+3]
     shl rcx, 56
     or r14, rcx
+    cmp eax, -2                     # (still the byte that came)
+    jne 55f
+    mov eax, 14
 55: cmp eax, 260
     jne 53f
     shr r14, 56
@@ -585,6 +592,10 @@ pass:
     jz 56f
     cmp rax, rdx
     jae 6f
+    cmp edx, 1                      # after one with the byte 14 it is the token y alone
+    jne 56f
+    mov r8d, 'y'
+    jmp 6f
 56: bt r14, 63                      # after a text with the byte 8 the eighth token closes the
     jnc 58f                         # object, and the answer ends
     cmp rax, 7

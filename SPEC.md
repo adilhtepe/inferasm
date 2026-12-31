@@ -691,7 +691,8 @@ Read this list before debugging a logit mismatch.
    document assumes an append-only single sequence starting at position 0. For a sequence that does not
    start at position 0, "rank" (section 9) and "position" (section 10) differ; ranks drive the pooling,
    positions drive RoPE and the PLE predecessor lookup.
-9. **Inactive code paths assumed off**: LoRA adapters, control vectors, Hadamard-rotated weights or
+9. **Inactive code paths assumed off**: LoRA adapters (this engine applies them, `src/lora.s`; this
+   document has no section for their mathematics), control vectors, Hadamard-rotated weights or
    caches (`hdmd`, `self_k_rot`: only for quantized cache types, llama-kv-cache.cpp:302-340), per-tensor
    weight scales (`w_scales`, FP8/NVFP4 only), `prec_policy` precision overrides, recurrent-state rollback
    (`n_rs_seq` default 0, so `rs_replay` is false), `moe_random_routing`, MoE cache. I confirmed the
@@ -708,10 +709,10 @@ Read this list before debugging a logit mismatch.
       newest-first (`ctx[j]` = j tokens back, multiplied by `m[j]`), which is the same thing.
     - The user-supplied model facts list `ple.eos_token_id 248044`; the tokenizer's eos is 248046 and
       248044 is the pad id. The PLE hash uses 248044 as given by the `ple.eos_token_id` key.
-12. **Not verified numerically.** Nothing in this document was checked by running the model; it is a
-    reading of the code. A recommended check is to dump the per-layer tensors that llama.cpp names via
-    `cb(...)` ("hc_mixed", "attn_output", "linear_attn_out", "ffn_out", "l_last", "result_norm") and
-    compare layer by layer.
+12. **Verified numerically since, but for the draft block.** This document was written as a reading of
+    the code, before anything was run. The engine built from it is compared with dumps of llama.cpp,
+    block by block for blocks 0 to 39 and the logits, by T-FWD* ([docs/testing.md](docs/testing.md)). Block 40 is
+    not compared (point 7).
 
 ---
 

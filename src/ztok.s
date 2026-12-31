@@ -2,9 +2,7 @@
 #
 #   tok_none, mrg_none   the messages for an array of tokens or of merges without elements
 #   tok_ready            the end of tok_init: every byte must be a token
-#   tok_long, tok_short  tables for the symbols of a piece that is longer than the tables
-#                        of tok.s (MAX_SYM symbols), so that a piece of any length is
-#                        merged as one
+#   tok_long             a piece of more than BPE_MAX bytes (tok.s)
 #
 # The file is linked last, as every z*.s file, so that no code of the files before it
 # moves; its strings are in .text and its variables in zvars, behind .bss (src/zenv.s).
@@ -15,10 +13,9 @@
 .balign 8
 .globl sym_off_p, sym_rank_p, sym_new_p
 sym_off_p:  .skip 8                 # the tables bpe_piece works in: sym_off, sym_rank and
-sym_rank_p: .skip 8                 # sym_new of tok.s, or for a long piece the memory of
-sym_new_p:  .skip 8                 # tok_long
-sym_map:    .skip 8                 # the memory of tok_long, 0 = none
-sym_len:    .skip 8                 # its bytes
+sym_rank_p: .skip 8                 # sym_new of tok.s
+sym_new_p:  .skip 8
+            .skip 16                # (free)
 .globl tk_kind, tk_types, tk_ntypes
 tk_kind:    .skip 8                 # the tokenizer of the file, TK_* (hp_tok, zhparam.s)
 tk_types:   .skip 8                 # the kinds of the tokens in the file, i32 (tk_marks, zhparam.s)
@@ -28,10 +25,10 @@ tk_ntypes:  .skip 8                 # and their number; 0 with "qwen4" and where
     NAMED e_tokn0, "inferasm: tokenizer.ggml.tokens of the model file is empty\n"
     NAMED e_mrgn0, "inferasm: tokenizer.ggml.merges of the model file is empty\n"
     NAMED e_tokbyte, "inferasm: the vocabulary of the model file has no token for one of the 256 bytes\n"
-    NAMED e_toklong, "inferasm: a piece of text without a break has 4 GiB or more\n"
+    NAMED e_toklong, "inferasm: a piece of text without a break has about 4 GiB or more\n"
 
 .balign 16
-.globl tok_none, mrg_none, tok_ready, tok_long, tok_short, tk_cls, tk_whole, tk_len
+.globl tok_none, mrg_none, tok_ready, tok_long, tk_cls, tk_whole, tk_len
 
 # The kinds of tokenizers (llama.cpp names them).  "qwen2", of the Qwen2 and Qwen3 files,
 # differs from "qwen4" in two things.  Its expression has no marks beside the letters: a
@@ -390,42 +387,23 @@ tok_ready:
 2:  lea rsi, [rip+e_tokbyte]
     jmp die
 
-# bpe_piece calls this for a piece of more than MAX_SYM bytes: memory for the offsets
-# (u32, one more than symbols), the ranks (u32) and the marks (a byte each) of its
-# symbols, which are its bytes at first.  r13 = bytes of the piece.  Sets sym_off_p,
-# sym_rank_p and sym_new_p; tok_short gives the memory back.  Stops the program when the
-# piece has 2^32 bytes or more (the offsets would not hold them) or the kernel refuses
-# the memory.  Clobbers rax, rcx, rdx, rsi, rdi, r8-r11.
+# bpe_piece jumps here for a piece of more than BPE_MAX bytes, with its own registers on the
+# stack: bpe_long (zzlong.s) does the piece, and this returns in the place of bpe_piece.
+# r12 = the piece, r13 = its bytes.  Stops the program when they are BL_MAX or more (their
+# places would not fit in 32 bits) or the kernel refuses the memory.
 tok_long:
-    mov rax, r13
-    shr rax, 32
-    jnz 1f
-    lea rdi, [r13+r13*8+16]         # 4 (n + 1) + 4 n + n + 1 = 9 n + 5 bytes, and room
-    mov [rip+sym_len], rdi
-    call alloc
-    mov [rip+sym_map], rax
-    mov [rip+sym_off_p], rax
-    lea rax, [rax+r13*4+4]
-    mov [rip+sym_rank_p], rax
-    lea rax, [rax+r13*4]
-    mov [rip+sym_new_p], rax
+    mov eax, offset BL_MAX
+    cmp r13, rax
+    jae 1f
+    call bpe_long
+    mov rax, r13                    # the length of the piece
+    pop r13
+    pop r12
+    pop rbp
+    pop rbx
     ret
 1:  lea rsi, [rip+e_toklong]
     jmp die
-
-# bpe_piece calls this when the symbols of a piece have become ids: after a long piece
-# the memory of tok_long goes back to the system and the tables are those of tok.s
-# again; after any other piece nothing happens.  Clobbers rax, rcx, rsi, rdi, r11.
-tok_short:
-    mov rdi, [rip+sym_map]
-    test rdi, rdi
-    jz 1f
-    mov rsi, [rip+sym_len]
-    mov eax, SYS_munmap
-    syscall
-    mov qword ptr [rip+sym_map], 0
-    jmp .Lown
-1:  ret
 
 # The tables of tok.s are the tables of bpe_piece.  Clobbers rax.
 .Lown:

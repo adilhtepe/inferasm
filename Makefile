@@ -166,7 +166,7 @@ A64_MATH_BITS := 0857ae95fa3bf094c56528af05e67f5eac7bb13b03d8c0767f21c5000c8db36
 A64_LINEAR_BITS := 6613ffba47257766356c7d8c86b2ab1ab1c66e05c730cbb30fb8a1cba0c34d76
 A64_KFILE_BITS := 3b9c3fd6e4d1f7abedc4ddffc578372a88ed3f97c236672dbfeee9958975c3ee
 A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece0f
-A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
+A64_TOKFILE_BITS := 29f61c3934a2d87ff1ba15e93d2e76f0c3ae5295250578eada21f307a274e723
 .PHONY: check-a64 check-list
 A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f
 A64_CHECKS := check-args check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file
@@ -192,6 +192,9 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/hc_check.py build/a64 build/a64/run
 	python3 tests/few_check.py build/a64 build/a64/run
 	python3 tests/whole_check.py build/a64
+	python3 tests/long_check.py build/a64
+	python3 tests/sample_check.py build/a64
+	python3 tests/act_check.py build/a64
 	$(A64SLOW) python3 tests/qsa_check.py build/a64
 	$(A64SLOW) python3 tests/keep_check.py build/a64
 	python3 tests/schema_check.py build/a64
@@ -422,6 +425,15 @@ check-keep: inferasm
 .PHONY: check-schema
 check-schema: inferasm
 	python3 tests/schema_check.py build
+# T-SAMPLE: the sampler of src/gen.s on logits made by the test, against its definition; no model needed.
+.PHONY: check-sample
+check-sample: inferasm
+	python3 tests/sample_check.py build
+# T-ACT: activations as bytes (act_q8, act_q8k, act_q8kp of src/qdot.s) for zeros, NaN, infinities, subnormal numbers and
+# what does not fit, against the same arithmetic in NumPy; no model needed.
+.PHONY: check-act
+check-act: inferasm
+	python3 tests/act_check.py build
 # T-WHOLE: the kept short answers (src/zzwhole.s): which answer is offered as the drafts of
 # a round, in a program of its own against the rules written again in Python; no model needed.
 .PHONY: check-whole
@@ -446,6 +458,11 @@ check-kfile: $(Q)
 .PHONY: check-tokfile
 check-tokfile: $(Q)
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(Q)
+# T-LONG: a long piece of text without a break (src/zzlong.s): the same ids as the way of the short
+# ones and as the definition, and a time that grows with the length alone.  No model needed.
+.PHONY: check-long
+check-long: inferasm
+	python3 tests/long_check.py build
 # T-SPM: the tokenizer SPM (src/zzspm.s: tokenizer.ggml.model "llama") on vocabularies the test
 # writes, against its definition in Python, and what it refuses.  No model needed.
 .PHONY: check-spm
@@ -586,7 +603,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

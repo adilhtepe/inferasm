@@ -19,9 +19,9 @@ Every text that is UTF-8 is tokenized by each binary and by `encode` below, whic
 written from the expression of the pre-tokenizer and the definition of byte-level BPE
 (merge the leftmost pair of the lowest rank, again and again), not from the engine's
 code. One thing in it is the engine's own rule: a piece that is a token is taken whole.
-A piece of any length is merged as one: the engine has tables for 65,536 symbols and
-maps others for a longer piece, and the texts go up to the longest argument the system
-passes (131,071 bytes), with merges over the 65,536th byte. The classes of characters
+A piece of any length is merged as one: of more than BPE_MAX bytes the engine does it in
+another way (src/zzlong.s; more of it in T-LONG), and the texts go up to the longest
+argument the system passes (131,071 bytes), with merges over that byte. The classes of characters
 are those of src/unitab.inc; for the characters of the texts their letter, mark and
 number bits must agree with the Unicode database of Python, and above ASCII their
 whitespace bit with `str.isspace`.
@@ -52,7 +52,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SLOW = 1500                 # bytes of the longest piece merged by the definition as it stands
-MAX_SYM = 65536             # symbols of the engine's own tables: a longer piece gets others
+BPE_MAX = 8192              # bytes of a piece that bpe_piece merges: a longer one is merged in another way
 NO_BYTE = b"has no token for one of the 256 bytes"
 MISSED = (9, 10, 13, 32, ord("~"), 0x80, 0xbf, 0xc2, 0xf0, 0xf3, 0xf4)    # left out one at a time
 NO_TEXT = {0xc0, 0xc1, 0xf1, 0xf2, *range(0xf5, 0x100), *(set(range(32)) - {9, 10, 13})}      # bytes that no character of Unicode has, and the control characters that a file may lack
@@ -353,8 +353,8 @@ TEXTS = [
     "x\u00e9", "x\u4f60", "x\U00010348",
     # tokens of characters that the encoding does not use, of three and of two bytes
     # (the first is the last token of the file); the last merge of the list; a piece
-    # that is a token, longer than the symbol table
-    "a\n\u20acuro", "a\n\u015fu \u015fu\u015fu", "a\n\u0e01\u0e32", "ZZZ ZZZZZ", "w" * (MAX_SYM + 4),
+    # that is a token, longer than bpe_piece merges
+    "a\n\u20acuro", "a\n\u015fu \u015fu\u015fu", "a\n\u0e01\u0e32", "ZZZ ZZZZZ", "w" * (BPE_MAX + 4),
     # no contractions either
     "I'vrx he'ldx we'rvx",
     "def f(x):\n    return x**2 + 3.14159  # comment\n\n\nclass A:\n\tpass\n",
@@ -503,16 +503,16 @@ def main():
     assert not any(MARKED[1] in t if isinstance(t, str) else MARKED[1].encode() in t for t in TEXTS)
     merges = merges + [(b"\xcc", b"\xb1"), (b"G", b"\xcc\xb1")]
     merges = front + merges + [(b"Z", b"Z")]        # the last line of the list
-    made = [left + right for left, right in front] + made + [b"ZZ", b"w" * (MAX_SYM + 4)]
+    made = [left + right for left, right in front] + made + [b"ZZ", b"w" * (BPE_MAX + 4)]
     joined = [left + right for left, right in pairs + rights]
     texts = TEXTS + ["\n".join(t.decode() for t in twins + twins[::-1] + longer + longer[::-1]) + " "
                      + " ".join(t.decode() for t in twins + longer),
                      # (not as pieces of their own: a piece that is a token is not merged)
                      "".join(k.decode() for k in joined + joined[::-1]) + " " + " ".join(k.decode() * 2 for k in joined),
                      "oddodd\noddq\noddroddr\nhqzhqz\nhqzw\noddqoddhqzwhqz",
-                     # the bytes of a long piece after the 65,536th are a token: only a
+                     # the bytes of a long piece after the BPE_MAX-th are a token: only a
                      # whole piece is taken as one, so these are merged with the rest
-                     "y" * MAX_SYM + twins[1].decode(),
+                     "y" * BPE_MAX + twins[1].decode(),
                      "\n".join(k.decode() for k in (there, absent, absent + there, (lefts[0][0] + b"Y") * 2,
                                                     lefts[1][0] + b"Y", (b"W" + others[0][1]) * 2, b"W" + others[1][1],
                                                     passed_by[2], passed_by[1], passed_by[0]))]
@@ -535,10 +535,10 @@ def main():
     probes = "é\u0663\u0301\u00a0×你\u2167\u3000€\u0e31１😀\U0001d7d9\U00010348\U000e0100\U00044e00\U00104e00"
     beside = [form.format(c).encode() for c in probes for form in (" {}", "x{}", "{}x", "x{}x", "#{}")]
     texts += ["\n".join(b.decode() for b in beside), " ".join(b.decode() for b in beside) + probes]
-    # Merges over the 65,536th byte of a piece: o + ddr with the `o` there, and d + d
+    # Merges over the BPE_MAX-th byte of a piece: o + ddr with the `o` there, and d + d
     # with the first `d` there (then dd + q, which comes before o + dd).  A piece merged
-    # in parts of 65,536 bytes gives ddr for the first and no ddq for the second.
-    texts += ["y" * (MAX_SYM - 1) + "oddr", "y" * (MAX_SYM - 2) + "oddq" + "y" * 40000 + " oddr"]
+    # in parts of BPE_MAX bytes gives ddr for the first and no ddq for the second.
+    texts += ["y" * (BPE_MAX - 1) + "oddr", "y" * (BPE_MAX - 2) + "oddq" + "y" * 40000 + " oddr"]
     must[len(texts) - 2] = (b"oddr",)
     must[len(texts) - 1] = (b"ddq", b"oddr")
     never[len(texts) - 2] = (b"ddr",)

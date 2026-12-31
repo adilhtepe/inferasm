@@ -3254,7 +3254,7 @@ chat_complete:
     b.hi 133f                       // checkpoint is pinned instead
     adrp t0, ids                    // the prompt up to that point, a checkpoint there, pinned
     ldr rsi, [t0, :lo12:ids]
-    add rsi, rsi, rbx, lsl #2       // (ck_pin in gen.s), then the rest
+    add rsi, rsi, rbx, lsl #2       // (ck_pin0, zzsys.s), then the rest
     mov rdx, r12
     subs rdx, rdx, rbx
     b.eq 132f
@@ -3263,11 +3263,11 @@ chat_complete:
     b.eq .Lgone
 132:
     bl ck_take
-    bl ck_pin
+    bl ck_pin0
     mov rbx, r12
     b 131f
 133:
-    bl ck_pin
+    bl ck_pin0
 131:
     adrp t0, ids
     ldr rsi, [t0, :lo12:ids]

@@ -891,9 +891,9 @@ what is verified and what is not.
 
 There is no allocator: memory comes from `mmap`, and nearly everything is allocated at
 start and kept while the program runs. One exception comes with a request: a piece of
-text of more than 65,536 bytes without a break gets tables for its length, 9 bytes for
-each of its bytes, which go back to the system when it is tokenized (`tok_long`,
-`tok_short` in `ztok.s`).
+text of more than 8,192 bytes without a break gets tables for its length, 12 bytes for
+each of its bytes and at most 2.4 MB, which go back to the system when it is tokenized (`bpe_long`
+in `zzlong.s`, [D168](decisions.md#d168)).
 
 Several model files are read into one tensor table, and the first tensor of a name is the
 one used. `tools/q8_convert.py` relies on that: its overlay, given before the model, takes

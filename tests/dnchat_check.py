@@ -1477,7 +1477,7 @@ def in_queue(binary, folder, name, template, long, good, wrong):
     q = [system("s"), user("go")]
     # Eight lie in the queue (PQ_N, http.s) beside the one that runs; a ninth would not be looked at while it waits.
     assert long - 1 + len(good) + len(wrong) <= 8
-    long = 9 - len(good) - len(wrong)                   # (each ends at 32,768 tokens, which a fast machine has in two seconds)
+    long = 9 - len(good) - len(wrong)                   # (each ends at 32,768 tokens, some 6 MB)
     path = folder / name
     template(path) if callable(template) else listed({b"\n": b"a", b"a": b"b", b"b": b"a"}, template).write(path)
     with Server(binary, path) as s:
@@ -1486,10 +1486,11 @@ def in_queue(binary, folder, name, template, long, good, wrong):
             return s.open("POST", "/v1/chat/completions", raw.replace("\\\\u007f", "\x7f").replace("\\u007f", "\x7f").encode())
         enough = threading.Event()
 
-        def reads(c):                       # a server whose client does not read waits for it
+        def reads(c):                       # a server whose client reads slowly waits for it: each answer takes 13 s or more
+            c.sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8192)
             r = c.getresponse()
             while not enough.is_set() and r.read(4000):
-                pass
+                time.sleep(0.008)
             r.close()
             c.close()
         readers = [threading.Thread(target=reads, args=(ask(max_tokens=None),)) for _ in range(long)]
