@@ -602,14 +602,18 @@ case("and the long request gives the answer it gives alone",
      repr(res["long"][0]["choices"][0]["message"]["content"]) + " " + str(res["long"][0]["usage"])
      if "long" in res else "the long request failed")
 
-# ---- two requests at a time --------------------------------------------------------------------
+# ---- requests at a time ------------------------------------------------------------------------
 kA = {"messages": [{"role": "user", "content": "Write a short essay about the history of bridges."}],
       "temperature": 0, "max_tokens": 120}
 kB = {"messages": [{"role": "user", "content": "Yapay zekanin egitime etkileri uzerine bir deneme yaz."}],
       "temperature": 0, "max_tokens": 120}
 kC = {"messages": [{"role": "user", "content": "Count from one to thirty in words."}], "temperature": 0.9, "seed": 5,
       "max_tokens": 90}
-one = {k: chat(r)["choices"][0]["message"]["content"] for k, r in (("A", kA), ("B", kB), ("C", kC))}
+kD = {"messages": [{"role": "user", "content": "Write a Python function that says whether a number is prime."}],
+      "temperature": 0, "max_tokens": 120}
+kE = {"messages": [{"role": "user", "content": "Name five rivers of Europe."}], "temperature": 0, "max_tokens": 40}
+every = (("A", kA), ("B", kB), ("C", kC), ("D", kD), ("E", kE))
+one = {k: chat(r)["choices"][0]["message"]["content"] for k, r in every}
 got = {}
 
 
@@ -629,14 +633,62 @@ for t in th:
 case("two requests at a time give the texts they give alone", got == {k: one[k] for k in "AB"},
      " | ".join("%s %s" % (k, got[k] == one[k]) for k in "AB"))
 got = {}
-th = [threading.Thread(target=runs, args=(k, r, k != "B")) for k, r in (("A", kA), ("B", kB), ("C", kC))]
+span = {}
+
+
+def timed(name, req):
+    """The text of a stream, and when its first and its last piece of text came."""
+    try:
+        c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=max(7200, 1200 * SLOW))
+        c.request("POST", "/v1/chat/completions", json.dumps(dict(req, stream=True)), {"Content-Type": "application/json"})
+        r, text, when = c.getresponse(), "", []
+        for line in r:
+            if line.startswith(b"data: {"):
+                for ch in json.loads(line[6:]).get("choices", []):
+                    if ch.get("delta", {}).get("content"):
+                        text += ch["delta"]["content"]
+                        when.append(time.monotonic())
+        got[name], span[name] = text, (when[0], when[-1])
+        c.close()
+    except Exception as e:      # the case below reports it
+        got[name] = "error: %r" % e
+
+
+th = [threading.Thread(target=timed, args=(k, r)) for k, r in every[:4]]
 for t in th:
     t.start()
     time.sleep(0.1)
 for t in th:
     t.join()
-case("three at a time (one waits) give the texts they give alone", got == one,
-     " | ".join("%s %s" % (k, got.get(k) == one[k]) for k in "ABC"))
+case("four at once give the texts they give alone", got == {k: one[k] for k in "ABCD"},
+     " | ".join("%s %s" % (k, got.get(k) == one[k]) for k in "ABCD"))
+# With fewer at a time the last of them would write nothing before another has ended.  Texts that were not
+# asked for before: one that was comes from what was kept of it, and has ended before the others begin.
+got, span = {}, {}
+fresh = ("Explain how a refrigerator works, step by step.", "Bir balikci ile oglunun hikayesini yaz.",
+         "Describe a walk through an old harbour town.", "Deprem oncesinde evde alinacak onlemleri anlat.")
+fresh = [{"messages": [{"role": "user", "content": q}], "temperature": 0, "max_tokens": 200} for q in fresh]
+th = [threading.Thread(target=timed, args=pair) for pair in enumerate(fresh)]
+for t in th:
+    t.start()
+for t in th:
+    t.join()
+case("and all four are written at the same time",
+     len(span) == 4 and max(a for a, b in span.values()) < min(b for a, b in span.values()), repr(span))
+# each again, alone: what was kept of the shared passes gives drafts only, which the model checks
+together, got = got, {}
+for name, req in enumerate(fresh):
+    timed(name, req)
+case("with the texts they give alone", got == together and len(span) == 4, " | ".join("%d %s" % (i, got.get(i) == together.get(i)) for i in range(4)))
+got = {}
+th = [threading.Thread(target=runs, args=(k, r, k != "B")) for k, r in every]
+for t in th:
+    t.start()
+    time.sleep(0.1)
+for t in th:
+    t.join()
+case("five at once (one waits) give the texts they give alone", got == one,
+     " | ".join("%s %s" % (k, got.get(k) == one[k]) for k in "ABCDE"))
 # one client leaves in the middle: the other request is not disturbed
 got = {}
 tb = threading.Thread(target=runs, args=("B", kB, False))

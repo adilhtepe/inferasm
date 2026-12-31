@@ -14,7 +14,7 @@ in [decisions.md](decisions.md).
 flowchart TB
     subgraph front [Server]
         http["http.s<br/>socket, request, routes"]
-        fib["fiber.s, zserve.s, zreq.s<br/>two requests at a time,<br/>requests that wait"]
+        fib["fiber.s, zserve.s, zreq.s<br/>four requests at a time,<br/>requests that wait"]
         json["json.s<br/>read and write JSON"]
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
         tok["tok.s, ztok.s<br/>tokenizer (BPE)"]
@@ -175,23 +175,29 @@ Points worth knowing:
   request is saved there, the document as it came and the token ids of its prompt
   (`zr_save` in `zreq.s`), once the prompt is compared with the sequences the server
   holds; `tools/ids_text.py` shows those ids as text and where two prompts part.
-- **Two requests at a time.** The server looks at new connections between batches and
-  tokens: a GET is answered at once, a chat request goes to a queue. Two fibers
-  (`fiber.s`), each with a stack and with its own copy of everything a request keeps in
-  static memory, take requests from it; where both need a pass of the model, one pass
-  carries the tokens of both ([D34](decisions.md#d34), [D35](decisions.md#d35)). A
-  client that closes the connection stops its request.
-- **Two requests with the same beginning** (`sv_switch` in `zserve.s`, called in the place
+- **Four requests at a time.** The server looks at new connections between batches and
+  tokens: a GET is answered at once, a chat request goes to a queue. Up to four fibers
+  (`fiber.s`; `-R` says how many), each with a stack and with its own copy of everything a
+  request keeps in static memory, take requests from it. The copy of the one that runs is in
+  place, that of every other in a slot, and `fb_switch` exchanges two. A fiber gives way where
+  it needs a pass of the model, and one rule says who goes on (`fb_pick` in `zzzturn.s`): the
+  passes of all that generate are one pass, which carries the tokens of each (`fwd_join`); the
+  prompts are read in rounds, a batch of 32 tokens for each while another request runs, and
+  between two rounds those that generate have eight passes ([D34](decisions.md#d34),
+  [D35](decisions.md#d35), [D165](decisions.md#d165)). A client that closes the connection
+  stops its request.
+- **Requests with the same beginning** (`sv_switch` in `zserve.s`, called in the place
   of `park_switch`; [D92](decisions.md#d92)). Before anything is saved or loaded, the prompt
-  is compared with the sequence and the prompt of the other fiber. When that one is still
+  is compared with the sequence and the prompt of every other fiber. When one is still
   reading and will pass a checkpoint inside the common part, 1,024 tokens or more behind all
   that is there for this prompt, the request waits. After every batch of the reader it looks
-  again, so a reader that is cut, gives way or ends is met by the same rules. When the other
-  fiber's sequence has a checkpoint inside the common part, 512 tokens or more ahead, its
+  again, so a reader that is cut, gives way or ends is met by the same rules: of three that wait one
+  reads on, and the others wait for that one. When another fiber's sequence has a checkpoint
+  inside the common part, 512 tokens or more ahead (of several the one that is furthest), its
   ids, its checkpoints up to there and its caches below that position are copied, and
   `gen_rewind` goes to that checkpoint. The current sequence is kept first, as `park_switch`
   would. The caches pass through the spare place of `keep_write`, so they are copied twice. A
-  fiber waits only for one that reads, never for one that waits (`fb_state` 4), so the two
+  fiber waits only for one that reads, never for one that waits (`fb_state` 4), so they
   cannot wait for each other. The wait itself changes no kept sequence.
 - **`stop` and `tool_choice`** are handled in `chat.s`: the end of the content is held
   back while a stop string may begin in it, and a forbidden tool call is a token that
@@ -659,9 +665,10 @@ the history of the n-gram embedding.
   of the caches indexed by position) and copied back when a prompt continues it; the
   large copies run on all threads in pieces of 1 MB (`par_copy`,
   [D58](decisions.md#d58)), that of a checkpoint too (`set_copy`).
-- All of this exists twice (`mcx`, `mcx1`): a pass can carry the tokens of two sequences,
-  each token with the sets, the position and the caches of its own sequence (`lay_seg`,
-  `fwd_batch2`, [D34](decisions.md#d34)).
+- All of this exists once for each request that can run (`mcx`, the one in place, `mcx1` and
+  the blocks `seq_slot` makes): a pass can carry the tokens of up to four sequences, each token
+  with the sets, the position and the caches of its own sequence (`lay_seg`, `fwd_join` in
+  `zzzseq.s`, [D34](decisions.md#d34), [D165](decisions.md#d165)).
 
 ## Speculative decoding
 
@@ -712,7 +719,7 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   as rounds of the draft head: a draft that is also the token of the earlier place
   counts as 0.97 sure, and such a round goes to 15 drafts. The rounds without draft
   steps begin once the copy has held for 16 tokens, and only while such rounds were
-  mostly accepted whole lately (`gn_d`, kept for each of the two requests a server can
+  mostly accepted whole lately (`gn_d`, kept for each of the requests a server can
   work on): one that ends inside a round of 15 costs about three times what a whole one
   saves ([D84](decisions.md#d84)).
 - **Kept short answers.** A copy needs four tokens to find its place and the list holds
@@ -748,7 +755,7 @@ Two sources of drafts, both checked the same way ([D13](decisions.md#d13),
   longer one is the draft, and one pass brings either. The token that closes the object is
   guessed, but has no position of the batch: the model chooses it behind the draft before it
   ([D125](decisions.md#d125)). It is done at temperature
-  0, without tools or reasoning, with the other fiber idle, while the server's short
+  0, without tools or reasoning, with the other fibers idle, while the server's short
   answers were kept ones, given before, two times in three lately, and where the last
   batch has room for the drafts. For that room the prompt's batches may end elsewhere than at
   the multiples of 256: where it saves a pass they have 128 tokens each from where the
@@ -858,10 +865,10 @@ what is verified and what is not.
 | Private copy of the weights | 22.7 GiB where every matrix is copied (the server); 2.3 GiB where the expert stacks (20.4 GiB) stay in the mapped file ([machines/laptop.md](machines/laptop.md#what-the-program-finds-and-takes)). The two lookup tables are not in it | half on each socket, by rows: 11.46 and 11.39 GiB of private memory on the server's two nodes after a start, the state included (2026-12-10, [machines/dl360p.md](machines/dl360p.md#constants-chosen-on-this-machine)) |
 | Private copy of the lookup tables (`-P`) | 11.0 GiB: the n-gram table (10.7 GiB) and the token embeddings (0.27 GiB), by their shapes ([SPEC.md](../SPEC.md), section 1) and their type, IQ4_NL | where memory is free; pages of the file that the copy brought into the page cache are given back |
 | Workspace of a token | about 1.7 MB, one per position of a batch | main thread's socket |
-| State sets | 17 sets of about 66 MB | written by the threads that update them |
-| Attention cache | 23.9 KB per token of context, half floats | grows with the context, up to 262,144 tokens ([D100](decisions.md#d100)); after a request on the second fiber what lies behind 131,072 tokens goes back, or all of it when the first has or gets a long sequence ([D104](decisions.md#d104)) |
-| Checkpoints | 16 copies of a state set | allocated at start |
-| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (23.9 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used; the caches of all places together at most those of 131,072 tokens a place, the spare one counted ([D100](decisions.md#d100)), less what the two fibers have beyond 262,144 tokens together (`park_limit`, [D104](decisions.md#d104)) |
+| State sets | 17 sets of about 66 MB for each request that runs (`-R`) | written by the threads that update them; those of the second to the fourth request are used from the first request on that finds the others busy |
+| Attention cache | 23.9 KB per token of context, half floats | grows with the context, up to 262,144 tokens ([D100](decisions.md#d100)); one for each request that runs; after a request on a fiber but the first what lies behind 131,072 tokens goes back, or all of it when the others have or get long sequences ([D104](decisions.md#d104)) |
+| Checkpoints | 16 copies of a state set, for each request that runs | allocated at start |
+| Kept sequences | up to 4 (`-c`: 1 to 16), and a spare place; each its attention caches (23.9 KB per token) and its checkpoints (up to 1 GB) | address space at start, memory as they are used; the caches of all places together at most those of 131,072 tokens a place, the spare one counted ([D100](decisions.md#d100)), less what all fibers have beyond 262,144 tokens together (`park_limit`, [D104](decisions.md#d104)) |
 
 There is no allocator: memory comes from `mmap`, and nearly everything is allocated at
 start and kept while the program runs. One exception comes with a request: a piece of
@@ -897,16 +904,16 @@ Where the code does not meet the rule,
 
 ### Short requests during long prefill
 
-When both fibers are busy, the primary fiber may yield after 10 s of
+When every fiber is busy, the primary fiber may yield after 10 s of
 prefill for a request of at least 64 KiB. The first queued request of at most
 32 KiB moves to the front if a spare queue slot is available. The suspended
 request follows it, with its normal token-prefix check on resumption.
-Wire bytes are a scheduling heuristic. Neither generation nor the secondary
+Wire bytes are a scheduling heuristic. Neither generation nor another
 fiber is preempted. Up to seven more yields are allowed, each after at least
 30 s of resumed prefill, the last after 60 s; then one every 60 s for as long as each brings
 the prompt 256 tokens further (`y_left`, [D104](decisions.md#d104)). See tests/latency_queue.py (fresh server, port argument).
 
-A request that waits on the primary fiber for the other's reading yields by the same rules.
+A request that waits on the primary fiber for another's reading yields by the same rules.
 What is known of a request from its first start (`created`, its start time, whether `-L`
 saved it, its cached and shared tokens, whether the head of its stream was sent, its id) or from its
 arrival in the queue (when that was, where its body lies) lies in a table with one entry per

@@ -626,6 +626,21 @@ def two_long(binary, rng):
             got = struct.unpack("<103Q", done.stderr) if len(done.stderr) == 824 else done
             case(f"{who}: the caches of the other fiber in state {state} with {n} tokens", got[:99] == left * 33 and
                  got[99:101] == (200000, 0 if left == (0, 0, 0) else 131072), got)
+        # With four fibers: what the caches have together counts, and those that go back are the ones of
+        # fibers with neither a request nor a sequence, one after the other and no more than it takes.
+        for third, fourth, other, want in (
+                ((0, 0, 100000), (0, 0, 100000), (1, 0, 0), (0, 0)),
+                ((0, 0, 100000), (0, 0, 50000), (1, 0, 0), (0, 50000)),
+                ((0, 0, 0), (0, 0, 60000), (1, 0, 0), (0, 60000)),
+                ((1, 0, 100000), (0, 0, 100000), (1, 0, 0), (100000, 0)),
+                ((0, 7, 100000), (4, 0, 100000), (1, 0, 0), (100000, 100000)),
+                ((0, 0, 100000), (0, 0, 100000), (0, 0, 50000), (0, 0))):
+            done = run(binary, [], [*side, struct.pack("<3Q", 19, *other[:2]), struct.pack("<3Q", 16, 0, other[2]),
+                                    struct.pack("<7Q", 24, *third, *fourth), struct.pack("<4Q", 17, 200000, 0, 5) + pad(np.arange(200000, dtype="<u4")),
+                                    struct.pack("<Q", 25), struct.pack("<Q", 18)])
+            got = struct.unpack("<6Q", done.stderr) if len(done.stderr) == 48 else done
+            case(f"{who}: the caches of a third fiber {third} and a fourth {fourth} beside a request of 200,000 tokens",
+                 got[:2] == want and got[2] == 200005, got)
     one_by_one(binary, rng)
 
 

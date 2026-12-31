@@ -16,7 +16,7 @@ this page keep the name they were written with.
 | M6 | Same quality as llama.cpp | Agreement with llama.cpp is as good as llama.cpp's agreement with itself | Measured on 2600 tokens, see below |
 | M7 | Speed (goal: about 40 tokens/s; production llama.cpp: above 20) | Measured back to back against llama.cpp | On 2026-12-07 and 2026-12-08: 21 tokens/s plain, 22-27 with speculative decoding; 46 on text that repeats its context; prompt 65 tokens/s; back to back 1.4-2.0 times the production llama.cpp server; the ceiling of the memory bus for new text is about 41. See "Speed", [D12](decisions.md#d12)-[D14](decisions.md#d14), [D20](decisions.md#d20). Since then: the rows of the table under "Speed"; new code at 40.1 tokens/s with `-s auto` since [D81](decisions.md#d81) (2026-12-14) |
 | M8 | Long context | Prompts beyond 2051 tokens use the block-sparse selection | Implemented (indexer, 98304 tokens); checked to 2600 tokens. Since [D82](decisions.md#d82) 131,072 tokens, checked with a conversation of 111,252 (T-CTX); since [D100](decisions.md#d100) 262,144, checked with one of 252,147 (T-CTX) and without the model (T-QSA) |
-| M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); see [M9](#m9) below |
+| M9 | Two sequences in one pass, two requests at a time | Each sequence gets the tokens and the state it gets alone (T-TWO, and the requests at a time of T-SRV) | Done 2026-12-09 ([D34](decisions.md#d34), [D35](decisions.md#d35)); up to four since 2026-12-31 ([D165](decisions.md#d165)); see [M9](#m9) below |
 | M10 | Other open models | A model of another architecture answers in the chat server, in both builds | Begun 2026-12-27 ([D106](decisions.md#d106)): the forward pass for `llama`, `qwen2` and `qwen3`, x86-64 and AArch64, checked on small written models (T-DENSE); since 2026-12-28 an embedding model of `qwen3` gives vectors, compared with llama.cpp ([D109](decisions.md#d109)), and `gen` writes text with real files of the three architectures, compared with llama.cpp too ([D110](decisions.md#d110)); since the same day the chat server answers with them ([D113](decisions.md#d113)), in the AArch64 build too ([D117](decisions.md#d117)), so the completion criterion is met; the pass reads prompts 1.5 to 2.5 times as fast ([D115](decisions.md#d115)), and decisions work with them ([D120](decisions.md#d120)); since 2026-12-29 also `qwen35`, with linear attention in three of four blocks, and with it the models trained for decisions ([D123](decisions.md#d123)); all of it in both builds; steps in [Other models](#other-models) |
 
 Goal: [D7](decisions.md#d7).
@@ -326,7 +326,8 @@ Steps, each ending with `make check`:
 Open after it, and counted in the list under [Open](#open): a pass for a prompt batch and
 the other request's token together (the batch layout allows it, the big-batch rule of the
 state sets is still one flag for the whole batch); the passes of the MTP block of two
-requests are not merged; more than two requests at a time.
+requests are not merged; more than two requests at a time (built on 2026-12-31:
+[D165](decisions.md#d165)).
 
 <a id="open-items"></a>
 
@@ -376,7 +377,7 @@ Engine code:
   turns, 32 prompt tokens and then eight passes of the generation; whether one pass pays
   is for the measurement of D88 ([M9](#m9), [D35](decisions.md#d35),
   [D88](decisions.md#d88)).
-- The passes of the draft block of two requests are made per request, not merged
+- The passes of the draft block of several requests are made per request, not merged
   ([M9](#m9), [D35](decisions.md#d35)).
 - The indexer pools its raw keys token after token, in order; no entry gives what that
   costs in a long prompt ([D26](decisions.md#d26)).
@@ -394,17 +395,18 @@ Engine code:
   request and the weighing is wrong there. Speed only; found by reading
   ([D91](decisions.md#d91)).
 - The copy for a request that waited ([D92](decisions.md#d92)) moves the caches twice, through
-  the spare place. A direct copy between the caches of the two fibers would need neither the
+  the spare place. A direct copy between the caches of two fibers would need neither the
   second pass nor that memory; the stub model of T-STUB cannot check it.
 - A stream in the queue whose body is larger than about 200 KB gets no sign of life for
   240 s, because its prompt might be too long, which only rendering it tells (`sv_known` in
-  [`src/zserve.s`](../src/zserve.s), [D104](decisions.md#d104)). A request that waits on the second fiber does not give
+  [`src/zserve.s`](../src/zserve.s), [D104](decisions.md#d104)). A request that waits on a fiber but the first does not give
   way to short ones ([D92](decisions.md#d92)).
 - Long contexts, by reading ([D100](decisions.md#d100)): the pooled keys are stored as 32-bit
   floats though rounded to 16, 320 MB a pass at 250,000 tokens.
-- By reading: `fb_swap` exchanges all statics of the two requests at every turn, 1.06 MB, of which
+- By reading: `fb_swap` exchanges all statics of two requests at every turn, 1.06 MB, of which
   1.05 are the ids of a full context (`seq` in [`src/gen.s`](../src/gen.s)), whatever the
-  sequence has. What it costs is not measured.
+  sequence has. With four requests that generate there are four turns a pass. What it costs is
+  not measured.
 - An answer of more than 32,768 tokens takes memory that the bound of
   [D104](decisions.md#d104) does not foresee; it counts only when its sequence is kept. `deploy/install plan` still counts two full
   requests beside full kept conversations, more than a build with D104 can use.
@@ -487,7 +489,9 @@ Measurements:
   reached 46.75 in the best round and 45.14 in the median of D86's night, Turkish 35.39
   and 34.93; no entry names the next step for Turkish ([D84](decisions.md#d84),
   [D85](decisions.md#d85), [D86](decisions.md#d86)).
-- What `tests/bench_live.py` was written for: the server's two requests at a time under
+- Four requests at a time ([D165](decisions.md#d165)): four long contexts at once are not measured; T-SRV as it
+  stands now (one case more than in its last whole run) and T-TOK, T-FWD and T-CHAT with this build.
+- What `tests/bench_live.py` was written for: the server's requests at a time under
   arrivals, with and without a long prompt beside a generation
   ([D88](decisions.md#d88)).
 - T-PPL has no run on record since 2026-12-08 ([D14](decisions.md#d14)), before the
@@ -732,7 +736,7 @@ Checks:
   compares a stream with one document for Turkish text and for an answer in which the
   model breaks a character ([D31](decisions.md#d31)).
 - `top_p`, `min_p` and `max_completion_tokens` are sent with the stub model only (T-STUB).
-- Two requests at a time are tested with plain text only: none carries tools,
+- Requests at a time are tested with plain text only: none carries tools,
   `response_format`, reasoning or stop strings
   ([`tests/serve_check.py`](../tests/serve_check.py)).
 - No check gives `-M` or `-F` a file that does not fit ([usage.md](usage.md#options-before-the-command-in-this-order)).
@@ -805,7 +809,6 @@ Robustness:
 
 Engine code:
 
-- More than two requests at a time ([M9](#m9), [D88](decisions.md#d88)).
 - Image, audio and video parts of a message are left out ([D11](decisions.md#d11)).
 - A cheaper output layer for the verifying pass, which [D12](decisions.md#d12) names
   beside speculative decoding; it exists for the drafts only.

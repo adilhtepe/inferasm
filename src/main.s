@@ -56,6 +56,8 @@ s_nl:       .asciz "\n"
     NAMED e_mtp_shape, "inferasm: a tensor of the draft block in the file of -M has another shape\n"
 s_gen2:     .asciz "gen2"
 s_gen2s:    .asciz "gen2s"
+s_gen4:     .asciz "gen4"
+s_gen4s:    .asciz "gen4s"
 s_seqa:     .asciz "A: "
 s_seqb:     .asciz "B: "
 s_render:   .asciz "render"
@@ -94,6 +96,8 @@ s_usage_2:  .ascii "       inferasm env (without options)\n"
             .ascii "       inferasm gen <new tokens> <text> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm gen2 <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm gen2s <new tokens> <text A> <text B> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen4 <new tokens> <text A> <text B> <text C> <text D> <model.gguf> [<second split file>]\n"
+            .ascii "       inferasm gen4s <new tokens> <text A> <text B> <text C> <text D> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm fwd-route <dump file or -> <id,id,...> <file of experts> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm render <request file> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm toolcall <request file> <text file> <model.gguf> [<second split file>]\n"
@@ -101,7 +105,7 @@ s_usage_2:  .ascii "       inferasm env (without options)\n"
             .ascii "       inferasm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-e <experts a token, 1 to 8>] [-E <1 to 64>] [-l] <command>\n"
-            .ascii "       inferasm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] <command>\n"
+            .ascii "       inferasm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] [-R <requests at a time, 1 to 4>] <command>\n"
             .asciz "       inferasm [-P] [-w] [-G] <command>; the options in any order, each once (--lora, --lora-scaled: eight in all)\n"
     MSG_OUT 16
     NAMED e_port, "inferasm: the port of serve must be a number from 1 to 65535\n"
@@ -143,8 +147,9 @@ opt_tab:
     option "-G", OK_FLAG, 0, 0, smp_plain           # the sampler without its short cuts (tests)
     option "-e", OK_NUM, 1, 8, few_e                # lossy, fewer experts a token (zzfew.s)
     option "-E", OK_NUM, 1, 64, few_ref             # and the experts their weights are divided by
+    option "-R", OK_NUM, 1, FB_N, fb_most          # requests the server computes at a time (zzzturn.s)
 .equ O_N, (. - opt_tab) / O_SIZE
-.skip 2294, 0
+.skip 2021, 0
 
 .bss
 .lcomm batch_ids, TMAX*4
@@ -367,11 +372,19 @@ _start:
     mov rsi, [rbp+8]
     lea rdi, [rip+s_gen2]
     call str_eq
-    je .Lcmd_gen2
+    je .Lcmd_seqs
     mov rsi, [rbp+8]
     lea rdi, [rip+s_gen2s]
     call str_eq
-    je .Lcmd_gen2s
+    je .Lcmd_seqs
+    mov rsi, [rbp+8]
+    lea rdi, [rip+s_gen4]
+    call str_eq
+    je .Lcmd_seqs
+    mov rsi, [rbp+8]
+    lea rdi, [rip+s_gen4s]
+    call str_eq
+    je .Lcmd_seqs
     mov rsi, [rbp+8]
     lea rdi, [rip+s_gen]
     call str_eq
@@ -620,236 +633,13 @@ read_text:
     call out_char
     jmp 7f
 
-# inferasm gen2 <n> <text A> <text B> <files...>: two sequences in the model at once.  The
-# prompts are processed together, 9 tokens of A and 5 of B a pass, then n greedy tokens of
-# each are generated, one of each a pass (fwd_batch2).  gen2s does the same with a pass
-# for each sequence.  Both print the ids and a checksum of each sequence's state: they
-# must print the same, and the ids of `-s 0 gen` for each text (T-TWO).
+# inferasm gen2, gen2s, gen4, gen4s: several sequences in the model at once (cmd_seqs, zzzseq.s).
 .bss
-.lcomm g2_a, 8                      # ids of the two prompts, their number, how many are processed
-.lcomm g2_b, 8
-.lcomm g2_na, 8
-.lcomm g2_nb, 8
-.lcomm g2_ia, 8
-.lcomm g2_ib, 8
-.lcomm g2_ta, 8                     # the next token of each
-.lcomm g2_tb, 8
-.lcomm g2_solo, 8
-.lcomm g2_oa, 8                     # the generated ids
-.lcomm g2_ob, 8
-.lcomm g2_buf, 8
+.lcomm g2_gone, 96                  # (keeps the place of what follows)
 .text
-.Lcmd_gen2s:
-    mov qword ptr [rip+g2_solo], 1
-.Lcmd_gen2:
-    cmp rbx, 6
-    jb .Lusage
-    mov r12d, 5
-    call load_files
-    call tok_init
-    call model_init
-    call model_localize
-    mov edi, 1 << 20
-    call alloc
-    mov [rip+g2_a], rax
-    mov rdi, rax
-    mov rsi, [rbp+24]
-    call .Lg2_enc
-    mov [rip+g2_na], rax
-    mov edi, 1 << 20
-    call alloc
-    mov [rip+g2_b], rax
-    mov rdi, rax
-    mov rsi, [rbp+32]
-    call .Lg2_enc
-    mov [rip+g2_nb], rax
-    mov edi, 1 << 20
-    call alloc
-    mov [rip+g2_oa], rax
-    mov edi, 1 << 20
-    call alloc
-    mov [rip+g2_ob], rax
-    mov rdi, [rip+state_size]
-    call alloc
-    mov [rip+g2_buf], rax
-    mov rsi, [rbp+16]
-    call parse_u64
-    mov r14, rax                    # tokens to generate
-    cmp r14, 1 << 17
-    ja .Lusage
-1:  mov rsi, [rip+g2_na]            # the prompts
-    sub rsi, [rip+g2_ia]
-    cmp rsi, 9
-    jbe 2f
-    mov esi, 9
-2:  mov rcx, [rip+g2_nb]
-    sub rcx, [rip+g2_ib]
-    cmp rcx, 5
-    jbe 3f
-    mov ecx, 5
-3:  mov rax, rsi
-    or rax, rcx
-    jz 4f
-    mov rdi, [rip+g2_ia]
-    add [rip+g2_ia], rsi
-    shl rdi, 2
-    add rdi, [rip+g2_a]
-    mov rdx, [rip+g2_ib]
-    add [rip+g2_ib], rcx
-    shl rdx, 2
-    add rdx, [rip+g2_b]
-    call .Lg2_round
-    jmp 1b
-4:  xor r15d, r15d                  # generation
-5:  cmp r15, r14
-    jae 6f
-    mov rax, [rip+g2_oa]
-    mov ecx, [rip+g2_ta]
-    mov [rax+r15*4], ecx
-    mov rax, [rip+g2_ob]
-    mov ecx, [rip+g2_tb]
-    mov [rax+r15*4], ecx
-    lea rdi, [rip+g2_ta]
-    mov esi, 1
-    lea rdx, [rip+g2_tb]
-    mov ecx, 1
-    call .Lg2_round
-    inc r15
-    jmp 5b
-6:  lea rsi, [rip+s_seqa]
-    mov r13, [rip+g2_oa]
-    call .Lg2_line
-    lea rsi, [rip+s_seqb]
-    mov r13, [rip+g2_ob]
-    call .Lg2_line
-    lea rsi, [rip+s_seqa]
-    call .Lg2_state
-    call model_swap
-    lea rsi, [rip+s_seqb]
-    call .Lg2_state
-    jmp exit_ok
-.Lg2_enc:                           # rdi = buffer, rsi = text -> rax = its tokens
-    xor edx, edx
-1:  cmp byte ptr [rsi+rdx], 0
-    je 2f
-    inc rdx
-    jmp 1b
-2:  mov ecx, 1 << 18
-    jmp tok_encode
-.Lg2_line:                          # rsi = name, r13 = ids: the r14 ids on a line
-    call out_cstr
-    xor r12d, r12d
-1:  cmp r12, r14
-    jae 2f
-    mov eax, [r13+r12*4]
-    call out_u64
-    mov al, ' '
-    call out_char
-    inc r12
-    jmp 1b
-2:  mov al, 10
-    call out_char
-    jmp out_flush
-.Lg2_state:                         # rsi = name: a checksum of the state of the sequence in the model
-    call out_cstr
-    lea rsi, [rip+s_state]
-    call out_cstr
-    mov rdi, [rip+g2_buf]
-    call state_save
-    mov rsi, [rip+g2_buf]
-    mov rcx, [rip+state_size]
-    shr rcx, 3
-    xor eax, eax
-1:  rol rax, 5
-    xor rax, [rsi]
-    add rsi, 8
-    dec rcx
-    jnz 1b
-    push rax
-    call state_hash
-    pop rdx
-    rol rdx, 7
-    xor rax, rdx
-    call out_u64
-    mov al, 10
-    call out_char
-    jmp out_flush
-# A round: rsi tokens of A at rdi and rcx tokens of B at rdx (either number may be 0)
-# through the model, together or (gen2s, or when one has none) one after the other; the
-# most likely next token of each to g2_ta, g2_tb.
-.Lg2_round:
-    push rbx
-    push r12
-    push r13
-    push r15
-    mov r12, rsi
-    mov r13, rcx
-    mov rbx, rdx
-    test r12, r12
-    jz 3f
-    test r13, r13
-    jz 1f
-    cmp qword ptr [rip+g2_solo], 0
-    jne 1f
-    call fwd_batch2
-    call .Lg2_take_a
-    call model_swap
-    call .Lg2_take_b
-    call model_swap
-    jmp 9f
-1:  mov rsi, r12
-    call fwd_batch
-    call .Lg2_take_a
-3:  test r13, r13
-    jz 9f
-    call model_swap
-    mov rdi, rbx
-    mov rsi, r13
-    call fwd_batch
-    call .Lg2_take_b
-    call model_swap
-9:  pop r15
-    pop r13
-    pop r12
-    pop rbx
-    ret
-.Lg2_take_a:                        # the next token after the r12 tokens of the sequence in the model
-    mov r15, r12
-    call .Lg2_argmax
-    push rax                        # the commit reads the ids of the pass: the new token afterwards
-    mov rdi, r12
-    call fwd_commit
-    pop rax
-    mov [rip+g2_ta], rax
-    ret
-.Lg2_take_b:
-    mov r15, r13
-    call .Lg2_argmax
-    push rax                        # the commit reads the ids of the pass: the new token afterwards
-    mov rdi, r13
-    call fwd_commit
-    pop rax
-    mov [rip+g2_tb], rax
-    ret
-.Lg2_argmax:                        # r15 = tokens of the sequence in the last pass -> rax
-    lea rsi, [r15-1]
-    imul rsi, [rip+ws_size]
-    add rsi, [rip+ws_base]
-    add rsi, [rip+o_logits]
-    mov rcx, [rip+n_vocab]
-    vmovss xmm0, [rsi]
-    xor edx, edx
-    mov eax, 1
-1:  vmovss xmm1, [rsi+rax*4]
-    vucomiss xmm1, xmm0
-    jbe 2f
-    vmovaps xmm0, xmm1
-    mov edx, eax
-2:  inc rax
-    cmp rax, rcx
-    jb 1b
-    mov eax, edx
-    ret
+.Lcmd_seqs:
+    call cmd_seqs                   # comes back when a word is missing
+    jmp .Lusage
 
 .Lcmd_tokenize:                     # inferasm tokenize <text> <files...>: print the token ids
     cmp rbx, 4
@@ -1702,7 +1492,7 @@ mtp_is40:
 # the macOS builds a system call takes 5 bytes and not 2, and this file has one less than
 # it had then, so there the padding is 3 bytes longer.
 .ifdef MACOS
-.skip 3275, 0xcc
+.skip 4086, 0xcc
 .else
-.skip 3272, 0xcc
+.skip 4083, 0xcc
 .endif

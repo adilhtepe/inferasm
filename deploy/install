@@ -96,9 +96,11 @@ STAYS_BF16 = r"\.indexer\.|\.ffn_gate_inp\.|^output\.weight$"
 TABLES = ("token_embd.weight", "per_layer_token_embd.weight")
 HEAD_ROWS = 32768               # rows of the output layer the draft head has a copy of
 # What a conversation takes (src/model.s, src/gen.s): a state set, 17 of them and 16
-# checkpoints for each of two sequences, 128 workspaces; then bytes per token.
+# checkpoints for each request that runs, 128 workspaces; then bytes per token.
 STATE = 66_371_600
-WORK = 2 * (17 + 16) * STATE + 128 * 1_700_000
+RUN = (17 + 16) * STATE
+WORK = 2 * RUN + 128 * 1_700_000    # with two requests, which every build runs at a time
+RUNNING = 4                         # the most a build with -R does, and what it does without it (FB_N)
 CACHE = 11 * (2048 + 128)
 KEPT = 17 * STATE               # a kept conversation: its state, its checkpoints,
 KEPT_TOKEN = CACHE + 4          # and its caches and ids
@@ -224,12 +226,12 @@ def weigh(tensors, draft=()):
     return w
 
 
-def work(tokens, kept):
-    """Memory beside the weights: two running conversations of so many tokens, the kept
+def work(tokens, kept, running=2):
+    """Memory beside the weights: the running conversations of so many tokens, the kept
     ones, and the engine's spare place, which holds the copy made for the file of -k and is
     used without -k too: when a kept conversation comes back while every place is taken
     (park_leave), and for a copy between two requests (sv_switch)."""
-    return WORK + 2 * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL))
+    return WORK + (running - 2) * RUN + running * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL))
 
 
 def kept_bytes(tokens, kept):
@@ -265,8 +267,8 @@ def kept_header(ident):
     return b"q4kept01" + struct.pack("<6Q", 1, old, 16, STATE, 11 * (2 * old * 1024 + old // 4 * 512), ident)
 
 
-def choose_memory(ram, available, w, options, levels, has_c):
-    """Copy or file, -P and the number of kept conversations.  -> the choice, with its
+def choose_memory(ram, available, w, options, levels, has_c, has_r):
+    """Copy or file, -P, the requests at a time and the number of kept conversations.  -> the choice, with its
     reasons, warnings and the reason to refuse, if there is one."""
     c = SimpleNamespace(warnings=[], refuse=None)
     fits = ram * 2 >= w.all * 3                 # the engine's rule (env_policy, src/zenv.s)
@@ -274,11 +276,11 @@ def choose_memory(ram, available, w, options, levels, has_c):
     private = w.all if c.copied else w.all - w.experts
     n, file = options.context, not options.no_keep
 
-    def need(kept, tables, tokens=n):
+    def need(kept, tables, tokens=n, running=None):
         # The experts count in either form: where they stay in the file, every pass reads
         # them, and the page cache has to hold them.
-        return w.all + w.adapters + (w.tables if tables else 0) + work(tokens, kept) + options.reserve
-    kept = options.conversations or KEPT_DEFAULT
+        return w.all + w.adapters + (w.tables if tables else 0) + work(tokens, kept, running or c.running) + options.reserve
+    kept, c.running = options.conversations or KEPT_DEFAULT, has_r and options.requests or 2
     c.tables = options.tables == "copy" or options.tables == "auto" and need(kept, True) <= available
     total = f"{gib(need(kept, True))} with them for {kept} kept conversations, {gib(available)} to be had"
     if options.tables != "auto":
@@ -288,6 +290,17 @@ def choose_memory(ram, available, w, options, levels, has_c):
                         "Prompts of new text about 3% faster (measured on one server, on ZFS)")
     else:
         c.why_tables = f"the two lookup tables ({gib(w.tables)}) stay in the file: {total}"
+    # More than two requests at a time only where nothing else is given up for them.
+    if not has_r:
+        c.why_running = "this binary has no option -R: it computes two at a time"
+    elif options.requests:
+        c.why_running = "as asked"
+    else:
+        c.running = next((r for r in range(RUNNING, 2, -1) if need(kept, c.tables, running=r) <= available), 2)
+        c.why_running = (f"the most the engine computes at a time: {gib(need(kept, c.tables))} with {kept} kept "
+                         f"conversations, {gib(available)} to be had" if c.running == RUNNING else
+                         f"memory is short: {RUNNING} would need {gib(need(kept, c.tables, running=RUNNING))}, "
+                         f"{gib(available)} to be had")
     if options.conversations:
         c.why_kept = "as asked"
     elif not has_c:
@@ -309,11 +322,12 @@ def choose_memory(ram, available, w, options, levels, has_c):
     c.kept, c.need = kept, need(kept, c.tables)
     c.full = need(kept, c.tables, MAX_CONTEXT)
     c.private = private + (w.tables if c.tables else 0)
-    if c.private + WORK > available:
-        c.refuse = (f"not enough memory: {gib(c.private)} of weights in private memory and {gib(WORK)} of work "
+    least = WORK + (c.running - 2) * RUN
+    if c.private + least > available:
+        c.refuse = (f"not enough memory: {gib(c.private)} of weights in private memory and {gib(least)} of work "
                     f"memory, {gib(available)} to be had (--force-memory goes on all the same)")
     elif c.need > available:
-        c.warnings.append(f"memory is short by {gib(c.need - available)} when {c.kept + 2} conversations have "
+        c.warnings.append(f"memory is short by {gib(c.need - available)} when {c.kept + c.running} conversations have "
                           f"grown to {lengths(n)}: the system then swaps, or reads weights from the file again")
     elif c.full > available:
         c.warnings.append(f"with conversations at the limit, {lengths(MAX_CONTEXT)}, memory would be short "
@@ -837,6 +851,7 @@ def make_plan(o):
                    "A build from before 2026-12-24 has no such command and cannot be installed with this program.")
     usage = run([o.binary]).stderr.decode(errors="replace")
     has_c = re.search(r"(?<![\w-])-c(?![\w-])", usage) is not None
+    has_r = re.search(r"(?<![\w-])-R(?![\w-])", usage) is not None
     p.binary = read_bytes(o.binary)
     ids = read_bytes(o.draft_ids) if o.draft_ids else None
     if o.draft_ids and ids is None:
@@ -992,7 +1007,9 @@ def make_plan(o):
     o.disk = free_bytes(os.path.dirname(p.kept_path)) + present if p.kept_path else 0
     if o.conversations and not has_c and o.conversations != KEPT_DEFAULT:
         p.refusals.append("--conversations: this binary has no option -c, it keeps up to 4")
-    c = p.memory = choose_memory(ram, available, w, o, env, has_c)
+    if o.requests and not has_r and o.requests != 2:
+        p.refusals.append("--requests: this binary has no option -R, it computes two at a time")
+    c = p.memory = choose_memory(ram, available, w, o, env, has_c, has_r)
     if c.refuse:
         (p.warnings if o.force_memory else p.refusals).append(c.refuse)
     p.warnings += c.warnings
@@ -1007,7 +1024,7 @@ def make_plan(o):
          " (computed by the engine's rule: memory of 1.5 times the weights and a use for the copy)")
     fact("memory need", f"{gib(c.need)}: weights {gib(w.all)}" + (f", tables {gib(w.tables)}" if c.tables else "") +
          (f", adapters {gib(w.adapters)}" if adapters else "") +
-         f", conversations {gib(work(o.context, c.kept))} (two that run and {c.kept} kept, "
+         f", conversations {gib(work(o.context, c.kept, c.running))} ({c.running} that run and {c.kept} kept, "
          f"{lengths(o.context)}), reserve {gib(o.reserve)}")
 
     # The options, in one order.
@@ -1041,6 +1058,9 @@ def make_plan(o):
     if spec:
         words += ["-s", spec]
     choice("-s", spec or "not set", why)
+    if has_r:
+        words += ["-R", str(c.running)]
+    choice("-R", c.running if has_r else "not set", c.why_running)
     if has_c:
         words += ["-c", str(c.kept)]
         choice("-c", c.kept, c.why_kept)
@@ -1892,6 +1912,8 @@ def parser(bare=False):
     g.add_argument("--tables", choices=("auto", "copy", "file"), default="auto", help="-P: the lookup tables in memory")
     g.add_argument("--conversations", type=within(1, 16), metavar="N",
                    help="-c: conversations kept beside those that run")
+    g.add_argument("--requests", type=within(1, RUNNING), metavar="N",
+                   help="-R: chat requests computed at a time, more wait")
     # Not the 210,000 of a client that is told a window of 250,000 and shortens a conversation
     # at 84% of it: a machine with just enough memory would lose -P or kept conversations with
     # the next `apply`, and one with 7.6 to 12.3 GB of free disk would be refused, for clients

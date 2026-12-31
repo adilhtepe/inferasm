@@ -24,20 +24,23 @@ hc_order:
     ret
 
 # From feed_check (http.s), in the place of its load of pq_n: -> rcx = the requests that
-# wait for the running one to give way: none while the second fiber has no request, because
+# wait for the running one to give way: none while another fiber has no request, because
 # the next pass lets that fiber take the oldest (fwd_run in fiber.s).  Clobbers nothing else.
 .globl pq_wait
 pq_wait:
+    PUSH x30
     adrp t0, pq_n
     ldr rcx, [t0, :lo12:pq_n]
-    adrp t1, fb_on                  // no second fiber: it has to give way itself
+    adrp t1, fb_on                  // no other fiber: it has to give way itself
     ldr t0, [t1, :lo12:fb_on]
     cbz t0, 1f
-    adrp t1, fb_state+8
-    ldr t0, [t1, :lo12:fb_state+8]
-    cbnz t0, 1f
+    PUSH rax
+    bl fb_free
+    POP rax
+    b.ne 1f
     mov ecx, #0
-1:  ret
+1:  POP x30
+    ret
 
 # From gen_init2 (gen.s), once for each fiber with its statics in place, instead of its call of
 # alloc: the table of the copy drafts, and then alloc.  The table is not in fbss itself, because

@@ -9,11 +9,11 @@
 # park_leave   the same when a kept sequence is about to come back
 # park_room    the bound on the memory of all places together
 # park_begin   what a chat request does before its prompt is matched: park_switch, and room for
-# its own caches where two long requests run at once
-# park_ahead   the second half of it, also before a copy of the other fiber's sequence
+# its own caches where several long requests run at once
+# park_ahead   the second half of it, also before a copy of another fiber's sequence
 # run_seen     before a sequence is kept: what the caches of the fibers hold by now
 # park_write   keep_write, with room for the copy it makes
-# park_quit    the end of a request of the second fiber: gen_park, and memory given back
+# park_quit    the end of a request of a fiber but the first: gen_park, and memory given back
 # park_head    of a file with more sequences than places the oldest are passed over
 # park_seq     a sequence of the file whose tables no sequence has is left out
 # keep_stop    at the end of the server: the file is written only when it is not current
@@ -54,12 +54,13 @@
 # had when a sequence ended at KEEP_FULL tokens: a place and the spare one hold the caches
 # of that many each.  Sequences that are no longer than that never reach it (D100).
 #
-# The caches of the two fibers are bounded by MAX_CTX alone.  What both together hold beyond
+# The caches of the fibers are bounded by MAX_CTX alone.  What all together hold beyond
 # 2 * KEEP_FULL tokens is taken from the places: one conversation of any length beside a short one
-# costs them little or nothing, two near the limit cost 262,144 tokens.  So the whole
-# process stays within what it could use when no sequence was longer than KEEP_FULL, as long
-# as -c is 3 or more.  With fewer places the bound does not go below MAX_CTX, because a
-# sequence that is not kept when it gives way is read again from its start (D104).
+# costs them little or nothing, two near the limit cost 262,144 tokens, and so do four of 131,072.
+# So the caches of all, running and kept, stay within what they could use with two sequences, none longer than
+# KEEP_FULL, as long as the running ones have no more than KEEP_FULL * (places + 1) tokens
+# together: two always with -c 3 or more.  The bound does not go below MAX_CTX, because a
+# sequence that is not kept when it gives way is read again from its start (D104, D165).
 .include "defs.inc"
 
 .equ KEEP_SHORT, 4096               // tokens: a kept sequence below this gives way first
@@ -94,7 +95,7 @@ parked_pos:
 park_hw:
     .skip N_PARK*8+8                // tokens whose caches the memory of the place may hold pages for
 run_hw:
-    .skip 2*8                       // of each fiber: tokens its caches have, or will have when the
+    .skip FB_N*8                    // of each fiber: tokens its caches have, or will have when the
 # request that runs has its answer (RUN_NEW)
 .globl park_most, run_hw, park_hw
 park_most:
@@ -134,6 +135,20 @@ park_alloc:
     cmp rbx, #N_PARK
     b.eq alloc
     mov eax, #0
+    ret
+
+# -> rax = tokens the caches of all fibers have or will have.  Clobbers rcx.
+run_sum:
+    PUSH rdx
+    LA rdx, run_hw
+    mov eax, #0
+    mov ecx, #0
+1:  ldr t0, [rdx, rcx, lsl #3]
+    add rax, rax, t0
+    add ecx, ecx, #1
+    cmp ecx, #FB_N
+    b.lo 1b
+    POP rdx
     ret
 
 # From park_switch, before the kept sequence in place rbx comes back (rbx = -1: none does,
@@ -365,6 +380,7 @@ park_room:
 
 # -> r13 = tokens that all places together may hold caches for.  Clobbers rax, rcx.
 park_limit:
+    PUSH x30
     adrp t0, park_most
     ldr r13, [t0, :lo12:park_most]
     cbnz r13, 1f
@@ -372,12 +388,8 @@ park_limit:
     ldr r13, [t0, :lo12:n_park]
     add r13, r13, #1
     lsl r13, r13, #17
-1:  adrp t0, run_hw                 // less what the two fibers have beyond KEEP_FULL each, taken
-    ldr rax, [t0, :lo12:run_hw]
-    adrp t1, run_hw+8               // together
-    ldr t0, [t1, :lo12:run_hw+8]
-    add rax, rax, t0
-    mov t0, #(2*KEEP_FULL)
+1:  bl run_sum                      // less what the fibers have beyond the caches of 2 * KEEP_FULL
+    mov t0, #(2*KEEP_FULL)          // tokens, taken together (as many as when there were two)
     subs rax, rax, t0
     b.ls 2f
     mov ecx, #MAX_CTX               // but room for one sequence
@@ -386,7 +398,8 @@ park_limit:
     sub r13, r13, rax
     cmp r13, rcx
     csel r13, rcx, r13, lt
-2:  ret
+2:  POP x30
+    ret
 
 # Memory goes back until all places together use that of r13 tokens at the most (park_room says
 # in which order).  r12 = the place that is to be filled, -1 = none; r10 = a place that stays,
@@ -456,7 +469,7 @@ park_shrink:
     ret
 
 # The fiber that runs will have caches for rsi tokens: the places give up what the bound asks for
-# now, before they are filled.  Caches that the other fiber has for no sequence any more go
+# now, before they are filled.  Caches that another fiber has for no sequence any more go
 # back first.  r10 = a place that stays, -1 = none.  Clobbers all caller-saved
 # registers.
 park_need:
@@ -503,40 +516,55 @@ run_seen:
     b.hs run_idle
     str rax, [rdx, rcx, lsl #3]
 # fall through
-# When both fibers together have too much: caches that the other one has for nothing go back.
-# (park_quit left it those of KEEP_FULL tokens.)  Clobbers all caller-saved registers.
+# When the fibers together have too much: caches that others have for nothing go back, those of
+# one fiber after the other as long as it is too much.  (park_quit left them those of KEEP_FULL
+# tokens at the most.)  Clobbers all caller-saved registers.
 run_idle:
     PUSH x30
-    LA rax, run_hw
-    ldr rdx, [rax]
-    ldr t0, [rax, #8]
-    add rdx, rdx, t0
-    cmp rdx, #262144
-    b.ls 2f
     adrp t1, fb_on
     ldr t0, [t1, :lo12:fb_on]
+    cbz t0, 9f
+    PUSH rbx
+    mov ebx, #0
+1:  bl run_sum
+    cmp rax, #262144
+    b.ls 3f
+    adrp t1, fb_cur
+    ldr t0, [t1, :lo12:fb_cur]
+    cmp rbx, t0
+    b.eq 2f
+    LA rax, run_hw
+    ldr t0, [rax, rbx, lsl #3]
     cbz t0, 2f
-    adrp t0, fb_cur
-    ldr rcx, [t0, :lo12:fb_cur]
-    eor ecx, ecx, #1
     LA rdx, fb_state
-    ldr t0, [rdx, rcx, lsl #3]      // it has a request
+    ldr t0, [rdx, rbx, lsl #3]      // it has a request
     cbnz t0, 2f
-    LA rdx, seq_n                   // it has a sequence (its fbss lies in the twin, fiber.s)
+    LA rdx, fb_at
+    ldr rcx, [rdx, rbx, lsl #3]
+    LA rdx, seq_n                   // it has a sequence (its fbss lies in a slot, fiber.s)
     LA rdi, __start_fbss
     sub rdx, rdx, rdi
-    adrp t1, fb_twin_b
-    ldr t0, [t1, :lo12:fb_twin_b]
+    LA rdi, fb_twin_b
+    ldr t0, [rdi, rcx, lsl #3]
     add rdx, rdx, t0
     ldr t0, [rdx]
     cbnz t0, 2f
-    str xzr, [rax, rcx, lsl #3]
+    str xzr, [rax, rbx, lsl #3]
+    LA rdx, fb_mc
+    ldr rax, [rdx, rcx, lsl #3]
+    adrp t0, mc_at
+    str rax, [t0, :lo12:mc_at]
     bl model_swap                   // its caches in the place of the own ones, and back
     mov eax, #0
     bl run_tail
-    POP x30
-    b model_swap
-2:  POP x30
+    bl model_swap
+2:  add ebx, ebx, #1
+    adrp t1, fb_most
+    ldr t0, [t1, :lo12:fb_most]
+    cmp rbx, t0
+    b.lo 1b
+3:  POP rbx
+9:  POP x30
     ret
 
 # From park_switch (gen.s), in the place of its call of park_load: room in the caches of this
@@ -556,7 +584,7 @@ park_back:
 # From sv_switch (zserve.s), in the place of park_switch, with its arguments and its result:
 # park_switch, and then room for the prompt and RUN_NEW tokens of its answer.  Where the
 # caches of the first fiber are still in use from an earlier, longer sequence, what lies behind
-# KEEP_FULL goes back (for the second fiber park_quit has done that).
+# KEEP_FULL goes back (for the other fibers park_quit has done that).
 park_begin:
     PUSH x30
     PUSH rsi
@@ -576,7 +604,7 @@ park_begin:
     POP rax
     POP x30
     ret
-# Also from sv_switch, before it copies the other fiber's sequence: room in the caches of this
+# Also from sv_switch, before it copies another fiber's sequence: room in the caches of this
 # fiber for a prompt of rdx tokens and its answer; rcx = the tokens in them that are still
 # in use.  Clobbers all caller-saved registers.
 park_ahead:
@@ -637,8 +665,7 @@ park_write:
 .Lpark_write_in:
     adrp t1, keep_path
     ldr t0, [t1, :lo12:keep_path]
-    cmp t0, #0
-    b.eq 9b
+    cbz t0, 9b
     bl run_seen
     adrp t0, seq_n
     ldr rsi, [t0, :lo12:seq_n]
@@ -655,10 +682,10 @@ park_write:
     POP x30
     ret
 
-# From http.s when a request of the second fiber has ended, in the place of its call of
+# From http.s when a request of a fiber but the first has ended, in the place of its call of
 # gen_park: gen_park, after which the fiber has no sequence, and then the memory of its
-# caches from position KEEP_FULL on goes back to the system, or all of it when the first
-# fiber has a long sequence, whose room the places would have to give.  (The memory was used
+# caches from position KEEP_FULL on goes back to the system, or all of it when the fibers
+# together have more than the caches of 2 * KEEP_FULL tokens, whose room the places would have to give.  (The memory was used
 # only when the sequence was longer; otherwise the 33 calls find nothing.)  The first fiber keeps its
 # caches: its sequence stays.  Clobbers all caller-saved registers.
 park_quit:
@@ -673,9 +700,12 @@ park_quit:
     cmp t0, rax
     b.ls 1f
     str rax, [rdx, rcx, lsl #3]
-1:  ldr rsi, [rdx]
-    ldr t0, [rdx, #8]
-    add rsi, rsi, t0
+1:  PUSH rax
+    PUSH rcx
+    bl run_sum
+    mov rsi, rax
+    POP rcx
+    POP rax
     cmp rsi, #262144
     b.ls .Lrun_tail_in
     mov eax, #0

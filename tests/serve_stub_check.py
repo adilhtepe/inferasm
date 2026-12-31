@@ -26,6 +26,9 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
   another one, and with four kept sequences, all untouched by the wait), and when the first
   gives way; and no copy where a kept sequence has more;
 - a mix of 120 requests by four clients, some of which leave, and a stop during a wait;
+- four requests at a time: passes for all four, a fifth that waits and hears of it, long prompts
+  in rounds with the passes of who generates in between, one beginning four times read once, also
+  when its reader leaves, a mix of 210 requests by seven clients; and one and three at a time (-R);
 - the file of -k: written when the server was idle for the time of -K, and then not again at
   the stop unless a request ran since; read by the next server, which goes on from it; and
   what the server leaves in it after a mix of requests passes the look at its tables;
@@ -70,7 +73,7 @@ HERE = Path(__file__).parent
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
            "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzmist", "zzmtool", "zzplain", "zzxcall", "zzwhole", "zzwith",
-           "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema")
+           "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema", "zzzturn")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
@@ -97,7 +100,6 @@ def build(objects, tmp):
         if name == "zzio" and not source.exists():          # the port has it in its io.s
             continue
         change = {"chat": ["--weaken-symbol=now_ms"],           # the driver has the clock, for all of them
-                  "fiber": ["--globalize-symbol=fb_cur"],
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
         parts.append(tmp / f"{name}.o")
@@ -189,16 +191,18 @@ class Server:
     started = []                                # their processes: none outlives this program
 
     def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, kept=None, seconds=0, script=None, before=(),
-                 most=0, out=None, room=0):
+                 most=0, out=None, room=0, at_once=2):
         """out: a shell redirection of standard output, which is then not read (no passes).
-        room: park_most of zpark.s, the tokens all kept conversations have memory for, 0 = as built."""
+        room: park_most of zpark.s, the tokens all kept conversations have memory for, 0 = as built.
+        at_once: the option -R, requests computed at a time; 0 = not given, which is 4.  The cases that are about
+        two fibers, one of them the first, ask for two; those of four are in `four` and what follows it."""
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
             words = [program, self.port, int(delay_ms * 1000), ka_ms * speed, speed, save or "-", kept or "-", seconds,
-                     script or "-", most, room]
+                     script or "-", most, room, at_once]
             if out:
                 words = ["sh", "-c", 'exec "$0" "$@" ' + out] + words
             self.p = subprocess.Popen([*before, *(str(w) for w in words)], stderr=subprocess.PIPE,
@@ -253,7 +257,7 @@ class Server:
         """(fiber, position, tokens, (kept lengths), (their ages)) of every pass."""
         found = []
         for line in self.text[since:]:
-            if line[0] not in "PJ":
+            if line[0] not in "PJj":
                 continue
             v = [int(x) for x in line.split()[1:]]
             k = (len(v) - 3) // 2
@@ -856,6 +860,111 @@ def reader_gives_way(program):
     s.stop("leaving late")
 
 
+def rounds(s, since=0):
+    """The passes for several requests -> the set of fibers of each."""
+    found = []
+    for line in s.text[since:]:
+        if line[0] in "Jj":
+            if line[0] == "J":
+                found.append(set())
+            if found:
+                found[-1].add(int(line.split()[1]))
+    return found
+
+
+def four(program):
+    """Four requests at a time, as built (no -R): they generate in passes for all four, a fifth waits and
+    hears of it, and starts when one of them has ended."""
+    s = Server(program, 5, 100, at_once=0)
+    n = len(s.text)
+    all4 = [Client(s, user(words(300 + i, 100 + 90 * i)), 400, i % 2 == 1) for i in range(4)]
+    s.wait(lambda: {0, 1, 2, 3} in rounds(s, n), "four: a pass for all four")
+    fifth = Client(s, user(words(310, 200)), 5, True)
+    s.wait(lambda: len(fifth.beats()) >= 2, "four: the fifth hears that it waits", 3)
+    check(all(c.t.is_alive() for c in all4), "four: all of them still run while the fifth waits")
+    for i, c in enumerate(all4):
+        c.right(f"four: request {i}", lambda c: c < 60)
+    fifth.right("four: the fifth", lambda c: c < 60, lambda e: e >= 2)
+    made = [len(r) for r in rounds(s, n)]
+    # (between a request's last pass and the fifth's first ones there are three)
+    runs = "".join(map(str, made)).split("4" * 100)
+    check(len(runs) > 1, "four: every pass is for all four while all four generate", made)
+    # Each leaves in turn: the others go on, and a request finds the fiber that is free.
+    many = [Client(s, user(f"leaving {i}"), 100000) for i in range(4)]
+    n = len(s.text)
+    s.wait(lambda: {0, 1, 2, 3} in rounds(s, n), "four, leaving: all generate")
+    for i, c in enumerate(many):
+        c.leave()
+        Client(s, user(f"instead of {i}"), 20).right(f"four, leaving: a request in the place of {i}", lambda c: c < 60)
+        check(all(o.t.is_alive() for o in many[i + 1:]), f"four, leaving: the others go on behind {i}")
+    s.stop("four")
+    # As many as -R says and no more.
+    for most in (1, 3):
+        s = Server(program, 5, at_once=most)
+        some = [Client(s, user(words(320 + i, 200)), 60) for i in range(5)]
+        for i, c in enumerate(some):
+            c.right(f"-R {most}: request {i}", lambda c: c < 60)
+        used = {p[0] for p in s.passes()}
+        check(used == set(range(most)), f"-R {most}: so many run", used)
+        s.stop(f"-R {most}")
+
+
+def four_in_turn(program):
+    """Long prompts are read in rounds, a batch each, and who generates has its passes in between."""
+    s = Server(program, 3, at_once=4)
+    talk = Client(s, user("talk"), 100000)
+    s.wait(lambda: len(s.text) > 5, "in turn: one generates")
+    n = len(s.text)
+    long = [Client(s, user(words(330 + i, 5000)), 8) for i in range(3)]
+    for i, c in enumerate(long):
+        c.right(f"in turn: long prompt {i}", lambda c: c < 60)
+    talk.leave()
+    seen = s.passes(n)
+    first = next(i for i, p in enumerate(seen) if {q[0] for q in seen[:i] if q[2] > 16} == {1, 2, 3})
+    last = max(i for i, p in enumerate(seen) if p[2] > 16)
+    order = [p[0] for p in seen[first:last] if p[2] > 16]
+    read = [order[i:i + 3] for i in range(0, 60, 3)]
+    check(all(len(set(r)) == 3 for r in read), "in turn: a batch for each of the three in every round", order[:30])
+    waits = [0]                                     # batches of prompts between two passes of the one that generates
+    for p in seen[first:last]:
+        waits = waits + [0] if p[0] == 0 else waits[:-1] + [waits[-1] + 1]
+    check(max(waits) <= 3, "in turn: one that generates waits for one round at most", max(waits))
+    s.stop("in turn")
+
+
+def four_alike(program):
+    """The same long beginning four times at once: it is read once, whoever reads it, also when the reader's
+    client leaves in the middle: another one goes on from what was read, and the rest wait for that one."""
+    for leaves in (False, True):
+        what = "four alike" + (", the reader leaves" if leaves else "")
+        common = words(340 + leaves, 6000)
+        s = Server(program, 20, 200, at_once=4)
+        a = Client(s, user(common + "reader"), 6)
+        s.wait(lambda: len(s.text) > 5, f"{what}: the first one reads")
+        rest = [Client(s, user(common + words(345 + i, 300)), 6, i == 1) for i in range(3)]
+        if leaves:
+            s.wait(lambda: sum(p[2] for p in s.passes()) > 3000, f"{what}: half is read")
+            a.leave()
+        else:
+            a.right(f"{what}: the reader", 0)
+        for i, c in enumerate(rest):
+            c.right(f"{what}: request {i}", lambda c: c >= 2500 if leaves else c >= 5800)
+        check(total(s) < 6100 + 3 * 700, f"{what}: the common part is read once", total(s))
+        s.stop(what)
+    # What one that generates has already is copied, from the one of several that has the most of it.
+    s = Server(program, 5, at_once=4)
+    common = words(348, 4000)
+    a = Client(s, user(common[:1500] + "short"), 100000)
+    s.wait(lambda: len(s.text) > 20, "the most of it: the first generates")
+    b = Client(s, user(common + "long"), 100000)
+    n = len(s.text)
+    s.wait(lambda: rounds(s, n), "the most of it: both generate")
+    c = Client(s, user(common + "both"), 6)
+    c.right("the most of it: the third", lambda c: c >= 3800)
+    leave((a, b))
+    s.stop("the most of it")
+
+
 def kept_has_more(program):
     """A kept sequence has more of a prompt than the other fiber's: it comes back, and nothing
     is copied from the other fiber first."""
@@ -872,11 +981,18 @@ def kept_has_more(program):
     s.stop("kept")
 
 
-def mixed(program):
-    """Four clients at once with requests drawn from a fixed seed: beginnings they share in
+def four_mixed(program):
+    """As mixed, with four requests at a time and seven clients."""
+    s = mix(program, 4, 7, "four mixed", 120)
+    check(max((len(r) for r in rounds(s)), default=0) == 4, "four mixed: there are passes for all four")
+    s.stop("four mixed")
+
+
+def mix(program, at_once, clients, what, longest=11):
+    """So many clients at once with requests drawn from a fixed seed: beginnings they share in
     part, short and long, streams or not, some that leave: every answer that is waited for is
-    the right one.  Then a stop signal while a request waits for another's reading."""
-    s = Server(program, 3, 60, 100)
+    the right one.  -> the server"""
+    s = Server(program, 3, 60, 100, at_once=at_once)
     bases = [words(100 + i, 5000) for i in range(3)]
 
     def client(seed):
@@ -887,23 +1003,28 @@ def mixed(program):
             else:
                 m = user(bases[r.randrange(3)][:r.choice((700, 2600, 5000, 5000))] + r.choice(("", "a", "b", "c" * 300)))
                 pad = r.choice(("", PAD))
-            c = Client(s, m, r.randrange(1, 12), r.random() < 0.5, pad)
+            c = Client(s, m, r.randrange(1, longest + 1), r.random() < 0.5, pad)
             if r.random() < 0.25:
                 time.sleep(r.random() * 0.2)
                 c.leave()
             else:
-                c.right(f"mixed: request {i} of client {seed}", lambda n: 0 <= n <= len(c.ids))
-    clients = [threading.Thread(target=client, args=(seed,)) for seed in range(4)]
+                c.right(f"{what}: request {i} of client {seed}", lambda n: 0 <= n <= len(c.ids))
+    clients = [threading.Thread(target=client, args=(seed,)) for seed in range(clients)]
     for t in clients:
         t.start()
     for t in clients:
         t.join()
-    check(len(s.log("went on from")) > 0, "mixed: a copy was made at least once")
-    s.stop("mixed")
-    s = Server(program, 30)
-    a = Client(s, user(bases[0]), 4)
+    check(len(s.log("went on from")) > 0, f"{what}: a copy was made at least once")
+    return s
+
+
+def mixed(program):
+    """The mix; then a stop signal while a request waits for another's reading."""
+    mix(program, 2, 4, "mixed").stop("mixed")
+    s, same = Server(program, 30), words(100, 5000)
+    a = Client(s, user(same), 4)
     s.wait(lambda: len(s.text) > 3, "stop: the first runs")
-    b = Client(s, user(bases[0]), 4)
+    b = Client(s, user(same), 4)
     time.sleep(0.2)
     began = time.time()
     s.stop("stop")
@@ -1740,6 +1861,14 @@ def schemas(program):
     got = right("cut", 0, Client(s, user("schema 1"), 9, **by_schema(person)).end())[0]
     check(got and alone[0, 1].startswith(got), "schemas: cut: the beginning of the whole one", got)
     s.stop("schemas")
+    # four at a time, each with its own
+    s = Server(program, 1, at_once=4)
+    for k in range(6):
+        four_of = [(i + k) % len(kinds) for i in range(4)]
+        for i, c in [(i, client(i, k)) for i in four_of]:
+            check(right("beside three others", i, c.end())[0] == alone[i, k], f"schemas: beside three others: {i}, {k}: the answer it has alone")
+    check({0, 1, 2, 3} in rounds(s), "schemas: four at a time did share passes")
+    s.stop("schemas, four")
 
 
 def prompt_cuts(program, tmp):
@@ -2772,7 +2901,7 @@ def main():
         sys.exit(__doc__)
     began = time.time()
     groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
-              reader_gives_way,
+              reader_gives_way, four, four_in_turn, four_alike, four_mixed,
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,

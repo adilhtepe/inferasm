@@ -7,7 +7,7 @@
 # files know the big model in a few places; each of those calls a routine of this file in
 # the place of an instruction of the same length, and the routine goes on to what stood
 # there unless this server runs (dnc_on):
-#   dnc_fibers  serve           no second fiber: one request at a time
+#   dnc_fibers  serve           no other fiber: one request at a time
 #   dnc_models  handle          the answer to GET /v1/models, by the name in the file
 #   dnc_find    chat_init       a control token the vocabulary may lack
 #   dnc_model   the answers     the name of the model

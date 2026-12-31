@@ -10,7 +10,7 @@
 #
 # Nothing of the server is written a second time: a question goes through chat_complete
 # (chat.s), so it is matched against the current sequence and the kept ones, waits for the
-# other fiber, gives way, is logged and saved like a chat request.  Four calls of
+# other fibers, gives way, is logged and saved like a chat request.  Four calls of
 # chat_complete are calls of this file instead, and each asks first whether the request
 # is a decision (RQB_SYS in its entry of rq_tab): the array "messages" need not be there
 # (sy_msgs), the prompt is this file's (sy_render), a checkpoint is pinned where the text
@@ -273,7 +273,7 @@ sy_msgs:
 # <|im_start|>, where the text begins: what stands before it is the same for every
 # request with this question, and sy_keep goes back there.  A prompt that goes on from
 # there has the checkpoint taken again in its place, which keeps its pin.  One that goes
-# on from behind it (the other fiber read the same text, or the request gave way and comes
+# on from behind it (another fiber read the same text, or the request gave way and comes
 # again) gets r12 = 0, and chat_complete looks for a place itself: the last <|im_start|>,
 # if ten tokens or more follow it.  Behind this one follow "assistant", a line feed, the
 # two tokens of the reasoning and two line feeds: six tokens with the tokenizer of the
@@ -356,7 +356,7 @@ sy_begun:
 #   of the fiber, and is to the server what a conversation of that length is.
 # Where it is not kept, a beginning below PARK_MIN tokens stays the sequence of this fiber
 # as long as that lasts; a longer one would be kept when the next prompt comes, in the
-# place of a conversation, and is dropped.  Not kept a second time when the other fiber
+# place of a conversation, and is dropped.  Not kept a second time when another fiber
 # has asked the same question meanwhile.  The command has no next request.
 # A model of zzchat.s has places of its own kind: dnc_keep.
 # Clobbers all caller-saved registers.

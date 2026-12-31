@@ -32,7 +32,7 @@ uydurur; 64 bit ARM için de bir taşıması vardır.
   tanır, uygun hesap rutinlerini seçer; AVX'ten AVX-512'ye kadar.
 - **Qwen4-35B-A3B için daha fazlası.** Bu modelin kendine ait bir ileri geçişi vardır: metni düz
   üretiminkiyle birebir aynı olan spekülatif üretim, GGUF biçiminde aynı anda en çok sekiz tane
-  LoRA uyarlayıcısı, aynı anda iki istek, 262.144 token'lık bağlam ve sunucu yeniden başlasa da
+  LoRA uyarlayıcısı, aynı anda dört istek, 262.144 token'lık bağlam ve sunucu yeniden başlasa da
   geçerli kalan konuşmalar.
 
 Programın adı 2026-12-28'e kadar q4asm idi ([D107](docs/decisions.md#d107)). O günden önceki
@@ -80,7 +80,7 @@ boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi
 | | Qwen4-35B-A3B | Öteki bütün modeller |
 |---|---|---|
 | Bağlam | 262.144 token | Dosyanınki, en çok 32.768 token |
-| Sohbet istekleri | Aynı anda iki, fazlası kuyrukta | Aynı anda bir, fazlası kuyrukta |
+| Sohbet istekleri | Aynı anda dört, fazlası kuyrukta | Aynı anda bir, fazlası kuyrukta |
 | Spekülatif üretim, LoRA uyarlayıcıları | Var | Yok |
 | Saklanan konuşmalar | Bellekte, `-k` ile dosyada da | Bellekte |
 | Araçlar | Var | Aşağıda sayılan şablonlarla |
@@ -444,7 +444,7 @@ modeller 2026-12-27 ile 2026-12-31 arasında geldi; her birinin neyle karşıla�
 Kullanmadan önce bilinmesi gerekenler:
 
 - Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması
-  olmadan. Qwen4-35B-A3B ile aynı anda iki sohbet isteği, öteki modellerle bir.
+  olmadan. Qwen4-35B-A3B ile aynı anda dört sohbet isteği, öteki modellerle bir.
 - Bağlam Qwen4-35B-A3B ile 262.144 token'da, ötekilerle en çok 32.768'de biter. Büyük modelin
   252.147 token'lık bir istemi okuması ilk sunucuda 49 dakika sürdü ve yanıt, içine gizlenen
   bilgiyi buldu ([D100](docs/decisions.md#d100)).
@@ -503,7 +503,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D161 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D165 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

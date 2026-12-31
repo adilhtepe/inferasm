@@ -2555,7 +2555,7 @@ chat_complete:
 101:mov rsi, [rip+ids]              # a prompt of another conversation: the current sequence
     mov rdx, [rip+n_ids]            # is kept, and a kept one that the prompt continues comes
     mov rcx, rbx                    # back (park_switch in gen.s),
-    call sv_switch                  # ... or that of the other fiber, after a wait (zserve.s)
+    call sv_switch                  # ... or that of another fiber, after a wait (zserve.s)
     test rax, rax
     jz 11f
     mov rax, [rip+park_resumed]
@@ -3010,7 +3010,8 @@ j_tc_fn:    .asciz "\",\"type\":\"function\",\"function\":{\"name\":\""
 j_tc_args:  .asciz "\",\"arguments\":\""
 lg_drafts:  .asciz "       drafts accepted so far: "
 lg_of:      .asciz " of "
-lg_joint:   .asciz "; passes for two requests: "
+lg_joint:   .asciz "; passes for 2+ requests: "
+            .byte 0                 # (as long as the text it replaced)
 lg_nl:      .asciz "\n"
 fr_stop:    .asciz "stop"
 fr_length:  .asciz "length"

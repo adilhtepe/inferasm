@@ -3157,7 +3157,7 @@ chat_complete:
     adrp t0, n_ids                  // is kept, and a kept one that the prompt continues comes
     ldr rdx, [t0, :lo12:n_ids]
     mov rcx, rbx                    // back (park_switch in gen.s),
-    bl sv_switch                    // ... or that of the other fiber, after a wait (zserve.s)
+    bl sv_switch                    // ... or that of another fiber, after a wait (zserve.s)
     cbz rax, 11f
     adrp t0, park_resumed
     ldr rax, [t0, :lo12:park_resumed]
@@ -3775,7 +3775,8 @@ lg_drafts:
 lg_of:
     .asciz " of "
 lg_joint:
-    .asciz "; passes for two requests: "
+    .asciz "; passes for 2+ requests: "
+    .byte 0                         // (as long as the text it replaced)
 lg_nl:
     .asciz "\n"
 fr_stop:

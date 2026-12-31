@@ -1,3 +1,4 @@
+# A server with -R 2: the short requests must find every fiber busy with a long one.
 import concurrent.futures as cf, json, urllib.request,time,sys
 port=sys.argv[1]
 start=time.monotonic()

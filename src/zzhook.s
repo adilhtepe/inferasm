@@ -23,14 +23,16 @@ hc_order:
     jmp zk_tr8
 
 # From feed_check (http.s), in the place of its load of pq_n: -> rcx = the requests that
-# wait for the running one to give way: none while the second fiber has no request, because
+# wait for the running one to give way: none while another fiber has no request, because
 # the next pass lets that fiber take the oldest (fwd_run in fiber.s).  Clobbers nothing else.
 .globl pq_wait
 pq_wait:
     mov rcx, [rip+pq_n]
-    cmp qword ptr [rip+fb_on], 0    # no second fiber: it has to give way itself
+    cmp qword ptr [rip+fb_on], 0    # no other fiber: it has to give way itself
     je 1f
-    cmp qword ptr [rip+fb_state+8], 0
+    push rax
+    call fb_free
+    pop rax
     jne 1f
     xor ecx, ecx
 1:  ret

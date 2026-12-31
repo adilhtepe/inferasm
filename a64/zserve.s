@@ -11,7 +11,7 @@
 # sv_door     the same for the streams that lie in the queue
 # sv_reply    a stream that has its head is not given a second one, nor a status
 # sv_chat     a request whose client left while it was in the queue is not begun
-# sv_switch   a request that begins like the one the other fiber reads waits for that
+# sv_switch   a request that begins like the one another fiber reads waits for that
 # reading and goes on from a copy of it (the fork)
 # y_left, y_slice         how often a long prompt gives way, and after how long
 # sv_431, sv_noconn       a header without an end; an accept that goes on failing
@@ -30,12 +30,12 @@
 .equ Y_SLICE, 30000                 // ms of reading before a prompt that gave way does so again,
 .equ Y_LONG, 60000                  // and from its last interruption but one on
 .equ Y_STEP, 256                    // tokens that must be read between two of these (the server reads
-# some 40 a second when both requests read)
+# some 40 a second when two requests read)
 .equ AC_WAIT, 100                   // ms before accept is called again after an error,
 .equ AC_NEW, 60000                  // and without an error before the next one is named again
 .equ CK_STEP, 256                   // as in gen.s: gen_feed takes a checkpoint at its multiples
 .equ SV_WAIT, 1024                  // tokens of reading a wait must save,
-.equ SV_FORK, 512                   // and a copy of what the other fiber holds
+.equ SV_FORK, 512                   // and a copy of what another fiber holds
 .equ SV_ST, 4                       // fb_state of a fiber that waits in sv_switch (fiber.s)
 
 .section zvars,"aw",@nobits
@@ -50,6 +50,14 @@ sv_most:
     .skip 8                         // not 0: in the place of SV_MOST (tests/serve_stub.s)
 ac_last:
     .skip 8                         // now_ms of the last error of accept, 0 = none yet
+sv_f:
+    .skip 8                         // sv_switch: the fiber that is looked at,
+sv_best:
+    .skip 8                         // the furthest checkpoint another one has for this prompt,
+sv_next:
+    .skip 8                         // the furthest of the others but that one,
+sv_from:
+    .skip 8                         // and which has the first (run_idle, park_need: they do not touch these)
 
 .text
     NAMED sv_m1, "inferasm: a request that waited was dropped, its client had left ("
@@ -221,7 +229,7 @@ rq_cached:
 # not kept, and it began again) ends by not giving way: there are at the most MAX_CTX / Y_STEP
 # further slices.  A request that gave way while it waited (sv_switch), before it was matched, has
 # read nothing and lost nothing, and the sequence there is another one's: that is not
-# counted.  Its waits end with the reading of the other fiber.  Keeps all other registers.
+# counted.  Its waits end with the reading of another fiber.  Keeps all other registers.
 y_left:
     PUSH x30
     PUSH rax
@@ -803,10 +811,42 @@ sv_log:
     POP x30
     b rb_reset
 
-# ---- two requests with the same beginning ----
+# ---- requests with the same beginning ----
 
-# The address of a variable of the other fiber (its fbss lies in the twin, fiber.s):
-# r15 = fb_twin_b - __start_fbss.
+# The address of a variable of another fiber (its fbss lies in a slot, fiber.s): r15 = what
+# sv_side gives for that fiber.
+
+# rcx = a fiber that does not run -> r15 for OTHER.  Clobbers rax.
+sv_side:
+    LA rax, fb_at
+    ldr r15, [rax, rcx, lsl #3]
+    LA rax, fb_twin_b
+    ldr r15, [rax, r15, lsl #3]
+    LA rax, __start_fbss
+    sub r15, r15, rax
+    ret
+
+# The fiber rcx: r15 for it, -> r9 = the tokens its sequence has, r10 = how many of them the
+# prompt (r12 = its ids, r13 = their number) begins with.  Clobbers rax, rcx, rdx, rsi, rdi.
+sv_there:
+    PUSH x30
+    bl sv_side
+    // OTHER rax, seq_n
+    LA rax, seq_n
+    add rax, rax, r15
+    ldr r9, [rax]
+    mov rdx, r9
+    cmp rdx, r13
+    csel rdx, r13, rdx, hi
+    // OTHER rdi, seq
+    LA rdi, seq
+    add rdi, rdi, r15
+    mov rsi, r12
+    mov ecx, #0
+    bl sv_common
+    mov r10, rcx
+    POP x30
+    ret
 
 # The first index from rcx on, below rdx, where the ids at rsi and rdi differ -> rcx; rdx
 # when there is none (rcx when rcx >= rdx).  Clobbers rax.
@@ -826,17 +866,18 @@ sv_common:
 # sequence) and results (rax = 1: the current sequence is another one, match again).
 #
 # park_switch sees the current sequence of its own fiber and the kept ones.  Here the
-# sequence of the other fiber is looked at too.  In this order:
-# - it reads a prompt that begins like this one, and will pass a checkpoint this prompt can
-# go on from, SV_WAIT tokens or more behind all that is there for this prompt: wait.
+# sequences of the other fibers are looked at too.  In this order:
+# - one reads a prompt that begins like this one, and will pass a checkpoint this prompt can
+# go on from, SV_WAIT tokens or more behind all that is there for this prompt, in the sequences
+# of the fibers besides the reader too: wait.
 # Nothing is saved, loaded or changed before or during the wait, so the kept sequences
 # and the own one stay as they are.  After every batch of the reader everything is
 # looked at again, so whatever happened meanwhile (the reader was cut and its sequence
 # kept, it gave way, it ended) is met by the same rules.  This fiber never waits for one
 # that waits: only state 1 or 2 is a reader.  The wait ends, because the reader either
 # goes on to the checkpoint or stops reading.
-# - it has a checkpoint within the common part, SV_FORK tokens or more behind all that is
-# there: a copy of its sequence up to there becomes the current one, and the current one
+# - one has a checkpoint within the common part, SV_FORK tokens or more behind all that is
+# there (of several the one that is furthest): a copy of its sequence up to there becomes the current one, and the current one
 # is kept first where park_switch would keep it.  -> 1.  When chat_complete comes back,
 # the prompt shares more with the current sequence than with any kept one, so that
 # park_switch has nothing to do and no second copy is made.
@@ -864,10 +905,6 @@ sv_switch:
     mov r13, rdx
     mov r14, rcx
     mov ebp, #0                     // now_ms when the wait began, 0 = no wait
-    adrp t0, fb_twin_b
-    ldr r15, [t0, :lo12:fb_twin_b]
-    LA rax, __start_fbss
-    sub r15, r15, rax
 .Lsv_look:
     mov rbx, r14                    // the longest part that is there for this prompt: of the own
     mov r8d, #0                     // sequence, of the kept ones
@@ -885,30 +922,84 @@ sv_switch:
     add r8, r8, #1
     cmp r8, #N_PARK
     b.lo 1b
-    // OTHER rax, seq_n
-    LA rax, seq_n
-    add rax, rax, r15
-    ldr r9, [rax]                   // r9 = tokens the other fiber's sequence has
-    mov rdx, r9
-    cmp rdx, r13
-    csel rdx, r13, rdx, hi
-    // OTHER rdi, seq
-    LA rdi, seq
-    add rdi, rdi, r15
-    mov rsi, r12
+    adrp t0, sv_best                // the last checkpoint within the common part that another
+    str xzr, [t0, :lo12:sv_best]
+    adrp t0, sv_next                // fiber has: of all, of all but that fiber
+    str xzr, [t0, :lo12:sv_next]
+    mov t0, #-1
+    adrp t1, sv_from
+    str t0, [t1, :lo12:sv_from]
+    adrp t0, sv_f
+    str xzr, [t0, :lo12:sv_f]
+11: adrp t0, sv_f
+    ldr rcx, [t0, :lo12:sv_f]
+    adrp t1, fb_cur
+    ldr t0, [t1, :lo12:fb_cur]
+    cmp rcx, t0
+    b.eq 14f
+    bl sv_there
+    sub rax, r13, #1                // (one token of this prompt or more is left to read)
+    cmp r10, rax
+    csel r10, rax, r10, hi
+    // OTHER rsi, ck_pos
+    LA rsi, ck_pos
+    add rsi, rsi, r15
+    mov edx, #0
     mov ecx, #0
-    bl sv_common
-    mov r10, rcx                    // r10 = what the prompt shares with it
-    cmp rcx, r9                     // does it read, and what it has is all in this prompt?
-    b.ne 3f
-    adrp t0, fb_cur
-    ldr rcx, [t0, :lo12:fb_cur]
-    eor ecx, ecx, #1
+12: ldr rax, [rsi, rcx, lsl #3]
+    cmp rax, r10                    // (-1, unused, is above every position)
+    b.hi 13f
+    cmp rax, rdx
+    csel rdx, rax, rdx, hi
+13: add rcx, rcx, #1
+    cmp rcx, #16
+    b.lo 12b
+    adrp t0, sv_best
+    ldr rax, [t0, :lo12:sv_best]
+    cmp rdx, rax
+    b.ls 131f
+    adrp t0, sv_best
+    str rdx, [t0, :lo12:sv_best]
+    adrp t0, sv_f
+    ldr rdx, [t0, :lo12:sv_f]
+    adrp t0, sv_from
+    str rdx, [t0, :lo12:sv_from]
+    mov rdx, rax
+131:
+    adrp t1, sv_next
+    ldr t0, [t1, :lo12:sv_next]
+    cmp rdx, t0
+    b.ls 14f
+    adrp t0, sv_next
+    str rdx, [t0, :lo12:sv_next]
+14: adrp t1, sv_f
+    ldr t0, [t1, :lo12:sv_f]
+    add t0, t0, #1
+    adrp t2, sv_f
+    str t0, [t2, :lo12:sv_f]
+    adrp t0, sv_f
+    ldr rax, [t0, :lo12:sv_f]
+    adrp t1, fb_most
+    ldr t0, [t1, :lo12:fb_most]
+    cmp rax, t0
+    b.lo 11b
+
+    adrp t0, sv_f                   // does one read what is worth a wait?
+    str xzr, [t0, :lo12:sv_f]
+15: adrp t0, sv_f
+    ldr rcx, [t0, :lo12:sv_f]
+    adrp t1, fb_cur
+    ldr t0, [t1, :lo12:fb_cur]
+    cmp rcx, t0
+    b.eq 3f
     LA rax, fb_state
     ldr rax, [rax, rcx, lsl #3]
     sub rax, rax, #1
     cmp rax, #1
     b.hi 3f                         // neither 1 nor 2: it has no request, or it waits itself
+    bl sv_there
+    cmp r10, r9                     // does it read, and what it has is all in this prompt?
+    b.ne 3f
     // OTHER rax, n_ids
     LA rax, n_ids
     add rax, rax, r15
@@ -933,18 +1024,30 @@ sv_switch:
     and rcx, rcx, #0xffffffffffffff00
     cmp r9, rcx
     b.hs 3f                         // it is past it
-    cmp rbx, r9
-    b.hi 3f                         // this prompt is ahead of it
-    add rax, rbx, #SV_WAIT
+    adrp t0, sv_best                // what is there without it
+    ldr rdx, [t0, :lo12:sv_best]
+    adrp t0, sv_f
+    ldr rax, [t0, :lo12:sv_f]
+    adrp t1, sv_from
+    ldr t0, [t1, :lo12:sv_from]
+    cmp rax, t0
+    adrp t1, sv_next
+    ldr t0, [t1, :lo12:sv_next]
+    csel rdx, t0, rdx, eq
+    cmp rdx, rbx
+    csel rdx, rbx, rdx, lo
+    cmp rdx, r9
+    b.hi 3f                         // that is ahead of it
+    add rax, rdx, #SV_WAIT
     cmp rcx, rax
     b.lo 3f
-                                    // wait: the other fiber goes on
+                                    // wait: the other fibers go on
     cbnz rbp, 2f
     bl now_ms
     mov rbp, rax
 2:  adrp t0, fb_cur
     ldr rcx, [t0, :lo12:fb_cur]
-    LA rax, fb_n                    // no pass of the other is merged with this fiber's
+    LA rax, fb_n                    // no pass of another is merged with this fiber's
     mov t0, #TMAX
     str t0, [rax, rcx, lsl #3]
     LA rax, fb_state
@@ -955,7 +1058,7 @@ sv_switch:
     ldr rcx, [t0, :lo12:fb_cur]
     LA rax, fb_state
     str xzr, [rax, rcx, lsl #3]
-    adrp t0, head_last              // (the other's setting: one variable for both)
+    adrp t0, head_last              // (another's setting: one variable for all)
     str xzr, [t0, :lo12:head_last]
     bl feed_check
     cbz rax, .Lsv_look
@@ -998,30 +1101,24 @@ sv_switch:
     POP x30
     ret
 
-3:
+3:  adrp t1, sv_f
+    ldr t0, [t1, :lo12:sv_f]
+    add t0, t0, #1
+    adrp t2, sv_f
+    str t0, [t2, :lo12:sv_f]
+    adrp t0, sv_f
+    ldr rax, [t0, :lo12:sv_f]
+    adrp t1, fb_most
+    ldr t0, [t1, :lo12:fb_most]
+    cmp rax, t0
+    b.lo 15b
                                     // no wait, or its end: a slice of reading begins here
     cbz rbp, 31f                    // (feed_check), or a request whose wait was long would give
-    PUSH r10
     bl now_ms                       // way again before it has read anything
-    POP r10
     adrp t0, t_run
     str rax, [t0, :lo12:t_run]
-31: sub rax, r13, #1                // its last checkpoint within the common part
-    cmp r10, rax
-    csel r10, rax, r10, hi
-    // OTHER rsi, ck_pos
-    LA rsi, ck_pos
-    add rsi, rsi, r15
-    mov edx, #0
-    mov ecx, #0
-4:  ldr rax, [rsi, rcx, lsl #3]
-    cmp rax, r10                    // (-1, unused, is above every position)
-    b.hi 5f
-    cmp rax, rdx
-    csel rdx, rax, rdx, hi
-5:  add rcx, rcx, #1
-    cmp rcx, #16
-    b.lo 4b
+31: adrp t0, sv_best
+    ldr rdx, [t0, :lo12:sv_best]
     add rax, rbx, #SV_FORK
     cmp rdx, rax
     b.hs .Lsv_fork
@@ -1037,12 +1134,15 @@ sv_switch:
     POP x30
     b park_begin
 
-# The first rdx tokens of the other fiber's sequence, where it has a checkpoint, become the
+# The first rdx tokens of the sequence of fiber sv_from, where it has a checkpoint, become the
 # current sequence.  Read are its ids, its checkpoints up to there and its caches below
 # that position, none of which a pass that is under way changes; not its present state.
 # So this is what gen_rewind to that checkpoint would leave of it.
 .Lsv_fork:
     mov rbx, rdx
+    adrp t0, sv_from
+    ldr rcx, [t0, :lo12:sv_from]
+    bl sv_side
     bl run_seen                     // (zpark.s) what the caches of this fiber hold
     adrp t0, seq_n                  // the current sequence is kept first (see park_switch)
     ldr rax, [t0, :lo12:seq_n]
@@ -1106,6 +1206,14 @@ sv_switch:
     adrp t1, pk_ctx
     ldr t0, [t1, :lo12:pk_ctx]
     add r12, r12, t0
+    adrp t0, sv_from
+    ldr rcx, [t0, :lo12:sv_from]
+    LA rax, fb_at
+    ldr rcx, [rax, rcx, lsl #3]
+    LA rax, fb_mc
+    ldr rax, [rax, rcx, lsl #3]
+    adrp t0, mc_at
+    str rax, [t0, :lo12:mc_at]
     bl model_swap
     mov rdi, r12
     mov rdx, rbx

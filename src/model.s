@@ -341,17 +341,16 @@ WSF logits, VOCAB_MAX*4
 .lcomm tk_pos, TMAX*8               # its position,
 .lcomm tk_s0, TMAX*8                # the first token of its sequence in the batch,
 .lcomm tk_e, TMAX*8                 # the token after the last of its sequence,
-.lcomm tk_cx, TMAX*8                # its sequence: mcx or mcx1
+.lcomm tk_cx, TMAX*8                # its sequence: mcx or one that waits (zzzseq.s)
 .lcomm tk_sa, TMAX*8                # the K and the V cache of its sequence in the current
 .lcomm tk_sb, TMAX*8                # full-attention block (attn_tok)
 .lcomm bt_big, 8                    # the batch keeps only its last state (more than N_SETS - 1 tokens; and one more, zzpart.s)
 .lcomm cur_co, 8                    # 8 * index of the current block: offset in st_a .. st_p
 .lcomm at_top, 8                    # full_attn: the highest position of the batch + 1
 .lcomm ws0, 8                       # TMAX workspaces
-.lcomm bt_ids, TMAX*4               # fwd_batch2: the ids of both sequences
-.lcomm fb_two, 8                    # the pass is one of fwd_batch2,
-.lcomm fb_na, 8                     # with so many tokens of the first
-.lcomm fb_nb, 8                     # and of the second sequence
+.lcomm bt_ids, TMAX*4               # fwd_join (zzzseq.s): the ids of all its sequences
+.lcomm fb_two, 8                    # the pass is one of fwd_join
+.lcomm fb_gone, 16                  # (keeps the place of what follows)
 .lcomm ltab, N_BLK << LT_SHIFT
 .lcomm mtp_tens, 8                  # the draft head: a tensor entry of its own (mtp_head_init)
 .lcomm mtp_tmp, 8                   # its rows as gathered, until model_localize has copied them,
@@ -419,8 +418,9 @@ WSF logits, VOCAB_MAX*4
 
 .balign 64
 # What one sequence has in the model.  The routines work on the sequence in mcx; a second
-# one lies in mcx1 (model_swap exchanges the two) and takes part in a pass through
-# fwd_batch2, where every token of the batch has its sequence in tk_cx.
+# one lies in mcx1, further ones where seq_slot of zzzseq.s made them (model_swap exchanges mcx
+# with the one mc_at names).  They take part in a pass through fwd_join, where every token of
+# the batch has its sequence in tk_cx.
 mcx:
 sets:       .space N_SETS*8         # the state sets; sets[0] is the committed state
 st_a:       .space N_BLK*8          # full-attention blocks: K cache, f16, 512 per token
@@ -441,6 +441,7 @@ mtp_h:      .space 8                # -> (TMAX+1)*HCD*4: hidden states for the M
 .balign 64
 mcx_end:
 mcx1:       .space mcx_end - mcx
+.equ MC_SIZE, mcx_end - mcx
 
 .data
 .balign 8
@@ -459,7 +460,8 @@ o_logits:   .quad O_logits
 .globl loc_new, ltab, cur_il, LT_SHIFT             # zzwake.s
 .globl O_top_w, O_lg, route         # zzfew.s
 .globl model_init_go, ple_mul, ple_off, ple_voc    # zhparam.s
-.globl fwd_batch2, model_swap
+.globl model_swap
+.globl mcx, mcx1, MC_SIZE, lay_seg, fwd_go, bt_ids, fb_two, bt_big, ws0, st_r, mtp_h, mtp_hs, N_BLK   # zzzseq.s
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end
 .globl n_vocab, n_past, ws_base, model_reset, state_save, state_restore, state_size, state_hash
 .globl ctx_save, ctx_load, ctx_size, st_a, st_b, st_p
@@ -4822,7 +4824,7 @@ fwd_batch:
     mov rax, [rip+ws0]
     mov [rip+ws_base], rax
     call pf_lay                     # call lay_solo: and the state behind a prompt (zzpart.s)
-.Lfb_run:
+fwd_go:                             # fwd_join comes in here, with the four registers pushed
     mov qword ptr [rip+djf_pend], 0 # (delta_fix: set by lin_attn for this pass)
     mov qword ptr [rip+mv_jobno], 0 # the products are numbered from here (blas.s, mv_run)
     PROF_ON P_TOTAL
@@ -4930,78 +4932,21 @@ fwd_batch:
     PROF_OFF P_TOTAL
     cmp qword ptr [rip+fb_two], 0
     je 61f
-    mov qword ptr [rip+fb_two], 0   # two sequences: each gets its part of the batch
-    mov rax, [rip+fb_na]
-    mov [rip+bt], rax
-    mov rcx, [rip+fb_nb]
-    mov [rip+mcx1+(bt-mcx)], rcx
-    lea rdx, [rip+bt_ids]
-    lea rdx, [rdx+rax*4]
-    mov [rip+mcx1+(bt_tok-mcx)], rdx
-    imul rax, rax, WS_SIZE
-    add rax, [rip+ws0]
-    mov [rip+mcx1+(ws_base-mcx)], rax
+    mov qword ptr [rip+fb_two], 0   # (each sequence gets its part of the batch in fwd_join)
+    jmp 61f
+    .skip 65, 0xcc                  # never reached: the code behind it keeps its place
 61: pop r13
     pop r12
     pop rbp
     pop rbx
     ret
 
-# A pass for two sequences: rsi tokens (ids at rdi) of the sequence in mcx and rcx tokens
-# (ids at rdx) of the one in mcx1, each 1 .. N_SETS - 1.  Every token is computed as
-# fwd_batch computes it for its sequence alone.  Afterwards each sequence has its part:
-# the logits of its tokens from its ws_base on, its states in its sets; commit each with
-# fwd_commit while it is the sequence in mcx (model_swap).
-# Clobbers all caller-saved registers.
-fwd_batch2:
-    push rbx
-    push rbp
-    push r12
-    push r13
-    test rsi, rsi
-    jz .Lbatch
-    test rcx, rcx
-    jz .Lbatch
-    cmp rsi, N_SETS-1
-    ja .Lbatch
-    cmp rcx, N_SETS-1
-    ja .Lbatch
-    mov [rip+fb_na], rsi
-    mov [rip+fb_nb], rcx
-    lea r8, [rip+bt_ids]
-    xor eax, eax
-1:  mov r9d, [rdi+rax*4]
-    mov [r8+rax*4], r9d
-    inc rax
-    cmp rax, rsi
-    jb 1b
-    lea r8, [r8+rsi*4]
-    xor eax, eax
-2:  mov r9d, [rdx+rax*4]
-    mov [r8+rax*4], r9d
-    inc rax
-    cmp rax, rcx
-    jb 2b
-    lea rax, [rip+bt_ids]
-    mov [rip+bt_tok], rax
-    lea rax, [rsi+rcx]
-    mov [rip+bt], rax
-    mov rax, [rip+ws0]
-    mov [rip+ws_base], rax
-    mov qword ptr [rip+bt_big], 0
-    lea r9, [rip+mcx]
-    xor r8d, r8d
-    mov rdx, [rip+fb_na]
-    call lay_seg
-    lea r9, [rip+mcx1]
-    mov r8, [rip+fb_na]
-    mov rdx, [rip+fb_nb]
-    call lay_seg
-    mov qword ptr [rip+fb_two], 1
-    jmp .Lfb_run
+# (fwd_batch2, a pass for two sequences, stood here until D165: fwd_join in zzzseq.s takes up
+# to FB_N.  The code behind it keeps its place.)
+    .skip 219, 0xcc
 
 # The layout of a batch.  lay_seg: the rdx tokens from index r8 of the batch on are the
-# next tokens of the sequence r9 (mcx or mcx1): token j of them reads set j and writes
+# next tokens of the sequence r9 (as tk_cx): token j of them reads set j and writes
 # set j + 1 of the sequence (two sets in turn when there are more than N_SETS - 1; then
 # the whole batch is committed, or the part of it that pf_lay of zzpart.s keeps the state
 # of).  lay_solo: the batch is bt tokens of the sequence in mcx.
@@ -5051,11 +4996,11 @@ lay_seg:
     jmp 1b
 9:  ret
 
-# The sequence in mcx1 becomes the one the routines work on, and the other way round.
+# The sequence at mc_at (zzzseq.s) becomes the one the routines work on, and the other way round.
 # Clobbers rax, rsi, rdi.
 model_swap:
     lea rsi, [rip+mcx]
-    lea rdi, [rip+mcx1]
+    mov rdi, [rip+mc_at]
     lea rax, [rip+mcx_end]
 1:  vmovaps ymm0, [rsi]
     vmovaps ymm1, [rdi]

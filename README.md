@@ -31,7 +31,7 @@ F16C, and a port runs on 64-bit ARM.
 - **One build for many machines.** The program finds the processor, the cores and the memory
   when it starts, and takes the kernels that fit, from AVX up to AVX-512.
 - **More for Qwen4-35B-A3B**, which has a forward pass of its own: speculative decoding whose
-  text is exactly that of plain decoding, LoRA adapters in GGUF form, up to eight at once, two
+  text is exactly that of plain decoding, LoRA adapters in GGUF form, up to eight at once, four
   requests at a time, a context of 262,144 tokens, and conversations that outlive a restart.
 
 Until 2026-12-28 the program was named q4asm ([D107](docs/decisions.md#d107)). Records of
@@ -76,7 +76,7 @@ that reads its sizes from the file, so the two do not offer the same:
 | | Qwen4-35B-A3B | Every other model |
 |---|---|---|
 | Context | 262,144 tokens | That of the file, at most 32,768 tokens |
-| Chat requests | Two at a time, more in a queue | One at a time, more in a queue |
+| Chat requests | Four at a time, more in a queue | One at a time, more in a queue |
 | Speculative decoding, LoRA adapters | Yes | No |
 | Kept conversations | In memory, and with `-k` in a file | In memory |
 | Tools | Yes | With the templates named below |
@@ -417,7 +417,7 @@ make check
 ```
 
 runs those and then the ones with the model: every choice of kernels, the tokenizer and the
-forward pass against llama.cpp, batches against single tokens, two sequences in one pass,
+forward pass against llama.cpp, batches against single tokens, two and four sequences in one pass,
 speculative against plain decoding, the server with malformed and hostile requests, and
 decisions against the logits of the forward pass. It wants the paths of the model and of a
 llama.cpp build in `local.mk` ([`local.mk.example`](local.mk.example)) and `make refs` once.
@@ -442,7 +442,7 @@ with. The speeds of the large model under [Results](#results) are of builds up t
 
 What to know before using it:
 
-- One model a process, on the loopback interface, without authentication of its own. Two chat
+- One model a process, on the loopback interface, without authentication of its own. Four chat
   requests at a time with Qwen4-35B-A3B, one with every other model.
 - The context ends at 262,144 tokens with Qwen4-35B-A3B and at 32,768 at most with the others. A
   prompt of 252,147 took the large model 49 minutes to read on the first server, and the answer
@@ -501,7 +501,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D161) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D165) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

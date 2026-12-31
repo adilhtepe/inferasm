@@ -62,9 +62,9 @@
 .balign 8
 am_zero:
 am_cur_n:
-    .skip 16                        // per fiber: tokens of the answer so far, all of them
+    .skip FB_N*8                    // per fiber: tokens of the answer so far, all of them
 am_cur:
-    .skip 2*AM_TOK*4                // per fiber: the first AM_TOK of them
+    .skip FB_N*AM_TOK*4             // per fiber: the first AM_TOK of them
 am_clock:
     .skip 8                         // answers kept so far
 am_prev:
@@ -73,7 +73,7 @@ am_prev:
 am_prev2:
     .skip 8                         // the same for the answer before that one
 am_pre:
-    .skip 16                        // per fiber: 1 = am_early did what am_begin does next
+    .skip FB_N*8                    // per fiber: 1 = am_early did what am_begin does next
 am_place:
     .skip 8                         // am_find: the place of the answer it gives
 am_other:
@@ -87,7 +87,7 @@ am_succ:
 am_succ2:
     .skip AM_N*AM_N*AM_N            // u8 [a][b][c]: how often c followed a and then b
 am_key:
-    .skip 16                        // per fiber: the number of its prompt's beginning, 0 = none
+    .skip FB_N*8                    // per fiber: the number of its prompt's beginning, 0 = none
 am_heads:
     .skip AM_HEADS*AM_HSIZE
 am_new:

@@ -123,11 +123,11 @@
 0000000000404f8b t dq_iq4_nl dequant.s 32:d23b3264b910
 000000000040501c code 745 fiber.s
 000000000040501c T fb_feed_max fiber.s
-000000000040504a T fb_init fiber.s
-00000000004050d5 t fb_swap fiber.s
-000000000040510e t fb_xchg fiber.s
-000000000040514a T fb_switch fiber.s
-0000000000405192 T fwd_run fiber.s
+000000000040501c t fb_text fiber.s
+000000000040503e T fb_swap fiber.s
+0000000000405094 t fb_xchg fiber.s
+00000000004050d0 T fb_switch fiber.s
+000000000040512a T fwd_run fiber.s
 0000000000405305 code 12659 gen.s
 0000000000405305 T gen_init gen.s 31:9b49d1830909
 00000000004053a4 T gen_init2 gen.s 5:46b5463fb16d
@@ -337,10 +337,10 @@
 000000000041268d T mtp_commit model.s 7:1f04d6be18ed
 00000000004126aa T mtp_draft model.s 131:7d6316ee166d
 0000000000412911 T mtp_draft_end model.s 7:45ada3d5a675
-000000000041292d T fwd_batch model.s 189:c50c3ed33439
-0000000000412db3 T fwd_batch2 model.s 45:3b2b5ca73291
+000000000041292d T fwd_batch model.s 13:45e1b04ee233
+000000000041296a T fwd_go model.s 167:9f84831dced3
 0000000000412e8e T lay_solo model.s 7:f160a5041c36
-0000000000412eaf t lay_seg model.s 35:37811eaf141d
+0000000000412eaf T lay_seg model.s 35:37811eaf141d
 0000000000412f47 T model_swap model.s 17:dcdef2f78a1a
 0000000000412f95 T state_save model.s 23:6ae1f76f98fc
 0000000000412fff T state_restore model.s 23:ea49d497b8b9

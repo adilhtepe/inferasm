@@ -32,6 +32,9 @@
 #   16 a b               run_hw: the caches of the fiber that runs hold a tokens, the other's b; and
 #                        the room for them
 #   23                   from here on the second fiber runs, and the first one has a request
+#   24 (state n hw) x 2  there are two more fibers, the third and the fourth: fb_state, the tokens of
+#                        the sequence and run_hw of each
+#   25                   writes run_hw of these two
 #   17 n shared new ids..    max_new = new, then park_begin with a prompt
 #   19 state n           there is another fiber, whose sequence has n tokens; fb_state of it = state
 #   20                   as 14, but the caches are the other fiber's, and park_need for 200,000
@@ -73,6 +76,10 @@ keep_test:
     call alloc
     mov [rip+pe_logits], rax
     call gen_init
+    lea rax, [rip+mcx1]             # the sequence of the other fiber lies in slot 0
+    mov [rip+mc_at], rax
+    mov [rip+fb_mc], rax
+    mov qword ptr [rip+fb_most], 2
     mov edi, 1 << 30
     call alloc
     mov [rip+k_in], rax
@@ -147,6 +154,10 @@ next:
     je fork
     cmp rax, 23
     je other
+    cmp rax, 24
+    je further
+    cmp rax, 25
+    je further_used
 bad:
     mov edi, 3
     mov eax, SYS_exit
@@ -245,6 +256,44 @@ twin:                               # -> r15: the twin's variable x lies at r15 
     lea rax, [rip+__start_fbss]
     sub r15, rax
     ret
+
+further:
+    call twin                       # (sets fb_on)
+    mov qword ptr [rip+fb_most], 4
+    mov r12d, 2                     # the fiber; its slot is one less
+1:  lea rdi, [r12-1]
+    lea rax, [rip+fb_at]
+    mov [rax+r12*8], rdi
+    call seq_slot
+    lea rcx, [rip+fb_mc]
+    mov [rcx+r12*8-8], rax
+    lea rdi, [rip+__stop_fbss]
+    lea rax, [rip+__start_fbss]
+    sub rdi, rax
+    call alloc
+    lea rcx, [rip+fb_twin_b]
+    mov [rcx+r12*8-8], rax
+    lea rcx, [rip+__start_fbss]
+    sub rax, rcx
+    mov rdx, [rbx+8]
+    mov [rax+seq_n], rdx
+    mov rdx, [rbx]
+    lea rcx, [rip+fb_state]
+    mov [rcx+r12*8], rdx
+    mov rdx, [rbx+16]
+    lea rcx, [rip+run_hw]
+    mov [rcx+r12*8], rdx
+    add rbx, 24
+    inc r12d
+    cmp r12d, 4
+    jb 1b
+    jmp next
+further_used:
+    mov rax, [rip+run_hw+16]
+    call put_rax
+    mov rax, [rip+run_hw+24]
+    call put_rax
+    jmp next
 
 fork:
     call twin

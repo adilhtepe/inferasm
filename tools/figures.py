@@ -19,7 +19,7 @@ TR = {
     "One program, no libraries: from the HTTP request down to the memory bus":
         "Tek program, kütüphane yok: HTTP isteğinden bellek yoluna kadar",
     "Client": "İstemci", "OpenAI chat API": "OpenAI sohbet API'si", "curl, SDKs, agents": "curl, SDK'lar, ajanlar",
-    "HTTP and JSON": "HTTP ve JSON", "http.s, json.s": "http.s, json.s", "two requests at a time": "aynı anda iki istek",
+    "HTTP and JSON": "HTTP ve JSON", "http.s, json.s": "http.s, json.s", "four requests at a time": "aynı anda dört istek",
     "Chat layer": "Sohbet katmanı", "chat.s, tok.s": "chat.s, tok.s", "template, tools, sampler": "şablon, araçlar, örnekleme",
     "Generation": "Üretim", "gen.s": "gen.s", "speculative decoding": "spekülatif üretim",
     "Forward pass (model.s)": "İleri geçiş (model.s)",
@@ -240,7 +240,7 @@ def overview():
     s.text(30, 36, "One program, no libraries: from the HTTP request down to the memory bus", 17, INK, "start", "600")
     y = 60
     cols = [(30, "Client", ["OpenAI chat API", "curl, SDKs, agents"], GREY),
-            (262, "HTTP and JSON", ["http.s, json.s", "two requests at a time"], BLUE),
+            (262, "HTTP and JSON", ["http.s, json.s", "four requests at a time"], BLUE),
             (494, "Chat layer", ["chat.s, tok.s", "template, tools, sampler"], BLUE),
             (726, "Generation", ["gen.s", "speculative decoding"], PURPLE)]
     for x, h, l, c in cols:

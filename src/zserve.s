@@ -8,7 +8,7 @@
 #   sv_door     the same for the streams that lie in the queue
 #   sv_reply    a stream that has its head is not given a second one, nor a status
 #   sv_chat     a request whose client left while it was in the queue is not begun
-#   sv_switch   a request that begins like the one the other fiber reads waits for that
+#   sv_switch   a request that begins like the one another fiber reads waits for that
 #               reading and goes on from a copy of it (the fork)
 #   y_left, y_slice         how often a long prompt gives way, and after how long
 #   sv_431, sv_noconn       a header without an end; an accept that goes on failing
@@ -27,12 +27,12 @@
 .equ Y_SLICE, 30000                 # ms of reading before a prompt that gave way does so again,
 .equ Y_LONG, 60000                  # and from its last interruption but one on
 .equ Y_STEP, 256                    # tokens that must be read between two of these (the server reads
-                                    # some 40 a second when both requests read)
+                                    # some 40 a second when two requests read)
 .equ AC_WAIT, 100                   # ms before accept is called again after an error,
 .equ AC_NEW, 60000                  # and without an error before the next one is named again
 .equ CK_STEP, 256                   # as in gen.s: gen_feed takes a checkpoint at its multiples
 .equ SV_WAIT, 1024                  # tokens of reading a wait must save,
-.equ SV_FORK, 512                   # and a copy of what the other fiber holds
+.equ SV_FORK, 512                   # and a copy of what another fiber holds
 .equ SV_ST, 4                       # fb_state of a fiber that waits in sv_switch (fiber.s)
 
 .section zvars,"aw",@nobits
@@ -43,6 +43,10 @@ rq_tab:     .skip RQ_N*RQ_SIZE      # one entry for every request buffer of http
 .globl sv_most, sv_fits
 sv_most:    .skip 8                 # not 0: in the place of SV_MOST (tests/serve_stub.s)
 ac_last:    .skip 8                 # now_ms of the last error of accept, 0 = none yet
+sv_f:       .skip 8                 # sv_switch: the fiber that is looked at,
+sv_best:    .skip 8                 # the furthest checkpoint another one has for this prompt,
+sv_next:    .skip 8                 # the furthest of the others but that one,
+sv_from:    .skip 8                 # and which has the first (run_idle, park_need: they do not touch these)
 
 .text
     NAMED sv_m1, "inferasm: a request that waited was dropped, its client had left ("
@@ -169,7 +173,7 @@ rq_cached:
 # not kept, and it began again) ends by not giving way: there are at the most MAX_CTX / Y_STEP
 # further slices.  A request that gave way while it waited (sv_switch), before it was matched, has
 # read nothing and lost nothing, and the sequence there is another one's: that is not
-# counted.  Its waits end with the reading of the other fiber.  Keeps all other registers.
+# counted.  Its waits end with the reading of another fiber.  Keeps all other registers.
 y_left:
     push rax
     push rcx
@@ -646,14 +650,40 @@ sv_log:
     syscall
     jmp rb_reset
 
-# ---- two requests with the same beginning ----
+# ---- requests with the same beginning ----
 
-# The address of a variable of the other fiber (its fbss lies in the twin, fiber.s):
-# r15 = fb_twin_b - __start_fbss.
+# The address of a variable of another fiber (its fbss lies in a slot, fiber.s): r15 = what
+# sv_side gives for that fiber.
 .macro OTHER reg, name
     lea \reg, [rip+\name]
     add \reg, r15
 .endm
+
+# rcx = a fiber that does not run -> r15 for OTHER.  Clobbers rax.
+sv_side:
+    lea rax, [rip+fb_at]
+    mov r15, [rax+rcx*8]
+    lea rax, [rip+fb_twin_b]
+    mov r15, [rax+r15*8]
+    lea rax, [rip+__start_fbss]
+    sub r15, rax
+    ret
+
+# The fiber rcx: r15 for it, -> r9 = the tokens its sequence has, r10 = how many of them the
+# prompt (r12 = its ids, r13 = their number) begins with.  Clobbers rax, rcx, rdx, rsi, rdi.
+sv_there:
+    call sv_side
+    OTHER rax, seq_n
+    mov r9, [rax]
+    mov rdx, r9
+    cmp rdx, r13
+    cmova rdx, r13
+    OTHER rdi, seq
+    mov rsi, r12
+    xor ecx, ecx
+    call sv_common
+    mov r10, rcx
+    ret
 
 # The first index from rcx on, below rdx, where the ids at rsi and rdi differ -> rcx; rdx
 # when there is none (rcx when rcx >= rdx).  Clobbers rax.
@@ -672,17 +702,18 @@ sv_common:
 # sequence) and results (rax = 1: the current sequence is another one, match again).
 #
 # park_switch sees the current sequence of its own fiber and the kept ones.  Here the
-# sequence of the other fiber is looked at too.  In this order:
-# - it reads a prompt that begins like this one, and will pass a checkpoint this prompt can
-#   go on from, SV_WAIT tokens or more behind all that is there for this prompt: wait.
+# sequences of the other fibers are looked at too.  In this order:
+# - one reads a prompt that begins like this one, and will pass a checkpoint this prompt can
+#   go on from, SV_WAIT tokens or more behind all that is there for this prompt, in the sequences
+#   of the fibers besides the reader too: wait.
 #   Nothing is saved, loaded or changed before or during the wait, so the kept sequences
 #   and the own one stay as they are.  After every batch of the reader everything is
 #   looked at again, so whatever happened meanwhile (the reader was cut and its sequence
 #   kept, it gave way, it ended) is met by the same rules.  This fiber never waits for one
 #   that waits: only state 1 or 2 is a reader.  The wait ends, because the reader either
 #   goes on to the checkpoint or stops reading.
-# - it has a checkpoint within the common part, SV_FORK tokens or more behind all that is
-#   there: a copy of its sequence up to there becomes the current one, and the current one
+# - one has a checkpoint within the common part, SV_FORK tokens or more behind all that is
+#   there (of several the one that is furthest): a copy of its sequence up to there becomes the current one, and the current one
 #   is kept first where park_switch would keep it.  -> 1.  When chat_complete comes back,
 #   the prompt shares more with the current sequence than with any kept one, so that
 #   park_switch has nothing to do and no second copy is made.
@@ -705,9 +736,6 @@ sv_switch:
     mov r13, rdx
     mov r14, rcx
     xor ebp, ebp                    # now_ms when the wait began, 0 = no wait
-    mov r15, [rip+fb_twin_b]
-    lea rax, [rip+__start_fbss]
-    sub r15, rax
 .Lsv_look:
     mov rbx, r14                    # the longest part that is there for this prompt: of the own
     xor r8d, r8d                    # sequence, of the kept ones
@@ -725,25 +753,55 @@ sv_switch:
     inc r8
     cmp r8, offset N_PARK
     jb 1b
-    OTHER rax, seq_n
-    mov r9, [rax]                   # r9 = tokens the other fiber's sequence has
-    mov rdx, r9
-    cmp rdx, r13
-    cmova rdx, r13
-    OTHER rdi, seq
-    mov rsi, r12
+    mov qword ptr [rip+sv_best], 0  # the last checkpoint within the common part that another
+    mov qword ptr [rip+sv_next], 0  # fiber has: of all, of all but that fiber
+    mov qword ptr [rip+sv_from], -1
+    mov qword ptr [rip+sv_f], 0
+11: mov rcx, [rip+sv_f]
+    cmp rcx, [rip+fb_cur]
+    je 14f
+    call sv_there
+    lea rax, [r13-1]                # (one token of this prompt or more is left to read)
+    cmp r10, rax
+    cmova r10, rax
+    OTHER rsi, ck_pos
+    xor edx, edx
     xor ecx, ecx
-    call sv_common
-    mov r10, rcx                    # r10 = what the prompt shares with it
-    cmp rcx, r9                     # does it read, and what it has is all in this prompt?
-    jne 3f
-    mov rcx, [rip+fb_cur]
-    xor ecx, 1
+12: mov rax, [rsi+rcx*8]
+    cmp rax, r10                    # (-1, unused, is above every position)
+    ja 13f
+    cmp rax, rdx
+    cmova rdx, rax
+13: inc rcx
+    cmp rcx, offset N_CK
+    jb 12b
+    mov rax, [rip+sv_best]
+    cmp rdx, rax
+    jbe 131f
+    mov [rip+sv_best], rdx
+    mov rdx, [rip+sv_f]
+    mov [rip+sv_from], rdx
+    mov rdx, rax
+131: cmp rdx, [rip+sv_next]
+    jbe 14f
+    mov [rip+sv_next], rdx
+14: inc qword ptr [rip+sv_f]
+    mov rax, [rip+sv_f]
+    cmp rax, [rip+fb_most]
+    jb 11b
+
+    mov qword ptr [rip+sv_f], 0     # does one read what is worth a wait?
+15: mov rcx, [rip+sv_f]
+    cmp rcx, [rip+fb_cur]
+    je 3f
     lea rax, [rip+fb_state]
     mov rax, [rax+rcx*8]
     dec rax
     cmp rax, 1
     ja 3f                           # neither 1 nor 2: it has no request, or it waits itself
+    call sv_there
+    cmp r10, r9                     # does it read, and what it has is all in this prompt?
+    jne 3f
     OTHER rax, n_ids
     mov r11, [rax]
     cmp r9, r11
@@ -764,17 +822,23 @@ sv_switch:
     and rcx, -CK_STEP
     cmp r9, rcx
     jae 3f                          # it is past it
-    cmp rbx, r9
-    ja 3f                           # this prompt is ahead of it
-    lea rax, [rbx+SV_WAIT]
+    mov rdx, [rip+sv_best]          # what is there without it
+    mov rax, [rip+sv_f]
+    cmp rax, [rip+sv_from]
+    cmove rdx, [rip+sv_next]
+    cmp rdx, rbx
+    cmovb rdx, rbx
+    cmp rdx, r9
+    ja 3f                           # that is ahead of it
+    lea rax, [rdx+SV_WAIT]
     cmp rcx, rax
     jb 3f
-    test rbp, rbp                   # wait: the other fiber goes on
+    test rbp, rbp                   # wait: the other fibers go on
     jnz 2f
     call now_ms
     mov rbp, rax
 2:  mov rcx, [rip+fb_cur]
-    lea rax, [rip+fb_n]             # no pass of the other is merged with this fiber's
+    lea rax, [rip+fb_n]             # no pass of another is merged with this fiber's
     mov qword ptr [rax+rcx*8], TMAX
     lea rax, [rip+fb_state]
     mov qword ptr [rax+rcx*8], SV_ST
@@ -782,7 +846,7 @@ sv_switch:
     mov rcx, [rip+fb_cur]
     lea rax, [rip+fb_state]
     mov qword ptr [rax+rcx*8], 0
-    mov qword ptr [rip+head_last], 0    # (the other's setting: one variable for both)
+    mov qword ptr [rip+head_last], 0    # (another's setting: one variable for all)
     call feed_check
     test rax, rax
     jz .Lsv_look
@@ -814,26 +878,15 @@ sv_switch:
     pop rbx
     ret
 
-3:  test rbp, rbp                   # no wait, or its end: a slice of reading begins here
+3:  inc qword ptr [rip+sv_f]
+    mov rax, [rip+sv_f]
+    cmp rax, [rip+fb_most]
+    jb 15b
+    test rbp, rbp                   # no wait, or its end: a slice of reading begins here
     jz 31f                          # (feed_check), or a request whose wait was long would give
-    push r10
     call now_ms                     # way again before it has read anything
-    pop r10
     mov [rip+t_run], rax
-31: lea rax, [r13-1]                # its last checkpoint within the common part
-    cmp r10, rax
-    cmova r10, rax
-    OTHER rsi, ck_pos
-    xor edx, edx
-    xor ecx, ecx
-4:  mov rax, [rsi+rcx*8]
-    cmp rax, r10                    # (-1, unused, is above every position)
-    ja 5f
-    cmp rax, rdx
-    cmova rdx, rax
-5:  inc rcx
-    cmp rcx, offset N_CK
-    jb 4b
+31: mov rdx, [rip+sv_best]
     lea rax, [rbx+SV_FORK]
     cmp rdx, rax
     jae .Lsv_fork
@@ -848,12 +901,14 @@ sv_switch:
     pop rbx
     jmp park_begin
 
-# The first rdx tokens of the other fiber's sequence, where it has a checkpoint, become the
+# The first rdx tokens of the sequence of fiber sv_from, where it has a checkpoint, become the
 # current sequence.  Read are its ids, its checkpoints up to there and its caches below
 # that position, none of which a pass that is under way changes; not its present state.
 # So this is what gen_rewind to that checkpoint would leave of it.
 .Lsv_fork:
     mov rbx, rdx
+    mov rcx, [rip+sv_from]
+    call sv_side
     call run_seen                   # (zpark.s) what the caches of this fiber hold
     mov rax, [rip+seq_n]            # the current sequence is kept first (see park_switch)
     sub rax, r14
@@ -903,6 +958,12 @@ sv_switch:
                                     # used only here and by park_leave (zpark.s): the caches
                                     # of rbx positions, and kept
     add r12, [rip+pk_ctx]
+    mov rcx, [rip+sv_from]
+    lea rax, [rip+fb_at]
+    mov rcx, [rax+rcx*8]
+    lea rax, [rip+fb_mc]
+    mov rax, [rax+rcx*8]
+    mov [rip+mc_at], rax
     call model_swap
     mov rdi, r12
     mov rdx, rbx

@@ -56,7 +56,7 @@
 # out without a pass (pf_same).
 #
 # Only where the choice is certain to be the one gen_next would make later: temperature
-# 0, no tools under a grammar, no reasoning, no decision, the other fiber without a
+# 0, no tools under a grammar, no reasoning, no decision, the other fibers without a
 # request, a last batch of the prompt that has room for the drafts (TMAX tokens in all),
 # a kept answer to expect (am_find), and answers that were kept ones, given before, two
 # times in three lately (pf_ema).  A wrong guess costs less than the round it replaces
@@ -143,7 +143,7 @@ pk_ids:
 # From gen_feed (gen.s), in the place of its mov eax, 1 (r13 = tokens left, rbx = tokens of
 # the chunk): -> eax = 1, the last chunk gets the logits of its last token; or 2 for the
 # last chunk when pf_feed of the fiber that runs has the end of the prompt still to come
-# (the other fiber may read a prompt of its own meanwhile).  Clobbers the flags.
+# (another fiber may read a prompt of its own meanwhile).  Clobbers the flags.
 pf_head:
     adrp t0, fb_cur
     ldr rax, [t0, :lo12:fb_cur]
@@ -1300,21 +1300,18 @@ pf_fit:
 8:  cmn xzr, xzr
     ret
 
-# Is the fiber that runs alone: no request with the other one, none in the queue?
-# -> ZF set: yes.  Clobbers rax, rcx.
+# Is the fiber that runs alone: no request with another one, none in the queue?
+# -> ZF set: yes.  Clobbers nothing else.
 pf_alone:
+    PUSH x30
     adrp t1, fb_on
     ldr t0, [t1, :lo12:fb_on]
     cmp t0, #0
     b.eq 9f
-    adrp t0, fb_cur
-    ldr rax, [t0, :lo12:fb_cur]
-    eor rax, rax, #1
-    LA rcx, fb_state
-    ldr t0, [rcx, rax, lsl #3]
-    cmp t0, #0
+    bl fb_busy
     b.ne 9f
     adrp t1, pq_n
     ldr t0, [t1, :lo12:pq_n]
     cmp t0, #0
-9:  ret
+9:  POP x30
+    ret

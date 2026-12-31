@@ -1,8 +1,8 @@
 # AArch64.  Written by tools/a64/port.py from src/http.s: a change belongs there, or
 # in tools/a64/hand/ (docs/arm64.md).  The registers have the names of a64/defs.inc.
 #
-# HTTP server: one request per connection.  Two chat requests are computed at a time, one
-# by each fiber (fiber.s, D35); others wait in a queue, and a connection that comes while
+# HTTP server: one request per connection.  Up to FB_N chat requests are computed at a time, one
+# by each fiber (fiber.s, D35, D165); others wait in a queue, and a connection that comes while
 # a request runs is read at once (side_door).
 # GET  /health                 {"status":"ok"}
 # GET  /v1/models              the one model
@@ -55,7 +55,7 @@ yielded:
 .lcomm pq_len, PQ_N*8               // their number,
 .lcomm pq_y, PQ_N*8                 // and its remaining yield budget
 .lcomm pq_n, 8
-.lcomm bf, (PQ_N+3)*8               // request buffers not in use
+.lcomm bf_gone, 88                  // (keeps the place of what follows; the request buffers: bf in zzzturn.s)
 .lcomm bf_n, 8
 .globl yielded, pq_n, cur_y, t_run
 .globl req, h_mode, h_len, quit     // zserve.s
@@ -263,12 +263,12 @@ serve:
     LA rcx, bf
     str rax, [rcx, rbx, lsl #3]
     add ebx, ebx, #1
-    cmp ebx, #(PQ_N+3)
+    cmp ebx, #RQ_N
     b.lo 1b
-    mov t0, #(PQ_N+3)
+    mov t0, #RQ_N
     adrp t1, bf_n
     str t0, [t1, :lo12:bf_n]
-    bl dnc_fibers                   // fb_init, the second fiber: two requests at a time (fiber.s);
+    bl dnc_fibers                   // fb_init, the other fibers: several requests at a time (fiber.s);
 # none with a model of another architecture (zzchat.s)
     sub sp, sp, #32                 // ignore SIGPIPE: a closed stderr must not end the server
     mov t0, #1                      // SIG_IGN
@@ -360,12 +360,9 @@ serve:
     adrp t1, pq_n
     ldr t0, [t1, :lo12:pq_n]
     cbnz t0, 10f
-    adrp t1, fb_state+8
-    ldr t0, [t1, :lo12:fb_state+8]
-    cbz t0, 10f
-    adrp t0, fb_state               // nothing waits and the second fiber has a request: it
-    str xzr, [t0, :lo12:fb_state]
-    bl fb_switch                    // runs, until a request comes or it has none
+    bl fb_busy
+    b.eq 10f
+    bl fb_rest                      // nothing waits and other fibers have requests: they
     adrp t0, head_last
     str xzr, [t0, :lo12:head_last]
     b 1b
@@ -503,7 +500,7 @@ serve:
     adrp t0, t_run
     str rax, [t0, :lo12:t_run]
     bl handle
-    adrp t0, cur_logits             // the workspaces they lie in are the other fiber's too
+    adrp t0, cur_logits             // the workspaces they lie in are the other fibers' too
     str xzr, [t0, :lo12:cur_logits]
     adrp t1, yielded
     ldr t0, [t1, :lo12:yielded]
@@ -592,7 +589,7 @@ conn_waits:
     add sp, sp, #16
     ret
 
-# The second fiber (fiber.s): whenever it is woken it takes the requests that wait, one
+# The other fibers (fiber.s): whenever one is woken it takes the requests that wait, one
 # after the other, and gives way when there is none.  A conversation it has served goes
 # to the kept ones (gen_park).
 .globl f1_main
@@ -643,7 +640,7 @@ f1_main:
 3:  mov t0, #2
     adrp t1, h_mode
     str t0, [t1, :lo12:h_mode]
-    adrp t0, cur_y                  // the second fiber does not give way
+    adrp t0, cur_y                  // these fibers do not give way
     str xzr, [t0, :lo12:cur_y]
     adrp t0, client_gone
     str xzr, [t0, :lo12:client_gone]
@@ -672,9 +669,7 @@ f1_main:
     str rax, [t0, :lo12:bf_n]
     bl park_quit                    // (zpark.s) gen_park, and memory of long caches given back
     b .Lf1_main_in
-8:  adrp t0, fb_state+8
-    str xzr, [t0, :lo12:fb_state+8]
-    bl fb_switch
+8:  bl fb_rest
     b .Lf1_main_in
 
 # SIGTERM or SIGINT.  The kernel may hand it to any thread: a worker passes it on to the
@@ -1037,7 +1032,7 @@ feed_check:
     ldr t0, [t1, :lo12:h_len]
     cmp t0, #65536
     b.lo 8f
-    bl pq_wait                      // rcx = pq_n, 0 while the second fiber is free (zzhook.s)
+    bl pq_wait                      // rcx = pq_n, 0 while another fiber is free (zzhook.s)
     cbz rcx, 8f
     cmp rcx, #PQ_N
     b.hs 8f

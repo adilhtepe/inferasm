@@ -61,13 +61,13 @@
 .section zvars,"aw",@nobits
 .balign 8
 am_zero:
-am_cur_n:   .skip 16                # per fiber: tokens of the answer so far, all of them
-am_cur:     .skip 2*AM_TOK*4        # per fiber: the first AM_TOK of them
+am_cur_n:   .skip FB_N*8              # per fiber: tokens of the answer so far, all of them
+am_cur:     .skip FB_N*AM_TOK*4     # per fiber: the first AM_TOK of them
 am_clock:   .skip 8                 # answers kept so far
 am_prev:    .skip 8                 # 1 + the place of the answer kept last, 0 = the answer
                                     # before this one was not kept
 am_prev2:   .skip 8                 # the same for the answer before that one
-am_pre:     .skip 16                # per fiber: 1 = am_early did what am_begin does next
+am_pre:     .skip FB_N*8            # per fiber: 1 = am_early did what am_begin does next
 am_place:   .skip 8                 # am_find: the place of the answer it gives
 am_other:   .skip 8                 # am_find: what the best of the answers it did not take has in
                                     # the two bytes of its order that count what it followed
@@ -75,7 +75,7 @@ am_tab:     .skip AM_N*AM_SIZE
 am_succ:    .skip AM_N*AM_N         # u8 [a][b]: how often answer b followed answer a; a
                                     # row is halved when one of its counts reaches 255
 am_succ2:   .skip AM_N*AM_N*AM_N    # u8 [a][b][c]: how often c followed a and then b
-am_key:     .skip 16                # per fiber: the number of its prompt's beginning, 0 = none
+am_key:     .skip FB_N*8            # per fiber: the number of its prompt's beginning, 0 = none
 am_heads:   .skip AM_HEADS*AM_HSIZE
 am_new:     .skip 8                 # 1: the answer kept last was not in the table before (zzwith.s)
             .skip 10*4096-(.-am_zero)   # whole pages, as the other z files

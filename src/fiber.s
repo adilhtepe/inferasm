@@ -1,102 +1,63 @@
-# inferasm - two requests at a time.
+# inferasm - up to FB_N requests at a time.
 #
 # The server computes on one thread of control, and everything a request has is in
 # static memory: its connection and buffers (http.s, chat.s), its sequence with the
 # checkpoints and the state of its drafts (gen.s), and what the sequence has in the model
-# (mcx in model.s).  So that two requests can run, all of that exists twice and there are
-# two fibers, each with a stack of its own.  The statics of the fiber that runs are in
-# their place; those of the other lie in a copy (the twin), and fb_switch exchanges them
-# together with the stacks.  A fiber gives way at one place only, fwd_run, where it needs
-# a pass of the model: there the passes of both are merged when both generate
-# (fwd_batch2), and taken in turn otherwise.
+# (mcx in model.s).  So that several requests can run, all of that exists once for each and
+# there are as many fibers, each with a stack of its own.  The statics of the fiber that
+# runs are in their place; those of every other lie in a slot, and fb_switch exchanges the
+# ones in place with the ones in the slot of the fiber that goes on, together with the
+# stacks.  A fiber gives way at one place only, fwd_run, where it needs a pass of the model:
+# there the passes of all that generate are merged (fwd_join), and prompts are taken in turn.
+# Who goes on is decided in one place too, fb_pick (zzzturn.s).
 #
-# Fiber 0 is the program as it starts: the loop of serve.  Fiber 1 (f1_main in http.s)
-# takes a request from the queue when it is woken.  What must be per fiber is declared in
+# Fiber 0 is the program as it starts: the loop of serve.  The others (f1_main in http.s)
+# take requests from the queue when they are woken.  What must be per fiber is declared in
 # the sections fbss and fdata of chat.s, gen.s and http.s; the linker gives their bounds.
+# Making the fibers, and the variables: zzzturn.s.
 
 .intel_syntax noprefix
 .include "defs.inc"
 
-.equ FB_STACK, 8 << 20
-.equ FB_OWN, 8                      # passes of its own a generation runs before it lets a prompt go on
-
 .bss
 .balign 64
-.globl fb_on, fb_state, fb_joint
-.globl fb_cur, fb_n, fb_twin_b      # zserve.s
-.lcomm fb_on, 8                     # there are two fibers (the server); else fwd_run is fwd_batch
-.lcomm fb_cur, 8                    # the fiber that runs: 0 or 1
-.lcomm fb_state, 16                 # of the fiber that does not run: 0 = has no request,
-                                    # 1 = waits for a pass, 2 = its pass was run for it,
-                                    # 4 = waits for the prompt the other reads (sv_switch
-                                    # in zserve.s; to fwd_run as 1, its fb_n is TMAX)
-.lcomm fb_rsp, 16                   # its stack pointer
-.lcomm fb_n, 16                     # the pass it waits for: tokens,
-.lcomm fb_idbuf, 2*32*4             # and their ids when they are few enough to share a pass
-.lcomm fb_twin_b, 8                 # the other fiber's fbss and fdata
-.lcomm fb_twin_d, 8
-.lcomm fb_own, 8                    # see FB_OWN
-.lcomm fb_joint, 8                  # passes that carried two requests (since the program started)
+.lcomm fb_place, 352                # (the variables that stood here; keeps the place of what follows)
 
 .text
-.globl fb_init, fb_switch, fwd_run, fb_feed_max
+.globl fb_switch, fb_swap, fwd_run, fb_feed_max
+fb_text:
 
-# Tokens a batch of a prompt may have -> rax: TMAX (128), or 32 while the other fiber has a
-# request, which then waits for half as long for its next pass.  Clobbers rcx, rdx.
+# Tokens a batch of a prompt may have -> rax: TMAX (128), or 32 while another fiber has a
+# request, which then waits for a quarter as long for its next pass.  Clobbers rcx, rdx.
 fb_feed_max:
     mov eax, TMAX
-    cmp qword ptr [rip+fb_on], 0
-    je 9f
-    mov rcx, [rip+fb_cur]
-    xor rcx, 1
-    lea rdx, [rip+fb_state]
-    test byte ptr [rdx+rcx*8], 3    # (not for one that waits for this very prompt: state 4)
-    nop                             # as long as the comparison with 0 it replaced
-    je 9f
-    mov eax, 32
-9:  ret
-
-# Make fiber 1: its twin memory, its stack, and its buffers and sequence (the routines that
-# made those of fiber 0 run again, on its statics).  Call once, when fiber 0 is ready.
-# Clobbers all caller-saved registers.
-fb_init:
-    lea rdi, [rip+__stop_fbss]
-    lea rax, [rip+__start_fbss]
-    sub rdi, rax
-    call alloc
-    mov [rip+fb_twin_b], rax
-    lea rdi, [rip+__stop_fdata]
-    lea rax, [rip+__start_fdata]
-    sub rdi, rax
-    push rdi
-    call alloc
-    mov [rip+fb_twin_d], rax
-    pop rcx                         # the settings start as those of fiber 0
-    mov rdi, rax
-    lea rsi, [rip+__start_fdata]
-    rep movsb
-    mov edi, FB_STACK
-    call alloc
-    lea rax, [rax+FB_STACK-64]      # the frame fb_switch pops: six registers, then f1_main
-    lea rcx, [rip+f1_main]
-    mov [rax+48], rcx
-    mov [rip+fb_rsp+8], rax
-    call fb_swap
-    call chat_init
-    call gen_init2
-    call fb_swap
-    mov qword ptr [rip+fb_on], 1
+    xor ecx, ecx
+    lea rdx, [rip+fb_state]         # (that of the fiber that runs is 0)
+1:  test byte ptr [rdx+rcx*8], 3    # (not for one that waits for a prompt to be read: state 4)
+    jnz 2f
+    inc ecx
+    cmp ecx, FB_N
+    jb 1b
+    ret
+2:  mov eax, 32
     ret
 
-# Exchange the statics of the two fibers.  Clobbers rax, rcx, rdx, rsi, rdi.
+# Exchange the statics in place, and the sequence in the model, with those in slot rdi.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8.
 fb_swap:
+    mov r8, rdi
+    lea rax, [rip+fb_mc]
+    mov rax, [rax+r8*8]
+    mov [rip+mc_at], rax
     lea rsi, [rip+__start_fbss]
     lea rdx, [rip+__stop_fbss]
-    mov rdi, [rip+fb_twin_b]
+    lea rax, [rip+fb_twin_b]
+    mov rdi, [rax+r8*8]
     call fb_xchg
     lea rsi, [rip+__start_fdata]
     lea rdx, [rip+__stop_fdata]
-    mov rdi, [rip+fb_twin_d]
+    lea rax, [rip+fb_twin_d]
+    mov rdi, [rax+r8*8]
     call fb_xchg
     jmp model_swap
 fb_xchg:
@@ -122,41 +83,43 @@ fb_xchg:
 3:  vzeroupper
     ret
 
-# The other fiber runs; this call returns when it switches back.  The caller has set its
-# own entry of fb_state.  Clobbers all caller-saved registers.
+# The fiber whose turn it is (fb_pick) runs; this call returns when it is this one's turn
+# again, at once when it is now.  The caller has set its own entry of fb_state, and sets it
+# to 0 afterwards.  Clobbers all caller-saved registers.
 fb_switch:
+    call fb_pick
+    mov rcx, [rip+fb_cur]
+    cmp rax, rcx
+    je 9f
     push rbx
     push rbp
     push r12
     push r13
     push r14
     push r15
-    mov rax, [rip+fb_cur]
-    lea rcx, [rip+fb_rsp]
-    mov [rcx+rax*8], rsp
-    xor eax, 1
+    lea rdx, [rip+fb_rsp]
+    mov [rdx+rcx*8], rsp
+    mov rbx, rax
     mov [rip+fb_cur], rax
+    lea rdx, [rip+fb_at]            # this one goes into the slot the other one leaves
+    mov rdi, [rdx+rax*8]
+    mov [rdx+rcx*8], rdi
     call fb_swap
-    mov rax, [rip+fb_cur]
-    lea rcx, [rip+fb_rsp]
-    mov rsp, [rcx+rax*8]
+    lea rdx, [rip+fb_rsp]
+    mov rsp, [rdx+rbx*8]
     pop r15
     pop r14
     pop r13
     pop r12
     pop rbp
     pop rbx
-    ret
+9:  ret
 
 # A pass for the running fiber: rdi = ids, rsi = count, as fwd_batch, and with the same
-# result for the caller.  The rules, with "it" the other fiber:
-# - its pass was run and it has not gone on: it goes on first (its logits are in the
-#   workspaces);
-# - it has no request: this pass alone; but a request that waits in the queue is its
-#   to take, so it is woken first;
-# - it waits for a pass too: one pass for both when each has at most N_SETS - 1 tokens
-#   (generation), and its part is left for it; else in turn: a prompt lets it on after
-#   every batch, a generation after FB_OWN passes of its own.
+# result for the caller.  The fiber says what it needs and lets fb_pick choose.  When it
+# comes back here, another fiber has run the pass for it (state 2), or it is its turn: then
+# a pass of at most N_SETS - 1 tokens (generation) takes along those of all fibers that wait
+# for such a one, and a batch of a prompt is computed alone.
 # Clobbers all caller-saved registers.
 fwd_run:
     cmp qword ptr [rip+fb_on], 0
@@ -165,81 +128,49 @@ fwd_run:
     push r12
     push r13
     push r14
-    push r15
+    push r15                        # (keeps the stack as it was)
     mov r12, rdi
     mov r13, rsi
-    mov r14, [rip+head_last]        # a setting of the caller that the other fiber changes
+    mov r14, [rip+head_last]        # a setting of the caller that the other fibers change
     mov rbx, [rip+fb_cur]
-    xor r15d, r15d                  # 1: the other fiber has just let this one on
-1:  mov rcx, rbx
-    xor rcx, 1
-    lea rax, [rip+fb_state]
-    mov rax, [rax+rcx*8]
-    cmp rax, 2
-    je 5f
-    test rax, rax
-    jnz 2f
-    cmp qword ptr [rip+pq_n], 0
-    jne 5f
-    jmp 4f
-2:  cmp r13, 16                     # both wait for a pass
-    ja 3f
-    lea rax, [rip+fb_n]
-    cmp qword ptr [rax+rcx*8], 16
-    ja 3f
-    mov r8, [rax+rcx*8]             # together
-    lea rax, [rip+fb_state]
-    mov qword ptr [rax+rcx*8], 2
-    shl rcx, 7
-    lea rdx, [rip+fb_idbuf]
-    add rdx, rcx
-    mov rcx, r8
-    mov rdi, r12
-    mov rsi, r13
-    mov qword ptr [rip+head_last], 0
-    call fwd_batch2
-    mov [rip+head_last], r14
-    inc qword ptr [rip+fb_joint]
-    jmp 9f
-3:  test r15, r15                   # in turn: this one's turn when it was just let on
-    jnz 4f
-    cmp r13, 16
-    ja 5f
-    inc qword ptr [rip+fb_own]
-    cmp qword ptr [rip+fb_own], FB_OWN
-    jae 5f
-4:  mov [rip+head_last], r14        # alone
-    mov rdi, r12
-    mov rsi, r13
-    call fwd_batch
-    jmp 9f
-5:  mov qword ptr [rip+fb_own], 0   # the other fiber goes on; this one waits for its pass
     lea rax, [rip+fb_n]
     mov [rax+rbx*8], r13
     cmp r13, 16
-    ja 7f
+    ja 2f
     mov rdi, rbx
-    shl rdi, 7
+    shl rdi, 6
     lea rax, [rip+fb_idbuf]
     add rdi, rax
-    xor ecx, ecx
-6:  mov eax, [r12+rcx*4]
-    mov [rdi+rcx*4], eax
-    inc rcx
-    cmp rcx, r13
-    jb 6b
-7:  lea rax, [rip+fb_state]
+    mov rsi, r12
+    mov rcx, r13
+    rep movsd
+2:  lea rax, [rip+fb_state]
     mov qword ptr [rax+rbx*8], 1
     call fb_switch
-    mov r15d, 1
+    mov [rip+head_last], r14
     lea rax, [rip+fb_state]
-    cmp qword ptr [rax+rbx*8], 2
+    mov rcx, [rax+rbx*8]
     mov qword ptr [rax+rbx*8], 0
-    jne 1b
-    mov [rip+head_last], r14        # the pass was run for this fiber
+    cmp rcx, 2
+    je 9f                           # the pass was run for this fiber
+    mov rdi, r12
+    mov rsi, r13
+    cmp r13, 16
+    ja 3f
+    call fb_gather                  # the others that generate: their passes to fwd_join
+    test rax, rax
+    jz 3f
+    mov qword ptr [rip+head_last], 0
+    call fwd_join
+    mov [rip+head_last], r14
+    inc qword ptr [rip+fb_joint]
+    jmp 9f
+3:  call fwd_batch
 9:  pop r15
     pop r14
     pop r13
     pop r12
     pop rbx
     ret
+
+    .skip 745 - (. - fb_text), 0xcc # keeps the code of the files behind this one where it was measured

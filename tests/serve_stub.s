@@ -2,7 +2,7 @@
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
 # fiber.o, zserve.o, zreq.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room>
+#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room> <at once>
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   the server sees a clock that runs so many times as fast (its time slices, ka, its log)
@@ -10,6 +10,7 @@
 #       script  a file of tokens (a u32 each): every answer is these, then <|im_end|>; - = none
 #       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
 #       room    park_most of zpark.s: tokens the kept sequences have memory for, 0 = as built
+#       at once the option -R: requests that are computed at a time, 0 = not given
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -29,7 +30,8 @@
 # call so far, tool_expect).
 # Every pass writes a line to stdout:
 #   P <fiber> <n_past> <tokens> <the lengths and then the ages of the kept sequences>
-#   J ... the same for each of the two sequences of a pass for both
+#   J ... the same for the fiber that runs a pass for several, and then for each of the others
+#   j ...
 .include "defs.inc"
 
 .equ VOC, 512
@@ -50,7 +52,7 @@ mtp_rows:   .quad VOC               # where a draft is drawn and not the most li
 mtp_ids:    .quad rows              # logits of the last pass, a row of the head being its token
 .globl n_past, ws_base
 .balign 64
-mx:                                 # what a sequence has in the model; model_swap: with mx1
+mx:                                 # what a sequence has in the model; model_swap: with the block mc_at
 s_state:    .quad 0                 # its state: h, tokens, ..., h
 s_cache:    .quad 0                 # h after every token
 s_pend:     .quad 0                 # h after every token of the last batch
@@ -60,6 +62,12 @@ s_last:     .quad 0                 # the tokens of its last batch
 s_cut:      .quad 0                 # and of how many of them the batch kept the state (pf_cut), 0 = of none
 .equ MX_N, (. - mx)/8
 mx1:        .fill MX_N, 8, 0
+.globl mc_at, fj_n, fj_mc, fj_ids, fj_cnt   # as in zzzseq.s
+mc_at:      .quad mx1
+fj_n:       .quad 0
+fj_mc:      .fill FB_N-1, 8, 0
+fj_ids:     .fill FB_N-1, 8, 0
+fj_cnt:     .fill FB_N-1, 8, 0
 
 .bss
 .globl head_last, lora_count, gguf_id, mv_type, env_isa, req_dir, tensors, n_tensors, lossy_bits, SET_SIZE
@@ -77,7 +85,11 @@ mx1:        .fill MX_N, 8, 0
 .lcomm tensors, 8
 .lcomm n_tensors, 8
 .lcomm ws0, WS*TMAX
+.if FB_N*16 - TMAX > 0
+.error "the passes of all fibers must fit the workspaces"
+.endif
 .lcomm delay, 8
+.lcomm who, 8                       # the fiber whose sequence a pass is for
 .lcomm speed, 8
 .lcomm t0, 8
 .lcomm line, 512
@@ -157,7 +169,10 @@ _start:
     test rcx, rcx
     jz 21f
     mov [rcx], rax
-21: call real_ms
+21: mov rsi, [rbp+88]
+    call parse_u64
+    mov [rip+fb_most], rax
+    call real_ms
     mov [rip+t0], rax
     xor ecx, ecx
     lea rdi, [rip+bytes]
@@ -172,9 +187,6 @@ _start:
     cmp ecx, offset VOC
     jb 31b
     call mx_new
-    call model_swap
-    call mx_new
-    call model_swap
     call chat_init
     call gen_init
     call keep_read
@@ -194,6 +206,19 @@ mx_new:
     call alloc
     mov [rip+s_pend], rax
     jmp model_reset
+
+# The block of slot rdi for the sequence of a further fiber, as in zzzseq.s -> rax.
+.globl seq_slot
+seq_slot:
+    mov edi, MX_N*8
+    call alloc
+    mov [rip+mc_at], rax
+    push rax
+    call model_swap
+    call mx_new
+    call model_swap
+    pop rax
+    ret
 
 # The clock of the server, in the place of now_ms of chat.s: speed times as fast since the start.
 .globl now_ms
@@ -302,7 +327,7 @@ put_state:
     ret
 model_swap:
     lea rsi, [rip+mx]
-    lea rdi, [rip+mx1]
+    mov rdi, [rip+mc_at]
     mov ecx, offset MX_N
 1:  mov rax, [rsi]
     xchg rax, [rdi]
@@ -337,38 +362,71 @@ par_copy:
     ret
 
 # ---- the passes ----
-.globl fwd_batch, fwd_batch2, fwd_commit
+.globl fwd_batch, fwd_join, fwd_commit
 fwd_batch:
     lea rax, [rip+ws0]
     mov [rip+ws_base], rax
+    mov rax, [rip+fb_cur]
+    mov [rip+who], rax
     mov dl, 'P'
     call pass
     jmp nap
-fwd_batch2:
+fwd_join:                           # as in zzzseq.s: the running sequence, then the fj_n others
     lea rax, [rsi-1]                # each 1 to 16 tokens, or model.s ends the program
     cmp rax, 15
     ja 9f
-    lea rax, [rcx-1]
-    cmp rax, 15
+    mov rax, [rip+fj_n]
+    dec rax
+    cmp rax, FB_N-2
     ja 9f
-    push rdx
-    push rcx
+    push rbx
+    push r12
     push rsi
+    mov r12, rsi                    # tokens laid out so far
     lea rax, [rip+ws0]
     mov [rip+ws_base], rax
+    mov rax, [rip+fb_cur]
+    mov [rip+who], rax
     mov dl, 'J'
     call pass
+    xor ebx, ebx
+1:  lea rax, [rip+fj_cnt]
+    mov rsi, [rax+rbx*8]
+    lea rax, [rsi-1]
+    cmp rax, 15
+    ja 9f
+    lea rax, [rip+fj_mc]
+    mov rax, [rax+rbx*8]
+    mov [rip+mc_at], rax
+    mov rcx, -1                     # the fiber whose slot has this block
+11: inc rcx
+    lea rdx, [rip+fb_at]
+    mov rdx, [rdx+rcx*8]
+    lea rsi, [rip+fb_mc]
+    cmp rcx, [rip+fb_cur]
+    je 11b
+    cmp rax, [rsi+rdx*8]
+    jne 11b
+    mov [rip+who], rcx
     call model_swap
-    pop rax
-    pop rsi
-    pop rdi
-    imul rax, rax, WS
+    imul rax, r12, WS
     lea rcx, [rip+ws0]
     add rax, rcx
     mov [rip+ws_base], rax
-    mov dl, 'J'
+    lea rax, [rip+fj_ids]
+    mov rdi, [rax+rbx*8]
+    lea rax, [rip+fj_cnt]
+    mov rsi, [rax+rbx*8]
+    add r12, rsi
+    mov dl, 'j'
     call pass
     call model_swap
+    inc ebx
+    cmp rbx, [rip+fj_n]
+    jb 1b
+    pop rsi
+    pop r12
+    pop rbx
     jmp nap
 9:  ud2
 nap:
@@ -614,7 +672,7 @@ trace:
     lea rdi, [rip+line]
     mov [rdi], dl
     inc rdi
-    mov rax, [rip+fb_cur]
+    mov rax, [rip+who]
     call 3f
     mov rax, [rip+n_past]
     call 3f

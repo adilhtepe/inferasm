@@ -385,7 +385,8 @@ t7w .req w17
 .equ NG_BITS, 19         // the table of the copy drafts has 1 << NG_BITS places (gen.s), twice MAX_CTX
 .equ TMAX, 128           // tokens per batch
 .equ N_PARK, 16          // the most kept conversations -c allows (zpark.s)
-.equ RQ_N, 11            // request buffers of the server: PQ_N + 3 of http.s
+.equ FB_N, 4             // the most requests the server computes at a time (fiber.s), option -R
+.equ RQ_N, 13            // request buffers of the server: PQ_N of http.s + FB_N + 1
 .equ RQ_KEY, 0           // an entry of rq_tab (zserve.s): the buffer of the request (req), 0 = none yet
 .equ RQ_FLAG, 8          // bits, see below; 0 = the request in that buffer has not begun
 .equ RQ_T0, 16           // t_start of its first start,

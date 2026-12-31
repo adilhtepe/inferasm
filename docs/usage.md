@@ -117,8 +117,8 @@ must be a number from 1 to 65535`, before a file is opened. The server listens o
 Heretic model where every matrix is copied, as on the development server, half for each of
 its two processor sockets; 2.3 GiB where the experts stay in the file ([above](#the-machine)).
 On that server this takes about 5 s when the file is in the page cache, and 15 to 35 s with
-`-P`, which copies the two lookup tables too, 11.0 GiB more. Two requests are served at a time
-([D35](decisions.md#d35)); others wait in a queue.
+`-P`, which copies the two lookup tables too, 11.0 GiB more. Four requests are served at a time
+([D165](decisions.md#d165)), or as many as `-R` says; others wait in a queue.
 
 | Route | Answer |
 |---|---|
@@ -222,8 +222,8 @@ request that let a short one go first and whose client left before its next turn
 line of a long request that let short ones go first counts the time of its prompt from its
 first start, with the pauses; its cached and shared tokens are those it found then.
 
-While both requests of the server are in use, a prompt with a body of 64 KB or more on the
-first of them lets short requests (32 KB at the most) go first: after 10 s of reading, then six
+While as many requests run as the server computes at a time (`-R`), a prompt with a body of
+64 KB or more on the first of them lets short requests (32 KB at the most) go first: after 10 s of reading, then six
 times after 30 s, and from then on every 60 s until it is read, as long as it gets on
 ([D104](decisions.md#d104)). Each lets one request pass, so many short ones make a long prompt
 take longer: one of 250,000 tokens can be stopped some fifty times.
@@ -248,7 +248,8 @@ make
 
 `plan` asks the binary what the machine has (`inferasm env`) and what the model holds
 (`inferasm list`) and prints every choice with its reason: whether the lookup tables fit into
-memory (`-P`), how many conversations are kept (`-c`), the file of `-k`, the two timeouts,
+memory (`-P`), how many requests run at a time (`-R`: four, or fewer where the memory for them
+is not there beside what two leave) and how many conversations are kept (`-c`), the file of `-k`, the two timeouts,
 the unit's text and what would change. Most choices have a flag
 (`deploy/install --help`); the time for a stop follows from the size of the file of `-k`. Of
 a split model one file is enough, also behind a file of converted matrices. `-s gain` is
@@ -500,7 +501,7 @@ their ends, as that template does (T-DNDECIDE compares every form with jinja2).
 
 **What is read again.** What stands before the text is the same for every request with
 that question. The server keeps it among the kept conversations (`-c`), so the next
-request with the question reads the text alone (but with the form of Mistral Nemo, where the question stands in the turn of the user: there all is read again), whichever of the two requests at a time
+request with the question reads the text alone (but with the form of Mistral Nemo, where the question stands in the turn of the user: there all is read again), whichever of the requests at a time
 it is and whatever was asked in between. On the development server a question of 100 to
 110 tokens took 1.0 to 1.1 s when all of it was read and 0.34 s when its fixed part of
 about 70 tokens was kept (T-DECIDE, 2026-12-28). No conversation gives way for it. The
@@ -509,7 +510,7 @@ questions in turn than that, the one asked longest ago is read again (one of 1,0
 more that begins like no other may outlast four others, [D141](decisions.md#d141)). It is kept only in a place that is free or holds a sequence below 4,096 tokens, the
 kind that gives way first, and only while the memory of the places has room for it as
 they are. Where it is not kept, a fixed part below 256 tokens stays with the first of the
-two requests at a time until a chat request comes there, and is read again after that. A
+requests at a time until a chat request comes there, and is read again after that. A
 fixed part of 4,096 tokens or more is to the server what a conversation of that length
 is, kept and given up by the rules of conversations. A request with several questions
 reads the text once for each; one that gave way to a shorter request
@@ -672,12 +673,13 @@ command and every option of this page.
 | `-l` | dump files hold the logits only | off |
 | `-k <file>` | `serve`: when the server is told to end (SIGTERM, SIGINT) it writes the conversations it keeps to this file, and reads them at the next start. When no chat request ran since the start, or since `-K` wrote the file, it is not written again and the log says so | off |
 | `-K <seconds>` | `serve`, with `-k`: also write the file when no connection came for that long after a request, so that a server that is killed or crashes loses only what came after. At most 2,147,483 (the server waits in milliseconds, in 31 bits) | off |
+| `-R <n>` | `serve`: how many chat requests are computed at a time, 1 to 4; further ones wait in the queue ([D165](decisions.md#d165)). A request that runs beside others takes up to 2.2 GB for its states and checkpoints and 23.9 KB for each token of its context; the memory is taken when so many requests run at once for the first time, and most of it is kept for the next. The models of other architectures compute one at a time whatever is given | 4 |
 | `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `inferasm.gain.cal` (or `q4asm.gain.cal`, its name before D107), its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
 | `-F <file>` | token ids the draft head covers first: the numbers in the file, in order; the rest of its 32,768 rows are the lowest ids not listed. The text is the same, only the drafts change ([D41](decisions.md#d41)) | the first 32,768 ids |
 | `-L <directory>` | `serve`: every chat request is saved to the directory (which must exist) in two files named by the wall clock in milliseconds: `<ms>.json`, the request document as it came, and `<ms>.ids`, the token ids of its prompt (a little-endian u32 each). The files are readable by their owner only; nothing deletes them. No file is overwritten: where a name is taken, both files get the next free number (after 1,000 that are taken it is not saved: error 17). When a file cannot be made or written to its end (a full disk), neither of the two stays, a line on stderr names it with the system's error number, and the request goes on | off |
 | `-P` | the two lookup tables (token embeddings and the n-gram table, 11.0 GiB in the Heretic model) are copied into private memory at start. A token reads 17 of their rows from the mapped file; where that file is not wholly in the page cache (it rarely is: the rows are random and read once), and most of all on a filesystem with large or compressed records, a row costs up to a millisecond. With the copy no request waits for the disk ([D54](decisions.md#d54)) | off |
-| `-w` | the weights stay in memory: the system may not take back the copied ones, nor the experts that are read from the mapped file, however much memory other programs ask for ([D159](decisions.md#d159)). With Qwen4-35B-A3B 22.7 GiB are locked, 20.4 of them the experts, **which the other programs of the machine then do not have**, for as long as this one runs. For a machine it shares with others; it changes no result, and nothing where the memory suffices anyway. The program needs the right to lock that much: `ulimit -l`, for a container `docker run --ulimit memlock=-1`, for a systemd service `LimitMEMLOCK=infinity`. It first looks whether there is room, with 1 GiB to spare: in the machine, for what is read from the file, and under the limits of its container or service (`memory.max` and `memory.high`, control groups of version 2), for that and what is held there by then, by this program and by others under the same limit, less the files the system can drop. At its start it says how much is locked; where there is no room or the system refuses, it says so and runs as without the option. **What it takes later is not in that sum**: conversations grow (`-c`, about 2.2 GB for one of 48,000 tokens), and a container or service whose limit does not hold them beside the locked weights is ended by the system. The start waits until all of it has been read. The lookup tables are left out, except as the copy that `-P` makes, and the states of the conversations too. Not in the macOS build | off |
+| `-w` | the weights stay in memory: the system may not take back the copied ones, nor the experts that are read from the mapped file, however much memory other programs ask for ([D159](decisions.md#d159)). With Qwen4-35B-A3B 22.7 GiB are locked, 20.4 of them the experts, **which the other programs of the machine then do not have**, for as long as this one runs. For a machine it shares with others; it changes no result, and nothing where the memory suffices anyway. The program needs the right to lock that much: `ulimit -l`, for a container `docker run --ulimit memlock=-1`, for a systemd service `LimitMEMLOCK=infinity`. It first looks whether there is room, with 1 GiB to spare: in the machine, for what is read from the file, and under the limits of its container or service (`memory.max` and `memory.high`, control groups of version 2), for that and what is held there by then, by this program and by others under the same limit, less the files the system can drop. At its start it says how much is locked; where there is no room or the system refuses, it says so and runs as without the option. **What it takes later is not in that sum**: conversations grow (`-c`, about 2.2 GB for one of 48,000 tokens), requests that run beside others take their own (`-R`), and a container or service whose limit does not hold them beside the locked weights is ended by the system. The start waits until all of it has been read. The lookup tables are left out, except as the copy that `-P` makes, and the states of the conversations too. Not in the macOS build | off |
 | `-G` | the sampler without its short cuts ([D63](decisions.md#d63)): every logit is compared alone and, under a grammar, every token is put to the grammar's reader. The answers are the same; the test suite uses it to check that | off |
 | `--lora <file>` | Load a Qwen4 GGUF LoRA adapter at scale 1. Up to eight adapters, applied in the order in which they are given; other options may stand between them. | off |
 | `--lora-scaled <file> <scale>` | Load a Qwen4 GGUF LoRA with an explicit finite multiplier (including negative or zero). Repeat alongside `--lora`. | off |
@@ -792,6 +794,7 @@ and one machine; on AVX2, AVX-VNNI and ARM the gain has not been measured.
 | `env`, `version` | the machine and the build ([The machine](#the-machine)); without options and files |
 | `tokenize <text> <files>` | token ids of a text |
 | `gen2 <n> <text A> <text B> <files>` | n greedy tokens after each of two prompts, both sequences in one pass; `gen2s` the same with a pass for each (tests) |
+| `gen4 <n> <text A> <text B> <text C> <text D> <files>` | the same for four prompts; `gen4s` with a pass for each (tests) |
 | `gen <n> <text> <files>` | n greedy tokens after a raw prompt (no chat template), then draft counts, a checksum of the state, and timers; with another model the tokens and their text ([With another model](#with-another-model)) |
 | `fwd <dump or -> <id,id,..> <files>` | run token ids, print the argmax per position and timers |
 | `fwd-route <dump or -> <ids> <experts> <files>` | as `fwd` with the experts forced (tests) |
@@ -1048,8 +1051,9 @@ disk or a journal that restarts does not end it.
   says. Longer ones take it from the oldest, which are then read again when they are asked
   for. With `-c 1` or `-c 2` two very long conversations may not fit, and with `-c 3` or
   `-c 4`, which is the default, they may not beside two long requests that run at once; the
-  server then says `inferasm: a conversation is not kept`. From `-c 5` on there is always room.
-- Two requests that run at once and are longer than 262,144 tokens together take the memory
+  server then says `inferasm: a conversation is not kept`. From `-c 5` on there is always room
+  beside two of them, and from `-c 9` on beside four.
+- Requests that run at once and are longer than 262,144 tokens together take the memory
   beyond that from the kept conversations ([D104](decisions.md#d104)), never the last 262,144
   tokens of it. An answer of more than 32,768 tokens is not foreseen in this; it counts
   once it has ended and its conversation is kept.
@@ -1111,9 +1115,9 @@ disk or a journal that restarts does not end it.
   request tracks draft and verification times by chain length using TSC ticks.
   The initial cost estimates were measured on a 2.7 GHz TSC host.
 - When the client closes the connection, the request stops (llama.cpp does the same).
-- Two requests are computed at a time, their tokens in one pass when both generate
-  ([D35](decisions.md#d35)); each gets the text it gets alone, at about 60% of the speed
-  it has alone. Up to eight further chat requests wait in the server, and while fewer do,
+- Four requests are computed at a time ([D165](decisions.md#d165)), `-R` says fewer, the tokens
+  of all that generate in one pass; each gets the text it gets alone. Two have about 60% of the
+  speed each has alone ([D35](decisions.md#d35)); four have half of it, and give 24% more tokens a second together than two (one machine, [D165](decisions.md#d165)). Up to eight further chat requests wait in the server, and while fewer do,
   `/health` and `/v1/models` are answered at once; with eight waiting no connection is
   taken until there is room, so a check of the health gets no answer then.
 - `stop` takes up to four strings of at most 253 bytes each, counted as they are written in

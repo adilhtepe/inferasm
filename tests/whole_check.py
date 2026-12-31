@@ -18,7 +18,7 @@ compares what am_look hands to gen_next, call by call, with a model of the rules
   was given behind each, less what lost its place since;
 - that nothing is offered when the caller expects tokens of its own, when the answer has
   15 tokens or more, or when no kept answer fits, and that ext_ids is then untouched;
-- the two fibers apart, answers of one token and of more than 16, more than 32 different
+- the four fibers apart, answers of one token and of more than 16, more than 32 different
   answers, counts that reach 255;
 - the answer before kept early, when the prompt of the next one is read (am_early, for
   src/zzwith.s): the am_begin that follows then changes nothing.
@@ -49,7 +49,7 @@ FAULTS = {
     "second": "what followed the two answers before is not counted",
     "prefix": "the answer so far is not compared, only the round's token",
     "order": "the count of an answer goes before what followed the answer before",
-    "fibers": "the two fibers write one answer together",
+    "fibers": "the fibers write one answer together",
     "caller": "a kept answer goes before the tokens the caller expects",
     "forget": "a new answer in a used place leaves what followed what as it was",
     "unkept": "an answer that is not kept leaves the answer before as it was",
@@ -76,9 +76,9 @@ class Rules:
         self.prev = self.prev2 = None           # places of the two answers kept last
         self.after = [[0] * N for _ in range(N)]
         self.after2 = [[[0] * N for _ in range(N)] for _ in range(N)]
-        self.cur = {0: [], 1: []}               # the answer each fiber is writing
-        self.pre = {0: False, 1: False}         # am_early did what the next am_begin does
-        self.head = {0: None, 1: None}          # how the prompt of that answer begins
+        self.cur = {f: [] for f in range(4)}    # the answer each fiber is writing
+        self.pre = dict.fromkeys(range(4), False)    # am_early did what the next am_begin does
+        self.head = dict.fromkeys(range(4))     # how the prompt of that answer begins
         self.heads = [None] * HEADS             # [beginning, places of the answers behind it, stamp]
 
     def prompt(self, fiber, prompt):
@@ -271,17 +271,17 @@ def scripts(seed):
     two = [first, first[:1] + (2100,) + first[2:rnd.randrange(2, len(first) + 1)]]
     for k in range(700):
         generate(0, two[k % 10 == 9])
-    # the two fibers in turn, each call of one between the calls of the other
+    # the four fibers in turn, each call of one between the calls of the others
     few = pool(6)
-    lanes = {0: [], 1: []}
+    lanes = {fiber: [] for fiber in range(4)}
     for k in range(400):
-        for fiber in (0, 1):
+        for fiber in lanes:
             keep, calls[:] = calls[:], []
             generate(fiber, few[rnd.randrange(6)])
             lanes[fiber] += calls
             calls[:] = keep
-    while lanes[0] or lanes[1]:
-        fiber = rnd.randrange(2) if lanes[0] and lanes[1] else (0 if lanes[0] else 1)
+    while any(lanes.values()):
+        fiber = rnd.choice([f for f in lanes if lanes[f]])
         calls.append(lanes[fiber].pop(0))
     return calls
 

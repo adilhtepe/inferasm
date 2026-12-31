@@ -518,6 +518,7 @@ check-ctx: $(Q) need-model
 .PHONY: check-place
 check-place: inferasm
 	python3 tests/place_check.py inferasm tests/place.txt
+	python3 tests/fall_check.py inferasm
 # T-STUB: requests that wait at the server (src/zserve.s, and what http.s, chat.s, gen.s and
 # fiber.s do with several requests), and what src/zreq.s does, over HTTP on free ports of 127.0.0.1, with
 # tests/serve_stub.s in the place of the model and the tokenizer.  It links the objects of

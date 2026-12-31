@@ -124,8 +124,8 @@ of cycles (the output layer is computed for the last position of a batch):
 
 So 24 passes a second is the bound for one token a pass, and a token with 15 drafts that are all right
 would give 98 tokens a second: one answer of new text at 100 is not within the memory of this machine.
-Many answers at a time would be (32 positions a pass, 140 a second), but the engine computes two requests at
-a time and the service here has had none at the same time (`passes for two requests: 0` in its log).
+Many answers at a time would be (32 positions a pass, 140 a second), but the engine computed two requests at
+a time then (four since [D165](../decisions.md#d165)) and the service here has had none at the same time (`passes for two requests: 0` in its log).
 
 **The short answers of the service** ([D112](../decisions.md#d112)). Its log (the numbers only): 173 requests,
 132 with an answer of 8 or 9 tokens, 114 of them 9 tokens, in 179 ms in the middle; of 63 prompts that
@@ -818,3 +818,6 @@ T-SRV (125) and T-TWO (3) pass, the two checks of the idle server that failed wi
 The same build with the draft block of [D85](../decisions.md#d85) as the file of `-M`: T-AGAIN (16) and T-SPEC (95) pass; T-SRV was not run with it.
 On 2026-12-31 the build of [D148](../decisions.md#d148) (`a76cd2662c45914a`) with that block: T-AGAIN (16) and T-SPEC (95) pass; no other check was run with the model.
 With the build of [D155](../decisions.md#d155) (`c1febba495f36e07`) no check was run with the model and eight experts; what ran with `-e 6 -E 8` stands [above](#fewer-experts-a-token).
+On 2026-12-31 the build of [D165](../decisions.md#d165) (`992278335b09df7f`), the service stopped from 18:41:12 to 19:03:23: T-TWO (5), T-DECIDE and T-PART pass; T-SRV failed one case, which was wrong itself, and was ended before
+its last part when another program of the machine waited for memory; T-AGAIN did not start. An earlier build of that evening (`25d85d5fdd51e3e9`) ended in its first pass for two sequences. The speed of one, two and four requests at a time stands in D165.
+The same day, the service stopped from 20:46:54 to 21:21:33, the build with option `-w` as well (`8c8d2aa38d29dcef`): T-SRV, T-AGAIN, T-TWO, T-PART, T-DECIDE, T-BATCH, T-SPEC and T-ISA pass, 27 minutes together. A second run of T-SRV, with one case more, failed two others by a fault of the new lines (D165), and was ended before its last part when another program of the machine waited for memory.

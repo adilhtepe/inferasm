@@ -131,10 +131,10 @@ def run_installer(world, path, words):
 ENGINE = r'''#!@PYTHON@ -IS
 # stand-in for inferasm; @NOTE@
 import os, struct, sys, time
-W, MODE, KEPT, a = "@WORLD@", "@MODE@", @KEPT@, sys.argv[1:]
+W, MODE, KEPT, MANY, a = "@WORLD@", "@MODE@", @KEPT@, @MANY@, sys.argv[1:]
 def end(text):
     sys.stderr.write(text + "\n"); sys.exit(1)
-USAGE = "usage: inferasm [-t <n>] [-s <n>]" + (" [-c <kept conversations, 1 to 16>]" if KEPT else "") + " [-k <file>] <command>"
+USAGE = "usage: inferasm [-t <n>] [-s <n>]" + (" [-c <kept conversations, 1 to 16>]" if KEPT else "") + (" [-R <requests at a time, 1 to 4>]" if MANY else "") + " [-k <file>] <command>"
 if not a: end(USAGE)
 if a == ["env"]:
     if MODE == "old": end(USAGE)
@@ -142,7 +142,7 @@ if a == ["env"]:
 o = {}
 while a and a[0].startswith("-"):
     n = 0 if a[0] == "-P" else 2 if a[0] == "--lora-scaled" else 1
-    if a[0] == "-c" and not KEPT: end(USAGE)
+    if a[0] == "-c" and not KEPT or a[0] == "-R" and not MANY: end(USAGE)
     o[a[0]] = a[1:1 + n]; a = a[1 + n:]
 if a[0] == "test-exp":
     sys.stdout.write("x" * 72004)
@@ -431,7 +431,7 @@ class World:
         for d in ("bin", "home", "proc/self", "sys/fs/cgroup/unit"):
             os.makedirs(os.path.join(self.d, d))
         gguf(self.model, model)
-        self.kept = kept
+        self.kept, self.many = kept, False       # has the program -c, has it -R
         self.engine("serves")
         self.put("env", ENV.format(ram=ram * 1024))
         self.memory(ram, available)
@@ -480,7 +480,7 @@ class World:
         os.chmod(os.path.join(self.d, name), 0o755)
 
     def engine(self, mode, note=""):
-        self.script("inferasm", ENGINE, MODE=mode, KEPT=self.kept, NOTE=note or mode)
+        self.script("inferasm", ENGINE, MODE=mode, KEPT=self.kept, MANY=self.many, NOTE=note or mode)
 
     def line(self, command, *words, binary=None, model=True, ids=True, port=True, environ=()):
         """The words that start the installer, and its environment."""
@@ -549,7 +549,7 @@ class World:
         as asked.  -> the words of its command line."""
         release = self.lib0 + "/releases/0011223344556677"
         os.makedirs(release)
-        self.script(os.path.relpath(release, self.d) + "/q4asm", ENGINE, MODE="serves", KEPT=self.kept, NOTE="q4asm build " + BUILD0)
+        self.script(os.path.relpath(release, self.d) + "/q4asm", ENGINE, MODE="serves", KEPT=self.kept, MANY=False, NOTE="q4asm build " + BUILD0)
         self.put(os.path.relpath(release, self.d) + "/draft-ids.txt", "7\n8\n")
         self.put(os.path.relpath(self.lib0, self.d) + "/previous/q4asm.service", "[Service]\nExecStart=/bin/true earlier\n")
         self.put(os.path.relpath(self.lib0, self.d) + "/.lock", "")
@@ -668,7 +668,8 @@ def choices(m):
     source = {}
     for name in ("defs.inc", "zpark.s"):
         with open(os.path.join(HERE, "..", "src", name)) as f:
-            source.update({k: int(v) for k, v in re.findall(r"^\.equ (MAX_CTX|KEEP_FULL), (\d+)", f.read(), re.M)})
+            source.update({k: int(v) for k, v in re.findall(r"^\.equ (MAX_CTX|KEEP_FULL|FB_N), (\d+)", f.read(), re.M)})
+    most = source.pop("FB_N", None)
     expect("the limit of a conversation and that of all kept ones", source == {"MAX_CTX": m.MAX_CONTEXT, "KEEP_FULL": m.KEPT_FULL}, source)
     # A size on record: 111,252 tokens gave a file of 3.8 GB (D82).  A conversation of 131,072
     # has 17 * 66,371,600 + 131,072 * 23,940 = 4,266,180,880 bytes, and five places hold no
@@ -679,6 +680,9 @@ def choices(m):
     for tokens in (131073, 210000, 262144):
         expect(f"size of the file with conversations of {tokens:,} tokens", m.kept_bytes(tokens, 4) == 5 * 4266180880 + 4 * MIB,
                m.kept_bytes(tokens, 4))
+    # (each request beyond two: 33 * 66,371,600 and its own 110,000 * 23,936)
+    expect("work memory of four requests", m.work(110000, 4, 4) == 28672631600 + 2 * (2190262800 + 2632960000), m.work(110000, 4, 4))
+    expect("the most requests at a time", m.RUNNING == most, most)
     expect("work memory at 110,000 tokens", m.work(110000, 4) == 28672631600, m.work(110000, 4))
     # 66 state sets and 128 workspaces, 4,598,125,600; two running conversations of 262,144
     # tokens with 23,936 bytes each, 12,549,357,568; five places as above, 21,330,904,400.
@@ -700,7 +704,7 @@ def choices(m):
 
     class O:
         context, conversations, tables, no_keep, experts_in_file = 110000, None, "auto", False, False
-        reserve, disk = 4 * GIB, 10 ** 12
+        reserve, disk, requests = 4 * GIB, 10 ** 12, None
 
     class Avx:
         kernels, nodes = "avx", 2
@@ -740,13 +744,26 @@ def choices(m):
         ("at the limit a small machine keeps fewer", 64, 54.5, Vnni, options(context=262144), True, (False, False, 2, False)),
     ]
     for what, ram, available, machine, o, has_c, wanted in table:
-        c = m.choose_memory(ram * GIB, int(available * GIB), w, o, machine, has_c)
+        c = m.choose_memory(ram * GIB, int(available * GIB), w, o, machine, has_c, False)
         got = (c.copied, c.tables, c.kept, bool(c.refuse))
         expect(f"memory: {what}: copied, -P, kept, refused", got == wanted, f"{got}, expected {wanted}; {c.why_tables}; {c.why_kept}")
         expect(f"memory: {what}: a warning when it is short", (c.need > available * GIB) <= bool(c.warnings or c.refuse))
+    # A build with -R: each request beyond two takes 4.492 GiB (33 state sets, 110,000 tokens).  As many
+    # as fit beside what two have, and nothing else is given up for them but kept ones beyond four.
+    for available, o, wanted in ((120, O, (4, True, 8)), (73.2, O, (4, True, 4)), (73, O, (3, True, 4)), (68.7, O, (3, True, 4)),
+                                 (68.5, O, (2, True, 4)), (64, O, (4, False, 4)), (30, O, (2, False, 1)),
+                                 (64.1, options(requests=4), (4, False, 4)), (120, options(requests=1), (1, True, 8))):
+        c = m.choose_memory(128 * GIB, int(available * GIB), w, o, Avx, True, True)
+        got = c.running, c.tables, c.kept
+        expect(f"memory: with -R and {available} GiB: requests at a time, -P, kept", got == wanted, f"{got}, expected {wanted}; {c.why_running}")
+    # What cannot be left out: the weights in private memory (22.375 GiB) and the work memory of as many
+    # requests as run: 26.66 GiB with two, 30.74 with four, 24.62 with one.
+    for available, asked, refused in ((26, 2, True), (27, 2, False), (30, 4, True), (31, 4, False), (24, 1, True), (26, 1, False)):
+        c = m.choose_memory(64 * GIB, available * GIB, w, options(requests=asked), Avx, True, True)
+        expect(f"memory: refused with {available} GiB and {asked} requests at a time", bool(c.refuse) == refused, c.refuse)
     # Reckoned with 110,000 tokens four kept ones and the tables need 64.08 GiB, at the limit 73.21.
     for available, warned in ((73.1, True), (73.3, False)):
-        c = m.choose_memory(128 * GIB, int(available * GIB), w, options(conversations=4), Avx, True)
+        c = m.choose_memory(128 * GIB, int(available * GIB), w, options(conversations=4), Avx, True, False)
         text = "at the limit, 262,144 tokens each (the kept ones 131,072 on average: the engine holds no more), memory would be short by 0.1 GiB"
         expect(f"memory: the warning about the limit with {available} GiB", any(text in line for line in c.warnings) == warned
                and len(c.warnings) == warned, c.warnings)
@@ -789,6 +806,16 @@ def plans():
         w.memory(128, 40)
         w.run("plan")
         expect("plan: tables on a slow filesystem", "lies on zfs" in w.out and "-P" not in w.words(), w.out)
+        w.many = True
+        w.engine("serves")
+        w.memory(128, 120)
+        w.run("plan")
+        expect("plan: -R of a program that has it", w.words()[1:3] == ["-R", "4"] and "(4 that run and" in w.out, w.out)
+        w.run("plan", "--requests", "1")
+        expect("plan: -R as asked", w.words()[1:3] == ["-R", "1"] and "(1 that run and" in w.out, w.out)
+        expect("--requests beyond the engine's", w.run("plan", "--requests", "5") == 2, w.out)
+        w.many = False
+        w.engine("serves")
         # The unit's own memory is given back; what its page cache holds is not counted.
         w.put("sys/fs/cgroup/user.slice/memory.max", str(50 * GIB))
         w.memory(128, 120)
@@ -927,6 +954,7 @@ def refusals():
         w.kept = False
         w.engine("serves")
         refused("-c of a binary without it", "no option -c", "--conversations", "6")
+        refused("-R of a binary without it", "no option -R", "--requests", "4")
         expect("a binary without -c", w.run("plan") == 0 and "-c" not in w.words(), w.out)
         expect("rollback without a unit before", w.run("rollback") == 3 and w.did == [], w.out)
         expect("status without a service", w.run("status") == 1 and "not installed" in w.out, w.out)

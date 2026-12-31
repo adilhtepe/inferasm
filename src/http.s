@@ -1,5 +1,5 @@
-# HTTP server: one request per connection.  Two chat requests are computed at a time, one
-# by each fiber (fiber.s, D35); others wait in a queue, and a connection that comes while
+# HTTP server: one request per connection.  Up to FB_N chat requests are computed at a time, one
+# by each fiber (fiber.s, D35, D165); others wait in a queue, and a connection that comes while
 # a request runs is read at once (side_door).
 #   GET  /health                 {"status":"ok"}
 #   GET  /v1/models              the one model
@@ -45,13 +45,13 @@ yielded: .space 8                   # not 0: the request stopped to let another 
 .lcomm pq_len, PQ_N*8               # their number,
 .lcomm pq_y, PQ_N*8                 # and its remaining yield budget
 .lcomm pq_n, 8
-.lcomm bf, (PQ_N+3)*8               # request buffers not in use
+.lcomm bf_gone, 88                  # (keeps the place of what follows; the request buffers: bf in zzzturn.s)
 .lcomm bf_n, 8
 .globl yielded, pq_n, cur_y, t_run
 .globl req, h_mode, h_len, quit      # zserve.s
 .globl pq_fd, pq_buf, bf_n, hbuf, side_door     # zserve.s
-.if PQ_N+3 - RQ_N
-.error "RQ_N of defs.inc must be the number of request buffers, PQ_N + 3"
+.if PQ_N+FB_N+1 - RQ_N
+.error "RQ_N of defs.inc must be the number of request buffers, PQ_N + FB_N + 1"
 .endif
 .lcomm hbuf, 512
 
@@ -213,10 +213,10 @@ serve:
     lea rcx, [rip+bf]
     mov [rcx+rbx*8], rax
     inc ebx
-    cmp ebx, PQ_N+3
+    cmp ebx, RQ_N
     jb 1b
-    mov qword ptr [rip+bf_n], PQ_N+3
-    call dnc_fibers                 # fb_init, the second fiber: two requests at a time (fiber.s);
+    mov qword ptr [rip+bf_n], RQ_N
+    call dnc_fibers                 # fb_init, the other fibers: several requests at a time (fiber.s);
                                     # none with a model of another architecture (zzchat.s)
     sub rsp, 32                     # ignore SIGPIPE: a closed stderr must not end the server
     mov qword ptr [rsp], 1          # SIG_IGN
@@ -304,10 +304,11 @@ serve:
     jne .Lquit
     cmp qword ptr [rip+pq_n], 0
     jne 10f
-    cmp qword ptr [rip+fb_state+8], 0
+    call fb_busy
+    .skip 3, 0x90                   # as long as the comparison it replaced
     je 10f
-    mov qword ptr [rip+fb_state], 0 # nothing waits and the second fiber has a request: it
-    call fb_switch                  # runs, until a request comes or it has none
+    call fb_rest                    # nothing waits and other fibers have requests: they
+    .skip 11, 0x90                  # run, until a request comes or they have none
     mov qword ptr [rip+head_last], 0
     jmp 1b
 10: mov rax, [rip+bf_n]             # a buffer for the next request
@@ -402,7 +403,7 @@ serve:
     call now_ms
     mov [rip+t_run], rax
     call handle
-    mov qword ptr [rip+cur_logits], 0   # the workspaces they lie in are the other fiber's too
+    mov qword ptr [rip+cur_logits], 0   # the workspaces they lie in are the other fibers' too
     cmp qword ptr [rip+yielded], 0
     je 5f
     # feed_check made room. Resume immediately after the short request.
@@ -466,7 +467,7 @@ conn_waits:
     add rsp, 8
     ret
 
-# The second fiber (fiber.s): whenever it is woken it takes the requests that wait, one
+# The other fibers (fiber.s): whenever one is woken it takes the requests that wait, one
 # after the other, and gives way when there is none.  A conversation it has served goes
 # to the kept ones (gen_park).
 .globl f1_main
@@ -500,7 +501,7 @@ f1_main:
     inc rax
     jmp 2b
 3:  mov qword ptr [rip+h_mode], 2
-    mov qword ptr [rip+cur_y], 0    # the second fiber does not give way
+    mov qword ptr [rip+cur_y], 0    # these fibers do not give way
     mov qword ptr [rip+client_gone], 0
     mov qword ptr [rip+yielded], 0
     mov qword ptr [rip+head_last], 0
@@ -522,8 +523,8 @@ f1_main:
     mov [rip+bf_n], rax
     call park_quit                  # (zpark.s) gen_park, and memory of long caches given back
     jmp 1b
-8:  mov qword ptr [rip+fb_state+8], 0
-    call fb_switch
+8:  call fb_rest
+    .skip 11, 0x90                  # as long as the store it replaced
     jmp 1b
 
 # SIGTERM or SIGINT.  The kernel may hand it to any thread: a worker passes it on to the
@@ -832,7 +833,7 @@ feed_check:
     je 8f
     cmp qword ptr [rip+h_len], 65536
     jb 8f
-    call pq_wait                    # rcx = pq_n, 0 while the second fiber is free (zzhook.s)
+    call pq_wait                    # rcx = pq_n, 0 while another fiber is free (zzhook.s)
     .skip 2, 0x90                   # as long as the load it replaced
     test rcx, rcx
     jz 8f

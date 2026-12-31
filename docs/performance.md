@@ -79,6 +79,10 @@ its start, where it was 0.1 s: it copies the weights. How the pass does it:
 On an ARM processor (two Neoverse-N1 cores), Qwen3.5 with 2 and 9 billion weights:
 [arm64.md](arm64.md#models-on-an-arm-processor).
 
+Several requests together get more out of a pass than one ([D165](decisions.md#d165)): on the Ryzen 9 7950X eight
+answers of 200 tokens came at 35 tokens per second one after the other, 46 with two at a time and 57 with four, each
+request then at half the speed it has alone.
+
 ## The limit is the memory bus
 
 ![Where the time of one pass goes](img/budget.svg)

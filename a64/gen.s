@@ -331,7 +331,7 @@ gen_init:
     b.lo 1b
     POP rbx
 # fall through
-# The same for the second fiber (fiber.s), with its statics in place: its checkpoints.
+# The same for a fiber but the first (fiber.s), with its statics in place: its checkpoints.
     b .Lgen_init2_in
 gen_init2:
     PUSH x30
@@ -344,7 +344,7 @@ gen_init2:
     str rax, [t0, :lo12:ck_mem]
     b .Lgen_reset_in
 
-# The end of a request of the second fiber: its sequence goes to the kept ones, where a
+# The end of a request of a fiber but the first: its sequence goes to the kept ones, where a
 # later request finds it whichever fiber takes it, and the fiber has none.
 # Clobbers all caller-saved registers.
 gen_park:
@@ -4044,7 +4044,7 @@ policy_auto:
 # moves it a quarter of the way to 256.  A round behind a checked round that held follows
 # from that round's place while the round's token and the first draft are what stands
 # there (gn_find, behind gen_begin), not from the latest place of its last four tokens.
-# The state (gn_at .. gn_d) is the fiber's: two requests at once have one each.  (gn_ is
+# The state (gn_at .. gn_d) is the fiber's: requests at once have one each.  (gn_ is
 # this rule here; model.s has a gn_tab and gn_dims of its own.)
 # gn_hook: in place of the load of sp_p at 501 of gen_next: eax = the draft, r12 = drafts
 # so far.

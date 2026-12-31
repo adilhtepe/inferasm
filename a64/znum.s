@@ -24,6 +24,10 @@ num_tab:
     .byte 2, 0, 0
     .asciz "gen2s"
     .byte 2, 0, 0
+    .asciz "gen4"
+    .byte 2, 0, 0
+    .asciz "gen4s"
+    .byte 2, 0, 0
     .asciz "fwd"
     .byte 3, NUM_IDS, 0
     .asciz "fwd-route"
