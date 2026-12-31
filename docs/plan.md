@@ -579,7 +579,8 @@ To be measured:
   or two points would show, and what was not judged at all: long conversations, program text, calls of tools. The checks with the
   model were begun with `-e 6 -E 8` and not finished: T-SRV fails in one case, because the model with six experts
   refuses to say the word yes ([the record](machines/ryzen7950x.md#fewer-experts-a-token)); T-SRV, T-TWO and T-SPEC did not run to their ends.
-  The service there stays with eight. Not measured: `-e 7 -E 8`, its speed and the same questions and short commands.
+  The service there stays with eight. `-e 7 -E 8`, measured the same day, writes 2 to 3% more and loses short answers too. Open: why eight
+  experts wrote 33 tokens/s at noon and 36.5 in the afternoon, with the same program, requests and texts; it is more than seven experts give.
 - [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read

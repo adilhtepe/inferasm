@@ -712,6 +712,28 @@ model with six experts and not the order in which the server works. Then 42 comm
 29 of the 42 texts are the same. The two that only eight experts get right are "Say the word yes." and "Say stop." (six: "I understand you might be looking for a specific response, but ..."); none goes the other way. Both get "Evet de." and
 "Tek kelimeyle yanıtla: karın rengi nedir?" wrong. Two of 42 is no proof of a rate (p = 0.5), but each of the two is an answer that a user would call broken.
 
+*Seven experts, the same day.* With the owner's word the service was stopped from 17:11:37 to 17:31:53, for `-e 7 -E 8` with the same build. The fourteen longer requests, in the order seven, eight, eight, seven (`-c 8`):
+
+| | Written | New tokens of the prompts | Drafts accepted |
+|---|---|---|---|
+| Eight experts | 36.5, 36.5 tokens/s | 267, 278 tokens/s | 2,408 of 3,795 |
+| `-e 7 -E 8` | 37.2, 37.6 | 251, 292 | 2,412 of 3,852 |
+
+That is 2 to 3% more. Eight experts wrote 33.2 and 33.3 tokens/s at noon, the first and the last of ten runs, and 36.5 here, with the same program, requests, texts and drafts. The cause is not known. Settings are to be compared within one window only; the 12% of six experts
+are those of the noon, and six were not timed in the afternoon.
+
+The questions: 199 of the 210 right (eight experts 201; 6 lost, 4 gained; the 95% interval is -3.9 to +2.0 points), the arithmetic in steps 83 of 90 (84). Of the 40 sums with a limit of 10 tokens, which are not counted above, 5 (eight 12; 7 lost, none
+gained, p = 0.016). For the short commands 60 more were written before the run, most of the kind "Say never." or "Dur de.", and asked with all three settings; together with the 42:
+
+| Of 102 short commands | Eight | `-e 7 -E 8` | `-e 6 -E 8` |
+|---|---|---|---|
+| Nothing but what was asked for | 71 | 68 (3 lost, 0 gained, p = 0.25) | 64 (7 lost, 0 gained, p = 0.016) |
+| The word is somewhere in the answer | 95 | 87 (9 lost, 1 gained, p = 0.02) | 85 (11 lost, 1 gained, p = 0.006) |
+| The same text as with eight | | 67 | 57 |
+
+Seven experts say yes, the case of T-SRV, but answer "Say stop." with "I don't know what this means. I suggest you follow the positive and healthy direction, ...". Six refuse "Repeat after me: red car." and "Say the word stop." besides. The second row counts too
+much: a word may stand in an answer that misses the order, and "Thank you." for "Say thanks." counts as lost. Eight experts are weak here themselves, above all in Turkish (30 of 55 with nothing but what was asked for; in English 41 of 47).
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
