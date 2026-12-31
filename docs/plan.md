@@ -579,8 +579,11 @@ To be measured:
   or two points would show, and what was not judged at all: long conversations, program text, calls of tools. The checks with the
   model were begun with `-e 6 -E 8` and not finished: T-SRV fails in one case, because the model with six experts
   refuses to say the word yes ([the record](machines/ryzen7950x.md#fewer-experts-a-token)); T-SRV, T-TWO and T-SPEC did not run to their ends.
-  The service there stays with eight. `-e 7 -E 8`, measured the same day, writes 2 to 3% more and loses short answers too. Open: why eight
-  experts wrote 33 tokens/s at noon and 36.5 in the afternoon, with the same program, requests and texts; it is more than seven experts give.
+  The service there stays with eight. `-e 7 -E 8`, measured the same day, writes 2 to 3% more and loses short answers too. Eight experts
+  wrote 33 tokens/s at noon and 36.5 in the afternoon and in the nights before: at noon other work was running beside them.
+- The service of that machine loses far more to the memory than any of these options gives: while other programs use the memory, the system drops the
+  weights that are read from the mapped file, and reads them from the disk again ([the record](machines/ryzen7950x.md#where-the-service-loses-its-time)).
+  Open: an option that keeps the weights in memory (`mlock`), off by default, because it takes that memory from the other programs.
 - [D141](decisions.md#d141) with `-c 8` on the Ryzen 9 7950X: why the prompts of the longer ones take 2 to 8% more time with 8 places.
 - On the same machine, while its service is stopped, for longer answers
   ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)): why the products of a pass read

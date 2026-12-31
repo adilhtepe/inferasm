@@ -719,7 +719,8 @@ model with six experts and not the order in which the server works. Then 42 comm
 | Eight experts | 36.5, 36.5 tokens/s | 267, 278 tokens/s | 2,408 of 3,795 |
 | `-e 7 -E 8` | 37.2, 37.6 | 251, 292 | 2,412 of 3,852 |
 
-That is 2 to 3% more. Eight experts wrote 33.2 and 33.3 tokens/s at noon, the first and the last of ten runs, and 36.5 here, with the same program, requests, texts and drafts. The cause is not known. Settings are to be compared within one window only; the 12% of six experts
+That is 2 to 3% more. Eight experts wrote 33.2 and 33.3 tokens/s at noon, the first and the last of ten runs, and 36.5 here, with the same program, requests, texts and drafts. The runs of the same requests in the nights before gave 35.8 to 36.7 (one of 34.4), so noon is the exception. The system's own record (`sar`) shows other
+programs of low priority on 5% of the processors, the time of one to two cores, through the whole of that window and on 0.2% in the afternoon; that they are the cause is likely and was not tested. Settings are to be compared within one window only; the 12% of six experts
 are those of the noon, and six were not timed in the afternoon.
 
 The questions: 199 of the 210 right (eight experts 201; 6 lost, 4 gained; the 95% interval is -3.9 to +2.0 points), the arithmetic in steps 83 of 90 (84). Of the 40 sums with a limit of 10 tokens, which are not counted above, 5 (eight 12; 7 lost, none
@@ -733,6 +734,27 @@ gained, p = 0.016). For the short commands 60 more were written before the run, 
 
 Seven experts say yes, the case of T-SRV, but answer "Say stop." with "I don't know what this means. I suggest you follow the positive and healthy direction, ...". Six refuse "Repeat after me: red car." and "Say the word stop." besides. The second row counts too
 much: a word may stand in an answer that misses the order, and "Thank you." for "Say thanks." counts as lost. Eight experts are weak here themselves, above all in Turkish (30 of 55 with nothing but what was asked for; in English 41 of 47).
+
+### Where the service loses its time
+
+Read on 2026-12-31 from the service's own log of 2026-12-30 and 2026-12-31 (680 requests) and from `sar`, without a request or a stop. "Usual" is 270 new tokens of a prompt and 50 written tokens a second, about the middle of its quiet hours, and 0.3 s for
+each part. The time is the sum over the requests; two that ran at once count twice.
+
+| The processors waited for the disk, in the same ten minutes | Requests | Time | At the usual speed | Times as long |
+|---|---|---|---|---|
+| less than 2% | 337 | 1,512 s | 1,414 s | 1.1 |
+| 2 to 10% | 161 | 682 s | 586 s | 1.2 |
+| 10 to 30% | 148 | 1,402 s | 488 s | 2.9 |
+| more than 30% | 34 | 4,916 s | 489 s | 10 |
+
+On 2026-12-31 alone the requests took 4,831 s where 1,518 would have been usual. The slowest wrote 557 tokens in 521 s, and a prompt of 3,171 tokens took 550 s.
+
+The cause is the memory. The process holds 28.4 GB: 5.6 GB of its own, which its container keeps out of the swap, and 22.8 GB of pages of the mapped model file. Those the system may drop whenever another program asks for memory, and it reads them from the
+disk again: the group of the service has read 154 million such pages back, about 630 GB, since the machine was started five days before. Most of these pages are counted to the session that read the file first, a measurement, and not to the service, so a protection of the
+service's group (`memory.low`) would not cover them as they are. The private copy of all matrices (`INFERASM_MEM=copy`, 36 GB) does not fit in the 32 GB the container may use. Not tried: to lock the pages in memory. It would take
+about 23 GB of 62 from the other programs for good.
+
+Some of the slow requests of the night of 2026-12-30 ran beside checks of this project; those of 2026-12-31 did not all, the slowest among them came an hour after a measurement had ended.
 
 ## Checks
 
