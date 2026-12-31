@@ -3,6 +3,8 @@
 # PL_* below, and the flags PLF_*.  They are in zzplain.inc, which tools/plain_templates.py writes, with the hash of every
 # template and the number of its form.  A form names another, or itself, for a prompt without reasoning (th_eff 0).
 # Some have tools (D147): eight texts more, PL_HEAD and on, and the flags PLW_*; their calls are those of a form of zztool.s.
+# With Llama 3's (D151, zzllama.s) the message behind the tools stands in their turn, whoever sent it, a call is a turn of its own,
+# and what a tool gave is a JSON text.
 #
 #   pl_known    dc_template     the form of a template that zztpl.inc does not have
 #   pl_tokens   dc_sysmarks     its texts, with the marks in them as tokens, and what ends an answer
@@ -81,6 +83,7 @@
 .equ PL_EOS, 2
 .equ PL_FREE, 44                    # bytes for a message that sv_fits (zserve.s) counts at the least, whatever its text
 .equ DT_PLAIN, 7                    # (as in zzchat.s)
+.equ DH_LLAMA, 6                    # (dh_form, zztool.s)
 .equ DC_MARK, 64                    # (as in zzchat.s)
 .equ DC_BIG, 12 << 20               # (as in zzchat.s)
 .equ PL_BLOCK, PL_SLOTS*16+32       # bytes of a form in work: pl_s, pl_flags, pl_open, pl_gap, pl_way
@@ -118,7 +121,7 @@ pl_lead:    .skip 8                 # 1: a blank at the begin of the answer is n
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead
+.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_put
 .weak dn_first, dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find    # (as in zzchat.s)
 
 pl_ktpl:    .asciz "tokenizer.chat_template"
@@ -394,7 +397,14 @@ pl_side:
     mov rcx, [rbx+PL_GAVE_NEXT*16+8]
     cmp rcx, rax
     cmova rax, rcx
-    mov rcx, rax
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    jne 10f                         # a call of Llama 3's is a turn: of the 67 bytes counted for the least of them 30 are the
+    mov rcx, [rbx+PL_ANSWER*16+8]   # call's own, so 36 and one more are free for these two, 8 fewer than PL_FREE
+    add rcx, [rbx+PL_ANSWER_END*16+8]
+    add rcx, 8
+    cmp rcx, rax
+    cmova rax, rcx
+10: mov rcx, rax
     mov rax, [rip+pl_all]
     sub rax, r15
     jbe 4f
@@ -829,6 +839,8 @@ pl_said:
 
 # The calls of the answer rbx, whose text pl_said has written.  Clobbers all caller-saved registers.
 pl_calls:
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    je 9f                           # (l3_turn found none)
     mov eax, [rip+pl_way]
     mov rdx, [rip+pl_outn]
     test eax, PLW_CUT|PLW_SENT
@@ -848,9 +860,12 @@ pl_calls:
     setne al
     mov [rip+dh_some], rax
     jmp dh_calls
+9:  ret
 
 # The tools of the request, a line feed between two.  Clobbers all caller-saved registers.
 pl_list:
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    je l3_list
     push r12
     push r14
     mov r12, [rip+dh_tools]
@@ -901,7 +916,7 @@ pl_prompt:
     mov r12d, PL_FIRST              # r12 = what stands before the next question,
     mov r13, -1                     # r13 = what is still to be written before anything else, -1 = nothing
     cmp qword ptr [rip+dh_tools], 0
-    jne 16f                         # (no form with tools has PLF_JOIN or PLF_TAIL)
+    jne 16f                         # (no form with tools has PLF_JOIN or PLF_TAIL, none with Llama 3's PLF_TIGHT)
     test dword ptr [rip+pl_flags], PLF_JOIN
     jz 3f
     mov r14, rbx
@@ -956,13 +971,20 @@ pl_prompt:
     call pl_list
 18: mov eax, PL_TAIL
     call pl_put
-    jmp 11f
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    jne 11f
+    call pl_next
+    jmp 23f
 19: mov eax, PL_BARED
     call pl_put
     call pl_list
     mov eax, PL_BARED_END
     call pl_put
-    jmp 6f
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    jne 6f
+23: test rbx, rbx                   # Llama 3's stand in the turn of this message
+    jnz 14f
+    jmp 12f
 5:  mov eax, PL_BARE
     call pl_put
 6:  test rbx, rbx
@@ -996,7 +1018,11 @@ pl_prompt:
     call pl_unopened
     jmp 22f
 20: call pl_put
-22: call dc_content
+22: lea rax, [rip+dc_content]
+    lea rcx, [rip+l3_content]
+    cmp qword ptr [rip+dh_form], DH_LLAMA
+    cmove rax, rcx
+    call rax
     call pl_next
     test rbx, rbx
     jz 21f
@@ -1010,6 +1036,8 @@ pl_prompt:
     mov r13, -1
     jmp 6b
 8:  call pl_close
+    call l3_turn                    # (a call of Llama 3's)
+    jz 13f
     mov eax, PL_ANSWER
     call pl_put
     call pl_said

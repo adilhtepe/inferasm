@@ -36,8 +36,8 @@
 <div class="wrap hero">
 <div>
 <h1>Baştan sona <span class="nb">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu</h1>
-<p class="lead">Kütüphane yok, libc yok, 839 KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
-<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 58.500 satır GNU assembler kodu.</p>
+<p class="lead">Kütüphane yok, libc yok, 847 KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
+<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 58.600 satır GNU assembler kodu.</p>
 <div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Kodu GitHub'da okuyun</a><a class="btn plain" href="#start">Hızlı başlangıç</a></div>
 </div>
 <svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -61,7 +61,7 @@
 <p class="note">Dosya adı verilmeyen satırlarda ileri geçiş rastgele ağırlıklı küçük modellerle, tokenizer ve sohbet şablonu ise yayımlanmış dosyalarınkiyle sınandı. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#with-another-model" hreflang="en">Bütün biçimler, tokenizer'lar ve sınırlar</a>.</p>
 <h3 style="margin-top:2.5rem">İki ileri geçiş</h3>
 <p>Qwen4-35B-A3B'nin yalnız onun için yazılmış bir geçişi vardır. Öteki bütün modeller, boyutlarını dosyadan okuyan ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz.</p>
-<div class="scroll" tabindex="0"><table class="table"><thead><tr><td></td><th scope="col"><span class="name">Qwen4-35B-A3B</span></th><th scope="col">Öteki bütün modeller</th></tr></thead><tbody><tr><td>Bağlam</td><td>262.144 token</td><td>Dosyanınki, en çok 32.768 token</td></tr><tr><td>Sohbet istekleri</td><td>Aynı anda iki, fazlası kuyrukta</td><td>Aynı anda bir, fazlası kuyrukta</td></tr><tr><td>Spekülatif üretim, LoRA uyarlayıcıları</td><td>Var</td><td>Yok</td></tr><tr><td>Saklanan konuşmalar</td><td>Bellekte, <code>-k</code> ile dosyada da</td><td>Bellekte</td></tr><tr><td>Araçlar</td><td>Var</td><td>Sunucunun tanıdığı 598 sohbet şablonunun 191'iyle</td></tr><tr><td>İstenirse akıl yürütme</td><td>Var</td><td>Modelin şablonunda varsa</td></tr><tr><td>Kararlar</td><td>Var</td><td>Var</td></tr><tr><td>Embedding'ler</td><td>Yok</td><td>Bunun için eğitilmiş bir modelle</td></tr></tbody></table></div>
+<div class="scroll" tabindex="0"><table class="table"><thead><tr><td></td><th scope="col"><span class="name">Qwen4-35B-A3B</span></th><th scope="col">Öteki bütün modeller</th></tr></thead><tbody><tr><td>Bağlam</td><td>262.144 token</td><td>Dosyanınki, en çok 32.768 token</td></tr><tr><td>Sohbet istekleri</td><td>Aynı anda iki, fazlası kuyrukta</td><td>Aynı anda bir, fazlası kuyrukta</td></tr><tr><td>Spekülatif üretim, LoRA uyarlayıcıları</td><td>Var</td><td>Yok</td></tr><tr><td>Saklanan konuşmalar</td><td>Bellekte, <code>-k</code> ile dosyada da</td><td>Bellekte</td></tr><tr><td>Araçlar</td><td>Var</td><td>Sunucunun tanıdığı 598 sohbet şablonunun 207'siyle</td></tr><tr><td>İstenirse akıl yürütme</td><td>Var</td><td>Modelin şablonunda varsa</td></tr><tr><td>Kararlar</td><td>Var</td><td>Var</td></tr><tr><td>Embedding'ler</td><td>Yok</td><td>Bunun için eğitilmiş bir modelle</td></tr></tbody></table></div>
 </div>
 </section>
 <section id="results" style="padding-top:0">

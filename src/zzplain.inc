@@ -1,6 +1,6 @@
-# The plain chat templates (src/zzplain.s, D143 and D146 to D149), written by tools/plain_templates.py from tools/plain_templates.json:
-# 329 hashes of 48 bits, each with the number of its form; 312 forms, each the places of its 16 texts, its flags,
-# the number of the form for a prompt without reasoning and that of its tools, 0 without; 32 of tools, each the places of 8 texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.
+# The plain chat templates (src/zzplain.s, D143, D146 to D149 and D151), written by tools/plain_templates.py from tools/plain_templates.json:
+# 333 hashes of 48 bits, each with the number of its form; 317 forms, each the places of its 16 texts, its flags,
+# the number of the form for a prompt without reasoning and that of its tools, 0 without; 43 of tools, each the places of 8 texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.
 pl_rows:
     .quad 0x007cec35e2d70061
 # tests/dntool_check.py: results of some weight
@@ -20,7 +20,7 @@ pl_rows:
     .quad 0x0bba2b47063400cf
 # ayaayaa/chatbot-kesehatan-qwen3-0.6b-multiturn
     .quad 0x0bc50d42171c003a
-    .quad 0x0c5ba3253c8d0128
+    .quad 0x0c5ba3253c8d012c
 # tests/dntool_check.py: a heavy list
     .quad 0x0cd0d9fe54ad003f
 # tests/dnchat_check.py: long texts
@@ -33,14 +33,14 @@ pl_rows:
     .quad 0x10701f5d5b150062
     .quad 0x112629a1528b005b
     .quad 0x120ee2a1751500e0
-    .quad 0x130fdcaac14a011f
+    .quad 0x130fdcaac14a0120
     .quad 0x136369f75db20079
     .quad 0x14140af089a40055
 # Ma7ee7/Qwen3.8_4B_Distilled_GGUF
     .quad 0x141564424f180024
     .quad 0x142961cadd3e002b
 # bigcode/starcoder2-15b-instruct-v0.1
-    .quad 0x1451b8c7d5e70134
+    .quad 0x1451b8c7d5e70138
     .quad 0x1483d57816d4007c
 # bartowski/MiMo-V2.6-Distill-Qwen-9B-GGUF
     .quad 0x14a48aa9b85c0019
@@ -54,13 +54,13 @@ pl_rows:
     .quad 0x19740ea65e9500f9
     .quad 0x1ac08ad47dbe009d
     .quad 0x1af45e3a6b7b008b
-    .quad 0x1be1ebbb92700121
+    .quad 0x1be1ebbb92700123
     .quad 0x1c417098ebf200f8
     .quad 0x1e139040e7ea0071
 # tests/dnchat_check.py: reasoning of nothing
     .quad 0x1e797cdf134e0044
     .quad 0x1e9aa4b191cb00f5
-    .quad 0x1ef6948a7e6f0125
+    .quad 0x1ef6948a7e6f0128
 # PRoX2011/PRoX-AI
     .quad 0x1f351e58e57600a4
     .quad 0x1ffcda713e1d007f
@@ -94,8 +94,10 @@ pl_rows:
     .quad 0x27a668bb2c1d00c3
 # KhaoticMind/llama-khaos-0.1-br
     .quad 0x2997051259510102
+# tests/dntool_check.py: plain tools, Llama, more texts
+    .quad 0x29a62d048e84012b
     .quad 0x29d78e731287007d
-    .quad 0x29f06996cf8c012b
+    .quad 0x29f06996cf8c012f
     .quad 0x2b2c43477a940106
 # Mannyl/Commando-1.5
     .quad 0x2c31750340d100a2
@@ -107,7 +109,7 @@ pl_rows:
     .quad 0x2dca5f8daa2800d7
 # bartowski/Nanbeige_Nanbeige4.3-33B-GGUF
     .quad 0x2ecbfdcf6c7200cd
-    .quad 0x307463a6614b0129
+    .quad 0x307463a6614b012d
     .quad 0x30d8e113dfec0022
     .quad 0x3220ce56ec350009
     .quad 0x341f9c3a4c28007a
@@ -121,7 +123,7 @@ pl_rows:
 # mni15/Mistral-7b-baru1-uinsa-V3.1
     .quad 0x3ee4b50f3fe70003
 # tests/dnchat_check.py: every text another
-    .quad 0x3f9c26ffa3c50131
+    .quad 0x3f9c26ffa3c50135
     .quad 0x3fe1b2ea1aed00d9
 # amd/Instella-3B-Instruct
     .quad 0x413797fa6df60101
@@ -130,7 +132,7 @@ pl_rows:
     .quad 0x42f51be87b2e0104
 # MaziyarPanahi/INTELLECT-2-GGUF
     .quad 0x4306c7d4e6220028
-    .quad 0x43efd5de532d011f
+    .quad 0x43efd5de532d0120
     .quad 0x44e788538a5c00fd
 # tests/dntool_check.py: plain tools, MiMo
     .quad 0x4522ff8257a00041
@@ -149,7 +151,7 @@ pl_rows:
     .quad 0x4f1ab4d9055d006c
     .quad 0x4fae49a2c36800d3
     .quad 0x4ff69f05956300cb
-    .quad 0x4ffc2f3397470124
+    .quad 0x4ffc2f3397470127
 # LLM360/K2-Chat
     .quad 0x50479d88b3a60013
     .quad 0x510224f0a5140092
@@ -162,7 +164,7 @@ pl_rows:
     .quad 0x54a66488e647004e
     .quad 0x55901579bbea0085
     .quad 0x55dc9df25ac500fa
-    .quad 0x563aec391f8f012d
+    .quad 0x563aec391f8f0131
 # GnLOLot/MiniCPM5-1B-Claude-Opus-Fable5-V2-Thinking-GGUF
     .quad 0x58eb8869d84900f1
 # meetkai-functionary-medium-v3.1
@@ -176,11 +178,11 @@ pl_rows:
 # Bodya73/Merula-Azore-60M-SFT
     .quad 0x5d192fcb9ca4006b
     .quad 0x5e291ac58c06005c
-    .quad 0x5e602f2de94e0123
+    .quad 0x5e602f2de94e0126
 # Unbabel/Tower-Plus-9B
     .quad 0x5f22eb6994a100ee
 # mradermacher/Llama3.3-8B-Instruct-Thinking-Heretic-Uncensored-Claude-4.5-Opus-High-Reasoning-i1-GGUF
-    .quad 0x5f73860fa3290127
+    .quad 0x5f73860fa329012a
     .quad 0x602bdea59080005e
     .quad 0x6057775af4d60076
     .quad 0x606fc76b84ac0066
@@ -216,8 +218,8 @@ pl_rows:
     .quad 0x70922e4f1d350087
     .quad 0x71f5c7a5228f00b7
     .quad 0x724387c23d0b00fc
-    .quad 0x7302c2d7a3580135
-    .quad 0x74c292badcdb0122
+    .quad 0x7302c2d7a3580139
+    .quad 0x74c292badcdb0125
 # MaziyarPanahi/Yi-Coder-1.5B-Chat-GGUF
     .quad 0x74f4b309ab0e0057
     .quad 0x7547ca45ad8300ae
@@ -229,6 +231,8 @@ pl_rows:
     .quad 0x7772e88b761f0082
 # dimpablo/ThusSpokeZarathustra
     .quad 0x78764d0bc1710001
+# tests/dntool_check.py: plain tools, Llama, reasoned
+    .quad 0x78b1bedf50150124
 # tests/dnchat_check.py: reasoning behind the last question
     .quad 0x78b92fe7890e004b
     .quad 0x79ea8341b5dd0100
@@ -241,7 +245,7 @@ pl_rows:
 # xhxlb/IQuest-Coder-V1-40B-Thinking-GGUF
     .quad 0x7eab5f80850100b2
 # concedo/llama-joycaption-beta-one-hf-llava-mmproj-gguf
-    .quad 0x7ecaf1ce930f0126
+    .quad 0x7ecaf1ce930f0129
     .quad 0x7f5c0cdc360f0073
     .quad 0x800a4ade9cb2002a
     .quad 0x80487ea86a8b00b9
@@ -258,14 +262,14 @@ pl_rows:
 # BasedAGI/Sombrero-QwQ-32B-Elite11-i1-GGUF
     .quad 0x838ff2b3aef60027
 # nvidia/Llama-3.3-Nemotron-Super-49B-v1
-    .quad 0x842ed6b6ae2a0120
+    .quad 0x842ed6b6ae2a0122
     .quad 0x84b2d1a1cb3700c6
 # tests/dnchat_check.py: Vicuna
-    .quad 0x856e52d0c71f012f
+    .quad 0x856e52d0c71f0133
     .quad 0x864e4087eb780089
 # tests/dntool_check.py: a heavy result
     .quad 0x86f0c1de8efe003e
-    .quad 0x874b06ffa1710133
+    .quad 0x874b06ffa1710137
     .quad 0x887cd51beaff00c6
     .quad 0x89fb6099d89c0112
 # tests/dntool_check.py: plain tools
@@ -275,13 +279,13 @@ pl_rows:
 # bartowski/Mistral-7B-Instruct-v0.3-GGUF
     .quad 0x8c734b90b4f80108
 # tests/dnchat_check.py: no system text, a default one
-    .quad 0x8c92a0b2fab70132
-    .quad 0x8e351d346946011f
+    .quad 0x8c92a0b2fab70136
+    .quad 0x8e351d3469460120
     .quad 0x8f0102a196b30098
     .quad 0x8fe4a26ebc22000a
 # Rhyelr/Rhytex2
     .quad 0x90a6720ed77b006a
-    .quad 0x90bd1c7987520130
+    .quad 0x90bd1c7987520134
     .quad 0x90d172f03cfe00f6
 # tests/dnchat_check.py: the system text in the last question
     .quad 0x92a6cea0d6a10110
@@ -299,7 +303,7 @@ pl_rows:
 # unsloth/phi-4-GGUF
     .quad 0x9acdd6b945e80059
 # fdtn-ai/Foundation-Sec-8B-Instruct
-    .quad 0x9b22a367ce3a012e
+    .quad 0x9b22a367ce3a0132
 # tests/dnchat_check.py: long texts
     .quad 0x9b876c95792c00e7
     .quad 0x9bca66ddfd7d0060
@@ -312,10 +316,12 @@ pl_rows:
     .quad 0x9fe490f49a240113
 # DevQuasar/tencent.HunyuanOCR-1.5-RKNN
     .quad 0xa1c406af811900d6
+# tests/dntool_check.py: short calls
+    .quad 0xa2cca5f10959013b
 # Xylolabs/MiniCPM5-2B-GGUF
     .quad 0xa32a8f8ede1600f2
     .quad 0xa42a91bffaae00e2
-    .quad 0xa54df86b17700125
+    .quad 0xa54df86b17700128
     .quad 0xa5c4c52abeeb00b1
     .quad 0xa624dfbfb7ab008f
 # numind/NuExtract-2.0-2B
@@ -332,11 +338,11 @@ pl_rows:
     .quad 0xae3c5b88061800ef
     .quad 0xaeba44bfa40b00d0
     .quad 0xaf0e696279c30021
-    .quad 0xaf3ac2f66ab4011f
+    .quad 0xaf3ac2f66ab40121
 # MaziyarPanahi/Mixtral-8x22B-Instruct-v0.1-GGUF
     .quad 0xb01cbafec8a300eb
     .quad 0xb08b389f2cc8005d
-    .quad 0xb0ccd3b3b5360127
+    .quad 0xb0ccd3b3b536012a
     .quad 0xb1c954ffbed30064
     .quad 0xb25326708e8e00c8
     .quad 0xb2dbc4eac655008a
@@ -344,13 +350,15 @@ pl_rows:
     .quad 0xb400fc57d68400a5
     .quad 0xb67798263a0e0016
     .quad 0xb756ab990c0a00fa
+# tests/dntool_check.py: plain tools, Llama
+    .quad 0xb8e9187e3e390128
 # openbmb/MiniCPM4.1-8B
     .quad 0xb914e8a49067001e
 # ugmaa/Yahu-v1.1
     .quad 0xbb5abfeabc3a0067
     .quad 0xbcb39d84b96f00ba
 # kn0sti/codemini
-    .quad 0xbd0afa6039d4012c
+    .quad 0xbd0afa6039d40130
     .quad 0xbd4f14fd1c3a001d
 # ConeML/coneml-1.38b-experimental
     .quad 0xbdb05f0394280084
@@ -364,7 +372,7 @@ pl_rows:
     .quad 0xc182ae3e87b100d2
     .quad 0xc2613d51e88600c2
     .quad 0xc2e858f914eb0112
-    .quad 0xc357357cb9f0011f
+    .quad 0xc357357cb9f00121
     .quad 0xc38bde9ee7d00114
     .quad 0xc3dc71fef7eb0005
 # Anubhav00/voyager-1-70m
@@ -383,9 +391,9 @@ pl_rows:
 # TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF
     .quad 0xcd8b49000db0006c
     .quad 0xcf278cde387a0075
-    .quad 0xcf595ea59eef012a
+    .quad 0xcf595ea59eef012e
     .quad 0xd0fbde434a9b0080
-    .quad 0xd175adf5913d011e
+    .quad 0xd175adf5913d011f
     .quad 0xd1f7532668b90021
     .quad 0xd222a67c365a010b
 # Sentovara/Sentinel-214M-Instruct
@@ -399,14 +407,14 @@ pl_rows:
     .quad 0xda57c16d41a100e5
 # tests/dntool_check.py: plain tools, ahead
     .quad 0xda72b67e01c50040
-    .quad 0xdb3970eb2f220137
+    .quad 0xdb3970eb2f22013c
 # tests/dnchat_check.py: opened, no line feed
     .quad 0xdb796be5623f0047
     .quad 0xdc6d5a0bca880000
 # wumingsi/gufeng-npc-342m
     .quad 0xdd807939aa230065
 # mradermacher/Llama-Primus-Nemotron-70B-Instruct-i1-GGUF
-    .quad 0xddb1d1eff3ac011f
+    .quad 0xddb1d1eff3ac0121
     .quad 0xe3f7dbcfca5100f0
     .quad 0xe409ec28d9c8000c
     .quad 0xe40c294bb2c400c5
@@ -438,14 +446,14 @@ pl_rows:
     .quad 0xf5e32603f86e0072
     .quad 0xf6969a4ae57300dd
 # mradermacher/Llama-3.3_70_b_uncensored_continued-i1-GGUF
-    .quad 0xf7104601f72c0125
+    .quad 0xf7104601f72c0128
 # mradermacher/Mixtral-8x7B-Instruct-v0.1-GGUF
     .quad 0xf741d22a1d1e00ea
     .quad 0xf7f02403372a0096
     .quad 0xf84ece85deb30057
     .quad 0xf88700afcb18010c
     .quad 0xfbd8d5a855250012
-    .quad 0xfcc88511e4a70136
+    .quad 0xfcc88511e4a7013a
     .quad 0xfce8747bd6ca0113
     .quad 0xfdbde52ea8ab0094
     .quad 0xff07709c919800ca
@@ -663,7 +671,7 @@ pl_forms:
     .long 0, 58264, 58427, 58427, 58642, 58655, 58642, 58609, 58642, 58566, 58609, 58642, 58655, 0, 0, 0, 0, 208, 0
     .long 0, 58691, 42592, 42592, 58853, 42646, 58853, 7956, 58853, 58801, 42736, 58853, 58883, 0, 0, 0, 0, 209, 0
     .long 0, 58905, 59548, 59548, 772, 59573, 772, 59673, 772, 59630, 59673, 772, 8000, 0, 0, 0, 135, 210, 0
-    .long 0, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 211, 0
+    .long 0, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 211, 40
     .long 0, 59928, 8930, 8930, 9049, 8939, 9049, 0, 0, 0, 0, 0, 8939, 0, 0, 0, 80, 212, 0
     .long 0, 60310, 60340, 60340, 60264, 0, 60282, 60310, 0, 60340, 0, 0, 0, 0, 0, 0, 64, 213, 0
     .long 0, 60423, 0, 0, 60386, 0, 60402, 60423, 60491, 60491, 0, 0, 0, 0, 0, 0, 64, 214, 0
@@ -736,67 +744,83 @@ pl_forms:
     .long 62562, 66524, 2384, 2384, 2279, 2494, 2279, 2474, 2279, 2445, 2474, 2279, 2678, 2657, 2666, 2863, 152320, 281, 3
     .long 62562, 67205, 2384, 2384, 2279, 2494, 2279, 67332, 68087, 67764, 67923, 68087, 2494, 0, 0, 0, 0, 282, 0
     .long 62562, 58691, 68252, 68252, 58853, 68328, 58853, 64934, 58853, 64882, 68303, 58853, 68328, 0, 0, 0, 135, 283, 0
-    .long 62562, 68356, 8191, 8191, 1910, 8397, 1910, 64345, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 284, 0
+    .long 62562, 68356, 8191, 8191, 1910, 8397, 1910, 64345, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 284, 33
     .long 62562, 68413, 8191, 8191, 1910, 8397, 1910, 68508, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 285, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 286, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 287, 0
-    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 391, 288, 0
-    .long 62562, 68702, 65720, 65720, 58853, 65845, 58853, 8490, 58853, 8344, 65819, 58853, 68776, 0, 0, 0, 135, 289, 0
-    .long 62562, 68802, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 290, 0
-    .long 62562, 69099, 8191, 8191, 1910, 8397, 1910, 68991, 1910, 8344, 8490, 1910, 8397, 2792, 2800, 0, 647, 291, 0
-    .long 62562, 69245, 8191, 8191, 1910, 8397, 1910, 69503, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 292, 0
-    .long 62562, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 293, 0
-    .long 62562, 59700, 69882, 69882, 1910, 8397, 1910, 59819, 1910, 70012, 8490, 1910, 8397, 0, 0, 0, 0, 294, 0
-    .long 62562, 70152, 8191, 8191, 1910, 8397, 1910, 70270, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 295, 0
-    .long 62562, 70378, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 296, 0
-    .long 62562, 70593, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 71079, 0, 0, 0, 135, 297, 0
-    .long 62562, 71128, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 298, 0
-    .long 62562, 71481, 65720, 65720, 58853, 65845, 58853, 8490, 71625, 71656, 65819, 58853, 65845, 0, 0, 0, 135, 299, 0
-    .long 62562, 71710, 9118, 9118, 28, 9179, 9309, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2, 300, 0
-    .long 62562, 71784, 9118, 9118, 0, 8939, 7, 9167, 0, 9118, 0, 0, 8939, 0, 0, 0, 65860, 301, 0
-    .long 62562, 73526, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 0, 0, 9179, 0, 0, 0, 2097216, 302, 0
-    .long 62562, 76063, 9681, 9681, 115, 62542, 7, 0, 129, 76091, 0, 0, 9708, 0, 0, 0, 64, 303, 0
-    .long 62562, 76100, 76713, 76713, 28, 76941, 76930, 0, 0, 0, 0, 0, 76941, 0, 0, 0, 80, 304, 0
-    .long 62562, 76960, 77370, 77379, 77387, 77392, 77402, 77408, 77417, 77421, 77434, 77443, 77448, 0, 0, 0, 2, 305, 0
-    .long 62562, 77452, 65605, 65605, 28, 19904, 303, 0, 0, 0, 0, 0, 19904, 0, 0, 0, 52, 306, 0
-    .long 62562, 77469, 77521, 77521, 28, 77560, 303, 0, 28, 77548, 0, 0, 77560, 0, 0, 0, 32, 307, 0
-    .long 62562, 77576, 77730, 77730, 77743, 77768, 77760, 0, 0, 0, 0, 0, 77768, 0, 0, 0, 48, 308, 0
-    .long 62562, 77778, 78577, 78577, 28, 78625, 28, 0, 0, 0, 0, 0, 78625, 0, 0, 0, 80, 309, 0
-    .long 62562, 78645, 40535, 40535, 40542, 0, 7, 79512, 40569, 40586, 79512, 40569, 0, 0, 0, 0, 0, 310, 0
-    .long 62562, 79528, 65610, 65610, 7, 65638, 7, 43267, 7, 79830, 65629, 7, 65638, 0, 0, 0, 135, 311, 0
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 286, 34
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 287, 35
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 288, 0
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 289, 35
+    .long 62562, 68647, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 391, 290, 0
+    .long 62562, 68702, 65720, 65720, 58853, 65845, 58853, 8490, 58853, 8344, 65819, 58853, 68776, 0, 0, 0, 135, 291, 0
+    .long 62562, 68802, 8191, 8191, 1910, 8397, 68920, 68934, 1910, 8344, 8490, 1910, 8397, 2657, 2666, 0, 1671, 292, 36
+    .long 62562, 69042, 8191, 8191, 1910, 8397, 1910, 68934, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 293, 37
+    .long 62562, 69231, 8191, 8191, 1910, 8397, 1910, 68934, 1910, 8344, 8490, 1910, 8397, 2792, 2800, 0, 647, 294, 38
+    .long 62562, 69377, 8191, 8191, 1910, 8397, 1910, 69635, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 295, 39
+    .long 62562, 59700, 8191, 8191, 1910, 8397, 1910, 59819, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 296, 40
+    .long 62562, 59700, 70014, 70014, 1910, 8397, 1910, 59819, 1910, 70144, 8490, 1910, 8397, 0, 0, 0, 0, 297, 0
+    .long 62562, 70284, 8191, 8191, 1910, 8397, 1910, 70402, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 298, 41
+    .long 62562, 70510, 8191, 8191, 1910, 8397, 1910, 70631, 70717, 70732, 8490, 1910, 8397, 0, 0, 0, 135, 299, 42
+    .long 62562, 70789, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 0, 300, 0
+    .long 62562, 71004, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 71490, 0, 0, 0, 135, 301, 0
+    .long 62562, 71539, 8191, 8191, 1910, 8397, 1910, 8490, 1910, 8344, 8490, 1910, 8397, 0, 0, 0, 135, 302, 0
+    .long 62562, 71892, 65720, 65720, 58853, 65845, 58853, 8490, 72036, 72067, 65819, 58853, 65845, 0, 0, 0, 135, 303, 0
+    .long 62562, 72121, 9118, 9118, 28, 9179, 9309, 9167, 28, 9194, 9167, 28, 9179, 0, 0, 0, 2, 304, 0
+    .long 62562, 72195, 9118, 9118, 0, 8939, 7, 9167, 0, 9118, 0, 0, 8939, 0, 0, 0, 65860, 305, 0
+    .long 62562, 73937, 9118, 9118, 28, 9179, 303, 9167, 28, 9194, 0, 0, 9179, 0, 0, 0, 2097216, 306, 0
+    .long 62562, 76474, 9681, 9681, 115, 62542, 7, 0, 129, 76502, 0, 0, 9708, 0, 0, 0, 64, 307, 0
+    .long 62562, 76511, 77124, 77124, 28, 77352, 77341, 0, 0, 0, 0, 0, 77352, 0, 0, 0, 80, 308, 0
+    .long 62562, 77371, 77781, 77790, 77798, 77803, 77813, 77819, 77828, 77832, 77845, 77854, 77859, 0, 0, 0, 2, 309, 0
+    .long 62562, 77863, 65605, 65605, 28, 19904, 303, 0, 0, 0, 0, 0, 19904, 0, 0, 0, 52, 310, 0
+    .long 62562, 77880, 77932, 77932, 28, 77971, 303, 0, 28, 77959, 0, 0, 77971, 0, 0, 0, 32, 311, 0
+    .long 62562, 77987, 78141, 78141, 78154, 78179, 78171, 0, 0, 0, 0, 0, 78179, 0, 0, 0, 48, 312, 0
+    .long 62562, 78189, 78988, 78988, 28, 79036, 28, 0, 0, 0, 0, 0, 79036, 0, 0, 0, 80, 313, 0
+    .long 62562, 79056, 40535, 40535, 40542, 0, 7, 79923, 40569, 40586, 79923, 40569, 0, 0, 0, 0, 0, 314, 0
+    .long 62562, 79939, 79969, 79969, 80087, 80098, 80087, 80076, 80087, 80057, 80076, 80087, 80098, 0, 0, 0, 135, 315, 43
+    .long 62562, 80133, 65610, 65610, 7, 65638, 7, 43267, 7, 80435, 65629, 7, 65638, 0, 0, 0, 135, 316, 0
 pl_tools:
-    .long 2474, 79838, 80578, 80466, 80578, 81111, 81145, 81180, 2817
-    .long 2474, 79838, 80578, 81209, 80578, 81111, 81145, 81180, 2817
-    .long 2474, 79838, 80578, 81744, 80578, 81111, 81145, 81180, 2817
-    .long 2474, 82508, 82913, 82796, 82913, 81111, 81145, 81180, 256
-    .long 2474, 83101, 84344, 83621, 84344, 81111, 81145, 81180, 776
-    .long 2474, 83101, 85098, 84919, 85098, 81111, 81145, 81180, 257
-    .long 2474, 83101, 85721, 85540, 85721, 81111, 81145, 81180, 258
-    .long 2474, 83101, 85721, 84919, 85721, 81111, 81145, 81180, 256
-    .long 2474, 83101, 85721, 84919, 85721, 81111, 81145, 81180, 257
-    .long 2474, 83101, 85721, 85946, 85721, 81111, 81145, 81180, 256
-    .long 2474, 83101, 85721, 86497, 85721, 81111, 81145, 81180, 256
-    .long 2474, 83101, 85721, 86748, 85721, 81111, 81145, 81180, 256
-    .long 2474, 83101, 85721, 86997, 85721, 81111, 81145, 81180, 257
-    .long 2474, 83101, 85721, 88450, 85721, 81111, 81145, 81180, 256
-    .long 2474, 83101, 85721, 88659, 85721, 81111, 81145, 81180, 256
-    .long 91230, 83101, 91864, 91579, 91864, 81111, 81145, 81180, 256
-    .long 92089, 92110, 92117, 92134, 92169, 92186, 92220, 92258, 258
-    .long 92089, 92110, 92117, 92134, 92169, 92186, 92291, 92258, 256
-    .long 92089, 92110, 92117, 92134, 92169, 96326, 81145, 92258, 776
-    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 256
-    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 257
-    .long 92089, 92110, 92117, 92134, 92169, 96326, 92220, 92258, 2817
-    .long 92089, 92110, 92117, 92134, 92169, 96363, 96497, 96732, 256
-    .long 92089, 92110, 92117, 92134, 92169, 96865, 81145, 97899, 256
-    .long 92089, 92110, 92117, 98932, 103003, 92186, 81145, 92258, 256
-    .long 43834, 83101, 85721, 107066, 85721, 81111, 81145, 81180, 256
-    .long 43888, 83101, 85721, 107279, 85721, 81111, 81145, 81180, 257
-    .long 46655, 83101, 85721, 107527, 85721, 81111, 81145, 81180, 257
-    .long 48800, 83101, 85721, 108668, 85721, 81111, 81145, 81180, 257
-    .long 109032, 108993, 2781, 109032, 109104, 109124, 109142, 2781, 2564
-    .long 109170, 109191, 109224, 92134, 92169, 109240, 81145, 92258, 260
-    .long 109170, 109191, 109224, 92134, 92169, 96326, 92220, 92258, 2564
+    .long 2474, 80443, 81183, 81071, 81183, 81716, 81750, 81785, 2817
+    .long 2474, 80443, 81183, 81814, 81183, 81716, 81750, 81785, 2817
+    .long 2474, 80443, 81183, 82349, 81183, 81716, 81750, 81785, 2817
+    .long 2474, 83113, 83518, 83401, 83518, 81716, 81750, 81785, 256
+    .long 2474, 83706, 84949, 84226, 84949, 81716, 81750, 81785, 776
+    .long 2474, 83706, 85703, 85524, 85703, 81716, 81750, 81785, 257
+    .long 2474, 83706, 86326, 86145, 86326, 81716, 81750, 81785, 258
+    .long 2474, 83706, 86326, 85524, 86326, 81716, 81750, 81785, 256
+    .long 2474, 83706, 86326, 85524, 86326, 81716, 81750, 81785, 257
+    .long 2474, 83706, 86326, 86551, 86326, 81716, 81750, 81785, 256
+    .long 2474, 83706, 86326, 87102, 86326, 81716, 81750, 81785, 256
+    .long 2474, 83706, 86326, 87353, 86326, 81716, 81750, 81785, 256
+    .long 2474, 83706, 86326, 87602, 86326, 81716, 81750, 81785, 257
+    .long 2474, 83706, 86326, 89055, 86326, 81716, 81750, 81785, 256
+    .long 2474, 83706, 86326, 89264, 86326, 81716, 81750, 81785, 256
+    .long 91835, 83706, 92469, 92184, 92469, 81716, 81750, 81785, 256
+    .long 92694, 92715, 92722, 92739, 92774, 92791, 92825, 92863, 258
+    .long 92694, 92715, 92722, 92739, 92774, 92791, 92896, 92863, 256
+    .long 92694, 92715, 92722, 92739, 92774, 96931, 81750, 92863, 776
+    .long 92694, 92715, 92722, 92739, 92774, 96931, 92825, 92863, 256
+    .long 92694, 92715, 92722, 92739, 92774, 96931, 92825, 92863, 257
+    .long 92694, 92715, 92722, 92739, 92774, 96931, 92825, 92863, 2817
+    .long 92694, 92715, 92722, 92739, 92774, 96968, 97102, 97337, 256
+    .long 92694, 92715, 92722, 92739, 92774, 97470, 81750, 98504, 256
+    .long 92694, 92715, 92722, 99537, 103608, 92791, 81750, 92863, 256
+    .long 43834, 83706, 86326, 107671, 86326, 81716, 81750, 81785, 256
+    .long 43888, 83706, 86326, 107884, 86326, 81716, 81750, 81785, 257
+    .long 46655, 83706, 86326, 108132, 86326, 81716, 81750, 81785, 257
+    .long 48800, 83706, 86326, 109273, 86326, 81716, 81750, 81785, 257
+    .long 109637, 109598, 2781, 109637, 109709, 109729, 109747, 2781, 2564
+    .long 109775, 109796, 109829, 92739, 92774, 109845, 81750, 92863, 260
+    .long 109775, 109796, 109829, 92739, 92774, 96931, 92825, 92863, 2564
+    .long 64345, 109883, 0, 110203, 0, 110569, 110615, 1910, 1536
+    .long 8490, 109883, 0, 110671, 0, 110569, 110615, 1910, 1536
+    .long 111035, 109883, 0, 111101, 0, 110569, 110615, 1910, 1536
+    .long 111486, 109883, 0, 111615, 0, 110569, 110615, 1910, 1536
+    .long 111486, 109883, 0, 112063, 0, 110569, 110615, 1910, 1536
+    .long 111486, 109883, 0, 112582, 0, 110569, 110615, 1910, 1536
+    .long 113058, 109883, 0, 113328, 0, 110569, 110615, 1910, 1536
+    .long 113916, 109883, 0, 114046, 0, 110569, 110615, 1910, 1536
+    .long 114495, 109883, 0, 114624, 0, 110569, 110615, 1910, 1536
+    .long 115072, 115179, 0, 115503, 0, 110569, 115954, 116013, 1536
+    .long 116027, 80057, 0, 116059, 0, 116109, 116121, 80087, 1536
 pl_texts:
     .asciz ""
     .asciz "\002"
@@ -2016,9 +2040,12 @@ pl_texts:
     .asciz "<|start_header_id|>system<|end_header_id|>\012\012<|eot_id|><|start_header_id|>"
     .asciz "think<|end_header_id|>\012\012\012"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 26 Jul"
-    .asciz " 2024\012\012You are a helpful assistant. Think step by step for everything you do.\012<|eot_id|>"
+    .asciz " 2024\012\012<|eot_id|>"
+    .asciz "[A]<|eot_id|>"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 26 Jul"
     .asciz " 2024\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 26 Jul"
+    .asciz " 2024\012\012You are a helpful assistant. Think step by step for everything you do.\012<|eot_id|>"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 26 Jul"
     .asciz " 2024\012\012you are a helpful assistant.<|eot_id|>"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 26 Jul"
@@ -2037,6 +2064,11 @@ pl_texts:
     .asciz " 2025\012\012<|eot_id|>"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012Today Date: 30 Dec"
     .asciz " 2025\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012[S]Nobody said any"
+    .asciz "thing.[/S]<|eot_id|>"
+    .asciz "<|start_header_id|>system<|end_header_id|>\012\012Cutting Knowledge Date: December 2023\012[S]"
+    .asciz "[/S]<|eot_id|>"
+    .asciz "[/S]<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012"
     .ascii "<|start_header_id|>system<|end_header_id|>\012\012You are MiniThinky, a helpful AI assistant. You always t"
     .ascii "hink before giving the answer. Use <|thinking|> before thinking and <|answer|> before giving the ans"
     .asciz "wer.<|eot_id|>"
@@ -2167,6 +2199,18 @@ pl_texts:
     .asciz "inal answer to the user.\012\012Problem:[/SYSTEM_PROMPT]"
     .asciz "[SYSTEM_PROMPT]"
     .asciz "[SYSTEM_PROMPT]"
+    .asciz "[system]\012\012[/eeeeeee]"
+    .asciz "[user]\012\012"
+    .asciz "[user]\012\012"
+    .asciz "[/eeeeeee]"
+    .asciz "[assistant]\012\012ccccccccccccccccccccc"
+    .asciz "[/eeeeeee]"
+    .asciz "[system]\012\012"
+    .asciz "[/eeeeeee]"
+    .asciz "[/eeeeeee][user]\012\012"
+    .asciz "[system]\012\012"
+    .asciz "[/eeeeeee]"
+    .asciz "[assistant]\012\012ccccccccccccccccccccc"
     .ascii "system\012You are an AI programming assistant, utilizing the Seed-Coder model, developed by ByteDance S"
     .ascii "eed, and you only answer questions related to computer science. For politically sensitive questions,"
     .ascii " security and privacy issues, and other non-computer science questions, you will refuse to answer.\012\012"
@@ -2504,4 +2548,81 @@ pl_texts:
     .asciz "\012]<|im_end|>\012<|im_start|>system\012"
     .asciz "[/S]<|im_end|>\012"
     .asciz "<|im_start|>tool[G]\002\012<tool_response>\012"
+    .ascii "<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following functions, please respond wi"
+    .ascii "th a JSON for a function call with its proper arguments that best answers the given prompt.\012\012Respond"
+    .ascii " in the format {\042name\042: function name, \042parameters\042: dictionary of argument name and its value}.Do n"
+    .asciz "ot use variables.\012\012"
+    .ascii "<|start_header_id|>Metadata<|end_header_id|>\012\012<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Gi"
+    .ascii "ven the following functions, please respond with a JSON for a function call with its proper argument"
+    .ascii "s that best answers the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: d"
+    .asciz "ictionary of argument name and its value}.Do not use variables.\012\012"
+    .asciz "<|start_header_id|>ipython<|end_header_id|>\012\012"
+    .asciz "<|eot_id|><|start_header_id|>ipython<|end_header_id|>\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Give"
+    .ascii "n the following functions, please respond with a JSON for a function call with its proper arguments "
+    .ascii "that best answers the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: dic"
+    .asciz "tionary of argument name and its value}.Do not use variables.\012\012"
+    .asciz "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012<|eot_id|><|start_header_id|>user<|"
+    .ascii "end_header_id|>\012\012Given the following functions, please respond with a JSON for a function call with "
+    .ascii "its proper arguments that best answers the given prompt.\012\012Respond in the format {\042name\042: function na"
+    .asciz "me, \042parameters\042: dictionary of argument name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .asciz "23\012Today Date: 26 Jul 2024\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 Jul 2024\012\012<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following "
+    .ascii "functions, please respond with a JSON for a function call with its proper arguments that best answer"
+    .ascii "s the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: dictionary of argum"
+    .asciz "ent name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 Jul 2024\012\012You are a helpful assistant. Think step by step for everything you do.\012<"
+    .ascii "|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following functions, please respond wit"
+    .ascii "h a JSON for a function call with its proper arguments that best answers the given prompt.\012\012Respond "
+    .ascii "in the format {\042name\042: function name, \042parameters\042: dictionary of argument name and its value}.Do no"
+    .asciz "t use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 Jul 2024\012\012you are a helpful assistant.<|eot_id|><|start_header_id|>user<|end_heade"
+    .ascii "r_id|>\012\012Given the following functions, please respond with a JSON for a function call with its prope"
+    .ascii "r arguments that best answers the given prompt.\012\012Respond in the format {\042name\042: function name, \042para"
+    .asciz "meters\042: dictionary of argument name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 Jul 2024\012\012\344\275\240\346\230\257\344\270\200\345\200\213\344\276\206\350\207\252\345\217\260\347\201\243\347\232\204AI\345\212\251\347\220\206\357\274\214\344\275\240\347\232\204\345\220\215\345\255\227\346\230\257 TAIDE\357\274\214\346\250\202\346\226\274\344\273\245\345"
+    .asciz "\217\260\347\201\243\344\272\272\347\232\204\347\253\213\345\240\264\345\271\253\345\212\251\344\275\277\347\224\250\350\200\205\357\274\214\346\234\203\347\224\250\347\271\201\351\253\224\344\270\255\346\226\207\345\233\236\347\255\224\345\225\217\351\241\214\343\200\202\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 Jul 2024\012\012\344\275\240\346\230\257\344\270\200\345\200\213\344\276\206\350\207\252\345\217\260\347\201\243\347\232\204AI\345\212\251\347\220\206\357\274\214\344\275\240\347\232\204\345\220\215\345\255\227\346\230\257 TAIDE\357\274\214\346\250\202\346\226\274\344\273\245\345"
+    .ascii "\217\260\347\201\243\344\272\272\347\232\204\347\253\213\345\240\264\345\271\253\345\212\251\344\275\277\347\224\250\350\200\205\357\274\214\346\234\203\347\224\250\347\271\201\351\253\224\344\270\255\346\226\207\345\233\236\347\255\224\345\225\217\351\241\214\343\200\202<|eot_id|><|start_header_id|>use"
+    .ascii "r<|end_header_id|>\012\012Given the following functions, please respond with a JSON for a function call wi"
+    .ascii "th its proper arguments that best answers the given prompt.\012\012Respond in the format {\042name\042: function"
+    .asciz " name, \042parameters\042: dictionary of argument name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .asciz "23\012Today Date: 26 July 2024\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 26 July 2024\012\012<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following"
+    .ascii " functions, please respond with a JSON for a function call with its proper arguments that best answe"
+    .ascii "rs the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: dictionary of argu"
+    .asciz "ment name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .asciz "23\012Today Date: 30 Dec 2025\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012Today Date: 30 Dec 2025\012\012<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following "
+    .ascii "functions, please respond with a JSON for a function call with its proper arguments that best answer"
+    .ascii "s the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: dictionary of argum"
+    .asciz "ent name and its value}.Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .asciz "23\012[S]"
+    .ascii "[/S]<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the following functions, please respon"
+    .ascii "d with a JSON for a function call with its proper arguments that best answers the given prompt.\012\012Res"
+    .ascii "pond in the format {\042name\042: function name, \042parameters\042: dictionary of argument name and its value}."
+    .asciz "Do not use variables.\012\012"
+    .ascii "<|start_header_id|>system<|end_header_id|>\012\012Environment: ipython\012Cutting Knowledge Date: December 20"
+    .ascii "23\012[S]Nobody said anything.[/S]<|eot_id|><|start_header_id|>user<|end_header_id|>\012\012Given the followi"
+    .ascii "ng functions, please respond with a JSON for a function call with its proper arguments that best ans"
+    .ascii "wers the given prompt.\012\012Respond in the format {\042name\042: function name, \042parameters\042: dictionary of ar"
+    .asciz "gument name and its value}.Do not use variables.\012\012"
+    .asciz "<|eot_id|>[N]<|start_header_id|>ipython<|end_header_id|>\012\012"
+    .asciz "<|eot_id|>[G]"
+    .asciz "[system]\012\012Environment: ipython\012"
+    .asciz "[system]\012\012Environment: ipython\012[/eeeeeee][user]\012\012"
+    .asciz "[ipython]\012\012"
+    .asciz "[/eeeeeee][ipython]\012\012"
     .balign 8

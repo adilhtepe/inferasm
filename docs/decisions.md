@@ -6628,3 +6628,20 @@ SmolLM2 135M Instruct was run with its own weights. The F16 file as floats besid
 **Review.** One fresh reviewer, who compared some 2,200 random texts with llama.cpp over again and found no other token. One finding in the code, a fault this change had made: `tok_ready` serves SPM files too, so one without a control character or F2 was read, and a text lost the byte without a word. T-SPM saw it; it had not been run yet. The rest were the gaps above, the begin token of the names that have none by default, and sentences that said too little of F1, F2 and SPM. All are closed.
 
 **Not done.** 51,000 downloads of files without `tokenizer.ggml.pre`, and those with `chatglm-bpe`, `deepseek-llm`, `deepseek-coder` and two made for Turkish models (24,000 together). For 24 templates (2,900 downloads) no file could be read. Falcon 3, Seed-Coder and the others were compared by their vocabulary only. Nothing was timed.
+
+<a id="d151"></a>**D151 - Llama 3's tools in plain templates (2026-12-31, on request: go on with the open topics).**
+Of the known templates without tools, 16 with 987,000 downloads have in their file the tools and the calls of Llama 3.1 or 3.2 ([D133](#d133)), and differ from those two in what stands around them: another date line or none, texts that are not trimmed, another text without a system message, a header of another name. They were among the plain ones ([D143](#d143)), whose tools could so far be Hermes's or one of the forms in XML ([D147](#d147), [D149](#d149)).
+
+*What was built.* The two are joined. The texts are found by `tools/plain_templates.py` as for the other plain templates; the list, the turn of a call and the results are written by `src/zzllama.s`, which `pl_prompt` calls (`l3_list`, `l3_turn`, `l3_content`). Three things are other than with the tools the plain templates had: the first message behind the system text stands in the turn of the tools, whoever sent it; a call is a turn of its own, without the text beside it, and several calls get a turn each, where the template refuses the message; and what a tool gave is a JSON string. The answers needed nothing: what reads them and the grammar go by the form of the calls.
+
+*A request in the queue* gets the head of its stream early only when it fits whatever it holds. With these templates the shortest call costs the request 66 bytes and the prompt 30 and the two texts around an answer, so the limit is lowered by those texts too. Without that, 450 of the shortest calls in one message, with 44 letters around each, were promised a place they did not have.
+
+*Compared with jinja2.* 286 published plain templates, 44,620 prompts, none different. Tools now work with 207 of the 598 templates.
+
+*Checks.* T-DNTOOL has three such templates: one with texts that are not trimmed, one in which the texts differ, and one with reasoning behind the last question and an end of an answer of its own. A fourth stands in the queue. All 41 checks of `make check-nomodel` passed on the server. The AArch64 port has the same change. It was neither assembled nor run, since the machine for it was in use.
+
+**Faults put in on purpose.** 12 wrong versions of the changed code, one at a time; T-DNTOOL saw each. The limit of the queue was seen only after its trial had been put at the edge: with longer texts around an answer, or a call that has a name, other parts of the count hide it.
+
+**Review.** One fresh reviewer, who sent 9,500 random conversations through 19 of these templates and found no prompt other than jinja2's, and no fault in the program. Two gaps in the finder, neither of which a published template reaches: no long conversation with Llama's calls was compared, since the trial had two calls in a message, which these templates refuse; and the tool took another question for the last one than the program when that stands in the turn of the tools. Both are closed, and T-DNTOOL has a template for each that must not get tools. Three comments were corrected.
+
+**Not done.** None of the 16 was run with its own weights. Llama templates with other calls (an indent of 2 and `<|python_tag|>`; xLAM's) stay without tools. Nothing was timed.

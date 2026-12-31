@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137, D147, D149): the form of
+"""T-DNTOOL: tools with the small models (src/zztool.s, src/zzcall.s, docs/decisions.md D129 to D133, D137, D147, D149, D151): the form of
 Qwen2.5 and Qwen3, Granite 4's, Llama 3.1's and 3.2's (src/zzllama.s), the three of Mistral's (src/zzmtool.s), and the three whose calls are those of the big model, Qwen3.5's, Granite 4.2's and
-Qwen3-Coder's (src/zzcoder.s); and plain templates (src/zzplain.s) whose calls are Qwen3's, Qwen3.5's,
+Qwen3-Coder's (src/zzcoder.s); and plain templates (src/zzplain.s) whose calls are Qwen3's, Llama 3's, Qwen3.5's,
 MiMo's or MiniCPM5's (src/zzxcall.s).
 
     python3 tests/dntool_check.py ./inferasm
@@ -383,8 +383,44 @@ HEAVY = {"heavy results": with_tools(next_="y" * 4000), "a heavy list": with_too
          "results of some weight": with_tools(gave="g" * 100, next_="y" * 200, end_="e" * 100)}       # (for `waits`)
 
 
+# And with Llama 3's calls (D151): texts that are not trimmed and another date; and texts of their own for a conversation without a system text and around what tools gave.
+L3TRIM = "messages[0]['content']|trim"
+LLAMAS = {
+    "plain tools, Llama": changed(llama(D.LLAMA31).replace(L3TRIM, "messages[0]['content']"), ('"26 Jul 2024"', '"26 July 2024"'), ("message['content'] | trim", "message['content']")),
+    "plain tools, Llama, more texts": changed(llama(D.LLAMA31), ('{%- set first = "" %}', '{%- set first = "Nobody said anything." %}'), ('"Today Date: " + date_string + "\\n\\n"', '"[S]"'), ("{{- first }}", "{{- first }}{{- '[/S]' }}"),
+                                              ("{%- else %}{{- \"<|start_header_id|>ipython", "{%- else %}{%- if not loop.first and messages[loop.index0 - 1].role == 'tool' %}{{- '[N]' }}{%- endif %}{{- \"<|start_header_id|>ipython"),
+                                              ("{{- message.content }}{%- endif %}{{- \"<|eot_id|>\" }}", "{{- message.content }}{%- endif %}{{- \"<|eot_id|>\" }}{%- if loop.last or messages[loop.index0 + 1].role != 'tool' %}{{- '[G]' }}{%- endif %}")),
+}
+def reasoned(t, late=False):
+    """Llama's with the reasoning of an answer behind the last question, and an end of an answer of its own; late: that question is looked for behind the one in the turn of the tools."""
+    back = "{%- set ns = namespace(back=0) %}{%- for m in messages %}{%- if m.role == 'user' %}{%- set ns.back = loop.revindex0 %}{%- endif %}{%- endfor %}"
+    turns = "{%- for message in messages %}{%- if message.role != 'tool'"
+    t = changed(t, (turns, back * late + turns), ("+ '<|end_header_id|>\\n\\n'+ message['content'] | trim + '<|eot_id|>'",
+        "+ '<|end_header_id|>\\n\\n' + ('<think>\\n' + message.reasoning_content + '\\n</think>\\n\\n' if message.role == 'assistant' and message.reasoning_content and loop.revindex0 < ns.back else '') + message['content'] | trim + ('[A]' if message.role == 'assistant' else '') + '<|eot_id|>'"),
+        ("""{{- "}" }}{{- "<|eot_id|>" }}""", """{{- "}" }}{{- "[A]<|eot_id|>" }}"""))
+    return t if late else back + t
+
+
+LLAMAS["plain tools, Llama, reasoned"] = reasoned(llama(D.LLAMA31))
+
+
+def short_turns(t):
+    """Llama's with 44 letters around an answer, as many as sv_fits counts for any message and 8 more than it has over for the least call; and next to no other texts, whose room would hide it."""
+    head, asst = r"<|start_header_id|>' + message['role'] + '<|end_header_id|>\n\n'", r"<|start_header_id|>assistant<|end_header_id|>\n\n"
+    assert t.count(head) == 1 and t.count(asst) == 2
+    t = t.replace(asst, asst + "c" * 21).replace(head, head + " + ('" + "c" * 21 + "' if message['role'] == 'assistant' else '')")
+    for text in (r'''"Cutting Knowledge Date: December 2023\n"''', r'''"Today Date: " + date_string + "\n\n"''', r'''"Given the following functions, please respond with a JSON for a function call "''', r'''"with its proper arguments that best answers the given prompt.\n\n"''',
+                 r"""'Respond in the format {"name": function name, "parameters": dictionary of argument name and its value}.'""", r'''"Do not use variables.\n\n"'''):
+        t = changed(t, ("{{- " + text + " }}", ""))
+    return t.replace("<|start_header_id|>", "[").replace("<|end_header_id|>", "]").replace("<|eot_id|>", "[/eeeeeee]")
+
+
+HEAVY |= {"short calls": short_turns(llama(D.LLAMA31))}
+
+
 TOOLED = {
     **mistrals(),
+    **{name: rich(model("llama", t, b"<|eot_id|>", pre="llama-bpe", bos=False, context=8192)) for name, t in LLAMAS.items()},
     **{name: rich(model("qwen3", t, b"<|im_end|>", pre="minicpm5" if name == "plain tools, MiniCPM" else "qwen2", KL=32, qknorm=True, bos=False, context=4096), CPM_NAMES if name == "plain tools, MiniCPM" else {}) for name, t in PLAIN.items()},
     "Qwen2.5": model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False),
     "Qwen2.5, SPM": D.spm(model("qwen2", hermes(), b"<|im_end|>", bias="qkv", bos=False)),
@@ -410,7 +446,7 @@ TOOLED = {
 # (their text about the tools is long, and here a token is a letter: a context of 4,096)
 XML = ("Qwen3.5", "Qwen3.5, kept and merged", "Qwen3.8", "Qwen3.8, merged", "Qwen3.5, JSON values", "Granite 4.2", "Coder", "Coder, other keys", "Coder, every key", "Coder, JSON lists")     # those with calls as the big model's
 MISTRAL = {name: kind for name, kind in zip(mistrals(), (0, 0, 1, 2, 3, 4, 5, 6, 7))}
-LLAMA = "Llama 3.1", "Llama 3.2"     # a call is an answer of its own, without marks
+LLAMA = "Llama 3.1", "Llama 3.2", *LLAMAS    # a call is an answer of its own, without marks
 OWN = "Hermes, a text of its own", "Coder, JSON lists"      # their rows have the bit: a request with tools needs a system text
 
 
@@ -558,7 +594,8 @@ def prompts(binary, folder, form):
                                   ({"a": [1, 2.0]}, (("a", "[1, 2.0]"),))) if in_xml else ():
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
             check(isinstance(have, str) and around[0] + "".join(around[1] % x for x in wanted) + around[2] in have, f"{form}: arguments {arguments!r}", have)
-        key, end = ("parameters", "}<|eot_id|>") if form in LLAMA else ("arguments", "}\n</tool_call>")
+        over = "[A]<|eot_id|>" if form.endswith("reasoned") else "<|eot_id|>"        # (Llama's: behind an answer)
+        key, end = ("parameters", "}" + over) if form in LLAMA else ("arguments", "}\n</tool_call>")
         begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS][{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
             "[TOOL_CALLS]f" + "[CALL_ID]c1" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
         for arguments, wanted in () if in_xml else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
@@ -566,7 +603,7 @@ def prompts(binary, folder, form):
             check(isinstance(have, str) and f"{begun}{wanted}{end}" in have, f"{form}: arguments {arguments!r}", have)
         have = text([*q, said("", tool_calls=[{"name": "f", "arguments": {}}, {"function": {"name": "g"}}]), tool("1")])
         check(isinstance(have, str) and (around[0] + around[2] + around[3] + around[0].replace("f\"", "g\"").replace("=f", "=g") + around[2] if in_xml else
-                                         '{"name": "f", "parameters": {}}<|eot_id|><|start_header_id|>assistant<|end_header_id|>\n\n{"name": "g", "parameters": {}}<|eot_id|>' if form in LLAMA else
+                                         f'{{"name": "f", "parameters": {{}}}}{over}<|start_header_id|>assistant<|end_header_id|>\n\n{{"name": "g", "parameters": {{}}}}{over}' if form in LLAMA else
                                          '[TOOL_CALLS][{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
                                          "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
                                          spelled(m, '<tool_call>\n{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n')) in have, f"{form}: a bare call, and one without arguments", have)
@@ -2029,6 +2066,35 @@ def kept(binary, folder):
             check(again["prompt_tokens_details"]["cached_tokens"] >= r["usage"]["prompt_tokens"] - less, f"{form}: a call goes on in its conversation", (r["usage"], again))
 
 
+def plain_llama(binary, folder):
+    """The calls of the plain templates that have Llama 3's: in an answer and a stream, those that must be made, what is none, and that the next request goes on behind one."""
+    path, now = folder / "plain-llama.gguf", made("now", "{}")
+    q, kit = [user("go " * 50)], {"tools": KITS["two tools"]}
+    for form, template in LLAMAS.items():
+        TOOLED[form].write(path)
+        with Server(binary, path) as s:         # answers with reasoning behind the last question, which may be the message with the tools, and before it
+            why = said("b") | {"reasoning_content": "why"}
+            for first, more in itertools.product(([], [system("s")]), ([], [why], [user("c")], [user("c"), why], [said("", tool_calls=[call("now", "{}")]), tool("1"), why])):
+                talk = [*first, user("a"), why, *more]
+                have = s.chat(talk, max_tokens=1, **kit)
+                want = D.rendered(TOOLED[form].template, plain(talk), **kit)
+                check(have[0] == 200 and D.text_of(TOOLED[form], s.ids()).decode() == spelled(TOOLED[form], want), f"{form}: reasoning in {[m['role'] for m in talk]}", (have, D.text_of(TOOLED[form], s.ids()), want))
+        write(path, template, [b'{"name": "now", "parameters": {}}'], (b"\n\n",), context=4096)
+        with Server(binary, path) as s:
+            for more in {}, {"tool_choice": "required"}, {"tools": [*KITS["two tools"], FREE]}:
+                asked(s, q, f"{form}: a call, {more}", "", [now], "tool_calls", **{**kit, **more})
+            r = s.chat(q, **kit)[1]
+            m = r["choices"][0]["message"]
+            again = s.chat([*q, m, tool("20", m["tool_calls"][0]["id"])], **kit)[1]["usage"]
+            check(again["prompt_tokens_details"]["cached_tokens"] >= r["usage"]["prompt_tokens"], f"{form}: a call goes on in its conversation", (r["usage"], again))
+            r = s.chat(q, response_format={"type": "json_object"}, max_tokens=9, **kit)
+            check(r[0] == 200 and not r[1]["choices"][0]["message"].get("tool_calls"), f"{form}: a JSON answer has no call", r)
+            asked(s, q, f"{form}: without tools it is text", '{"name": "now", "parameters": {}}', [], "stop")
+        write(path, template, [b" {}", b"}"], (b":",), context=4096)
+        with Server(binary, path) as s:
+            asked(s, q, f"{form}: a function that must be called", "", [now], "tool_calls", tool_choice={"type": "function", "function": {"name": "now"}}, **kit)
+
+
 def refusals(binary, folder):
     """No tools without the form, and none without the marks as tokens."""
     q, kit = [user("a")], {"tools": KITS["one tool"]}
@@ -2099,8 +2165,9 @@ def plain_calls(binary, folder):
         write(path, PLAIN["plain tools, MiniCPM"], [b"So."], names_of={k: v for k, v in CPM_NAMES.items() if k != without})
         with Server(binary, path) as s:
             check(s.chat(q)[0] == 200 and s.chat(q, **kit)[0] == 400, f"MiniCPM5's template and a vocabulary without one of its marks: {without}", s.chat(q, **kit))
-    chain = {b"\n": b"a", b"a": b"b", b"b": b"a"}
+    chain = {b"\n": b"a", b"c": b"a", b"a": b"b", b"b": b"a"}          # (the prompts of the short calls end with a "c")
     asks = {"heavy results": ([], {"messages": [user("a"), *[tool("")] * 12, user("b")]}), "a heavy list": ([], {"messages": [user("x" * 24400)], "tools": KITS["one tool"]}), "a heavy result": ([], {"messages": [user("a"), said("b")] + [tool(""), user("")] * 16}),
+            "short calls": ([{"messages": [user("x" * 900)]}], {"messages": [user("a"), said("", tool_calls=[{}] * 450), user("b")]}),
             "results of some weight": ([{"messages": [user("x" * 2800)]}], {"messages": [user("a"), *[tool("")] * 250]})}      # (no result has all three of its texts, so a question has more room)
     with ThreadPoolExecutor(len(asks)) as pool:         # (side by side: each waits for ten seconds)
         for done in [pool.submit(D.in_queue, binary, folder, f"tools{k}.gguf", lambda path, what=what: D.listed(chain, HEAVY[what]).write(path), 3, good, {f"a prompt that is too long with {what}": body})
@@ -2113,16 +2180,29 @@ def plain_table(binary, folder):
     import plain_templates as pt
     known = pt.load()
     used, forms, texts = set(), set(), []
-    for name, t in (PLAIN | HEAVY).items():
+    for name, t in (PLAIN | HEAVY).items():         # (that of the short calls is Llama's)
         have = pt.form(t)
         check(have and have[0][2] and have == known[pt.key(t.encode())][0], f"{name}: the table is of now")
         used.add(have[0][2][1] & 15)
         forms.add(have[0][2][1] // pt.FORM)
         texts.append(have[0][2][0])
-    check(used == {0, pt.CUT, pt.SENT, pt.AHEAD, pt.UNOPENED} and forms == set(pt.CALLS), "every flag of the tools and every form of a call is one of these forms'", (used, forms))
+    for name, t in LLAMAS.items():
+        have = pt.form(t)
+        check(have and have[0][2] and have == known[pt.key(t.encode())][0] and have[0][2][1] == pt.LLAMA * pt.FORM and len(set(have[0][2][0])) == 7, f"{name}: the table is of now", have and have[0][2])
+    check(used == {0, pt.CUT, pt.SENT, pt.AHEAD, pt.UNOPENED} and forms == {*pt.CALLS, pt.LLAMA}, "every flag of the tools and every form of a call is one of these forms'", (used, forms))
     check(len(set(texts[0])) == len(pt.OFFER) and len(set(texts[3])) == len(pt.OFFER), "no two texts are alike", texts)
     odd = CALLS.replace("(c.function.arguments | tojson)", "ARGS")
+    own = LLAMAS["plain tools, Llama"]
     for what, t in {
+            "Llama's results, the old ones cut": changed(own, ("{{- message.content | tojson }}", "{{- ('[old]' if loop.index0 + 10 < messages | length else message.content) | tojson }}")),
+            "Llama's reasoning behind a last question that is not the one with the tools": reasoned(llama(D.LLAMA31), late=True),
+            "Llama's calls with arguments": changed(own, ('"parameters": \' }}', '"arguments": \' }}')),
+            "Llama's calls behind a mark": changed(own, ("{{- '{\"name\": \"' + c.name", "{{- '<|python_tag|>{\"name\": \"' + c.name")),
+            "Llama's calls behind the text": changed(own, ("{{- '{\"name\": \"' + c.name", "{{- (message.content or '') + '{\"name\": \"' + c.name")),
+            "Llama's list with an indent of 2": changed(own, ("tojson(indent=4)", "tojson(indent=2)")),
+            "Llama's list with a line feed behind each": changed(own, ('tojson(indent=4) }}{{- "\\n\\n" }}', 'tojson(indent=4) }}{{- "\\n" }}')),
+            "Llama's tools behind the question": changed(own, ("{{- begun + \"<|eot_id|>\"}}", "{{- \"<|eot_id|>\"}}"), ("{%- for t in tools %}", "{{- begun }}{%- for t in tools %}")),
+            "what a tool of Llama's gave as it is": changed(own, ("{{- message.content | tojson }}", "{{- message.content }}")),
             "a list with room in it": with_tools(list_=LIST.replace("tojson", "tojson(indent=2)")),
             "a list of the functions alone": with_tools(list_=LIST.replace("tool | tojson", "tool.function | tojson")),
             "a list of names": with_tools(list_=LIST.replace("tool | tojson", "tool.function.name")),
@@ -2175,7 +2255,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), *((tight_held, binary, folder, form) for form in ("plain tools, MiMo", "plain tools, MiniCPM")), (plain_table, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), (plain_llama, binary, folder), *((tight_held, binary, folder, form) for form in ("plain tools, MiMo", "plain tools, MiniCPM")), (plain_table, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

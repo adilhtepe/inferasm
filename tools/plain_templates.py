@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143 and D146 to D149): the table src/zzplain.inc.
+"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143, D146 to D149 and D151): the table src/zzplain.inc.
 
     python3 tools/plain_templates.py table FILE...          add those of the files to tools/plain_templates.json, and write the table
     python3 tools/plain_templates.py table                  write the table again from tools/plain_templates.json
@@ -68,6 +68,8 @@ OFFER = ("head", "list", "tail",        # before the first system text, between 
 # before </think>, or SENT: as it came.  AHEAD: the tools stand before the system text.  UNOPENED: what a
 # tool gave opens no turn when it is the first message: before it stands what the texts before the first and between two both end with.  The number of zztool.s for its calls is above them.
 CUT, SENT, AHEAD, UNOPENED, FORM = 1, 2, 4, 8, 1 << 8
+LLAMA = 6                               # that of Llama 3's calls (D151): a call is a turn of its own without the text, one for each; the tools have an indent of 4 and an
+                                        # empty line behind each, and stand in the first message behind the system text, whoever sent it; what a tool gave is a JSON text
 PLACES = "<tool_def_sep>", "<tool_sep>"     # two words that a template may look for in a text and the server does not
 TAIL, TIGHT = 1 << 20, 1 << 21          # TAIL: the system text stands in the last question, when that is the last message; TIGHT: an answer that is the last message has no line feed behind it
 MARKS = "<think>", "</think>"
@@ -286,12 +288,31 @@ def tool_talks():
     return {name: plain(m) for name, m in TALKS.items()}
 
 
+def llama_offer(t, f):
+    """The texts of OFFER of a template with Llama 3's calls, or None."""
+    q, r, a, s, g, h = "QoneQ", "QtwoQ", "QansQ", "QsayQ", "QgaveQ", "QmoreQ"
+    kit = [{"type": "function", "function": {"name": f"Q{x}Q", "description": x, "parameters": {"type": "object", "properties": {}}}} for x in "xy"]
+    call = [{"id": "c1", "type": "function", "function": {"name": "QcallQ", "arguments": {"k": 1}}}]
+    try:
+        bare, bared, _ = cut(t.render([user(q)], tools=kit) or "", listed(kit), q)
+        head, list_, tail, _ = cut(t.render([system(s), user(q)], tools=kit) or "", s, listed(kit), q)
+        out = t.render([user(q), {**said(a), "tool_calls": call}, *({"role": "tool", "tool_call_id": "c1", "content": x} for x in (g, h)), user(r)], tools=kit) or ""
+        behind, gave_next, gave_end, _ = cut(out.partition(f["answer"] + lone(call[0]) + f["answer_end"])[2], json.dumps(g), json.dumps(h), r)
+    except ValueError:
+        return None
+    if bared or tail or not all(x.startswith(f["before"]) for x in (bare, head)) or not gave_end.endswith(f["user"]):
+        return None
+    return dict(zip(OFFER, (head[len(f["before"]):], list_, "", bare[len(f["before"]):], "", behind, gave_next, less(gave_end, f["user"]) if f["user"] else gave_end)))
+
+
 def offer(source, on, form_):
     """What the template of a plain form does with tools -> (the texts of OFFER, the flags), or None when it is not that or the calls are others."""
     t, *others = (Template(source, now, on=on) for now in (NOW, *THEN))
     f, flags = dict(zip(STRINGS, form_[0])), form_[1]
     if flags & (JOIN | TAIL):
         return None
+    if not flags & TIGHT and (texts_ := llama_offer(t, f)):
+        return tried(t, others, f, flags, texts_, 0, LLAMA, [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": {"k": 1}}}] * 2)
     q, r, a, s, g, h = "QoneQ", "QtwoQ", "QansQ", "QsayQ", "QgaveQ", "QmoreQ"
     kit = [{"type": "function", "function": {"name": f"Q{x}Q", "description": x, "parameters": {"type": "object", "properties": {}}}} for x in "xy"]
     first, last = shown(kit[:1]), shown(kit[1:])
@@ -313,15 +334,20 @@ def offer(source, on, form_):
         return None
     texts_ = dict(zip(OFFER, (head[len(f["before"]):], list_, less(tail, f["user"]) if f["user"] else tail, bare[len(f["before"]):], less(bared, f["user"]) if f["user"] else bared,
                               behind, gave_next, less(gave_end, f["user"]) if f["user"] else gave_end)))
+    return tried(t, others, f, flags, texts_, ahead, own, calls)
+
+
+def tried(t, others, f, flags, texts_, ahead, own, calls):
+    """These texts and their flags, when the prompts of the conversations are the template's with them, or None."""
     if any(len(x.encode()) > MOST or set(x) & {"\0", "\r"} for x in texts_.values()):
         return None
     from dntool_check import FREE, NOW as SOON, ODD_TOOL, WEATHER
     kits = [WEATHER, SOON], [WEATHER], None, [ODD_TOOL, FREE, WEATHER]
     want = [(m, k, w) for m in tool_talks().values() for k in kits if (w := t.render(m, tools=k)) is not None]
-    if len(want) < len(tool_talks()) * len(kits) * 3 // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
+    if len(want) < len(tool_talks()) * len(kits) * (2 if own == LLAMA else 3) // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
             or any(t.render(m, tools=k, **ask) != w for ask in ASKED if "reasoning_effort" in ask for m, k, w in want):
         return None
-    for some in (x | n for n in (0, UNOPENED) for x in (0, CUT, SENT)):
+    for some in (0,) if own == LLAMA else (x | n for n in (0, UNOPENED) for x in (0, CUT, SENT)):       # (its calls have no text before them)
         both = texts_, some | ahead | own * FORM
         if all(w == written(m, f, flags, k, both) for m, k, w in want) and faithful_tools(t, f, flags, both, calls):
             return tuple(texts_[k] for k in OFFER), both[1]
@@ -345,6 +371,7 @@ def faithful_tools(t, f, flags, both, calls):
                     tries += [(talk, kit), ([system(w), *talk], kit), ([system("s"), *talk], None)]
         tries += [([system(w), user(w), system(w), user("b")], kit), ([user(w), said(w), user("b")], kit)]
     tries += [([user("a"), {**said(""), "tool_calls": [{"id": "c", "type": "function", "function": {"name": "f", "arguments": {"x": f"a{c}b", "y": [c], c: 1}}}]}], kit) for c in map(chr, [*range(1, 128), 0x85, 0xa0, 0xad, 0x2028, 0xfeff])]      # every sign alone in a value
+    tries += [([*first, user("a"), {**said("b"), "reasoning_content": "why"}, *more], kit) for first in ([], [system("s")]) for more in ([], [said("c")], [user("c")])]
     turns = user("b"), said("b"), system("b"), {**said(""), "tool_calls": calls[:1]}, {"role": "tool", "tool_call_id": "c1", "content": "1"}
     tries += [([*first, *x], k) for n in (1, 2, 3, 4) for x in itertools.product(turns, repeat=n) for first in ([], [system("s")]) for k in (kit, None)]      # every order of them
     for part, most in ("s", 1 << 17), ("s ", 1 << 14), ("s\n", 1 << 14):
@@ -357,8 +384,9 @@ def faithful_tools(t, f, flags, both, calls):
         kit = [{"type": "function", "function": {"name": f"f{k}", "parameters": {"type": "object", "properties": {}}}} for k in range(n)]
         gave = [{"role": "tool", "tool_call_id": f"c{k}", "content": f"{k}"} for k in range(n)]
         many = [{**calls[0], "id": f"c{k}"} for k in range(n)]
+        two = both[1] // FORM != LLAMA      # (its templates refuse a message with two calls)
         tries += [([system("s" * 5000), user("a"), {**said(x), "tool_calls": many}, *gave, *([user("b")] * (n % 2))], kit) for x in ("", "b" * 5000)]
-        turns = [m for k in range(n) for m in ({**said("b" * (k % 2)), "tool_calls": calls[:1 + k % 2]}, *gave[:1 + k % 2])]
+        turns = [m for k in range(n) for m in ({**said("b" * (k % 2)), "tool_calls": calls[:1 + k % 2 * two]}, *gave[:1 + k % 2 * two])]
         tries += [([user("a"), *turns, *more], kit) for more in ([], [{**said(""), "tool_calls": calls[:1]}])]
     return all((want := t.render(talk, tools=kit)) is None or want == written(talk, f, flags, kit, both) for talk, kit in tries)
 
@@ -366,6 +394,16 @@ def faithful_tools(t, f, flags, both, calls):
 def shown(tools):
     """The list of the tools, as jinja2's tojson has them in ct.environment."""
     return "\n".join(json.dumps(x, ensure_ascii=False) for x in tools)
+
+
+def listed(tools):
+    """The same as Llama 3's templates have it."""
+    return "".join(json.dumps(x, ensure_ascii=False, indent=4) + "\n\n" for x in tools)
+
+
+def lone(call):
+    """A call of Llama 3's."""
+    return f'{{"name": "{call["function"]["name"]}", "parameters": {json.dumps(call["function"]["arguments"], ensure_ascii=False)}}}'
 
 
 def one(source, on):
@@ -500,19 +538,23 @@ def written(messages, f, flags, tools=None, both=(None, 0)):
         if n or ms:
             ms[:n + 1] = [{**m, "content": "\n".join([x["content"] for x in ms[:n]] + ([] if m["content"] is None else [m["content"]]))}]
     tail = ms.pop(0)["content"] if flags & TAIL and ms and ms[0]["role"] == "system" else None
+    asked, there = max((n for n, m in enumerate(ms) if m["role"] == "user" and not (flags & WRAPPED and wrapped(say(m["content"], TRIM_USER)))), default=len(ms) - 1), len(ms)
     if tools:
-        begins, own = f["user"], [shown(tools)]
+        llama = way // FORM == LLAMA
+        begins, own = f["user"], [listed(tools) if llama else shown(tools)]
         if ms and ms[0]["role"] == "system":
             own.insert(bool(way & AHEAD), say(ms.pop(0)["content"], TRIM_SYSTEM))
             out += offer_["head"] + offer_["list"].join(own) + offer_["tail"]
         else:
             out += offer_["bare"] + own[0] + offer_["bared"]
+        if llama and ms:
+            out += say(ms.pop(0)["content"], TRIM_USER) + f["user_end"]
     elif ms and ms[0]["role"] == "system" and tail is None:
         out += f["system"] + say(ms.pop(0)["content"], TRIM_SYSTEM)
         begins, close = f["system_user"], f["system_end"]
     else:
         out += f["bare"]
-    asked = max((n for n, m in enumerate(ms) if m["role"] == "user" and not (flags & WRAPPED and wrapped(say(m["content"], TRIM_USER)))), default=len(ms) - 1)
+    asked -= there - len(ms)            # (the last question may be the message in the turn of Llama's tools)
     for n, m in enumerate(ms):
         role, text = m["role"], m["content"]
         if role == "system" and flags & DROP:
@@ -525,9 +567,11 @@ def written(messages, f, flags, tools=None, both=(None, 0)):
             if way & UNOPENED and messages[0]["role"] == "tool" and not n:
                 before = os.path.commonprefix([before[::-1], offer_["gave_next"][::-1]])[::-1]
             again = n and ms[n - 1]["role"] == "tool"
-            out += ("" if again else close + before) + text + offer_["gave_next" if ms[n + 1:] and ms[n + 1]["role"] == "tool" else "gave_end"]
+            out += ("" if again else close + before) + (json.dumps(text, ensure_ascii=False) if way // FORM == LLAMA else text) + offer_["gave_next" if ms[n + 1:] and ms[n + 1]["role"] == "tool" else "gave_end"]
         elif role == "system":
             out += close + f["later"] + say(text, TRIM_LATER) + f["later_end"]
+        elif way // FORM == LLAMA and m.get("tool_calls"):
+            out += close + "".join(f["answer"] + lone(c) + f["answer_end"] for c in m["tool_calls"])
         else:
             before, bare, own = answer(m, f, flags, n > asked, ends and n == len(ms) - 1)
             some = bare if way & CUT else text if way & SENT else own
@@ -603,8 +647,8 @@ def table(files):
     for source in ASIDE:
         assert (f := form(source))
         known[key(source.encode())] = f, 0, "tests/dnchat_check.py: long texts"
-    from dntool_check import HEAVY, PLAIN
-    for name, source in (PLAIN | HEAVY).items():
+    from dntool_check import HEAVY, LLAMAS, PLAIN
+    for name, source in (PLAIN | LLAMAS | HEAVY).items():
         assert (f := form(source)) and f[0][2], name
         known[key(source.encode())] = f, 0, f"tests/dntool_check.py: {name}"
     forms = sorted({f for both, _, _ in known.values() for f in both}, key=order)
@@ -630,7 +674,7 @@ def assemble(known):
     for s in pool:
         at[s] = n
         n += len(s.encode()) + 1
-    out = [f"# The plain chat templates (src/zzplain.s, D143 and D146 to D149), written by tools/plain_templates.py from tools/plain_templates.json:",
+    out = [f"# The plain chat templates (src/zzplain.s, D143, D146 to D149 and D151), written by tools/plain_templates.py from tools/plain_templates.json:",
            f"# {len(known)} hashes of 48 bits, each with the number of its form; {len(pairs)} forms, each the places of its {len(STRINGS)} texts, its flags,",
            f"# the number of the form for a prompt without reasoning and that of its tools, 0 without; {len(tools) - 1} of tools, each the places of {len(OFFER)} texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.", "pl_rows:"]
     for k, (f, n, name) in sorted(known.items()):       # (a sign in the middle of a line begins no comment on AArch64)

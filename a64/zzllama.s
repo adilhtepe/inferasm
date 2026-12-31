@@ -10,6 +10,7 @@
 # before the object (Llama 3.1), which is taken for the mark that opens a call.
 #
 # l3_env, l3_tools, l3_turn   dnc_prompt (.Ldc_llama)     the places in the prompt
+# l3_list, l3_turn, l3_content    pl_prompt (zzplain.s)      the same in a plain template with these calls (D151)
 # l3_first    dc_refuse       with tools there must be a message for them to stand before
 # l3_start    dh_start        <|python_tag|>
 # l3_step     dnc_next        before a token: what stood behind a brace is no call after all
@@ -24,7 +25,10 @@
 .include "defs.inc"
 
 .section zcode,"ax",@progbits
-.globl l3_env, l3_tools, l3_turn, l3_first, l3_start, l3_step, l3_open, l3_fits, l3_t_tag
+.equ DT_PLAIN, 7                    // (as in zzchat.s)
+.equ PL_ANSWER, 5                   // (as in zzplain.s)
+.equ PL_ANSWER_END, 6
+.globl l3_list, l3_content, l3_env, l3_tools, l3_turn, l3_first, l3_start, l3_step, l3_open, l3_fits, l3_t_tag
 
 l3_t_env:
     .asciz "Environment: ipython\n"
@@ -91,6 +95,25 @@ l3_tools:
     bl pb_cstr
     LA rsi, l3_t_about
     bl pb_cstr
+    bl l3_list
+    mov r12, r15
+    bl dc_content
+    mov rdi, r12
+    bl dc_trim
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    bl pb_special
+    mov rsi, rbx
+    bl js_next
+    mov rbx, rax
+    POP r12
+9:  POP x30
+    ret
+
+# The tools of the request, an empty line behind each.  Clobbers all caller-saved registers.
+l3_list:
+    PUSH x30
+    PUSH r12
     adrp t0, dh_tools
     ldr r12, [t0, :lo12:dh_tools]
 1:  ldrb t0w, [r12]                 // (anything that is not an object is left out)
@@ -132,18 +155,8 @@ l3_tools:
     bl js_next
     mov r12, rax
     cbnz rax, 1b
-    mov r12, r15
-    bl dc_content
-    mov rdi, r12
-    bl dc_trim
-    adrp t0, id_im_end
-    ldr eax, [t0, :lo12:id_im_end]
-    bl pb_special
-    mov rsi, rbx
-    bl js_next
-    mov rbx, rax
     POP r12
-9:  POP x30
+    POP x30
     ret
 
 # The message rbx, when it has calls or says what a tool gave -> ZF set: it is written.  The template takes one call
@@ -164,10 +177,7 @@ l3_turn:
     mov r12, rax                    // r12 = a call, r13 = its function
     mov r13d, #0
     b 3f
-1:  LA rsi, l3_t_asst
-    bl dc_head
-    LA rsi, l3_nl2
-    bl pb_cstr
+1:  bl l3_opens
     LA rsi, l3_t_call
     bl pb_cstr
     mov r13, r12
@@ -190,9 +200,7 @@ l3_turn:
     bl dh_args
     LA rsi, l3_t_end
     bl pb_cstr
-    adrp t0, id_im_end
-    ldr eax, [t0, :lo12:id_im_end]
-    bl pb_special
+    bl l3_ends
 2:  mov rsi, r12
     bl js_next
     mov r12, rax
@@ -225,6 +233,32 @@ l3_turn:
     cmp eax, #0
 9:  POP x30
     ret
+
+# Around the turn of a call: the texts of a plain template, or those of Llama 3.  Clobbers all caller-saved registers.
+l3_opens:
+    PUSH x30
+    mov eax, #PL_ANSWER
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.ne 199f
+    POP x30
+    b pl_put
+199:
+    LA rsi, l3_t_asst
+    bl dc_head
+    LA rsi, l3_nl2
+    POP x30
+    b pb_cstr
+l3_ends:
+    mov eax, #PL_ANSWER_END
+    adrp t1, dnc_tpl
+    ldr t0, [t1, :lo12:dnc_tpl]
+    cmp t0, #DT_PLAIN
+    b.eq pl_put
+    adrp t0, id_im_end
+    ldr eax, [t0, :lo12:id_im_end]
+    b pb_special
 
 # Append the content of the message rbx as JSON: a text, the texts of an array as one, nothing as an empty text,
 # anything else as it is.  Clobbers all caller-saved registers.

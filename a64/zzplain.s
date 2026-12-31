@@ -6,6 +6,8 @@
 # PL_* below, and the flags PLF_*.  They are in zzplain.inc, which tools/plain_templates.py writes, with the hash of every
 # template and the number of its form.  A form names another, or itself, for a prompt without reasoning (th_eff 0).
 # Some have tools (D147): eight texts more, PL_HEAD and on, and the flags PLW_*; their calls are those of a form of zztool.s.
+# With Llama 3's (D151, zzllama.s) the message behind the tools stands in their turn, whoever sent it, a call is a turn of its own,
+# and what a tool gave is a JSON text.
 #
 # pl_known    dc_template     the form of a template that zztpl.inc does not have
 # pl_tokens   dc_sysmarks     its texts, with the marks in them as tokens, and what ends an answer
@@ -84,6 +86,7 @@
 .equ PL_EOS, 2
 .equ PL_FREE, 44                    // bytes for a message that sv_fits (zserve.s) counts at the least, whatever its text
 .equ DT_PLAIN, 7                    // (as in zzchat.s)
+.equ DH_LLAMA, 6                    // (dh_form, zztool.s)
 .equ DC_MARK, 64                    // (as in zzchat.s)
 .equ DC_BIG, 12 << 20               // (as in zzchat.s)
 .equ PL_BLOCK, PL_SLOTS*16+32       // bytes of a form in work: pl_s, pl_flags, pl_open, pl_gap, pl_way
@@ -144,7 +147,7 @@ pl_lead:
     .skip 8                         // 1: a blank at the begin of the answer is not of its text
 
 .section zcode,"ax",@progbits
-.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead
+.globl pl_known, pl_tokens, pl_prompt, pl_decide, pl_once, pl_ready, pl_first, pl_answer, pl_valid, pl_at, pl_own, pl_fused, pl_lead, pl_put
 .weak dn_first, dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find // (as in zzchat.s)
 
 pl_ktpl:
@@ -490,7 +493,17 @@ pl_side:
     ldr rcx, [rbx, #(PL_GAVE_NEXT*16+8)]
     cmp rcx, rax
     csel rax, rcx, rax, hi
-    mov rcx, rax
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    b.ne 10f                        // a call of Llama 3's is a turn: of the 67 bytes counted for the least of them 30 are the
+    ldr rcx, [rbx, #(PL_ANSWER*16+8)] // call's own, so 36 and one more are free for these two, 8 fewer than PL_FREE
+    ldr t0, [rbx, #(PL_ANSWER_END*16+8)]
+    add rcx, rcx, t0
+    add rcx, rcx, #8
+    cmp rcx, rax
+    csel rax, rcx, rax, hi
+10: mov rcx, rax
     adrp t0, pl_all
     ldr rax, [t0, :lo12:pl_all]
     subs rax, rax, r15
@@ -1001,6 +1014,10 @@ pl_said:
 # The calls of the answer rbx, whose text pl_said has written.  Clobbers all caller-saved registers.
 pl_calls:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    b.eq 9f                         // (l3_turn found none)
     adrp t0, pl_way
     ldr eax, [t0, :lo12:pl_way]
     adrp t0, pl_outn
@@ -1024,10 +1041,19 @@ pl_calls:
     str rax, [t0, :lo12:dh_some]
     POP x30
     b dh_calls
+9:  POP x30
+    ret
 
 # The tools of the request, a line feed between two.  Clobbers all caller-saved registers.
 pl_list:
     PUSH x30
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    b.ne 199f
+    POP x30
+    b l3_list
+199:
     PUSH r12
     PUSH r14
     adrp t0, dh_tools
@@ -1085,7 +1111,7 @@ pl_prompt:
     mov r13, #-1                    // r13 = what is still to be written before anything else, -1 = nothing
     adrp t1, dh_tools
     ldr t0, [t1, :lo12:dh_tools]
-    cbnz t0, 16f                    // (no form with tools has PLF_JOIN or PLF_TAIL)
+    cbnz t0, 16f                    // (no form with tools has PLF_JOIN or PLF_TAIL, none with Llama 3's PLF_TIGHT)
     adrp t1, pl_flags
     ldr t0w, [t1, :lo12:pl_flags]
     tbz t0w, #4, 3f
@@ -1142,13 +1168,25 @@ pl_prompt:
     bl pl_list
 18: mov eax, #PL_TAIL
     bl pl_put
-    b 11f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    b.ne 11f
+    bl pl_next
+    b 23f
 19: mov eax, #PL_BARED
     bl pl_put
     bl pl_list
     mov eax, #PL_BARED_END
     bl pl_put
-    b 6f
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    b.ne 6f
+23:
+                                    // Llama 3's stand in the turn of this message
+    cbnz rbx, 14f
+    b 12f
 5:  mov eax, #PL_BARE
     bl pl_put
 6:  cbz rbx, 12f
@@ -1187,7 +1225,13 @@ pl_prompt:
     bl pl_unopened
     b 22f
 20: bl pl_put
-22: bl dc_content
+22: LA rax, dc_content
+    LA rcx, l3_content
+    adrp t1, dh_form
+    ldr t0, [t1, :lo12:dh_form]
+    cmp t0, #DH_LLAMA
+    csel rax, rcx, rax, eq
+    blr rax
     bl pl_next
     cbz rbx, 21f
     bl dc_role
@@ -1200,6 +1244,8 @@ pl_prompt:
     mov r13, #-1
     b 6b
 8:  bl pl_close
+    bl l3_turn                      // (a call of Llama 3's)
+    b.eq 13f
     mov eax, #PL_ANSWER
     bl pl_put
     bl pl_said
