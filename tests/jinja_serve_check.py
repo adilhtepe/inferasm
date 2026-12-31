@@ -975,7 +975,7 @@ def channel_calls(binary, folder, part):
                 good = have[0] == right[0] if "blanks" in what else have == right
                 check(good == (way == "held" or more == named), f"calls in a channel, {way}: {what}", (have, right))
     # Nearly any token, as the sampler takes them: whatever comes out fits, with its short cuts and without.
-    words = [b" to=", b" to=functions.", b"functions", b".", b"get", b"_weather", b"bare", b"none", b"any", b"commentary", b"analysis", b" json", b" ", b'{"', b'": ', b'", "', b'"}', b"ab", b"abc", b"city", b"days", b"x", b"true", b"null", b"[]", b"12", "ğ".encode()]
+    words = [b" to=", b" to=functions.", b"functions", b".", b"get", b"_weather", b"bare", b"set", b"none", b"any", b"commentary", b"analysis", b" json", b" ", b'{"', b'": ', b'", "', b'"}', b"ab", b"abc", b"city", b"days", b"x", b"true", b"null", b"[]", b"12", "ğ".encode()]
     m = calling([b"Ok"], words=words)
     ids = {t: i for i, t in enumerate(m.names)}
     out = np.full((512, 512), -30, np.float32)

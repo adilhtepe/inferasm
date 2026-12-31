@@ -241,6 +241,12 @@ Points worth knowing:
   here through the hooks of the small models' grammar (`dnc_first`, `dnc_tok`, `dnc_take` in `zzchat.s`), with the big model too: `tg_on` is set at
   the first question, not before, since `zzwith.s` takes it for the grammar of calls. The variables are in `fbss`, so
   two requests that run at a time have a schema each.
+- **The schemas of tools** ([D162](decisions.md#d162)). For calls in JSON `jt_begin` gives the `parameters` of each tool to `sa_tool`,
+  which makes nodes of them in the same room; `sa_tops` has the node of each tool, or 0 where there is none. From the
+  brace that opens the arguments to the one that closes them the reader of calls (`jt_one`, `src/zzcall.s`) asks `sa_byte`
+  instead of its own table of names and types. That reader is copied for every token that is asked about, and a state of the schema is 50 KB: so
+  the copy has its address (`TS_SB`), and `sa_place` never gives the place of the state that is in use for a new one. The state behind a first byte is kept
+  here as well, and the steps are counted in the same way (`sa_spent`). An object stands around the arguments, so they have 31 containers and not 32 (`sb_lim`).
 - **Hostile input.** Sizes are checked where data enters; a malformed request gets a
   400, 411, 413 or 431 and the server goes on (T-SRV sends about 45 such requests). The model
   file is read the same way: every length, count, offset and tensor shape is checked

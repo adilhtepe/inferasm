@@ -21,6 +21,8 @@
 # sb_tok, sb_take, sb_first   in the place of jc_tok, jc_take and tg_first, which they go to when
 # the answer has no schema (dnc_* in zzchat.s, through which the sampler comes here)
 # sb_open     the schema at rsi, for sb_msgs and tests/schema_driver.s
+# sa_begin, sa_tool   for jt_begin (zzcall.s): the tools of a request, whose arguments are held to their schemas in
+# the same way, and sa_byte for jt_one: one byte of them
 #
 # A request can hold up all others by what its schema makes the server do.  So what is done for the nodes is counted
 # (sb_spend), and a schema that needs too much is refused.  What is done for a byte is kept small: N_BEG, the bits and
@@ -223,10 +225,15 @@ sb_lone:
     .skip 32                        // the bytes that are a token by themselves,
 sb_known:
     .skip 8                         // once they have been looked for
+sb_lim:
+    .skip 8                         // containers inside each other that an answer may have (JC_DEPTH), or arguments
+sa_tops:
+    .skip 8                         // for each tool of the grammar of calls the node of its arguments, or 0; 0: none has one
 
 .section zcode,"ax",@progbits
-.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given
+.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
 .globl sb_byte, sb_cur, sb_t1, sb_asks, sb_made, sb_ready, sb_full, sb_steps, sb_known // tests/schema_driver.s
+.globl sb_some                      // zzcall.s
 
 .balign 4
 sb_tab:
@@ -421,6 +428,29 @@ sb_open:
 .Lsb_open_in:
     PUSH rbx
     PUSH rsi
+    mov eax, #32
+    bl sb_clean
+    ldr rsi, [sp]
+    bl sb_schema
+    adrp t0, sb_err
+    ldr rcx, [t0, :lo12:sb_err]
+    cbnz rcx, 1f
+    adrp t0, sb_top
+    str rax, [t0, :lo12:sb_top]
+    mov t0, #1
+    adrp t1, sb_on
+    str t0, [t1, :lo12:sb_on]
+1:  mov rax, rcx
+    POP rsi
+    POP rbx
+    POP x30
+    ret
+
+# Room for nodes, and none yet; a value may have eax containers inside each other.  Clobbers all caller-saved registers.
+sb_clean:
+    PUSH x30
+    adrp t0, sb_lim
+    str rax, [t0, :lo12:sb_lim]
     adrp t1, sb_cur
     ldr t0, [t1, :lo12:sb_cur]
     cbnz t0, 1f
@@ -462,14 +492,12 @@ sb_open:
     mov eax, #0
     adrp t0, sb_on
     str rax, [t0, :lo12:sb_on]
+    adrp t0, sa_tops
+    str rax, [t0, :lo12:sa_tops]
     adrp t0, sb_err
     str rax, [t0, :lo12:sb_err]
     adrp t0, sb_nodes
     str rax, [t0, :lo12:sb_nodes]
-    adrp t0, sb_sets
-    str rax, [t0, :lo12:sb_sets]
-    adrp t0, sb_todo
-    str rax, [t0, :lo12:sb_todo]
     adrp t0, sb_made
     str rax, [t0, :lo12:sb_made]
     adrp t0, sb_nn
@@ -482,7 +510,30 @@ sb_open:
     str eax, [t0, :lo12:sb_nv]
     adrp t0, sb_work
     str rax, [t0, :lo12:sb_work]
-    ldr rsi, [sp]
+    bl sb_empty                     // any value: its items and its properties are any value
+    adrp t0, sb_any
+    str rax, [t0, :lo12:sb_any]
+    str rax, [rax, #N_ITEMS]
+    str rax, [rax, #N_ADDL]
+    mov t0w, #((1 << SB_BEGINS) - 1)
+    str t0w, [rax, #N_BEG]
+    b .Lsb_needs_in
+
+# The schema rsi -> rax = its node, unless sb_err says what is wrong with it.  It has no nodes in common with one before
+# it but sb_any.  Clobbers all caller-saved registers.
+sb_schema:
+    PUSH x30
+    PUSH rbx
+    PUSH rsi
+    mov eax, #0
+    adrp t0, sb_nodes
+    str rax, [t0, :lo12:sb_nodes]
+    adrp t0, sb_sets
+    str rax, [t0, :lo12:sb_sets]
+    adrp t0, sb_todo
+    str rax, [t0, :lo12:sb_todo]
+    adrp t0, sb_deep
+    str eax, [t0, :lo12:sb_deep]
     adrp t0, sb_root
     str rsi, [t0, :lo12:sb_root]
     bl js_skip
@@ -494,17 +545,8 @@ sb_open:
     bl sb_utf8
     LA rcx, sb_e8
     cbz eax, 6f
-    bl sb_empty                     // any value: its items and its properties are any value
-    adrp t0, sb_any
-    str rax, [t0, :lo12:sb_any]
-    str rax, [rax, #N_ITEMS]
-    str rax, [rax, #N_ADDL]
-    mov t0w, #((1 << SB_BEGINS) - 1)
-    str t0w, [rax, #N_BEG]
     ldr rsi, [sp]
     bl sb_node
-    adrp t0, sb_top
-    str rax, [t0, :lo12:sb_top]
     mov rbx, rax
     bl sb_make
     adrp t1, sb_err
@@ -515,20 +557,295 @@ sb_open:
     ldr t0, [t1, :lo12:sb_err]
     cbnz t0, 8f
     LA rcx, sb_e4
-    ldr t0w, [rbx, #N_NEED]
-    cmp t0w, #32
+    ldr eax, [rbx, #N_NEED]
+    adrp t1, sb_lim
+    ldr t0, [t1, :lo12:sb_lim]
+    cmp rax, t0
     b.hi 6f
-    mov t0, #1
-    adrp t1, sb_on
-    str t0, [t1, :lo12:sb_on]
     b 8f
 7:  LA rcx, sb_e3
 6:  adrp t0, sb_err
     str rcx, [t0, :lo12:sb_err]
-8:  adrp t0, sb_err
-    ldr rax, [t0, :lo12:sb_err]
+8:  mov rax, rbx
     POP rsi
     POP rbx
+    POP x30
+    ret
+
+# ---- the arguments of a call ----
+
+# From jt_begin, for the rdi tools of the grammar of calls, before sa_tool for each.  Clobbers all caller-saved registers.
+sa_begin:
+    PUSH x30
+    adrp t1, sb_on                  // (the answer has a schema of its own: then there are no calls)
+    ldr t0, [t1, :lo12:sb_on]
+    cbnz t0, 9f
+    PUSH rdi
+    mov eax, #31                    // an object stands around them (jt_one)
+    bl sb_clean
+    POP rdi
+    lsl rdi, rdi, #3
+    bl sb_alloc
+    adrp t1, sb_err
+    ldr t0, [t1, :lo12:sb_err]
+    cbnz t0, 9f
+    adrp t0, sa_tops
+    str rax, [t0, :lo12:sa_tops]
+    POP x30
+    b sa_fresh
+9:  POP x30
+    ret
+
+# The arguments of the tool rdi are to fit the schema rsi (its "parameters").  One that cannot be kept to, or that no object
+# fits, is no error: the grammar of calls then holds them to the names and the types, as it did before there was this.
+# Clobbers all caller-saved registers.
+sa_tool:
+    PUSH x30
+    adrp t1, sa_tops
+    ldr t0, [t1, :lo12:sa_tops]
+    cbz t0, 9f
+    PUSH rbx
+    adrp t0, sb_ptr
+    ldr rbx, [t0, :lo12:sb_ptr]
+    adrp t0, sb_nn
+    ldr eax, [t0, :lo12:sb_nn]
+    PUSH rax
+    adrp t0, sb_nf
+    ldr eax, [t0, :lo12:sb_nf]
+    PUSH rax
+    adrp t0, sb_nv
+    ldr eax, [t0, :lo12:sb_nv]
+    PUSH rax
+    PUSH rdi
+    bl sb_schema
+    adrp t1, sb_err
+    ldr t0, [t1, :lo12:sb_err]
+    cbnz t0, 1f
+    ldr rdi, [sp]
+    adrp t0, sa_tops
+    ldr rcx, [t0, :lo12:sa_tops]
+    str rax, [rcx, rdi, lsl #3]
+    adrp t0, sb_cur                 // (no answer has begun: the states are free)
+    ldr rdi, [t0, :lo12:sb_cur]
+    bl sa_start
+    adrp t0, sb_cur
+    ldr rdi, [t0, :lo12:sb_cur]
+    adrp t0, sb_t1
+    ldr rsi, [t0, :lo12:sb_t1]
+    mov eax, #'{'
+    bl sb_byte
+    cbnz eax, 2f
+    ldr rdi, [sp]
+    adrp t0, sa_tops
+    ldr rcx, [t0, :lo12:sa_tops]
+    str xzr, [rcx, rdi, lsl #3]
+1:  adrp t0, sb_ptr                 // what it took is free again, but not the steps
+    str rbx, [t0, :lo12:sb_ptr]
+    adrp t0, sb_err
+    str xzr, [t0, :lo12:sb_err]
+    ldr rax, [sp, #16]
+    adrp t0, sb_nv
+    str eax, [t0, :lo12:sb_nv]
+    ldr rax, [sp, #32]
+    adrp t0, sb_nf
+    str eax, [t0, :lo12:sb_nf]
+    ldr rax, [sp, #48]
+    adrp t0, sb_nn
+    str eax, [t0, :lo12:sb_nn]
+2:  add sp, sp, #64
+    POP rbx
+9:  POP x30
+    ret
+
+# The state rdi before a value of the node rax.  Clobbers rcx.
+sa_start:
+    PUSH rdi
+    PUSH rax
+    mov ecx, #((SB_TH+T_FR)/8)
+    mov eax, #0
+    REP_STOSQ
+    POP rax
+    POP rdi
+    mov t0, #1
+    str t0, [rdi]
+    mov t0, #1
+    str t0, [rdi, #SB_N]
+    str rax, [rdi, #(SB_TH+T_VAL)]
+    ret
+
+# A state that is neither rdi nor that of tg_st -> rsi.  Clobbers rcx.
+sa_place:
+    adrp t0, tg_st+TS_SB
+    ldr rcx, [t0, :lo12:tg_st+TS_SB]
+    adrp t0, sb_cur
+    ldr rsi, [t0, :lo12:sb_cur]
+    cmp rsi, rdi
+    b.eq 1f
+    cmp rsi, rcx
+    b.ne 9f
+1:  adrp t0, sb_t1
+    ldr rsi, [t0, :lo12:sb_t1]
+    cmp rsi, rdi
+    b.eq 2f
+    cmp rsi, rcx
+    b.ne 9f
+2:  adrp t0, sb_t2
+    ldr rsi, [t0, :lo12:sb_t2]
+9:  ret
+
+# May the byte al come in the arguments, for the reader of calls r8 (tg_st, or a copy of it)?  edx = 1: it is their first.
+# -> eax = 1 or 0.  The state behind it never takes the place of the one of tg_st, so a copy that is thrown away leaves
+# nothing.  Thousands of tokens begin with the same byte: the state behind that one is kept (sb_slots), as in sb_tok.
+# Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers but xmm0 and xmm1.
+sa_byte:
+    PUSH x30
+    PUSH r8
+    PUSH r9
+    PUSH r11
+    PUSH rax
+    cbz edx, 1f
+    mov edi, #0
+    bl sa_place
+    str rsi, [r8, #152]
+    mov rdi, rsi
+    ldr rax, [r8, #TS_TOOL]
+    adrp t0, sa_tops
+    ldr rcx, [t0, :lo12:sa_tops]
+    ldr rax, [rcx, rax, lsl #3]
+    bl sa_start
+1:  ldr rdi, [r8, #152]
+    LA rcx, tg_tmp                  // the first byte of a token that is asked about?
+    cmp r8, rcx
+    b.ne 3f
+    adrp t1, tg_st+TS_SB
+    ldr t0, [t1, :lo12:tg_st+TS_SB]
+    cmp rdi, t0
+    b.ne 3f
+    ldrb eax, [sp]
+    LA rcx, sb_slot1
+    ldrb ecx, [rcx, rax]
+    mov eax, #1
+    cbnz ecx, 2f
+    adrp t0, sb_nslot
+    ldr rsi, [t0, :lo12:sb_nslot]
+    cmp rsi, #SB_SLOTS
+    b.hs 3f
+    mov t0, #SB_SIZE
+    mul rsi, rsi, t0
+    adrp t1, sb_slots
+    ldr t0, [t1, :lo12:sb_slots]
+    add rsi, rsi, t0
+    str rsi, [r8, #152]
+    ldr rax, [sp]
+    bl sb_byte
+    cbz eax, 4f
+    adrp t0, sb_nslot
+    ldr rdx, [t0, :lo12:sb_nslot]
+    add rdx, rdx, #1
+    adrp t0, sb_nslot
+    str rdx, [t0, :lo12:sb_nslot]
+    ldrb esi, [sp]
+    LA rcx, sb_slot1
+    strb edx, [rcx, rsi]
+    b 4f
+2:  sub ecx, ecx, #1
+    mov t0, #SB_SIZE
+    mul rcx, rcx, t0
+    adrp t1, sb_slots
+    ldr t0, [t1, :lo12:sb_slots]
+    add rcx, rcx, t0
+    str rcx, [r8, #152]
+    b 4f
+3:  bl sa_place
+    str rsi, [r8, #152]
+    ldr rax, [sp]
+    bl sb_byte
+4:  add sp, sp, #16
+    POP r11
+    POP r9
+    POP r8
+    POP x30
+    ret
+
+# A token was chosen, or a request begins: nothing is known of the place behind it.  Clobbers rax, rcx, rdi.
+sa_fresh:
+    LA rdi, sb_slot1
+    mov ecx, #32
+    mov eax, #0
+    REP_STOSQ
+    adrp t0, sb_nslot
+    str rax, [t0, :lo12:sb_nslot]
+    adrp t0, sb_steps
+    str rax, [t0, :lo12:sb_steps]
+    adrp t0, sb_some
+    str rax, [t0, :lo12:sb_some]
+    ret
+
+# Is what the tool of the reader r8 gets held to its schema?  -> ZF clear: yes.  Clobbers rax, rcx.
+sa_held:
+    adrp t0, sa_tops
+    ldr rcx, [t0, :lo12:sa_tops]
+    cbz rcx, 9f
+    ldr rax, [r8, #TS_TOOL]
+    ldr rcx, [rcx, rax, lsl #3]
+9:  cmp rcx, #0
+    ret
+
+# Behind jt_first: tg_fs has the bytes that may come next, and nobody has asked about a token yet.  Clobbers all
+# caller-saved registers.
+sa_first:
+    PUSH x30
+    adrp t1, sa_tops
+    ldr t0, [t1, :lo12:sa_tops]
+    cbz t0, 9f
+    bl sb_alone
+    bl sa_fresh
+    LA rsi, sb_lone
+    LA rdi, tg_fs
+    mov eax, #0
+    mov edx, #4
+1:  add t0, rsi, rdx, lsl #3
+    ldr rcx, [t0, #-8]
+    add t1, rdi, rdx, lsl #3
+    ldr t0, [t1, #-8]
+    and rcx, rcx, t0
+    orr rax, rax, rcx
+    subs edx, edx, #1
+    b.ne 1b
+    adrp t0, sb_some
+    str rax, [t0, :lo12:sb_some]
+9:  POP x30
+    ret
+
+# Before jt_tok looks at the token edi: was too much done for this place, and is it one that is passed over then
+# (sb_tok)?  -> ZF clear: yes.  Keeps rdi.  Clobbers all other caller-saved registers but xmm0 and xmm1.
+sa_spent:
+    PUSH x30
+    mov eax, #0
+    adrp t1, sa_tops
+    ldr t0, [t1, :lo12:sa_tops]
+    cbz t0, 9f
+    adrp t1, sb_steps
+    ldr t0, [t1, :lo12:sb_steps]
+    mov t2, #SB_STEPS
+    cmp t0, t2
+    b.lo 9f
+    adrp t1, sb_some
+    ldr t0, [t1, :lo12:sb_some]
+    cbz t0, 9f
+    mov ecx, edi
+    adrp t1, jc_spec
+    ldr t0, [t1, :lo12:jc_spec]
+    cmp rcx, t0
+    b.hs 9f
+    PUSH rdi
+    bl tok_piece
+    POP rdi
+    mov eax, #0
+    cmp rdx, #1
+    b.ls 9f
+    add eax, eax, #1
+9:  cmp eax, #0
     POP x30
     ret
 
@@ -2720,6 +3037,7 @@ sb_whole:
 # N_NEED of all nodes, from SB_NEVER downwards until none changes.  Clobbers all caller-saved registers.
 sb_needs:
     PUSH x30
+.Lsb_needs_in:
     PUSH rbx
     PUSH rbp
 1:  mov ebp, #0
@@ -3031,7 +3349,9 @@ sb_fits:
     ldr ecx, [rsi, #N_NEED]
     ldr t0, [rbp, #SV_D0]
     add rcx, rcx, t0
-    cmp rcx, #32
+    adrp t1, sb_lim
+    ldr t0, [t1, :lo12:sb_lim]
+    cmp rcx, t0
     cset t0w, ls
     bfi rax, t0, #0, #8
     ret
@@ -3494,7 +3814,9 @@ sb_value:
     ldr ecx, [rsi, #N_NEEDA]
 22: ldr t0, [rbp, #SV_D0]
     add rcx, rcx, t0
-    cmp rcx, #32
+    adrp t1, sb_lim
+    ldr t0, [t1, :lo12:sb_lim]
+    cmp rcx, t0
     b.hi 9f
 23: mov r10, rsi
     bl sb_slot

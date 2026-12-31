@@ -4,6 +4,11 @@
 #
 # It reads all of its standard input, lines of these forms, and answers each with a line:
 #   S<schema>          the schema for the lines behind it.  "ok", or "no " and what is wrong
+#   A<schema>          the same for the lines behind it, but what is asked about there are the arguments of a call of a
+#                      tool with this schema, through the reader of calls (src/zzcall.s): jt_byte in the place of
+#                      sb_byte, jt_tok of sb_tok and so on.  "ok", or "no": they would be held to the types only
+#   B<schema>          as A, but the tool is the third of four: behind one that has a schema and one whose schema cannot be
+#                      kept to, and before another of those
 #   T<bytes in hex>    is this text an answer?  the number of bytes that may come, and 1 when the
 #                      answer may end behind the last of them, else 0
 #   P<seed> <bytes in hex>   the same, in tokens of 1 to 8 bytes, through sb_tok and sb_take
@@ -35,11 +40,22 @@
 .balign 8
 n_vocab:    .skip 8                 # R_VOC, or 0
 dnc_types:  .skip 8                 # 0: each token is text
+dh_form:    .skip 8                 # A: 1, the calls of Qwen3 (what else src/zzcall.s asks of the server is 0, too)
+hy_on:      .skip 8
+id_tc:      .skip 4
+id_etc:     .skip 4
+r_tab:      .skip TG_NOFF + 64      # A, B: the table with its tools
+.lcomm r_args, 8                    # the last schema was that of a tool
 .lcomm r_bad, 8                     # the last schema was refused: there are no answers
 
 .section .rodata
 r_ok:       .asciz "ok"
+r_call:     .ascii "{\"name\": \"f\", \"arguments\": "
+.equ R_CALL, . - r_call
 r_no:       .asciz "no "
+r_odd:      .asciz "another tool of the list is held, or not"
+r_good:     .asciz "{\"type\": \"object\", \"properties\": {\"q\": {\"enum\": [\"x\", 1]}, \"r\": {\"$ref\": \"#/properties/q\"}}}"
+r_broken:   .asciz "{\"type\": \"object\", \"properties\": {\"q\": {\"enum\": [\"y\", 2]}, \"r\": {\"$ref\": \"#/no\"}}}"
 r_end:      .asciz "end "
 r_long:     .asciz "long "
 r_stuck:    .asciz "stuck "
@@ -82,6 +98,12 @@ _start:
     inc r12
     cmp al, 'S'
     je r_schema
+    mov ecx, 1
+    cmp al, 'A'
+    je r_tool
+    mov ecx, 4
+    cmp al, 'B'
+    je r_tool
     lea rsi, [rip+r_no]
     cmp qword ptr [rip+r_bad], 0
     je 6f
@@ -129,6 +151,7 @@ r_str:                              # the text rsi to rdi
 2:  ret
 
 r_schema:
+    mov qword ptr [rip+r_args], 0
     push rdi
     mov rsi, r12
     call sb_open
@@ -144,9 +167,149 @@ r_schema:
 1:  call r_str
     jmp r_next
 
+r_tool:                             # rcx = how many tools
+    push rdi
+    push rbx
+    push r14
+    mov r14, rcx
+    mov qword ptr [rip+r_args], 1
+    mov qword ptr [rip+sb_on], 0
+    mov qword ptr [rip+dh_form], 1
+    mov qword ptr [rip+tg_on], 1
+    lea rax, [rip+r_tab]
+    mov [rip+tg_tab], rax
+    mov [rip+tg_nt], r14
+    mov dword ptr [rax+TG_NOFF], 0x67666564     # "defg"
+    xor ebx, ebx                    # rbx = the place of f
+    mov ecx, 2
+    cmp r14, 1
+    je 2f
+    mov ebx, 2
+    xor ecx, ecx
+    mov dword ptr [rax+64], 2
+    mov dword ptr [rax+64+4], 1
+    mov dword ptr [rax+32], 1
+    mov dword ptr [rax+32+4], 1
+    mov dword ptr [rax+96], 3
+    mov dword ptr [rax+96+4], 1
+2:  mov [rax], ecx                  # where its name lies
+    mov dword ptr [rax+4], 1
+    mov rdi, r14
+    call sa_begin
+    cmp r14, 1
+    je 3f
+    lea rsi, [rip+r_good]
+    xor edi, edi
+    call sa_tool
+    lea rsi, [rip+r_broken]
+    mov edi, 1
+    call sa_tool
+3:  mov rsi, r12
+    mov rdi, rbx
+    call sa_tool
+    cmp r14, 1
+    je 4f
+    lea rsi, [rip+r_broken]
+    mov edi, 3
+    call sa_tool
+    lea rsi, [rip+r_odd]            # is each of the others what it is?
+    mov rax, [rip+sa_tops]
+    cmp qword ptr [rax], 0
+    je 5f
+    cmp qword ptr [rax+8], 0
+    jne 5f
+    cmp qword ptr [rax+24], 0
+    jne 5f
+4:  mov rax, [rip+sa_tops]
+    lea rax, [rax+rbx*8]
+    pop r14
+    pop rbx
+    pop rdi
+    xor ecx, ecx
+    cmp qword ptr [rax], 0
+    sete cl
+    mov [rip+r_bad], rcx
+    lea rsi, [rip+r_ok]
+    lea rax, [rip+r_no]
+    cmovz rsi, rax
+    call r_str
+    jmp r_next
+
+5:  pop r14
+    pop rbx
+    pop rdi
+    mov qword ptr [rip+r_bad], 1
+    call r_str
+    jmp r_next
+
 r_begin:                            # an answer begins
+    cmp qword ptr [rip+r_args], 0
+    jne 1f
     mov qword ptr [rip+jc_st], JM_TOP
     jmp sb_ready
+1:  lea rdi, [rip+tg_st]            # or a call, as far as its arguments
+    xor eax, eax
+    mov ecx, TS_SIZE/8
+    rep stosq
+    call sa_fresh
+    mov qword ptr [rip+jc_st], JM_VALUE
+    call jt_open
+    lea rsi, [rip+r_call]
+    lea rdi, [rip+r_call+R_CALL]
+    jmp jt_given
+
+x_tok:
+    cmp qword ptr [rip+r_args], 0
+    je sb_tok
+    cmp edi, [rip+jc_end1]
+    je x_full
+    jmp jt_tok
+
+x_take:
+    cmp qword ptr [rip+r_args], 0
+    je sb_take
+    jmp jt_take
+
+x_first:
+    cmp qword ptr [rip+r_args], 0
+    je sb_first
+    jmp jt_first
+
+x_full:                             # is the answer complete, or are the arguments?  -> eax
+    cmp qword ptr [rip+r_args], 0
+    je sb_full
+    xor eax, eax
+    cmp qword ptr [rip+tg_st+TS_ST], JT_IN
+    jne 1f
+    cmp qword ptr [rip+tg_st+TS_VPOS], 2
+    jne 1f
+    cmp qword ptr [rip+tg_st+TS_JS+16], 1
+    jne 1f
+    mov qword ptr [rip+jc_st], JM_DONE
+    inc eax
+1:  ret
+
+x_byte:                             # the byte al is taken -> eax = 1, or 0: it cannot come
+    cmp qword ptr [rip+r_args], 0
+    jne 1f
+    mov rdi, [rip+sb_cur]
+    mov rsi, [rip+sb_t1]
+    call sb_byte
+    test eax, eax
+    jnz r_swap
+    ret
+1:  lea r8, [rip+tg_st]
+    call jt_byte
+    setnc al
+    movzx eax, al
+    ret
+
+x_anew:                             # the next token is asked about as if it were the first
+    mov qword ptr [rip+sb_steps], 0
+    cmp qword ptr [rip+r_args], 0
+    jne 1f
+    mov qword ptr [rip+sb_asks], 0
+1:  ret
 
 r_digit:                            # the digit al -> eax
     movzx eax, al
@@ -159,7 +322,7 @@ r_digit:                            # the digit al -> eax
 r_try:
     call r_begin
     call r_along
-    call sb_full
+    call x_full
     push rax
     lea rdi, [rip+r_out]
     mov rax, rbx
@@ -172,7 +335,7 @@ r_try:
     inc rdi
     jmp r_next
 
-.globl tok_piece, n_vocab, dnc_types
+.globl tok_piece, n_vocab, dnc_types, dh_form, hy_on, id_tc, id_etc
 tok_piece:                          # of the token edi -> rax, rdx
     cmp qword ptr [rip+r_how], 0
     jne 1f
@@ -232,7 +395,7 @@ r_vocab:
     mov [rip+jc_end1], rcx
     mov [rip+jc_end2], rcx
     mov [rip+jc_spec], rcx
-    call sb_first
+    call x_first
     xor ebx, ebx
 1:  mov edi, ebx                    # as they come
     call tok_piece
@@ -242,7 +405,7 @@ r_vocab:
     mov eax, 0
     jnc 2f
     mov edi, ebx
-    call sb_tok
+    call x_tok
     xor ecx, ecx
     cmp r14, 1
     setne cl
@@ -273,9 +436,9 @@ r_vocab:
     jnz 5f
     test r14d, r14d
     jz 7f
-5:  mov qword ptr [rip+sb_asks], 0
+5:  call x_anew
     mov edi, ebx
-    call sb_tok
+    call x_tok
     push rax
     mov edi, ebx
     call tok_piece
@@ -316,12 +479,9 @@ r_along:                            # the text from r12 to r13, as far as it goe
     mov al, [r12+1]
     call r_digit
     or eax, ecx
-    mov rdi, [rip+sb_cur]
-    mov rsi, [rip+sb_t1]
-    call sb_byte
+    call x_byte
     test eax, eax
     jz 2f
-    call r_swap
     add r12, 2
     inc rbx
     jmp 1b
@@ -350,6 +510,10 @@ r_pieces:
     jmp 2b
 3:  mov r15, rdi                    # r15 = their end
     mov qword ptr [rip+jc_st], JM_TOP
+    cmp qword ptr [rip+r_args], 0
+    je 31f
+    call r_begin
+31:
     mov qword ptr [rip+jc_end1], 2
     mov qword ptr [rip+jc_end2], 2
     mov qword ptr [rip+jc_spec], 2
@@ -366,15 +530,17 @@ r_pieces:
     mov [rip+r_len], rax
     mov [rip+r_piece], rbx
     mov edi, 1
-    call sb_tok
+    call x_tok
     mov r14d, eax
     mov r12d, 12                    # asked often enough it looks at the bytes that may come first: the same answer
 41: mov edi, 1
-    call sb_tok
+    call x_tok
     cmp eax, r14d
     jne 6f
     dec r12d
     jnz 41b
+    cmp qword ptr [rip+r_args], 0
+    jne 42f
     cmp qword ptr [rip+sb_asks], 9  # (SB_ASKS + 1: they were looked at, before the first token of an answer too)
     je 42f
     cmp qword ptr [rip+jc_st], JM_DONE
@@ -383,11 +549,11 @@ r_pieces:
     test eax, eax
     jz 5f
     mov edi, 1
-    call sb_take
+    call x_take
     add rbx, [rip+r_len]
     jmp 4b
 5:  mov edi, 2
-    call sb_tok
+    call x_tok
     push rax
     lea rax, [rip+r_text]
     sub rbx, rax
@@ -415,6 +581,7 @@ r_swap:                             # what sb_take does, for one byte
     mov qword ptr [rip+sb_made], 0
     mov rax, [rcx]
     mov [rip+jc_st], rax
+    mov eax, 1
     ret
 
 r_rand:                             # -> rax.  Clobbers rcx
@@ -460,7 +627,7 @@ r_draw:
     mov r15, rax                    # r15 = the most bytes,
     xor r14d, r14d                  # r14 = those there are
     call r_begin
-2:  call sb_full
+2:  call x_full
     test eax, eax
     jz 3f
     mov rax, [rip+jc_st]            # a number may also go on
@@ -472,7 +639,7 @@ r_draw:
 3:  lea rsi, [rip+r_long]
     cmp r14, r15
     jae 81f
-    call sb_first
+    call x_first
     call r_rand
     test al, 1
     jnz 5f
@@ -518,7 +685,7 @@ r_draw:
     inc ebx
     cmp ebx, 256
     jb 62b
-    call sb_full
+    call x_full
     test eax, eax                   # (a number that is whole)
     jnz 8f
     lea rsi, [rip+r_stuck]
@@ -527,13 +694,10 @@ r_draw:
     mov [rax+r14], bl
     inc r14
     mov al, bl
-    mov rdi, [rip+sb_cur]
-    mov rsi, [rip+sb_t1]
-    call sb_byte
+    call x_byte
     lea rsi, [rip+r_stuck]
     test eax, eax
     jz 81f
-    call r_swap
     jmp 2b
 8:  lea rsi, [rip+r_end]
 81: lea rdi, [rip+r_out]

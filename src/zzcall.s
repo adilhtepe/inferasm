@@ -2,8 +2,9 @@
 #   <tool_call> LF {"name": "NAME", "arguments": {...}} LF </tool_call>
 # As in llama.cpp the name is one of the tools, "name" stands before "arguments", the keys of the
 # arguments are the parameters of that tool, each once, the required ones are there before the
-# object ends, and a value has a type its schema allows.  (llama.cpp also holds the keys to the
-# order of the list and a value to its whole schema.)  Before the first call the answer is free
+# object ends, and a value has a type its schema allows; since D162 the arguments fit the whole schema
+# of the tool (sa_byte, zzzschema.s), unless that cannot be read.  (llama.cpp also holds the keys to the
+# order of the list.)  Before the first call the answer is free
 # text; what follows a call is the matter of tg_feed (gen.s).
 #
 # The reader has the state of tg_feed (TS_*, defs.inc) and three states more, JT_*.  In the object
@@ -64,6 +65,7 @@ jt_json:
 # says so, once a request.
 # Clobbers all caller-saved registers.
 jt_begin:
+    mov qword ptr [rip+sa_tops], 0
     cmp qword ptr [rip+tg_on], 0
     je 9f
     push rbx
@@ -91,6 +93,16 @@ jt_begin:
     add r12, 32
     cmp r12, r13
     jb 1b
+    mov rax, [rip+dh_form]
+    cmp rax, 10                     # (XML: only the types)
+    jae 31f
+    cmp rax, 3
+    jb 30f
+    cmp rax, 6
+    jb 31f
+30: mov rdi, [rip+tg_nt]
+    call sa_begin
+31:
     xor r14d, r14d                  # the tools of the table are those of the request, in their order,
     cmp qword ptr [rip+tc_force], 2     # without those tg_build left out: what has no name, and what
     jne 3f                          # is not the function of tool_choice (r14), as it is written there
@@ -142,6 +154,7 @@ jt_begin:
     jb 41b
 5:  call jt_more
     mov [rbx+JT_ANY], rax
+    call jt_schema
     add rbx, 32
 6:  mov rsi, r12
     call js_next
@@ -293,6 +306,28 @@ jt_more:
 8:  xor eax, eax
     ret
 
+# The arguments of the tool rbx of the table, the function rbp of the request, are held to its schema, unless that is
+# empty: then it gets none (jt_more).  Clobbers all caller-saved registers.
+jt_schema:
+    mov rsi, rbp
+    lea rdi, [rip+k_parameters]
+    call js_get
+    test rax, rax
+    jz 9f
+    cmp byte ptr [rax], '{'
+    jne 9f
+    push rax
+    mov rsi, rax
+    call js_obj_first
+    pop rsi
+    test rax, rax
+    jz 9f
+    mov rdi, rbx
+    sub rdi, [rip+tg_tab]
+    shr rdi, 5
+    jmp sa_tool
+9:  ret
+
 # The reader of JSON at r8, before its first byte.  Clobbers rax, rcx, rdi.
 jt_zero:
     mov rdi, r8
@@ -339,6 +374,8 @@ jt_given:
 
 # May token edi come next?  -> eax = 1 yes, 0 no.  Clobbers as tg_tok.
 jt_tok:
+    call sa_spent                   # (too much was done for this place: longer tokens are passed over)
+    jnz 9f
     cmp qword ptr [rip+hy_on], 0    # (the header of a call in a channel has marks: zzzjserve.s)
     jne hy_tok
     call jt_json
@@ -363,12 +400,18 @@ jt_tok:
     call jt_feed
     setnc al
     movzx eax, al
+    or [rip+sb_some], rax
+    ret
+9:  xor eax, eax
     ret
 
 # Token edi was chosen.  Clobbers as tg_take.
 jt_take:
     call jt_json
     jae tg_take
+    push rdi
+    call sa_fresh
+    pop rdi
     lea r8, [rip+tg_st]
     cmp qword ptr [rip+hy_on], 0
     jne hy_feed
@@ -494,7 +537,7 @@ jt_first:
     cmp ebx, 256
     jb 3b
     pop rbx
-    ret
+    jmp sa_first
 
 # The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.  Where the
 # answer may still be any text (JT_START, TS_LN 1) every byte can, and one that is not that of a call makes it text.
@@ -572,6 +615,20 @@ jt_one:
     jc .Lt_bad
     mov rcx, [r8+TS_JS]             # and behind it
     mov rdx, [r8+TS_JS+16]
+    cmp r12, 2                      # inside the arguments of a tool whose schema is read, that says what may come
+    jb 6f
+    call sa_held
+    jz 6f
+    xor edx, edx
+    mov al, r11b
+    call sa_byte
+    test eax, eax
+    jz .Lt_bad
+    cmp qword ptr [r8+TS_JS+16], 2
+    jb .Lt_done
+    jmp .Lt_good
+6:  mov rcx, [r8+TS_JS]
+    mov rdx, [r8+TS_JS+16]
     cmp rdx, r12
     jb .Lt_close
     ja .Lt_open
@@ -646,6 +703,13 @@ jt_one:
     cmp r11b, '{'
     jne .Lt_bad
     mov qword ptr [r8+TS_SEEN], 0
+    call sa_held
+    jz .Lt_good
+    mov edx, 1
+    mov al, r11b
+    call sa_byte
+    test eax, eax
+    jz .Lt_bad
     jmp .Lt_good
 1:  cmp r12, 2
     ja .Lt_good
@@ -661,6 +725,7 @@ jt_one:
     jb 1f
     call jt_there                   # the arguments: every required one is there
     jne .Lt_bad
+.Lt_done:
     mov qword ptr [r8+TS_VPOS], 2
     cmp qword ptr [rip+dh_form], 8  # there no object stands around them: the call has ended
     jb .Lt_good

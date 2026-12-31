@@ -30,6 +30,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import dense_check as dc
 import dnchat_check as D
+import schema_check
 from spm_check import characters
 from dnchat_check import ID, MARKS, Server, check, joined, model, said, system, user
 
@@ -952,13 +953,16 @@ RULED = [
     of("any", {"type": "object"}),
     of("none"),
     {"name": "bare", "parameters": {"properties": {"x": {"type": "number"}, "x y": {"const": None}}, "additionalProperties": False}},
+    of("set", {"type": "object", "properties": {"u": {"$ref": "#/$defs/unit"}, "at": {"type": "object", "properties": {"h": {"type": "integer", "minimum": 5, "maximum": 23}, "u": {"$ref": "#/$defs/unit"}}, "required": ["h"]},
+                                                "t": {"type": "array", "items": {"type": "string", "maxLength": 3}, "minItems": 1, "maxItems": 2}}, "required": ["u"], "$defs": {"unit": {"enum": ["C", "CF", None]}}}),
 ]
 WIDE = of("wide", {"type": "object", "properties": {f"p{k}": {"type": "number"} for k in range(64)}, "required": ["p0", "p63"]})
 JSON_KINDS = {"string": str, "integer": (int, float), "number": (int, float), "boolean": bool, "array": list, "object": dict, "null": type(None)}
 
 
-def fits(name, arguments):
-    """Is this a call of RULED?  The arguments as sent; of a value only the type is asked."""
+def fits(name, arguments, whole=True):
+    """Is this a call of RULED?  The arguments as sent.  whole: they fit the schema of the tool, else of a value only the type
+    is asked, as where a call is XML."""
     ways = {f["name"]: f for f in (t.get("function", t) for t in [*RULED, WIDE])}
     if name not in ways:
         return False
@@ -979,7 +983,7 @@ def fits(name, arguments):
         want = [*([t["type"]] if isinstance(t.get("type"), str) else t.get("type", []))] or [n for x in t.get("enum", [t["const"]] if "const" in t else []) for n, c in JSON_KINDS.items() if isinstance(x, c)]
         if want and not any(isinstance(v, JSON_KINDS[n]) and (n not in ("integer", "number") or not isinstance(v, bool)) for n in want):
             return False
-    return True
+    return not whole or schema_check.fits(p, [p], json.loads(arguments, object_pairs_hook=schema_check.every))
 
 
 def raw_chat(s, raw, **more):
@@ -995,10 +999,11 @@ def raw_chat(s, raw, **more):
 
 SOME = ", ".join(f'"p{k}": {k}' for k in (63, 5, 0))
 RIGHT = [           # the text of a call, and what the client gets: the name and the arguments as written
-    ("get_weather", '{"city": "Ankara"}'), ("get_weather", '{"days":-3.5e+2,"city":""}'), ("get_weather", '{ "city" : "İzmir \\u0130 \\"}{ 🌊" , "days" : 0 }'),
+    ("get_weather", '{"city": "Ankara"}'), ("get_weather", '{"days":-350,"city":""}'), ("get_weather", '{ "city" : "İzmir \\u0130 \\"}{ 🌊" , "days" : 0 }'),
     ("get", '{"ab": true, "ğ": []}'), ("get", '{"ğ": [1, {"ab": [{}]}, "]"], "abc": 1, "a": null, "ab": false, "o": {"ab": 1, "ab": {"x": []}}, "n": {}}'),
     ("get", '{"abcd": 1, "zz\\"": [], "ab": false, "": {"q": 1}, "ğğ": 1, "ğ": [], "b\\\\A\\n": null}'), ("any", "{}"), ("any", '{"x": {"y": [1, 2]}, "ş": "t"}'), ("none", "{}"), ("none", "{ \n }"),
-    ("bare", "{}"), ("bare", '{"x y": null, "x": 0}'), ("bare", '{"x": 12}'), ("wide", "{" + SOME + "}"), ("wide", "{" + ", ".join(f'"p{k}": {k}' for k in range(64)) + "}"),
+    ("bare", "{}"), ("bare", '{"x y": null, "x": -3.5e+2}'), ("bare", '{"x": 12}'),
+    ("set", '{"u": "C"}'), ("set", '{"at": {"u": null, "h": 23}, "t": ["ab\\n", ""], "u": "CF"}'), ("set", '{"t":[ "x" ] ,"u":null,"at":{"h":5}}'), ("wide", "{" + SOME + "}"), ("wide", "{" + ", ".join(f'"p{k}": {k}' for k in range(64)) + "}"),
 ]
 WRONG = ['{"name": "nobody", "arguments": {}}', '{"name": "get_weathe", "arguments": {}}', '{"name": "get_weather", "arguments": {}}', '{"name": "get_weather", "arguments": {"days": 1}}', '{"name": "get_weather", "arguments": {"city": 1}}',
          '{"name": "get_weather", "arguments": {"city": "a", "city": "b"}}', '{"name": "get_weather", "arguments": {"city": "a", "town": "b"}}', '{"name": "get_weather", "arguments": {"city": "a", "day": 1}}', '{"name": "get_weather", "arguments": {"city": "a", "days": "1"}}',
@@ -1006,7 +1011,8 @@ WRONG = ['{"name": "nobody", "arguments": {}}', '{"name": "get_weathe", "argumen
          '{"name": "none", "arguments": "{}"}', '{"name": "none", "arguments": {"a": 1}}', '{"name": "none", "arguments": {}, "arguments": {}}', '{"name": "none", "name": "any", "arguments": {}}', '{"name": ["none"], "arguments": {}}', '{{"name": "none", "arguments": {}}}',
          '{"name": "none", "arguments": {}}}', '{"name": "none", "arguments": {}} x', '{"name": {"a": 1}, "arguments": {}}', '{"name": 7, "arguments": {}}', '{"name": "get_weather", "arguments": {"city": "a", "days": 1, "z": 1}}', "[]", '{"nam": "none", "arguments": {}}', '{"name": "get", "arguments": {"ab": true}}', '{"name": "get", "arguments": {"ab": true, "ğ": [], "ab": true}}', '{"name": "get", "arguments": {"ab": null, "ğ": []}}',
          '{"name": "get", "arguments": {"abc": {}, "ab": true, "ğ": []}}', '{"name": "bare", "arguments": {"x": "1"}}', '{"name": "bare", "arguments": {"x y": 1}}', '{"name": "wide", "arguments": {"p0": 1}}', '{"name": "wide", "arguments": {"p0": 1, "p63": 1, "p64": 1}}',
-         '{"name": "get", "arguments": {"ab": true, "ğ": [], "\\u0061b": 1}}', '{"name": "get", "arguments": {"\\u0061b": 1, "ab": true, "ğ": []}}', '{"name": "any", "arguments": {"a": 01}}', '{"name": "any", "arguments": {"a": tru}}', '{"name": "any", "arguments": {"a": "\\x"}}']
+         '{"name": "get", "arguments": {"ab": true, "ğ": [], "\\u0061b": 1}}', '{"name": "get", "arguments": {"\\u0061b": 1, "ab": true, "ğ": []}}', '{"name": "any", "arguments": {"a": 01}}', '{"name": "any", "arguments": {"a": tru}}', '{"name": "any", "arguments": {"a": "\\x"}}',
+         '{"name": "get_weather", "arguments": {"city": "a", "days": 1.5}}', '{"name": "set", "arguments": {"u": "F"}}', '{"name": "set", "arguments": {"u": "CC"}}', '{"name": "set", "arguments": {"u": 1}}', '{"name": "set", "arguments": {"u": "C", "at": {}}}', '{"name": "set", "arguments": {"u": "C", "at": {"h": 24}}}', '{"name": "set", "arguments": {"u": "C", "at": {"h": 4}}}', '{"name": "set", "arguments": {"u": "C", "at": {"h": 7, "m": 1}}}', '{"name": "set", "arguments": {"u": "C", "at": {"h": 7, "u": "D"}}}', '{"name": "set", "arguments": {"u": "C", "t": []}}', '{"name": "set", "arguments": {"u": "C", "t": ["a", "b", "c"]}}', '{"name": "set", "arguments": {"u": "C", "t": ["abcd"]}}', '{"name": "set", "arguments": {"at": {"h": 7}}}']
 
 
 def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool_call>", begins=None):
@@ -1015,9 +1021,10 @@ def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool
     names, ids, m = spoken(template, texts, context=4096)
     then = np.zeros((512, 512), np.float32)
     then[len(names):, :] = -30
-    for t, w in weights:
-        then[ID[t] if t in MARKS else t[0], :] = w
     then[ids, :] = 3
+    for t, w in weights:
+        then[ID[t] if t in MARKS else ids[texts.index(t)] if t in texts else t[0], :] = w
+    then[0] = -30                   # (a byte 0 comes where none may come, and else nowhere)
     then /= np.sqrt(512)                # (the norm before it makes a one of a row this large)
     m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
     m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [names_of.get(t, t) for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])
@@ -1035,7 +1042,7 @@ def seeds(binary, path, form, template, texts, weights, names_of={}, mark="<tool
                 texts.append((c["message"]["content"], calls))
                 for x in calls:
                     seen[x["name"]] = seen.get(x["name"], 0) + 1
-                    check(fits(x["name"], x["arguments"]), f"{form}: a call of seed {seed} {options}", x)
+                    check(fits(x["name"], x["arguments"], begins is None), f"{form}: a call of seed {seed} {options}", x)
                 cut = c["finish_reason"] == "length" or r["usage"]["completion_tokens"] == 400   # (a call that was cut behind a whole one is text)
                 check(status == 200 and (cut or mark not in (c["message"]["content"] or "")) and ("\0" not in (c["message"]["content"] or "") if begins is None else mark not in (c["message"]["content"] or "") or begins(c["message"]["content"].split(mark, 1)[1])) and (not more or calls or cut), f"{form}: what seed {seed} says {options}", (c["finish_reason"], r["usage"], r))
         check(len(seen) == len(RULED) and sum(seen.values()) >= 60, f"{form}: the seeds make calls", seen)
@@ -1078,8 +1085,8 @@ def held(binary, folder, form):
                 check(status == 200 and all(fits(x["name"], x["arguments"]) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]),
                       f"{form}: a call that is not allowed: {text!r}", r)
                 check("\0" not in (c["message"]["content"] or "") + "".join(x["name"] + json.dumps(json.loads(x["arguments"]), ensure_ascii=False).replace("\\u0000", "\0") for x in calls), f"{form}: {text!r}: some token may always come", r)
-    seeds(binary, path, form, template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b'arguments', b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()],
-          ((b'"', 5), (b"}", 4), (b",", 2), (b":", 2), (TC, 5), (ETC, 9), (b"<|im_end|>", 2)))
+    seeds(binary, path, form, template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b'arguments', b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"set", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()],
+          ((b'"', 8), (b"}", 5), (b",", 2), (b":", 2), (TC, 5), (ETC, 9), (b"<|im_end|>", 2), *((t.encode(), 7) for t in ("_weather", "city", "ğ", "ab")), (b"true", 5), (b"[]", 5)))     # (behind the marks: what two of the tools must have)
     # A named function: the prompt opens the call, and what follows is held to that tool.
     named = {"tool_choice": {"type": "function", "function": {"name": "get"}}}
     write(path, template, [b' {"', b'ab": tr', b'ue, "', "ğ".encode(), b'": [] }', b"}", b"\n", ETC], (*here, b":"), context=4096)
@@ -1265,13 +1272,14 @@ def unmarked_held(binary, folder):
             c = r["choices"][0]
             check(status == 200 and all(fits(x["function"]["name"], x["function"]["arguments"]) for x in c["message"].get("tool_calls", [])) and (c["finish_reason"] == "length" or c["message"].get("tool_calls")), f"Llama: a call must be made: {text!r}", r)
     # Nearly any token, with the short cuts of the sampler and without.
-    names, ids, m = spoken(template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "parameters": {', b"parameters", b"type", b"function", b"name", b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()], context=8192)
+    names, ids, m = spoken(template, [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "parameters": {', b"parameters", b"type", b"function", b"name", b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"set", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", b'\\"', "ğ".encode()], context=8192)
     then = np.zeros((512, 512), np.float32)
     then[len(names):, :] = -30
     for t, w in ((b'"', 5), (b"}", 4), (b",", 2), (b":", 2), (TAG, 3), (b"<|im_end|>", 2), (EOM, 2)):
         then[ID[t] if t in MARKS else t[0], :] = w
     then[ids, :] = 3
     then[ids[names[len(D.TOKENS):].index(b'{"name": "')], ID[b"\n\n"]] = 7
+    then[0] = -30                   # (a byte 0 comes where none may come, and else nowhere)
     then /= np.sqrt(512)
     m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
     m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [NAMES.get(t, t) for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])
@@ -1698,7 +1706,7 @@ def tight_held(binary, folder, form):
         def try_one(k, name, parameters, wanted):
             here = folder / f"tight{k}.gguf"
             json.loads(wanted)
-            check(fits(name, wanted), f"the test itself: {name} {wanted}")
+            check(fits(name, wanted, False), f"the test itself: {name} {wanted}")
             for between in ("", "\n", " \r\n\t") if k % 3 == 0 else ("",):
                 raw = one(name, *parameters, between=between).encode()
                 for at in ([], range(1, len(raw)) if len(raw) < 90 else range(1, 80), sorted(dice.sample(range(1, len(raw)), 3)), [raw.find(b">") + 1]):
@@ -1731,9 +1739,9 @@ def tight_held(binary, folder, form):
                 status, r = s.chat(q, max_tokens=300, **{"tools": RULED, **body})
                 c = r["choices"][0]
                 calls = [x["function"] for x in c["message"].get("tool_calls", [])]
-                check(status == 200 and all(fits(x["name"], x["arguments"]) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]), f"{form}: a call that is not allowed: {raw!r}", r)
+                check(status == 200 and all(fits(x["name"], x["arguments"], False) for x in calls) and (c["finish_reason"] == "length" or calls and not c["message"]["content"]), f"{form}: a call that is not allowed: {raw!r}", r)
                 check(calls or c["message"]["content"].startswith(opens) and tight_begins(form, c["message"]["content"].removeprefix(opens), body.get("tools", RULED)), f"{form}: {raw!r}: what was cut is the beginning of a call", r)
-    seeds(binary, path, form, template, [*((b'<param name="', b"</par", b"am>", b'">', b"<![CDATA[", b"]]>", b' name="') if cpm else (b"</parameter>", b"<parameter=", b"</function>", b"<function=")), b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", "ğ".encode()],
+    seeds(binary, path, form, template, [*((b'<param name="', b"</par", b"am>", b'">', b"<![CDATA[", b"]]>", b' name="') if cpm else (b"</parameter>", b"<parameter=", b"</function>", b"<function=")), b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"set", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n", "ğ".encode()],
           ((b">", 4), (b"<", 4), (b"/", 4), (b'"', 2), (b"]", 2), (first, 5), (last, 9), (b"<|im_end|>", 2), *(((PARAM, 5), (EPARAM, 6)) if cpm else ((b"p", 2),))), names_of, opens, lambda t: tight_begins(form, t, RULED))
     # Cut by max_tokens: a call that is whole but for its mark is one with MiMo's, whose text says that it ends.
     raw = one("get_weather", ("city", "a"), ("days", "5")).encode()
@@ -2038,7 +2046,7 @@ def mistral_held(binary, folder, form):
                 calls = r["message"].get("tool_calls")      # (the reader would take both for one, and no id has that length)
                 check(calls and calls[0]["id"] == NINE or not calls and r["finish_reason"] == "length" and r["message"]["content"].count("[CALL_ID]") < 2 and "more" not in r["message"]["content"], f"{form}: a second id, letters {letters}", r)
     # Nearly any token, as the sampler takes them: whatever comes out fits, with the short cuts of the sampler and without, and there is always one that may come.
-    say = [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b"arguments", b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n",
+    say = [b'{"', b'": ', b'", "', b'"}', b"}}\n", b"}}", b'{"name": "', b'", "arguments": {', b"arguments", b"ab", b"abc", b"get", b"_weather", b"city", b"days", b"none", b"any", b"bare", b"set", b"x", b"x y", b"true", b"null", b"[]", b"[1", b"-1", b".5", b" \n",
            b'\\"', "ğ".encode(), b"[AR", b"GS]", b"[CALL", b"_ID]", b"[ARGS]{", b"abcDEF12", b"12345", b', "id": "', b'"id"', b"[{", b"}, {", b"}]", b"get[ARGS]{", b"none[CALL_ID]", b"3[ARGS]", b'{"city": "a"}', b"{}", b"[TOOL_CALLS"]
     for letters in (False,) if nemo else (False, True):
         names, ours, m = spoken(template, say, b"</s>", context=4096)
@@ -2048,6 +2056,7 @@ def mistral_held(binary, folder, form):
             then[ID[t] if t in MARKS else t[0], :] = w
         then[ours, :] = 3
         then[:len(names)] += np.random.RandomState(137).normal(0, 1.2, (len(names), 512)).astype(np.float32)
+        then[0] = -30               # (a byte 0 comes where none may come, and else nowhere)
         then /= np.sqrt(512)
         m.tensors["token_embd.weight"], m.tensors["output.weight"] = (np.eye(512, dtype=np.float32), (512, 512)), (then, (512, 512))
         m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [NAMED.get(t, t) if letters else t for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])

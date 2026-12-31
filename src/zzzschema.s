@@ -18,6 +18,8 @@
 #   sb_tok, sb_take, sb_first   in the place of jc_tok, jc_take and tg_first, which they go to when
 #               the answer has no schema (dnc_* in zzchat.s, through which the sampler comes here)
 #   sb_open     the schema at rsi, for sb_msgs and tests/schema_driver.s
+#   sa_begin, sa_tool   for jt_begin (zzcall.s): the tools of a request, whose arguments are held to their schemas in
+#               the same way, and sa_byte for jt_one: one byte of them
 #
 # A request can hold up all others by what its schema makes the server do.  So what is done for the nodes is counted
 # (sb_spend), and a schema that needs too much is refused.  What is done for a byte is kept small: N_BEG, the bits and
@@ -190,11 +192,14 @@ sb_steps:   .skip 8                 # steps for the tokens since then (SB_STEPS)
 sb_some:    .skip 8                 # and whether there is one that may come: one asked about, or one of these:
 sb_lone:    .skip 32                # the bytes that are a token by themselves,
 sb_known:   .skip 8                 # once they have been looked for
+sb_lim:     .skip 8                 # containers inside each other that an answer may have (JC_DEPTH), or arguments
+sa_tops:    .skip 8                 # for each tool of the grammar of calls the node of its arguments, or 0; 0: none has one
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given
+.globl sb_on, sb_msgs, sb_tok, sb_take, sb_first, sb_open, sb_given, sa_begin, sa_tool, sa_tops, sa_byte, sa_held, sa_fresh, sa_first, sa_spent
 .globl sb_byte, sb_cur, sb_t1, sb_asks, sb_made, sb_ready, sb_full, sb_steps, sb_known    # tests/schema_driver.s
+.globl sb_some                          # zzcall.s
 
 .balign 4
 sb_tab:                             # what the names of sb_keys go to
@@ -356,6 +361,23 @@ sb_begin:
 sb_open:
     push rbx
     push rsi
+    mov eax, JC_DEPTH
+    call sb_clean
+    mov rsi, [rsp]
+    call sb_schema
+    mov rcx, [rip+sb_err]
+    test rcx, rcx
+    jnz 1f
+    mov [rip+sb_top], rax
+    mov qword ptr [rip+sb_on], 1
+1:  mov rax, rcx
+    pop rsi
+    pop rbx
+    ret
+
+# Room for nodes, and none yet; a value may have eax containers inside each other.  Clobbers all caller-saved registers.
+sb_clean:
+    mov [rip+sb_lim], rax
     cmp qword ptr [rip+sb_cur], 0
     jne 1f
     mov edi, SB_ROOM
@@ -380,17 +402,32 @@ sb_open:
     mov [rip+sb_ptr], rax
     xor eax, eax
     mov [rip+sb_on], rax
+    mov [rip+sa_tops], rax
     mov [rip+sb_err], rax
     mov [rip+sb_nodes], rax
-    mov [rip+sb_sets], rax
-    mov [rip+sb_todo], rax
     mov [rip+sb_made], rax
     mov [rip+sb_nn], eax
     mov [rip+sb_nf], eax
     mov [rip+sb_deep], eax
     mov [rip+sb_nv], eax
     mov [rip+sb_work], rax
-    mov rsi, [rsp]
+    call sb_empty                   # any value: its items and its properties are any value
+    mov [rip+sb_any], rax
+    mov [rax+N_ITEMS], rax
+    mov [rax+N_ADDL], rax
+    mov dword ptr [rax+N_BEG], (1 << SB_BEGINS) - 1
+    jmp sb_needs
+
+# The schema rsi -> rax = its node, unless sb_err says what is wrong with it.  It has no nodes in common with one before
+# it but sb_any.  Clobbers all caller-saved registers.
+sb_schema:
+    push rbx
+    push rsi
+    xor eax, eax
+    mov [rip+sb_nodes], rax
+    mov [rip+sb_sets], rax
+    mov [rip+sb_todo], rax
+    mov [rip+sb_deep], eax
     mov [rip+sb_root], rsi
     call js_skip
     mov rdx, rax
@@ -402,14 +439,8 @@ sb_open:
     lea rcx, [rip+sb_e8]
     test eax, eax
     jz 6f
-    call sb_empty                   # any value: its items and its properties are any value
-    mov [rip+sb_any], rax
-    mov [rax+N_ITEMS], rax
-    mov [rax+N_ADDL], rax
-    mov dword ptr [rax+N_BEG], (1 << SB_BEGINS) - 1
     mov rsi, [rsp]
     call sb_node
-    mov [rip+sb_top], rax
     mov rbx, rax
     call sb_make
     cmp qword ptr [rip+sb_err], 0
@@ -418,15 +449,233 @@ sb_open:
     cmp qword ptr [rip+sb_err], 0
     jne 8f
     lea rcx, [rip+sb_e4]
-    cmp dword ptr [rbx+N_NEED], JC_DEPTH
+    mov eax, [rbx+N_NEED]
+    cmp rax, [rip+sb_lim]
     ja 6f
-    mov qword ptr [rip+sb_on], 1
     jmp 8f
 7:  lea rcx, [rip+sb_e3]
 6:  mov [rip+sb_err], rcx
-8:  mov rax, [rip+sb_err]
+8:  mov rax, rbx
     pop rsi
     pop rbx
+    ret
+
+# ---- the arguments of a call ----
+
+# From jt_begin, for the rdi tools of the grammar of calls, before sa_tool for each.  Clobbers all caller-saved registers.
+sa_begin:
+    cmp qword ptr [rip+sb_on], 0    # (the answer has a schema of its own: then there are no calls)
+    jne 9f
+    push rdi
+    mov eax, JC_DEPTH-1             # an object stands around them (jt_one)
+    call sb_clean
+    pop rdi
+    shl rdi, 3
+    call sb_alloc
+    cmp qword ptr [rip+sb_err], 0
+    jne 9f
+    mov [rip+sa_tops], rax
+    jmp sa_fresh
+9:  ret
+
+# The arguments of the tool rdi are to fit the schema rsi (its "parameters").  One that cannot be kept to, or that no object
+# fits, is no error: the grammar of calls then holds them to the names and the types, as it did before there was this.
+# Clobbers all caller-saved registers.
+sa_tool:
+    cmp qword ptr [rip+sa_tops], 0
+    je 9f
+    push rbx
+    mov rbx, [rip+sb_ptr]
+    mov eax, [rip+sb_nn]
+    push rax
+    mov eax, [rip+sb_nf]
+    push rax
+    mov eax, [rip+sb_nv]
+    push rax
+    push rdi
+    call sb_schema
+    cmp qword ptr [rip+sb_err], 0
+    jne 1f
+    mov rdi, [rsp]
+    mov rcx, [rip+sa_tops]
+    mov [rcx+rdi*8], rax
+    mov rdi, [rip+sb_cur]           # (no answer has begun: the states are free)
+    call sa_start
+    mov rdi, [rip+sb_cur]
+    mov rsi, [rip+sb_t1]
+    mov al, '{'
+    call sb_byte
+    test eax, eax
+    jnz 2f
+    mov rdi, [rsp]
+    mov rcx, [rip+sa_tops]
+    mov qword ptr [rcx+rdi*8], 0
+1:  mov [rip+sb_ptr], rbx           # what it took is free again, but not the steps
+    mov qword ptr [rip+sb_err], 0
+    mov rax, [rsp+8]
+    mov [rip+sb_nv], eax
+    mov rax, [rsp+16]
+    mov [rip+sb_nf], eax
+    mov rax, [rsp+24]
+    mov [rip+sb_nn], eax
+2:  add rsp, 32
+    pop rbx
+9:  ret
+
+# The state rdi before a value of the node rax.  Clobbers rcx.
+sa_start:
+    push rdi
+    push rax
+    mov ecx, (SB_TH+T_FR)/8
+    xor eax, eax
+    rep stosq
+    pop rax
+    pop rdi
+    mov qword ptr [rdi+SB_JS], JM_VALUE
+    mov qword ptr [rdi+SB_N], 1
+    mov [rdi+SB_TH+T_VAL], rax
+    ret
+
+# A state that is neither rdi nor that of tg_st -> rsi.  Clobbers rcx.
+sa_place:
+    mov rcx, [rip+tg_st+TS_SB]
+    mov rsi, [rip+sb_cur]
+    cmp rsi, rdi
+    je 1f
+    cmp rsi, rcx
+    jne 9f
+1:  mov rsi, [rip+sb_t1]
+    cmp rsi, rdi
+    je 2f
+    cmp rsi, rcx
+    jne 9f
+2:  mov rsi, [rip+sb_t2]
+9:  ret
+
+# May the byte al come in the arguments, for the reader of calls r8 (tg_st, or a copy of it)?  edx = 1: it is their first.
+# -> eax = 1 or 0.  The state behind it never takes the place of the one of tg_st, so a copy that is thrown away leaves
+# nothing.  Thousands of tokens begin with the same byte: the state behind that one is kept (sb_slots), as in sb_tok.
+# Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers but xmm0 and xmm1.
+sa_byte:
+    push r8
+    push r9
+    push r11
+    push rax
+    test edx, edx
+    jz 1f
+    xor edi, edi
+    call sa_place
+    mov [r8+TS_SB], rsi
+    mov rdi, rsi
+    mov rax, [r8+TS_TOOL]
+    mov rcx, [rip+sa_tops]
+    mov rax, [rcx+rax*8]
+    call sa_start
+1:  mov rdi, [r8+TS_SB]
+    lea rcx, [rip+tg_tmp]           # the first byte of a token that is asked about?
+    cmp r8, rcx
+    jne 3f
+    cmp rdi, [rip+tg_st+TS_SB]
+    jne 3f
+    movzx eax, byte ptr [rsp]
+    lea rcx, [rip+sb_slot1]
+    movzx ecx, byte ptr [rcx+rax]
+    mov eax, 1
+    test ecx, ecx
+    jnz 2f
+    mov rsi, [rip+sb_nslot]
+    cmp rsi, SB_SLOTS
+    jae 3f
+    imul rsi, rsi, SB_SIZE
+    add rsi, [rip+sb_slots]
+    mov [r8+TS_SB], rsi
+    mov rax, [rsp]
+    call sb_byte
+    test eax, eax
+    jz 4f
+    mov rdx, [rip+sb_nslot]
+    inc rdx
+    mov [rip+sb_nslot], rdx
+    movzx esi, byte ptr [rsp]
+    lea rcx, [rip+sb_slot1]
+    mov [rcx+rsi], dl
+    jmp 4f
+2:  dec ecx
+    imul rcx, rcx, SB_SIZE
+    add rcx, [rip+sb_slots]
+    mov [r8+TS_SB], rcx
+    jmp 4f
+3:  call sa_place
+    mov [r8+TS_SB], rsi
+    mov rax, [rsp]
+    call sb_byte
+4:  add rsp, 8
+    pop r11
+    pop r9
+    pop r8
+    ret
+
+# A token was chosen, or a request begins: nothing is known of the place behind it.  Clobbers rax, rcx, rdi.
+sa_fresh:
+    lea rdi, [rip+sb_slot1]
+    mov ecx, 32
+    xor eax, eax
+    rep stosq
+    mov [rip+sb_nslot], rax
+    mov [rip+sb_steps], rax
+    mov [rip+sb_some], rax
+    ret
+
+# Is what the tool of the reader r8 gets held to its schema?  -> ZF clear: yes.  Clobbers rax, rcx.
+sa_held:
+    mov rcx, [rip+sa_tops]
+    test rcx, rcx
+    jz 9f
+    mov rax, [r8+TS_TOOL]
+    mov rcx, [rcx+rax*8]
+9:  test rcx, rcx
+    ret
+
+# Behind jt_first: tg_fs has the bytes that may come next, and nobody has asked about a token yet.  Clobbers all
+# caller-saved registers.
+sa_first:
+    cmp qword ptr [rip+sa_tops], 0
+    je 9f
+    call sb_alone
+    call sa_fresh
+    lea rsi, [rip+sb_lone]
+    lea rdi, [rip+tg_fs]
+    xor eax, eax
+    mov edx, 4
+1:  mov rcx, [rsi+rdx*8-8]
+    and rcx, [rdi+rdx*8-8]
+    or rax, rcx
+    dec edx
+    jnz 1b
+    mov [rip+sb_some], rax
+9:  ret
+
+# Before jt_tok looks at the token edi: was too much done for this place, and is it one that is passed over then
+# (sb_tok)?  -> ZF clear: yes.  Keeps rdi.  Clobbers all other caller-saved registers but xmm0 and xmm1.
+sa_spent:
+    xor eax, eax
+    cmp qword ptr [rip+sa_tops], 0
+    je 9f
+    cmp qword ptr [rip+sb_steps], SB_STEPS
+    jb 9f
+    cmp qword ptr [rip+sb_some], 0
+    je 9f
+    mov ecx, edi
+    cmp rcx, [rip+jc_spec]
+    jae 9f
+    push rdi
+    call tok_piece
+    pop rdi
+    xor eax, eax
+    cmp rdx, 1
+    jbe 9f
+    inc eax
+9:  test eax, eax
     ret
 
 # Are the bytes from rsi to rdx UTF-8, as jc_step reads it in a string?  (One it does not take could never be
@@ -2608,7 +2857,7 @@ sb_fits:
     xor eax, eax
     mov ecx, [rsi+N_NEED]
     add rcx, [rbp+SV_D0]
-    cmp rcx, JC_DEPTH
+    cmp rcx, [rip+sb_lim]
     setbe al
     ret
 
@@ -3014,7 +3263,7 @@ sb_value:
     jne 23f
     mov ecx, [rsi+N_NEEDA]
 22: add rcx, [rbp+SV_D0]
-    cmp rcx, JC_DEPTH
+    cmp rcx, [rip+sb_lim]
     ja 9f
 23: mov r10, rsi
     call sb_slot

@@ -6008,7 +6008,7 @@ What [D129](#d129) and [D130](#d130) left open: the calls of Qwen2.5, Qwen3 and 
 - **`tool_choice`** `required` and a named function: the reader begins with what the prompt has already said of the call.
 - No measured file changed its length (T-PLACE): in `gen.s` one jump has another target.
 
-*Not as in llama.cpp.* The keys may come in any order, and a value is held to its type only, not to what the schema says of its inside (`enum`, the fields of an object). At most 32 bytes of white space stand in a row. With names that JSON writes with an escape
+*Not as in llama.cpp.* The keys may come in any order, and a value is held to its type only, not to what the schema says of its inside (`enum`, the fields of an object; since [D162](#d162) it is). At most 32 bytes of white space stand in a row. With names that JSON writes with an escape
 the calls of the request are held to nothing.
 
 *Real models.* Qwen2.5 1.5B and Qwen3 0.6B, seven requests and what follows their calls, greedy, beside llama.cpp. The first five answers are llama.cpp's to the byte with both models, calls and all; with [D129](#d129) Qwen2.5 wrote `{{"name"` there. Of the nine answers behind
@@ -6916,6 +6916,23 @@ For each there is a test now, and with each correction taken back T-SCHEMA or T-
 All schemas made for the three reviews are ready or refused within 0.1 s, and a token takes at most 0.11 s (30 arrays in each other around an object with 64 readings; most take below 0.01 s). Measured on a laptop with vocabularies of 150,000 and 248,000 tokens, with nothing but the sampler. These are the schemas that were tried; what holds for others is the number of steps. T-SCHEMA has the worst of them with a limit on the time, and asks about a vocabulary of its own, of 328,000 tokens, whether the tokens taken are the right ones on both sides of the limit. Of the versions with one counter taken out, it does not see those where another counter ends the same schema: for the order of listed values, for what holds together, for the least depth, and for the members of an object that a comma may lead to.
 
 *Not built.* The words above. The values of tool calls are still held to their type only ([plan.md](plan.md)). The cost for a token was not measured on a model.
+
+<a id="d162"></a>**D162 - The arguments of a call in JSON are held to the schema of the tool (2026-12-31, on request: go on with the open topics).**
+
+[D131](#d131) held a call to the names and the types of its tool. An `enum`, a bound or the fields of an object inside were the model's own matter, and a client that builds on its schema got a call it had to refuse. llama.cpp holds the arguments to all of it. With the nodes of [D161](#d161) that was mostly a matter of asking them.
+
+*What was built.* The `parameters` of each tool become nodes when the request begins, and from the brace that opens the arguments to the one that closes them each byte is asked of these ([architecture.md](architecture.md)). What is kept to, and what is not, is what holds for an answer with a schema. So an object inside with `properties` and no word about others is closed, and `"type": "integer"` no longer lets `-3.5e+2` through.
+
+- *A schema that cannot be kept to is no error.* For an answer it is status 400. A tool list comes from programs that did not write it for this server, and one odd tool of thirty should not end the request. The arguments of that tool alone are held to the names and types, as before. A tool that no arguments fit is treated in the same way.
+- *One room.* All tools of a request share the room and the steps that one schema has, so a long list cannot hold the server up for longer than one schema can. A tool that finds no room falls back to the types.
+
+*Found by the check.* T-SCHEMA asks every schema and every text it has a second and a third time, as the arguments of a tool and as its one parameter. No wrong byte was let through or refused in the first form. It took more steps, though: thousands of tokens begin with the same byte, and each worked out the state behind it again. That state is kept now, as in D161.
+
+*Changed for clients.* A model that wants to write what the schema of a tool does not allow cannot. Before, the call came and the tool refused it. T-DNTOOL has a tool with an `enum` behind a `$ref`, an object with a bound and an array with a length of its own, for every form of calls in JSON.
+
+*Found by the review.* No fault in the program, two in the checks. The random answers of T-DNTOOL never called one of the tools, since they seldom wrote both of its keys. No list had a tool whose schema cannot be kept to beside one whose can: without the line that forgets the first one's error all behind it fell back to the types, and nothing said so.
+
+*Not built.* The calls in XML, and with them those of the language model: a text stands there without quotation marks, and its end is another one. They are held to the types, as before. The keys may still come in any order. The cost for a token was not measured on a model.
 
 <a id="d165"></a>**D165 - Four requests at a time (2026-12-31, on request: "let it answer four chat requests at the same time").**
 

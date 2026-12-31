@@ -5,8 +5,9 @@
 # <tool_call> LF {"name": "NAME", "arguments": {...}} LF </tool_call>
 # As in llama.cpp the name is one of the tools, "name" stands before "arguments", the keys of the
 # arguments are the parameters of that tool, each once, the required ones are there before the
-# object ends, and a value has a type its schema allows.  (llama.cpp also holds the keys to the
-# order of the list and a value to its whole schema.)  Before the first call the answer is free
+# object ends, and a value has a type its schema allows; since D162 the arguments fit the whole schema
+# of the tool (sa_byte, zzzschema.s), unless that cannot be read.  (llama.cpp also holds the keys to the
+# order of the list.)  Before the first call the answer is free
 # text; what follows a call is the matter of tg_feed (gen.s).
 #
 # The reader has the state of tg_feed (TS_*, defs.inc) and three states more, JT_*.  In the object
@@ -77,6 +78,8 @@ jt_json:
 # Clobbers all caller-saved registers.
 jt_begin:
     PUSH x30
+    adrp t0, sa_tops
+    str xzr, [t0, :lo12:sa_tops]
     adrp t1, tg_on
     ldr t0, [t1, :lo12:tg_on]
     cbz t0, 9f
@@ -107,7 +110,18 @@ jt_begin:
     add r12, r12, #32
     cmp r12, r13
     b.lo 1b
-    mov r14d, #0                    // the tools of the table are those of the request, in their order,
+    adrp t0, dh_form
+    ldr rax, [t0, :lo12:dh_form]
+    cmp rax, #10                    // (XML: only the types)
+    b.hs 31f
+    cmp rax, #3
+    b.lo 30f
+    cmp rax, #6
+    b.lo 31f
+30: adrp t0, tg_nt
+    ldr rdi, [t0, :lo12:tg_nt]
+    bl sa_begin
+31: mov r14d, #0                    // the tools of the table are those of the request, in their order,
     adrp t1, tc_force               // without those tg_build left out: what has no name, and what
     ldr t0, [t1, :lo12:tc_force]
     cmp t0, #2
@@ -163,6 +177,7 @@ jt_begin:
     b.lo 41b
 5:  bl jt_more
     str rax, [rbx, #24]
+    bl jt_schema
     add rbx, rbx, #32
 6:  mov rsi, r12
     bl js_next
@@ -354,6 +369,32 @@ jt_more:
     POP x30
     ret
 
+# The arguments of the tool rbx of the table, the function rbp of the request, are held to its schema, unless that is
+# empty: then it gets none (jt_more).  Clobbers all caller-saved registers.
+jt_schema:
+    PUSH x30
+    mov rsi, rbp
+    LA rdi, k_parameters
+    bl js_get
+    cbz rax, 9f
+    ldrb t0w, [rax]
+    cmp t0w, #'{'
+    b.ne 9f
+    PUSH rax
+    mov rsi, rax
+    bl js_obj_first
+    POP rsi
+    cbz rax, 9f
+    mov rdi, rbx
+    adrp t1, tg_tab
+    ldr t0, [t1, :lo12:tg_tab]
+    sub rdi, rdi, t0
+    lsr rdi, rdi, #5
+    POP x30
+    b sa_tool
+9:  POP x30
+    ret
+
 # The reader of JSON at r8, before its first byte.  Clobbers rax, rcx, rdi.
 jt_zero:
     mov rdi, r8
@@ -414,6 +455,8 @@ jt_given:
 # May token edi come next?  -> eax = 1 yes, 0 no.  Clobbers as tg_tok.
 jt_tok:
     PUSH x30
+    bl sa_spent                     // (too much was done for this place: longer tokens are passed over)
+    b.ne 9f
     adrp t1, hy_on                  // (the header of a call in a channel has marks: zzzjserve.s)
     ldr t0, [t1, :lo12:hy_on]
     cbz t0, 199f
@@ -459,6 +502,14 @@ jt_tok:
     LA r8, tg_tmp
     bl jt_feed
     cset eax, hs
+    adrp t1, sb_some
+    ldr t0, [t1, :lo12:sb_some]
+    orr t0, t0, rax
+    adrp t2, sb_some
+    str t0, [t2, :lo12:sb_some]
+    POP x30
+    ret
+9:  mov eax, #0
     POP x30
     ret
 
@@ -470,6 +521,9 @@ jt_take:
     POP x30
     b tg_take
 199:
+    PUSH rdi
+    bl sa_fresh
+    POP rdi
     LA r8, tg_st
     adrp t1, hy_on
     ldr t0, [t1, :lo12:hy_on]
@@ -670,7 +724,7 @@ jt_first:
     b.lo 3b
     POP rbx
     POP x30
-    ret
+    b sa_first
 
 # The reader at r8, in a state JT_*, takes the byte al -> carry set when it cannot come here.  Where the
 # answer may still be any text (JT_START, TS_LN 1) every byte can, and one that is not that of a call makes it text.
@@ -777,6 +831,20 @@ jt_one:
     b.lo .Lt_bad
     ldr rcx, [r8, #TS_JS]           // and behind it
     ldr rdx, [r8, #(TS_JS+16)]
+    cmp r12, #2                     // inside the arguments of a tool whose schema is read, that says what may come
+    b.lo 6f
+    bl sa_held
+    b.eq 6f
+    mov edx, #0
+    bfi rax, r11, #0, #8
+    bl sa_byte
+    cbz eax, .Lt_bad
+    ldr t0, [r8, #(TS_JS+16)]
+    cmp t0, #2
+    b.lo .Lt_done
+    b .Lt_good
+6:  ldr rcx, [r8, #TS_JS]
+    ldr rdx, [r8, #(TS_JS+16)]
     cmp rdx, r12
     b.lo .Lt_close
     b.hi .Lt_open
@@ -863,6 +931,12 @@ jt_one:
     cmp t0w, #'{'
     b.ne .Lt_bad
     str xzr, [r8, #TS_SEEN]
+    bl sa_held
+    b.eq .Lt_good
+    mov edx, #1
+    bfi rax, r11, #0, #8
+    bl sa_byte
+    cbz eax, .Lt_bad
     b .Lt_good
 1:  cmp r12, #2
     b.hi .Lt_good
@@ -881,6 +955,7 @@ jt_one:
     b.lo 1f
     bl jt_there                     // the arguments: every required one is there
     b.ne .Lt_bad
+.Lt_done:
     mov t0, #2
     str t0, [r8, #TS_VPOS]
     adrp t1, dh_form                // there no object stands around them: the call has ended

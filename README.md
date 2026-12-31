@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 991 KB.**
+libc, one static binary of 1009 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -309,7 +309,7 @@ drafter for this model was not tried.
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 74,400 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 75,200 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
 tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.
@@ -477,7 +477,7 @@ model's own path through the code stayed as it was measured.
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 63 assembly files and what they include |
+| `src/` | The engine: 65 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |

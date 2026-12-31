@@ -191,6 +191,7 @@
 .equ TS_NLEN, 80                    # the name being written: its length,
 .equ TS_JS, 88                      # a reader of JSON for the value (56 bytes, see jc_step),
 .equ TS_NBUF, 144                   # and the address of a name of the table that begins so
+.equ TS_SB, 152                     # and the state of the schema the arguments are held to (zzzschema.s)
 .equ TS_SIZE, 400                   # (256 bytes from TS_NBUF on: the name itself lay there)
 
 # The states of the reader of JSON (gen.s jc_step; 56 bytes: the state, a count, the depth, a bit for each

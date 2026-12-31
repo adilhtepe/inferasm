@@ -12,12 +12,16 @@ at random from the bytes that may come.  This file has a definition of its own o
   random all fit, and none finds itself where no byte may come; values made to fit are taken to the
   last byte, and the same values with something changed are taken when they still fit, and else not.
 
+Each of them is asked about a second time as the arguments of a call of a tool with this schema, and a third time as the
+one parameter of a tool (`as_arguments`): through the reader of calls (src/zzcall.s) the answers are the same.
+
 usage: schema_check.py <directory of the objects> [<number of schemas> [<seed>]]
 """
 import itertools
 import json
 import os
 import random
+import re
 import resource
 import subprocess
 import sys
@@ -34,6 +38,7 @@ LOST = []                               # values that fit and are not taken, whe
 COUNT = 0
 SKIP = object()
 STEPS = 24 << 20                        # SB_STEPS
+DEPTH = 32                              # JC_DEPTH
 AGAIN = "\uffff"                        # see every()
 
 
@@ -188,8 +193,13 @@ class Batch:
         """Behind the text t a whole vocabulary is asked about.  Each token that may come is taken, unless that takes
         too many steps (over): then all of one byte are, and of the others none that may not come.  least: so many steps are
         counted at least.  how: see V in tests/schema_driver.s."""
-        def asked(a):
+        def asked(a, call=False):
             one, first, more, all_, wrong_, steps = map(int, a.split())
+            if call and not how & 4:                    # in a call a token of one byte, or one that begins with blanks, is
+                                                        # looked at as any other: more steps
+                check(one == first > 0 and not wrong_ and more <= all_ and steps < STEPS * 1.2, f"{what}: the tokens taken in a call are right, and all of one byte are", a)
+                check(more == all_ or steps >= STEPS, f"{what}: which of the others are taken in a call", a)
+                return
             if how & 4:                                 # none of one byte: it goes on until there is one
                 check(first > 0 and one == 0 and more == all_ == 1 and not wrong_ and steps > STEPS * 1.5, f"{what}: one is found", a)
                 return
@@ -216,12 +226,70 @@ class Batch:
         for k in range(count):
             self.add(f"R{k * 104729 + 1} {most}", drawn)
 
-    def run(self, program):
-        done = subprocess.run([program], input=b"".join((x if isinstance(x, bytes) else x.encode()) + b"\n" for x in self.lines), stdout=subprocess.PIPE, timeout=300)
+    def run(self, program, ways="all"):
+        """ways: "answers", then what came is kept for "arguments"; or both."""
+        if ways != "arguments":
+            self.came = self.answers(program, self.lines)
+            for a, then in zip(self.came, self.asked):
+                then(a)
+        if ways != "answers":
+            self.as_arguments(program, False)
+            self.as_arguments(program, True)
+
+    @staticmethod
+    def answers(program, lines):
+        done = subprocess.run([program], input=b"".join((x if isinstance(x, bytes) else x.encode()) + b"\n" for x in lines), stdout=subprocess.PIPE, timeout=300)
         out = done.stdout.decode().split("\n")
-        check(done.returncode == 0 and len(out) == len(self.lines) + 1, "the driver answers every line", (done.returncode, len(out), len(self.lines)))
-        for a, then in zip(out, self.asked):
-            then(a)
+        check(done.returncode == 0 and len(out) == len(lines) + 1, "the driver answers every line", (done.returncode, len(out), len(lines)))
+        return out[:-1]
+
+    def as_arguments(self, program, inside):
+        """The same schemas as those of a tool, or, inside, of the parameter "a" that is all a tool has.  What was said of a
+        text is said of it there, too: where it begins an object, or behind {"a": .  A tool of which nothing fits is held to
+        nothing here, and one whose arguments can be no object neither."""
+        lines, asked = [], []
+        held = [None, None]                             # does the driver hold to the last schema, and which is it
+        for line, then, a in zip(self.lines, self.asked, self.came):
+            raw = line if isinstance(line, bytes) else line.encode()
+            kind, rest = raw[:1], raw[1:]
+            if kind == b"S":
+                def opened(x, ok=a == "ok", rest=rest):
+                    held[:] = x == "ok", rest
+                    check(ok or x == "no ", "a schema that is refused is one a tool is not held to", (rest[:300], x))
+                lines.append(b'A{"type": "object", "properties": {"a": %s}, "required": ["a"]}' % re.sub(rb'("\$ref": "#)', rb"\1/properties/a", rest) if inside else b"B" + rest)
+                asked.append(opened)
+                continue
+            head, blank, text = rest.rpartition(b" ")
+            text = bytes.fromhex((text if kind != b"T" else rest).decode()) if kind != b"R" else b""
+            if a == "no " or kind != b"R" and (text != text.strip() or not inside and text[:1] != b"{" or deep(text) >= DEPTH - 1 - inside):
+                continue
+            if kind == b"R" or kind == b"V":
+                if kind == b"R" and inside:
+                    continue
+                lines.append(kind + head + blank + (b'{"a": ' + text).hex().encode() if inside else raw)
+                asked.append(lambda x, then=then, more=(True,) * (kind == b"V"): held[0] and then(x, *more))
+                continue
+            good = a == f"{len(text)} 1"
+            sent = b'{"a": ' + text + b"}" if inside else text
+            lines.append(kind + head + blank + sent.hex().encode())
+
+            def tried(x, good=good, sent=sent, whole=f"{len(sent)} 1"):
+                if held[0]:
+                    check((x == whole) == good, f"as arguments: {'they fit' if good else 'they do not fit'}", (held[1][:3000], sent, x))
+                else:
+                    check(not good, "a tool whose arguments can be written is held to its schema", (held[1][:3000], sent))
+            asked.append(tried)
+        for x, then in zip(self.answers(program, lines), asked):
+            then(x)
+
+
+def deep(text):
+    """How many brackets of text are open at a time."""
+    now = most = 0
+    for c in re.sub(rb'"(\\.|[^"\\])*"?', b"", text):
+        now += (c in b"[{") - (c in b"]}")
+        most = max(most, now)
+    return most
 
 
 # ---- by hand ----
@@ -649,17 +717,18 @@ def slow(program):
         one = Batch()
         one.lines, one.asked = b.lines[i:k], b.asked[i:k]
         limit = 5 if any(line.startswith("P") for line in one.lines) else 0.7    # (there each token is asked about 13 times)
-        took = float("inf")
-        for _ in range(6):                      # (beside other programs the same steps take up to three times as long: the least counts)
-            before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
-            one.run(program)
-            took = min(took, resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before)
-            if took < limit:
-                break
-        if os.environ.get("SCHEMA_TIMES"):
-            print(f"{took:.3f} {b.lines[i][:100]}")
-        check(took < limit, f"a schema made to take long does not: {b.lines[i][:200]}", took)
-        most = max(most, took)
+        for ways, times in (("answers", 1), ("arguments", 2)):
+            took = float("inf")
+            for _ in range(6):                  # (beside other programs the same steps take up to three times as long: the least counts)
+                before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime
+                one.run(program, ways)
+                took = min(took, (resource.getrusage(resource.RUSAGE_CHILDREN).ru_utime - before) / times)
+                if took < limit:
+                    break
+            if os.environ.get("SCHEMA_TIMES"):
+                print(f"{took:.3f} {ways} {b.lines[i][:100]}")
+            check(took < limit, f"a schema made to take long does not: {b.lines[i][:200]}", (ways, took))
+            most = max(most, took)
     return most
 
 

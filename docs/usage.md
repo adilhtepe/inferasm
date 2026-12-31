@@ -1124,8 +1124,13 @@ disk or a journal that restarts does not end it.
   the request, with their escapes; longer ones and further ones are ignored; the one that is complete first in the text
   ends the answer, and of two that end at the same place the longer ([D128](decisions.md#d128));
   `tool_choice` takes `auto`, `none`, `required` or a named function ([D29](decisions.md#d29)); tool calls are
-  sampled under the grammar of the tool list as in llama.cpp, with the types of the
-  values checked but not the schema inside them ([D37](decisions.md#d37));
+  sampled under the grammar of the tool list as in llama.cpp. Where the calls are JSON (Qwen2.5, Qwen3, Granite 4.0 and 4.1,
+  Llama 3, Mistral, and those in channels) the arguments fit the whole schema of the tool ([D162](decisions.md#d162)), as an
+  answer with `response_format` does (below: what is kept to, and what is not). A tool whose schema would be refused there is no error here:
+  its arguments are held to its names and to the types of the values, and nothing says so. The limits named there count for all
+  tools of a request together, in their order: behind a long list a tool may find no room, and is held to its types, too. Where the calls are XML (the
+  language model, Qwen3.5, Qwen3-Coder, MiMo, MiniCPM5 and Granite 4.2) only the types of the
+  values are checked, not the schema inside them ([D37](decisions.md#d37));
   `parallel_tool_calls: false` allows one call.
 - The grammar holds up to 256 tools, 64 parameters in a tool and 2,048 in all; 65,536 bytes
   of names together; a tool's name of up to 509 bytes and a parameter's of up to 247, as they
