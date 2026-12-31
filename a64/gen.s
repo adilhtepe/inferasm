@@ -1896,7 +1896,7 @@ gen_next:
     str t0, [t1, :lo12:pend_x]
     cmn rbx, #1
     b.ne 2f
-    bl sample
+    bl lp_sample                    // sample, noted for logprobs (zzlogp.s)
     mov ebx, eax
 2:  mov rax, rbx
     cmp rbx, r14
@@ -2277,7 +2277,7 @@ gen_next:
     str rax, [t0, :lo12:cur_logits]
     cmp r13, r12
     b.hs 8f                         // every draft was right: these logits are the next ones
-    bl sample
+    bl lp_sample                    // sample, noted for logprobs (zzlogp.s)
     add t1, rbp, r13, lsl #2
     ldr t0w, [t1, #4]
     cmp eax, t0w

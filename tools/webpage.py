@@ -346,8 +346,8 @@ T = {
         "lim_h": "Before you use it",
         "lims": ["One model a process, on the loopback interface, without authentication of its own.",
                  "A file with an architecture the program does not know, or a chat template it cannot read, is refused when it starts.",
-                 "Not implemented: <code>n</code>, <code>logprobs</code>, images. An answer is held to its JSON schema, but not to "
-                 "<code>pattern</code>, <code>format</code> and a few other words of one.",
+                 "Not implemented: <code>n</code>, images. An answer is held to its JSON schema, but not to <code>pattern</code>, "
+                 "<code>format</code> and a few other words of one.",
                  "Above 9 billion parameters only Qwen4-35B-A3B has been run."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">All limits</a>." % BLOB,
         "docs_h": "Read further", "docs_note": "",
@@ -511,8 +511,8 @@ T = {
         "lim_h": "Kullanmadan önce",
         "lims": ["Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.",
                  "Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta reddedilir.",
-                 "Olmayanlar: <code>n</code>, <code>logprobs</code>, görseller. Yanıt, verilen JSON şemasına uymak zorundadır; "
-                 "şemadaki <code>pattern</code>, <code>format</code> ve birkaç sözcük daha uygulanmaz.",
+                 "Olmayanlar: <code>n</code>, görseller. Yanıt, verilen JSON şemasına uymak zorundadır; şemadaki <code>pattern</code>, "
+                 "<code>format</code> ve birkaç sözcük daha uygulanmaz.",
                  "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">Bütün sınırlar</a>." % BLOB,
         "docs_h": "Devamını okuyun", "docs_note": "Bağlantı verilen belgeler İngilizcedir.",

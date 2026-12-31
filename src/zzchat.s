@@ -201,7 +201,7 @@ dnc_slots:  .skip (N_PARK+1)*DS_SIZE
 .section zcode,"ax",@progbits
 .balign 32
 .globl stop_first, tf_text, th_ends, fl_think, fl_done      # chat.s
-.globl dnc_why, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dnc_why, dnc_nheld, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend     # zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink     # zztool.s
 .globl dnc_tgt, dnc_take, dnc_first            # gen.s
@@ -1300,7 +1300,7 @@ dnc_next:
     lea rdi, [rip+dnc_pend]
     mov esi, 1
     call dc_read
-1:  call sample
+1:  call lp_sample                  # sample, noted for logprobs (zzlogp.s)
     cmp qword ptr [rip+hy_on], 0
     je 15f
     mov rbx, rax
@@ -2717,8 +2717,11 @@ dnc_split:
     test eax, eax
     jz 1b                           # may become one
     js 4f
-    mov qword ptr [rip+dnc_nheld], 0        # a mark
-    mov rax, [rip+dnc_part]
+    mov rax, [rip+dnc_part]         # a mark
+    mov rcx, r12
+    sub rcx, rbx
+    call lp_mark
+    mov qword ptr [rip+dnc_nheld], 0
     inc qword ptr [rip+dnc_part]
     cmp eax, SP_THINK
     ja 31f
@@ -2735,7 +2738,11 @@ dnc_split:
     jmp 8f
 4:  test qword ptr [rip+dnc_part], 1
     jz 5f
-    lea rsi, [rip+dnc_held]         # none: the first byte is text, and the rest is looked at again
+    dec qword ptr [rip+dnc_nheld]   # none: the first byte is text, and the rest is looked at again
+    mov rcx, r12
+    sub rcx, rbx
+    mov [rip+lp_rest], rcx
+    lea rsi, [rip+dnc_held]
     mov ecx, 1
     cmp qword ptr [rip+dnc_part], SP_THINK
     je 41f
@@ -2744,20 +2751,25 @@ dnc_split:
     jne 8f
     jmp 42f
 41: call tk_put
-42: dec qword ptr [rip+dnc_nheld]
-    mov rcx, [rip+dnc_nheld]
+42: mov rcx, [rip+dnc_nheld]
+    test rcx, rcx
     jz 1b
     lea rdi, [rip+dnc_held]
     lea rsi, [rdi+1]
     rep movsb
     jmp 3b
-5:  call sp_plain                   # the answer proper, which nothing ends
+5:  mov rcx, r12
+    sub rcx, rbx
+    mov [rip+lp_rest], rcx
+    call sp_plain                   # the answer proper, which nothing ends
+    mov qword ptr [rip+lp_rest], 0
     mov rsi, rbx
     mov rcx, r12
     sub rcx, rbx
     call tk_add
     jmp 9f
-7:  mov eax, [rip+dnc_part]
+7:  mov qword ptr [rip+lp_rest], 0
+    mov eax, [rip+dnc_part]
     cmp eax, SP_THINK
     jne 71f
     call fl_reason
@@ -2765,7 +2777,8 @@ dnc_split:
 71: cmp eax, SP_TEXT
     jne 9f
 8:  call flush_content
-9:  pop r13
+9:  mov qword ptr [rip+lp_rest], 0
+    pop r13
     pop r12
     pop rbx
     mov rax, [rip+n_new]            # the last token of the answer?

@@ -7008,3 +7008,38 @@ Since [D35](#d35) the server computed two requests at a time, and a third waited
 | 4 | | 57.7, 55.5 | 18 |
 
 Four together give 24% more than two and 65% more than one after the other (this build); each has half the speed it has alone. All eight texts are the same in every run. The process had 5.7 GB of memory of its own with four, 4.5 with two and 3.9 with one. With long contexts it was not measured.
+
+<a id="d166"></a>**D166 - `logprobs` and `top_logprobs` of a chat completion (2026-12-31, on request: go on with the open topics).**
+
+`logprobs` was a field that nobody read: a client that asked for it got an answer without it and no word why. Decisions had theirs since POST /v1/systemone.
+
+*What was built.* With `logprobs: true` the choice has `logprobs.content`, for each token of the content its text, bytes and log-probability, and with `top_logprobs` the up to 20 most probable tokens in its place; in a stream they come with the delta that has the first byte of the token. `src/zzlogp.s` has all of it.
+
+- *Where a token is chosen, once.* `sample` gives every token of an answer once and in order, those that verify drafts too, so the record is made there and the drafts need no case of their own. In `gen.s` and `chat.s`, whose layout is measured, only the targets of calls changed.
+- *The numbers of the model.* They are taken from the logits before the temperature, the grammar and a forbidden call. So a token the grammar forced may have a very low one, which is what a client wants to see. A probability of 0 is written as -9999.
+- *Among the tokens there are.* A matrix may have more rows than the file has tokens; those are never chosen and do not count.
+- *By the distance from the largest logit.* The logarithm of a probability that a float cannot hold is right, too.
+- *Only content, and found by its text.* Reasoning, calls and the marks have none. Which token became content is known in no one place: a text that may be a mark or a call is held back, and is content later or never, in ten ways of writing it. So the bytes of the tokens stand one behind the other, and what is new in the content is looked for there. It ends where they end, less what is held and what of the last token was not looked at yet; else it follows what was found last; else it is found token by token from the end on. A likeness of one byte behind a gap is no proof, and such a token is left out: better none than the number of another.
+- *What the server writes has none.* The empty line between two parts of an answer in channels, the begin of a call that `tool_choice` asks for, and the mark or the name that is written in front of a call that turned out to be none are not from a token of the model, or not from one that says so.
+- *Without the guess.* An answer that is read together with its prompt because it is expected (`src/zzwith.s`) chooses tokens that nobody may get. That is off for these requests.
+- *16,384 tokens.* So long an answer with `logprobs` may be; it then ends with `length`. The records have a fixed room, taken with the first such request.
+
+*Found by the check.* The first version read what the request says of `logprobs` in front of the schema of the answer and left other values in two registers, so that no schema was seen and every one was accepted. T-STUB's groups about schemas showed it. Of 13 faults put in by hand seven were found at first; the six others showed what was not asked: a forbidden call, tokens of equal probability, a stop string of two tokens, a stream with reasoning, and the two ways of the guess.
+
+*Found by the review.* A fresh reviewer asked groups of the other checks again with `logprobs` in every request. Text that had been held had no entries, or those of other tokens: 881 of 1,982 answers with the form of Llama 3 did not have the tokens of their content. The first version looked for the next record with the same token when `take_token` got one, which a held token never reaches. It is done as above now, and T-LOGP asks thirteen such groups with every run. The version before failed 577 of the 12,569 checks there were then.
+
+*Found by the second review.* With the form of Granite 3.2 a stream whose answer begins with an H had an entry too many in front: that of the token with which the mark "Here is my response:" begins. The bytes of a token are looked at one by one there, and a stream sends each as soon as it is text, so the text of the tokens does not end where the token does. `dnc_split` says now how many bytes it has not looked at (`lp_rest`), and where a mark ends nothing in it is looked for any more (`lp_mark`). In the same way the mark that has just opened a call is not text yet. The reviewer's random answers are in T-LOGP now (`by_chance`): the same seed in a request that holds nothing back gives every token and its numbers. The reviewed version failed 85 of the 35,295 checks there were then.
+
+*Found by the third review.* Nothing more in the program, and three gaps in the random answers. A part of them ends with a stop string now, some have a mark and text in one token, and the place of the content is reckoned from the marks and not from the end of the text.
+
+*Found by more random answers.* With faults put in by hand the wider random part ran 15,364 checks for each, and one of them failed without any fault, too. Two more seeds later there was another. Both gave a token of the content the numbers of an equal text in front of it. A call that is ended by the mark of the next one is made in the same step in which that mark, the last token of the answer, becomes text; it got the number of the first mark. And white space behind a call is left out, but one that a stop string had left of the token behind it was looked for there. What is not held after a token is content by now or comes no more, so nothing is looked for in it again (`lp_match`). Five runs of 15,364 checks with different seeds have found none since. T-LOGP asks for both answers now. Of 40 faults put in by hand T-LOGP or T-STUB finds 31. For the other nine no answer was found that shows them: where one way of looking misses the text the next one finds it, and two are guards against a likeness by accident.
+
+*Known and left.* Where a token of one byte stands directly in front of a mark that is left out, the tokens in front of it in the same delta may have no entry: a likeness of one byte is no proof, and the search does not go past it. It was seen with Qwen3 where a call was never closed and a stray `</think>` followed. The content is right, and the entries there are belong to their tokens.
+
+*An older fault, found by the first review.* With `tool_choice: "none"` the sampler writes over the logit of the token that opens a call. When the same prompt comes again, these logits are the ones that were kept behind it. So the first token of the second answer had numbers in which the model cannot open a call. The logit is put back after each choice now, in `lp_sample`, for every request. No template is known with which a request that may call has the same prompt as one that may not, so no call was lost by it.
+
+*Left out without a word.* Behind 96 MB of a response that is no stream no more entries are written. That takes tokens of thousands of bytes. An answer whose tokens have more than 32 MB of text has none from there on.
+
+*Changed for clients.* `logprobs` that is neither true nor false, and `top_logprobs` without it or outside 0 to 20, are status 400; they were ignored. `n` still is.
+
+*Not measured.* The time this takes with the language model: a pass over its vocabulary for each token, only for requests that ask. The language model itself has not run with it, which needs its service stopped.

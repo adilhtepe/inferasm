@@ -647,7 +647,7 @@ Robustness:
 Engine code:
 
 - `n`, several choices for one request: not implemented ([usage.md](usage.md#limits)).
-- `logprobs`: not implemented ([usage.md](usage.md#limits)); wanted for decisions ([below](#decisions-from-the-probabilities-of-the-options)).
+- `logprobs` of a chat completion: there since [D166](decisions.md#d166); not timed with the language model.
 - `response_format` with a schema is kept to since [D161](decisions.md#d161), but for `pattern`, `format`, `multipleOf`,
   `uniqueItems`, `not`, `if` and what else [usage.md](usage.md#limits) names.
 - The values of a tool call written as XML, that is of the language model too, are held to the schema of their parameter since

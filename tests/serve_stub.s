@@ -280,12 +280,12 @@ tok_piece:
     lea rax, [rdi-128]
     cmp rax, 32
     jae 2f
+    cmp rax, 16                     # (rcx is kept, as by tok_piece of tok.s)
     mov edx, 4096
-    mov ecx, 64
-    cmp rax, 16
-    cmovae edx, ecx
     lea rax, [rip+big]
-    ret
+    jb 3f
+    mov edx, 64
+3:  ret
 2:
     lea rax, [rip+bytes]
     add rax, rdi
@@ -359,6 +359,42 @@ ctx_load:
     ret
 par_copy:
     rep movsb
+    ret
+
+# As softmax of model.s, one value after the other: rsi = x, rdx = y, rcx = n.
+.balign 8
+sm_least: .double -200.0
+.globl softmax
+softmax:
+    vmovss xmm4, [rsi]
+    xor r8d, r8d
+1:  vmovss xmm0, [rsi+r8*4]
+    vmaxss xmm4, xmm4, xmm0
+    inc r8
+    cmp r8, rcx
+    jb 1b
+    vxorpd xmm5, xmm5, xmm5
+    xor r8d, r8d
+2:  vmovss xmm0, [rsi+r8*4]
+    vsubss xmm0, xmm0, xmm4
+    vcvtss2sd xmm0, xmm0, xmm0
+    vmaxsd xmm0, xmm0, [rip+sm_least]   # (-inf, too)
+    call sy_exp
+    vaddsd xmm5, xmm5, xmm0
+    vcvtsd2ss xmm0, xmm0, xmm0
+    vmovss [rdx+r8*4], xmm0
+    inc r8
+    cmp r8, rcx
+    jb 2b
+    xor r8d, r8d
+3:  vmovss xmm0, [rdx+r8*4]
+    vcvtss2sd xmm0, xmm0, xmm0
+    vdivsd xmm0, xmm0, xmm5
+    vcvtsd2ss xmm0, xmm0, xmm0
+    vmovss [rdx+r8*4], xmm0
+    inc r8
+    cmp r8, rcx
+    jb 3b
     ret
 
 # ---- the passes ----

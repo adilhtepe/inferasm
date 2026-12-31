@@ -169,7 +169,7 @@ A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece
 A64_TOKFILE_BITS := f52e396ed51931af0cba8398fed6bf9a39147b7975e7d1833bcdc7443ddd2322
 .PHONY: check-a64 check-list
 A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f
-A64_CHECKS := check-args check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file
+A64_CHECKS := check-args check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file
 check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/port_check.py
 	python3 tests/version_check.py --a64 build/a64/run inferasm-a64
@@ -477,6 +477,11 @@ check-dnchat: $(Q)
 .PHONY: check-dntool
 check-dntool: $(Q)
 	python3 tests/dntool_check.py $(Q)
+# T-LOGP: logprobs of a chat completion: the numbers against those computed in Python from the logits, and
+# that each token of the content has one, in groups of the checks around it.  No model needed; needs jinja2.
+.PHONY: check-logp
+check-logp: $(Q)
+	python3 tests/logprobs_check.py $(Q)
 
 # T-JINJA: the interpreter for chat templates (`template`) against jinja2, on small templates, random
 # programs and the templates of the two checks above.  No model needed; needs jinja2.
@@ -554,7 +559,7 @@ check-macho: inferasm-macos
 # Linux with systemd, and T-MAKE is about this file.
 # With the model, by hand: `make check-batch check-two Q=./inferasm-macemu` (T-SRV does not
 # pass through it as it is written: docs/machines/mbp2019.md).
-MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-io
+MACEMU_CHECKS := check-args check-gguf check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-io
 .PHONY: check-macemu
 check-macemu: inferasm-macemu
 	$(MAKE) $(MACEMU_CHECKS) Q=./inferasm-macemu
@@ -581,7 +586,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

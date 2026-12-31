@@ -417,7 +417,7 @@ tok_find:
     mov rdx, r11
     ret
 
-# Bytes of a token.  rdi = id (below tok_n) -> rax = pointer, rdx = length.
+# Bytes of a token.  rdi = id (below tok_n) -> rax = pointer, rdx = length.  Clobbers rdi alone (zzlogp.s relies on it).
 tok_piece:
     shl rdi, 4
     add rdi, [rip+tok_tab]

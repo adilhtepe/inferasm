@@ -280,6 +280,8 @@ pf_feed:
     jne .Lplain
     cmp dword ptr [rip+th_eff], 0
     jne .Lplain
+    cmp qword ptr [rip+lp_on], 0    # what is chosen here may be nobody's token (zzlogp.s)
+    jne .Lplain
     cmp qword ptr [rip+max_new], AM_TOK_MAX
     jbe .Lplain
     call pf_alone
@@ -772,6 +774,8 @@ pf_same:
     cmp qword ptr [rip+tg_on], 0
     jne gen_rewind
     cmp dword ptr [rip+th_eff], 0
+    jne gen_rewind
+    cmp qword ptr [rip+lp_on], 0
     jne gen_rewind
     cmp qword ptr [rip+max_new], AM_TOK_MAX
     jbe gen_rewind

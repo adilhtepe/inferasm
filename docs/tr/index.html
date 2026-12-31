@@ -36,8 +36,8 @@
 <div class="wrap hero">
 <div>
 <h1>Baştan sona <span class="nb">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu</h1>
-<p class="lead">Kütüphane yok, libc yok, 1019 KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
-<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 76.100 satır GNU assembler kodu.</p>
+<p class="lead">Kütüphane yok, libc yok, 1029 KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar.</p>
+<p class="fine">Linux ile yalnız sistem çağrılarıyla konuşan 76.900 satır GNU assembler kodu.</p>
 <div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Kodu GitHub'da okuyun</a><a class="btn plain" href="#start">Hızlı başlangıç</a></div>
 </div>
 <svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -148,7 +148,7 @@ build:     0123456789abcdef</span></code></pre></div></div>
 <section id="tests" class="on-white" style="padding-top:0">
 <div class="wrap two" style="margin-top:0">
 <div><h2>Referanslarla sınandı</h2><p>Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya biçimi ve nicemleme çözücüler için gguf-py, çarpımlar ve fonksiyonlar için NumPy; tokenizer, Qwen4-35B-A3B'nin 40 bloğunun hepsinin ara vektörleri ve logit'ler için llama.cpp.</p><div class="code"><button class="copy" type="button" aria-label="Kopyala: make check-nomodel" data-copy="make check-nomodel" data-done="Kopyalandı">Kopyala</button><pre tabindex="0"><code>make check-nomodel</code></pre></div><p>Bu komut model gerektirmeyen testleri koşar. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/testing.md">Her test ve neyi kanıtladığı</a>.</p></div>
-<div><h2>Kullanmadan önce</h2><ul class="plain-list"><li>Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.</li><li>Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta reddedilir.</li><li>Olmayanlar: <code>n</code>, <code>logprobs</code>, görseller. Yanıt, verilen JSON şemasına uymak zorundadır; şemadaki <code>pattern</code>, <code>format</code> ve birkaç sözcük daha uygulanmaz.</li><li>9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">Bütün sınırlar</a>.</p></div>
+<div><h2>Kullanmadan önce</h2><ul class="plain-list"><li>Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.</li><li>Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta reddedilir.</li><li>Olmayanlar: <code>n</code>, görseller. Yanıt, verilen JSON şemasına uymak zorundadır; şemadaki <code>pattern</code>, <code>format</code> ve birkaç sözcük daha uygulanmaz.</li><li>9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı.</li></ul><p style="margin-top:1rem"><a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#limits">Bütün sınırlar</a>.</p></div>
 </div>
 </section>
 <section id="docs" class="band-yellow">

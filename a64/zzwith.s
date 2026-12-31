@@ -354,6 +354,9 @@ pf_feed:
     adrp t1, th_eff
     ldr t0w, [t1, :lo12:th_eff]
     cbnz t0w, .Lplain
+    adrp t1, lp_on                  // what is chosen here may be nobody's token (zzlogp.s)
+    ldr t0, [t1, :lo12:lp_on]
+    cbnz t0, .Lplain
     adrp t1, max_new
     ldr t0, [t1, :lo12:max_new]
     cmp t0, #AM_TOK_MAX
@@ -1049,6 +1052,12 @@ pf_same:
     adrp t1, th_eff
     ldr t0w, [t1, :lo12:th_eff]
     cbz t0w, 199f
+    POP x30
+    b gen_rewind
+199:
+    adrp t1, lp_on
+    ldr t0, [t1, :lo12:lp_on]
+    cbz t0, 199f
     POP x30
     b gen_rewind
 199:

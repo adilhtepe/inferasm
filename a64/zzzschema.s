@@ -325,6 +325,8 @@ sb_kschema:
     .asciz "schema"
 sb_j1:
     .asciz "{\"error\":{\"message\":\"response_format: "
+sb_j0:
+    .asciz "{\"error\":{\"message\":\""
 sb_j2:
     .asciz "\",\"type\":\"invalid_request_error\"}}"
 sb_e1:
@@ -387,8 +389,12 @@ sb_msgs:
     PUSH x30
     PUSH rsi
     PUSH rdi
+    bl lp_begin                     // (and what the request says of logprobs: zzlogp.s)
+    cbnz rax, 1f
+    ldr rdi, [sp]
+    ldr rsi, [sp, #16]
     bl sb_begin
-    POP rdi
+1:  POP rdi
     POP rsi
     cbnz rax, 199f
     POP x30
@@ -398,7 +404,11 @@ sb_msgs:
     PUSH rax
     bl rb_reset
     LA rsi, sb_j1
-    bl rb_cstr
+    adrp t1, lp_bad
+    ldr t0, [t1, :lo12:lp_bad]
+    cbz t0, 2f
+    LA rsi, sb_j0
+2:  bl rb_cstr
     POP rsi
     bl rb_cstr
     LA rsi, sb_j2

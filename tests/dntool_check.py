@@ -697,8 +697,8 @@ def spoken(template, tokens, end=b"<|im_end|>", context=2048):
     return names, ids, m
 
 
-def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}, end=b"<|im_end|>", spm=False):
-    """kinds: other kinds of marks; names_of: other names of them; spm: with the tokenizer SPM, or the scheme of its blanks; starts: the answer begins behind these; again: it begins once more behind its last token, without an end."""
+def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, context=2048, names_of={}, end=b"<|im_end|>", spm=False, noise=None, matrix=None):
+    """noise: so much at most in the places of the other tokens, from this generator; kinds: other kinds of marks; names_of: other names of them; spm: with the tokenizer SPM, or the scheme of its blanks; starts: the answer begins behind these; again: it begins once more behind its last token, without an end."""
     names, ids, m = spoken(template, tokens, end, context=context)
     then = np.zeros((512, 512), np.float32)
     then[ID[end], :] = 0.01
@@ -708,6 +708,10 @@ def write(path, template, tokens, starts=(b"\n",), again=False, kinds={}, contex
     for a, b in zip(ids, chain[1:]):
         then[:, a] = 0
         then[b, a] = 1
+    if matrix is not None:                      # (which token comes behind which, all of it)
+        then = matrix
+    if noise:
+        then += np.where(then == 1, 0, noise[1].random(then.shape) * noise[0]).astype(np.float32)
     m.tensors["token_embd.weight"] = (np.eye(512, dtype=np.float32), (512, 512))
     m.tensors["output.weight"] = (then, (512, 512))
     m.keys["tokenizer.ggml.tokens"] = (dc.ARR, [D.mapped(t) for t in names[:D.FIRST]] + [names_of.get(t, t) for t in D.TOKENS[D.FIRST:]] + [D.mapped(t) for t in names[len(D.TOKENS):]])

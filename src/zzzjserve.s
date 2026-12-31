@@ -95,7 +95,7 @@ jv_msg:     .skip JV_WORDS*2+8      # a refusal, as it stands in a JSON text
 
 .section zcode,"ax",@progbits
 .balign 32
-.globl jv_known, jv_tokens, jv_prompt, jv_decide, jv_thinks, jv_unasked, hy_on, hy_take, hy_rest
+.globl jv_known, jv_tokens, jv_prompt, jv_decide, jv_thinks, jv_unasked, hy_on, hy_st, hy_n, hy_take, hy_rest
 .globl hy_tok, hy_feed, hy_byte, hy_forced, hy_start, hy_broken, hy_single     # zzcall.s, zzmtool.s, zztool.s
 .weak dn_tokid, dm_kbos, dm_keos, gn_end, gn_nend, find_kv, tok_find, tok_n, tok_piece      # (as in zzchat.s)
 

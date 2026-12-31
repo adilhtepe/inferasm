@@ -1312,7 +1312,7 @@ flush_content:
     sub rdx, rdx, rsi
     bl rb_esc
     LA rsi, lit29
-    bl rb_cstr
+    bl lp_delta                     // rb_cstr, and the logprobs of it (zzlogp.s)
     mov esi, #0
     bl sse_end
 9:  POP x30
@@ -3354,7 +3354,7 @@ chat_answer:
     add t0, t0, #1
     adrp t2, n_new
     str t0, [t2, :lo12:n_new]
-    bl take_token
+    bl lp_take                      // take_token (zzlogp.s)
     adrp t1, stop_hit
     ldr t0, [t1, :lo12:stop_hit]
     cbnz t0, 18f
@@ -4276,8 +4276,8 @@ rb_tail:
     LA rsi, lit29
     bl rb_cstr
 2:  LA rsi, lit46
-    POP x30
-    b rb_cstr
+    POP x30                         // rb_cstr, behind the logprobs (zzlogp.s)
+    b lp_tail
 
 th_sys:
     .asciz "system\nReasoning effort is set to " // here, not in .rodata, so that nothing there moves

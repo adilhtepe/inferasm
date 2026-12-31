@@ -72,7 +72,7 @@ import objtools
 HERE = Path(__file__).parent
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
-           "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzmist", "zzmtool", "zzplain", "zzxcall", "zzwhole", "zzwith",
+           "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzmist", "zzmtool", "zzplain", "zzxcall", "zzlogp", "zzwhole", "zzwith",
            "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema", "zzzturn")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
@@ -1127,6 +1127,49 @@ def ask(s, text="hello", **more):
     return document, document["choices"][0], same
 
 
+def logprobs(program):
+    """Each token once and in order: with drafts that are right and drafts that are not; with an answer that was given before, which is
+    expected the second time (zzwith.s); and in two and four requests at the same time.  The numbers themselves are
+    T-LOGP's."""
+    told, long, drawn = {}, "a longer one, with other tokens", {"temperature": 1.5, "top_k": 0, "seed": 7}
+    s = Server(program, 0)
+    for text in ("hello", long, "hello"):
+        for wish in ({"temperature": 0}, drawn):
+            bare = ask(s, text, max_tokens=60, **wish)[1]
+            for top in (0, 3, 3):
+                c = ask(s, text, max_tokens=60, logprobs=True, top_logprobs=top, **wish)[1]
+                entries, what = c["logprobs"]["content"], f"logprobs: {text}, {wish}, {top}"
+                check(c["message"] == bare["message"] and c["finish_reason"] == bare["finish_reason"], f"{what}: the answer is the one without", (c["message"], bare["message"]))
+                # (Drawn tokens are bytes of any kind: those that are no text are as many U+FFFD here and there as the reader likes.)
+                have, want = (re.sub("[^\0-\x7f]", "", t) for t in ("".join(e["token"] for e in entries), c["message"]["content"]))
+                check(have == want and len(want) > 15, f"{what}: its tokens", (have, want))
+                check(all(e["logprob"] <= 0 and len(e["top_logprobs"]) == top and (not top or e["top_logprobs"][0]["logprob"] >= e["logprob"]) for e in entries), f"{what}: numbers", entries)
+                check(all(x["logprob"] > y["logprob"] or x["logprob"] == y["logprob"] and x["bytes"] < y["bytes"] for e in entries for x, y in zip(e["top_logprobs"], e["top_logprobs"][1:]) if len(x["bytes"]) == len(y["bytes"]) == 1),
+                      f"{what}: of equal ones the first token first", entries)
+                check(told.setdefault((text, wish["temperature"], top), entries) == entries, f"{what}: the same each time", entries)
+    check(any(int(n) for n in re.findall(r"drafts accepted so far: (\d+)", "".join(s.err))), "logprobs: there were drafts", "".join(s.err)[-300:])
+    clients = [(Client(s, None, body=json.dumps({"messages": user(t), "max_tokens": 60, "temperature": 0, "logprobs": True, "top_logprobs": 3})), t) for t in ("hello", long)]
+    for c, t in clients:
+        have = json.loads(c.end(60).partition(b"\r\n\r\n")[2])["choices"][0]["logprobs"]["content"]
+        check(have == told[t, 0, 3], f"logprobs: two at the same time: {t}", have)
+    # four at a time, one of them without the wish
+    more = Server(program, 20, at_once=4)            # (slow enough for all four to be there, on a busy machine too)
+    for k in range(4):
+        four_of = [(t, w, None if n == k else n % 2 * 3) for n, (t, w) in enumerate((t, w) for t in ("hello", long) for w in ({"temperature": 0}, drawn))]
+        clients = [Client(more, None, body=json.dumps({"messages": user(t), "max_tokens": 60, **w, **({} if top is None else {"logprobs": True, "top_logprobs": top})})) for t, w, top in four_of]
+        for c, (t, w, top) in zip(clients, four_of):
+            choice = json.loads(c.end(60).partition(b"\r\n\r\n")[2])["choices"][0]
+            check("logprobs" not in choice if top is None else choice["logprobs"]["content"] == told[t, w["temperature"], top], f"logprobs: four at the same time, {k}: {t}, {w}, {top}", choice)
+    check({0, 1, 2, 3} in rounds(more), "logprobs: four at a time did share passes")
+    more.stop("logprobs, four")
+    # A forbidden call: the logits behind the prompt are kept for the same prompt, and stay as the model gave them.
+    first, never = {}, {"tools": [tool("f", "a", "a")], "tool_choice": "none"}
+    for k, wish in enumerate(({}, never, never, never, {}, never)):
+        c = ask(s, "the same prompt each time", max_tokens=6, temperature=0, logprobs=True, top_logprobs=20, **wish)[1]
+        check(first.setdefault(0, c["logprobs"]) == c["logprobs"], f"logprobs: a forbidden call changes no number, {k}", (first[0]["content"][0], c["logprobs"]["content"][0]))
+    s.stop("logprobs")
+
+
 def tool(name, properties=(), required=()):
     return {"type": "function", "function": {"name": name, "parameters": {
         "type": "object", "properties": {p: {"type": "string"} for p in properties}, "required": list(required)}}}
@@ -1485,6 +1528,10 @@ def with_prompt(program):
             time.sleep(0.1)
             check(choice["message"].get("content") == say_text and choice["finish_reason"] == "stop" and not s.passes(n),
                   f"with the prompt: the same request again, {i}: the answer, and no pass", (choice, s.passes(n)))
+        for i in range(2):                                  # with logprobs every token is chosen for the client, and noted: not from what is known
+            for text in (words(913, 20 + 11 * 13), words(980 + i, 40)):
+                _, choice, _ = ask(s, text, max_tokens=40, temperature=0, logprobs=True, top_logprobs=2)
+                check("".join(e["token"] for e in choice["logprobs"]["content"]) == choice["message"]["content"] == say_text, f"with the prompt: logprobs, {i}", choice)
         made, with_it = one("the same request with tokens drawn", words(913, 20 + 11 * 13), None, temperature=1, seed=3)
         check(made, "with the prompt: the same request with tokens drawn: read again", made)
         one("and once more as it was", words(913, 20 + 11 * 13), say_text)
@@ -3014,7 +3061,7 @@ def main():
     began = time.time()
     groups = [fast, alive, gives_way, gives_way_on, gives_way_again, slice_after_wait, dropped, twice, cut, short_while_waiting, copy_keeps_own, copy_needs_room,
               reader_gives_way, four, four_in_turn, four_alike, four_mixed,
-              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values,
+              kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values, logprobs,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
               no_end, stops, pieces, no_output, interrupted, no_descriptor]

@@ -530,6 +530,7 @@ o_logits:
 .globl model_swap
 .globl mcx, mcx1, MC_SIZE, lay_seg, fwd_go, bt_ids, fb_two, bt_big, ws0, st_r, mtp_h, mtp_hs, N_BLK // zzzseq.s
 .globl mtp_fill, mtp_commit, mtp_draft, mtp_draft_end
+.globl softmax                      // zzlogp.s
 .globl n_vocab, n_past, ws_base, model_reset, state_save, state_restore, state_size, state_hash
 .globl ctx_save, ctx_load, ctx_size, st_a, st_b, st_p
 

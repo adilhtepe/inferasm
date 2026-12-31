@@ -1508,7 +1508,7 @@ gen_next:
     mov qword ptr [rip+pend_x], -1
     cmp rbx, -1
     jne 2f
-    call sample
+    call lp_sample                  # sample, noted for logprobs (zzlogp.s)
     mov ebx, eax
 2:  mov rax, rbx
     cmp rbx, r14
@@ -1756,7 +1756,7 @@ gen_next:
     mov [rip+cur_logits], rax       # logits after token r13 of the batch
     cmp r13, r12
     jae 8f                          # every draft was right: these logits are the next ones
-    call sample
+    call lp_sample                  # sample, noted for logprobs (zzlogp.s)
     cmp eax, [rbp+r13*4+4]
     jne 71f
     cmp rax, r14

@@ -265,7 +265,7 @@ dnc_slots:
 
 .section zcode,"ax",@progbits
 .globl stop_first, tf_text, th_ends, fl_think, fl_done // chat.s
-.globl dnc_why, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
+.globl dnc_why, dnc_nheld, dnc_on, dnc_serve, dnc_fibers, dnc_models, dnc_find, dnc_model, dnc_prompt, dnc_begin, dnc_next
 .globl dh_form, dh_twice, dh_own, dh_tc, dh_etc, dh_tools, dh_one, dh_some, dh_t, dnc_types, dnc_sys, dnc_sysn, dnc_pend // zztool.s
 .globl dh_way, dh_help, dc_markup, dc_role, dc_head, dc_gend, dc_close, dc_content, dc_calls, dc_trim, dc_trim35, dh_first, dh_json, dc_past, dc_t_think, dc_t_ethink // zztool.s
 .globl dnc_tgt, dnc_take, dnc_first // gen.s
@@ -1869,7 +1869,7 @@ dnc_next:
     LA rdi, dnc_pend
     mov esi, #1
     bl dc_read
-1:  bl sample
+1:  bl lp_sample                    // sample, noted for logprobs (zzlogp.s)
     adrp t1, hy_on
     ldr t0, [t1, :lo12:hy_on]
     cbz t0, 15f
@@ -3573,10 +3573,13 @@ dnc_split:
     cmp eax, #0
     b.eq 1b                         // may become one
     b.mi 4f
-    adrp t0, dnc_nheld              // a mark
-    str xzr, [t0, :lo12:dnc_nheld]
-    adrp t0, dnc_part
+    adrp t0, dnc_part               // a mark
     ldr rax, [t0, :lo12:dnc_part]
+    mov rcx, r12
+    sub rcx, rcx, rbx
+    bl lp_mark
+    adrp t0, dnc_nheld
+    str xzr, [t0, :lo12:dnc_nheld]
     adrp t1, dnc_part
     ldr t0, [t1, :lo12:dnc_part]
     add t0, t0, #1
@@ -3603,7 +3606,16 @@ dnc_split:
 4:  adrp t1, dnc_part
     ldr t0, [t1, :lo12:dnc_part]
     tbz t0, #0, 5f
-    LA rsi, dnc_held                // none: the first byte is text, and the rest is looked at again
+    adrp t1, dnc_nheld              // none: the first byte is text, and the rest is looked at again
+    ldr t0, [t1, :lo12:dnc_nheld]
+    sub t0, t0, #1
+    adrp t2, dnc_nheld
+    str t0, [t2, :lo12:dnc_nheld]
+    mov rcx, r12
+    sub rcx, rcx, rbx
+    adrp t0, lp_rest
+    str rcx, [t0, :lo12:lp_rest]
+    LA rsi, dnc_held
     mov ecx, #1
     adrp t1, dnc_part
     ldr t0, [t1, :lo12:dnc_part]
@@ -3615,25 +3627,28 @@ dnc_split:
     cbnz t0, 8f
     b 42f
 41: bl tk_put
-42: adrp t1, dnc_nheld
-    ldr t0, [t1, :lo12:dnc_nheld]
-    subs t0, t0, #1
-    adrp t2, dnc_nheld
-    str t0, [t2, :lo12:dnc_nheld]
-    adrp t0, dnc_nheld
+42: adrp t0, dnc_nheld
     ldr rcx, [t0, :lo12:dnc_nheld]
-    b.eq 1b
+    cbz rcx, 1b
     LA rdi, dnc_held
     add rsi, rdi, #1
     REP_MOVSB
     b 3b
-5:  bl sp_plain                     // the answer proper, which nothing ends
+5:  mov rcx, r12
+    sub rcx, rcx, rbx
+    adrp t0, lp_rest
+    str rcx, [t0, :lo12:lp_rest]
+    bl sp_plain                     // the answer proper, which nothing ends
+    adrp t0, lp_rest
+    str xzr, [t0, :lo12:lp_rest]
     mov rsi, rbx
     mov rcx, r12
     sub rcx, rcx, rbx
     bl tk_add
     b 9f
-7:  adrp t0, dnc_part
+7:  adrp t0, lp_rest
+    str xzr, [t0, :lo12:lp_rest]
+    adrp t0, dnc_part
     ldr eax, [t0, :lo12:dnc_part]
     cmp eax, #SP_THINK
     b.ne 71f
@@ -3642,7 +3657,9 @@ dnc_split:
 71: cmp eax, #SP_TEXT
     b.ne 9f
 8:  bl flush_content
-9:  POP r13
+9:  adrp t0, lp_rest
+    str xzr, [t0, :lo12:lp_rest]
+    POP r13
     POP r12
     POP rbx
     adrp t0, n_new                  // the last token of the answer?

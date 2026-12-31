@@ -272,6 +272,7 @@ sb_kfmt:    .asciz "response_format"
 sb_kjs:     .asciz "json_schema"
 sb_kschema: .asciz "schema"
 sb_j1:      .asciz "{\"error\":{\"message\":\"response_format: "
+sb_j0:      .asciz "{\"error\":{\"message\":\""
 sb_j2:      .asciz "\",\"type\":\"invalid_request_error\"}}"
 sb_e1:      .asciz "a schema is an object, true or false, and what it describes a value with has the form JSON Schema gives it"
 sb_e2:      .asciz "a $ref of the schema leads nowhere (it begins with # and names a place in the schema)"
@@ -309,7 +310,13 @@ sb_begins:  .ascii "0123456789-\"{[tfn"     # bytes a value begins with
 sb_msgs:
     push rsi
     push rdi
+    call lp_begin                   # (and what the request says of logprobs: zzlogp.s)
+    test rax, rax
+    jnz 1f
+    mov rdi, [rsp]
+    mov rsi, [rsp+8]
     call sb_begin
+1:
     pop rdi
     pop rsi
     test rax, rax
@@ -318,7 +325,10 @@ sb_msgs:
     push rax
     call rb_reset
     lea rsi, [rip+sb_j1]
-    call rb_cstr
+    cmp qword ptr [rip+lp_bad], 0
+    je 2f
+    lea rsi, [rip+sb_j0]
+2:  call rb_cstr
     pop rsi
     call rb_cstr
     lea rsi, [rip+sb_j2]

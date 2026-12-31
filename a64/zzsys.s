@@ -372,6 +372,8 @@ sy_lost2:
 
 # ZF clear when the request that runs is a decision.  Clobbers rax, rcx.
 .globl sy_is                        // zzwith.s, zzchat.s
+.globl so_num, sy_ln                // zzlogp.s
+.globl sy_exp                       // tests/serve_stub.s
 sy_is:
     PUSH x30
     bl rq_ent

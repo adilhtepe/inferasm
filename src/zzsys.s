@@ -249,6 +249,8 @@ sy_lost2:
 
 # ZF clear when the request that runs is a decision.  Clobbers rax, rcx.
 .globl sy_is                        # zzwith.s, zzchat.s
+.globl so_num, sy_ln                # zzlogp.s
+.globl sy_exp                       # tests/serve_stub.s
 sy_is:
     call rq_ent
     test qword ptr [rax+RQ_FLAG], 1 << RQB_SYS

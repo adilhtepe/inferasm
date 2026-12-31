@@ -1068,7 +1068,7 @@ flush_content:
     sub rdx, rsi
     call rb_esc
     lea rsi, [rip+lit29]
-    call rb_cstr
+    call lp_delta                   # rb_cstr, and the logprobs of it (zzlogp.s)
     xor esi, esi
     call sse_end
 9:  ret
@@ -2693,7 +2693,7 @@ chat_answer:                        # (from here on for the models of zzchat.s t
     cmp eax, [rip+id_eot]
     je 18f
     inc qword ptr [rip+n_new]
-    call take_token
+    call lp_take                    # take_token (zzlogp.s)
     cmp qword ptr [rip+stop_hit], 0
     jne 18f
     call client_check               # nobody to answer: stop
@@ -3365,7 +3365,7 @@ rb_tail:
     lea rsi, [rip+lit29]
     call rb_cstr
 2:  lea rsi, [rip+lit46]
-    jmp rb_cstr
+    jmp lp_tail                     # rb_cstr, behind the logprobs (zzlogp.s)
 
 th_sys:   .asciz "system\nReasoning effort is set to "   # here, not in .rodata, so that nothing there moves
 th_xhigh: .asciz "xhigh"

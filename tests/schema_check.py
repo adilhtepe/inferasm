@@ -168,7 +168,7 @@ def driver(objects, tmp):
     def names(of, *how):
         return {line.split()[-1] for line in sh("nm", *how, of, capture_output=True, text=True).stdout.splitlines() if line.strip()}
     there = set().union(*(names(p, "-g", "--defined-only") for p in [*parts, *objects.glob("page.o")]))
-    missing = names(objects / "zzzschema.o", "-u") - there - {"http_reply", "k_tool_choice", "rb_cstr", "rb_reset", "st_400", "tg_build"}
+    missing = names(objects / "zzzschema.o", "-u") - there - {"http_reply", "lp_begin", "lp_bad", "k_tool_choice", "rb_cstr", "rb_reset", "st_400", "tg_build"}
     if missing:
         sys.exit("tests/schema_driver.s lacks what src/zzzschema.s asks for: " + ", ".join(sorted(missing)))
     sh("ld", "-static", "--unresolved-symbols=ignore-all", "-o", tmp / "driver", *parts)

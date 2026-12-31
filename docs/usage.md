@@ -124,7 +124,7 @@ On that server this takes about 5 s when the file is in the page cache, and 15 t
 |---|---|
 | `GET /health` | `{"status":"ok"}` |
 | `GET /v1/models`, `GET /models` | the one model, id `qwen4-35b-a3b` ([another model](#with-another-model): the name in its file) |
-| `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
+| `POST /v1/chat/completions`, `POST /chat/completions` | OpenAI chat completion; `stream`, `tools`, `tool_choice`, `stop`, `response_format`, `max_tokens` / `max_completion_tokens`, `temperature`, `top_p`, `top_k`, `min_p`, `seed`, `logprobs`, `top_logprobs`, `stream_options.include_usage`, `reasoning_effort`, `enable_thinking`, `chat_template_kwargs` are read; other fields are ignored |
 | `POST /v1/systemone` | a probability for every option of every question about a text, without generating text ([Decisions](#decisions)) |
 | `POST /v1/embeddings` | status 501: the language model gives no embeddings; a server started with an embedding model answers it ([Embeddings](#embeddings)) |
 
@@ -1205,4 +1205,9 @@ disk or a journal that restarts does not end it.
   `reasoning`): the template puts it back in front of that message's content. A client
   that sends the reasoning back keeps the prompt cache of the conversation; one that
   drops it has the answer before each turn processed again.
-- `n`, `logprobs` and image parts are not implemented.
+- `logprobs: true` gives the log-probability of each token of the content, `top_logprobs` (0 to 20) the most probable tokens in its
+  place ([D166](decisions.md#d166)): of the model's own numbers, before temperature, grammar and what else chooses. Reasoning and tool calls
+  have none, nor has text of the content that the server writes itself, such as the begin of a call that `tool_choice` asks for and the empty line between
+  two parts of an answer. The first token may begin with white space that the content does not have. An answer with them has at most 16,384 tokens, and
+  a response that is no stream has no more entries behind 96 MB. Other values are status 400.
+- `n` and image parts are not implemented; `n` is ignored, there is always one choice.
