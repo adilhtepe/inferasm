@@ -630,6 +630,21 @@ block of D85, in the order they ran:
 
 The means differ by 0.9% and the two runs of one build by 2.7%, and the fastest run is one of the build in the service: no gain is shown there. Prompts are not slower. The texts are the same in all runs.
 
+*The draft block with 5 and 4 bits.* The block of D85 holds its matrices in Q8_0 (915 MB). They were converted on this machine to Q5_K (594 MB) and Q4_K (487 MB), the other tensors and the table of
+`-s gain` as they were, from the Q8_0 values and without an importance matrix. A draft reads about 81 MB of the first file, about 53 and 43 MB of the others by their formats. With the owner's word the service was
+stopped on 2026-12-31 from 04:26:07 to 04:41:41, and its build (`ad8e403c74d7722f`, `-c 8 -t 16 -s gain`) wrote the answers to the same fourteen requests, 3,920 tokens, in the order Q8_0, Q5_K, Q4_K, Q4_K, Q5_K, Q8_0:
+
+| | Q8_0 | Q5_K | Q4_K |
+|---|---|---|---|
+| First run | 34.4 tokens/s | 35.4 | 36.5 |
+| Second run | 36.3 | 36.2 | 36.7 |
+| The faster of the two for each request | 36.3 | 36.4 | 36.7 |
+| Drafts accepted | 2,408 of 3,795 | 2,389 of 3,773 | 2,381 of 3,755 |
+
+The texts are the same in all six runs. The first run of Q8_0 was slowed from its ninth request to its thirteenth, prompts as well (25.7 tokens a second at the lowest, where the second run has 34.1), so the first line is no
+comparison. By the last line Q4_K is ahead by 1.3%, in 10 of the 14 requests, and Q5_K by 0.2%, in 6: less than what two runs of one block differ by here (2.7% above). The coarser weights cost almost no right
+drafts, but a draft is a small part of a round, and the passes of the model itself read what they read before. Nothing was put into the service, and T-AGAIN and T-SPEC were not run with these files.
+
 *Requests of the service's own.* The first since D85's block is in it: nine between 01:59 and 02:00 on 2026-12-31, prompts of about 1,860 tokens, 169 to 202 tokens each. 1,627 tokens in 28.4 s, 57.2 tokens a
 second, 48 to 70 for single ones; 1,309 of 1,906 drafts were accepted. The first prompt took 8.6 s, the others, of which 1,280 to 1,365 tokens were kept, 1.9 to 2.2 s.
 
