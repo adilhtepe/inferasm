@@ -736,7 +736,7 @@ With Qwen4-35B-A3B (UD-Q4_K_XL, the experts left in the file with `INFERASM_MEM=
 - **Not finished:** T-SPEC (`-n 24`, build `0443336e27565553`) was ended after 18.5 hours in the seventh of its eleven runs. It
   writes its result at the end, so it gave none. T-SRV (build `1f7c4cc40c57ebe0`) was ended after 37 of its cases, all passed. T-PART
   and T-ISA with the model, and T-DECIDE and T-TWO with the final build, were not begun. The owner ended the emulated runs on
-  2026-12-29. T-ISA, T-TWO and T-DECIDE have passed since, and the first of T-PART's three servers,
+  2026-12-29. T-ISA, T-TWO, T-DECIDE and T-PART have passed since,
   [on the ARM machine](#the-large-model-from-the-disk).
 
 With Llama 3.2 3B Instruct (`Q4_K_M`, 2.0 GB, the widest rows this engine reads: 8,192 values), a file that a small
@@ -821,14 +821,18 @@ left open. Build `91625ee25845181f` (commit ecdf3b1), two threads, `CHECK_SLOW=1
 | T-TWO | passed, 3 of 3 cases | 1 h 57 min |
 | T-DECIDE | passed, 35 of 35 | 1 h 16 min |
 | T-PART, the first of its three servers (`pt_check`, `-s 3`) | 96 requests, 24 commits of a part of a batch, no state that differs; 867 of 996 drafts accepted, as with the x86 engine | 4 h |
-| T-PART, the servers of the engine itself (`-s 3` and `-s 0`), whose answers are compared | **not finished**: the second was ended after 11 of its 96 requests, since it could not end in the night; the third was not begun | |
+| T-PART, the engine itself with `-s 3` (2026-12-31, by day) | the same 96 requests, and request by request the drafts of the first server: 867 of 996 accepted | 3 h 50 min |
+| T-PART, the engine itself with `-s 0` (the same day) | the 96 answers are those of the other two servers: **T-PART passed**, no case failed | 7 h 2 min |
 
 In T-DECIDE a decision with one question took 191 and 201 s, and 77 and 80 s with another text behind the same fixed part.
 
 T-PART ran in a form of its own, which is not in the repository: `tests/part_check.py` with the result of each server written to a file, so that another
 night can go on behind the last one that ended. What it asks and compares is unchanged; on the development server that form
-passed as a whole with the x86 engine of the same commit. The second server went at the speed of the first, so it
-needs 4 hours; the third, without drafts, about 6 (an estimate from the x86 engine's times).
+passed as a whole with the x86 engine of the same commit. In the night the second server was ended after 11 of its requests, since it
+could not end in time; it and the third ran on 2026-12-31 behind the kept result of the first, with the same build and the service
+stopped for 10 hours 52 minutes. The third took nearly twice as long as the second. Without drafts every token of an answer is a pass of
+its own, and nothing of a prompt under 256 tokens is taken from the one before it: the checkpoint at 128 tokens that the requests
+with `-s 3` went back to is the one `pf_feed` takes before a last batch with drafts in it.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
@@ -872,4 +876,5 @@ T-DNTOOL 21,341, all passed, under the same limits. T-STUB failed there by its l
 is too slow for them.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
-fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. Qwen4-35B-A3B has not run on an ARM processor.
+fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SPEC and T-SRV with Qwen4-35B-A3B have not
+ended on an ARM processor: they need one that holds the model in memory ([plan.md](plan.md#needs-an-arm-machine)).

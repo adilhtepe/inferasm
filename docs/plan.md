@@ -556,10 +556,8 @@ Documents:
 
 Checks:
 
-- The second and the third server of T-PART with Qwen4-35B-A3B: about 4 and 6 hours on the machine at hand, which reads the model from its disk,
-  with its service stopped. The first server passed there in the night to 2026-12-31, and T-TWO and T-DECIDE as a
-  whole ([arm64.md](arm64.md#the-night-to-2026-12-31)).
-- T-SPEC and T-SRV with that model: T-SRV alone reads some 70,000 tokens, which is more than a day at that speed, and its bounds on waits are for
+- T-SPEC and T-SRV with Qwen4-35B-A3B. The other checks with this model have passed: T-ISA, T-TWO, T-DECIDE and T-PART on the machine at
+  hand, which reads it from its disk ([arm64.md](arm64.md#the-night-to-2026-12-31)), the rest under emulation. T-SRV alone reads some 70,000 tokens, which is more than a day at that speed, and its bounds on waits are for
   a faster machine. They need an ARM machine that holds the model (36 GB) in memory. Under emulation they were ended without a result
   ([arm64.md](arm64.md#what-has-been-checked)).
 
