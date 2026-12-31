@@ -4959,7 +4959,7 @@ run of the second build and in one of three runs after it, and on the developmen
 the sources of D113 and in 4 of 6 with these. The group of this step read every line of its server's passes
 again each 5 ms while it waited, which kept the other threads of the check from their turn (9 of 9 runs failed
 on the laptop then); it reads the new lines only now, in the commit behind this one. The group itself passed
-in every run.
+in every run. (The bound of 7 went with [D121](#d121), the count itself on 2026-12-31; both stand there.)
 
 *Published before the last checks ended.* The commit of this step was pushed at 20:29, by another session
 working in the same directory, while T-BATCH, T-ISA, the checks without the model and T-SPEC of the second
@@ -5558,6 +5558,15 @@ which takes about 37 seconds at 3.5 tokens a second: they are twice the time of 
 counted at most 7 chunks for a wait of 1.5 seconds and the start of a client; the bound comes from the time that passed. With that it passed three times
 on the laptop, still finds a server that sends every 150 or 170 ms, and on the development server passed once and failed once, on gaps between chunks at a load of 115;
 that the load was the cause is presumed.
+
+*T-STUB, 2026-12-31.* That bound no longer failed for a late thread, but it still counted when the thread woke, and a late one let a wrong server pass: with
+300 ms in the place of 200 the whole of T-STUB passed. Each chunk is judged by its own time now: none before its time since the request, and the fifth, which comes soon
+after 1 s, within 1.4 s. The gap between two chunks has no lower bound any more, since a chunk that is read late shortens the next one, and an upper one of 0.58 s in the
+place of 0.45 (two chunks missing are 0.6). Found with the group alone: 100, 150, 300 and 400 ms and no chunks at all; with a thread that wakes 1.1 s late: 300 and 400 ms; in the whole of T-STUB: 150 and
+300 ms. Two other checks failed now and then in whole runs, one for the lines of a decision on stderr and one for the passes of a longer answer (`prompt_cuts`): they read what
+the program had written before the thread that collects it had all of it. They wait for it now. With 4 ms of delay for each line in that thread both fail as they were
+and pass as they are. The whole of T-STUB passed ten times in a row on the development laptop, about 34 s each, with a second group or whole run beside some of them, and once with the
+objects of `inferasm-macemu`.
 
 **Review** by two readers who had not seen the work, before the changes to T-SRV, which nobody else has read. The first found that T-ISA as first changed
 compared a run with itself on this machine; the second found no serious fault. No speed was measured.

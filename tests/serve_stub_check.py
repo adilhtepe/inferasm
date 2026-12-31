@@ -1667,7 +1667,7 @@ def prompt_cuts(program, tmp):
         choice = json.loads(body)["choices"][0]
         check(choice["message"].get("content") == long and choice["finish_reason"] == "stop", f"cuts: {what}: the answer", choice)
         s.wait(lambda: any(p[1] + p[2] >= ids for p in s.passes(n)), f"cuts: {what}: its passes")
-        time.sleep(0.03)
+        settled(s)
         return ids, [(p[1], p[2]) for p in s.passes(n)]
 
     def plans(at, ids):
@@ -1744,6 +1744,7 @@ def prompt_cuts(program, tmp):
         _, choice, _ = ask(s, "\u0008" + words(2940 + i, 30), **guided)
         check(choice["message"].get("content") == '{"ab":1}', f"cuts: the shorter answer, {i}", choice)
     text = words(2975, 30)
+    settled(s, 0.3)                     # (the passes of those before may still be on their way: `one` counts from here)
     ids, made = one("a longer answer for the first time", text)
     check(made[0] == (0, ids + 7) and made[1][0] == ids + 7,
           "cuts: a longer answer for the first time: seven drafts with the prompt, and the next pass begins behind them", (ids, made))
@@ -1758,6 +1759,7 @@ def prompt_cuts(program, tmp):
         check(choice["message"].get("content") == long + "x", f"cuts: a text that goes on behind the object, {i}", choice)
     for i in range(2):
         text = words(2990 + i, 30)
+        settled(s, 0.3)
         ids, made = one(f"the object where that text was expected, {i}", text)
         check(made[-1][0] < ids, f"cuts: the object where that text was expected, {i}: no pass behind the prompt's", (ids, made))
         n = len(s.text)
@@ -1773,7 +1775,7 @@ def prompt_cuts(program, tmp):
     ids, made = one("the object where that text was expected, before a conversation goes on", text)
     n = len(s.text)
     body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": long}, *user(words(2996, 20))], **guided})).end(60).partition(b"\r\n\r\n")[2]
-    time.sleep(0.05)
+    s.wait(lambda: s.passes(n), "cuts: a conversation goes on behind the object: its passes")
     made = [(p[1], p[2]) for p in s.passes(n)]
     check(json.loads(body)["choices"][0]["message"].get("content") == long and made and made[0][0] == ids + len(long),
           "cuts: a conversation goes on behind the object that was the draft", (ids, made))
@@ -1800,6 +1802,12 @@ def prompt_cuts(program, tmp):
     s.stop("cuts, free text behind objects")
 
 
+def none_early(beats, interval):
+    """No chunk came before its time since the request was sent.  (Not by the time since the chunk
+    before it: one that reaches this program late makes the next one look early.)"""
+    return all(t > 0.99 * interval * n for n, t in enumerate(beats, 1))
+
+
 def queue_signs(program):
     """Seven requests wait while two generate; chunks are due every 200 ms, a pass takes 20 ms."""
     s = Server(program, 20, 200)
@@ -1814,9 +1822,12 @@ def queue_signs(program):
     time.sleep(1.5)
     check(all(c.t.is_alive() for c in both), "queue: the two that run still do")
     for c, name in ((a, "a long"), (b, "a short")):
-        # No more than were due by now: the clients made after this one took their time too.
-        beats, due = c.beats(), (time.time() - c.t0) / 0.2
-        check(5 <= len(beats) <= due, f"queue: {name} stream gets a chunk every 200 ms", (beats, due))
+        # By their own times, not by how many came before this thread woke, which may be late.  None is
+        # early; the fifth, which comes soon after 1 s, could not come before 1.4 s if the interval were
+        # 280 ms or more.
+        beats = c.beats()
+        check(len(beats) > 4 and beats[4] < 1.4 and none_early(beats, 0.2),
+              f"queue: {name} stream gets a chunk every 200 ms", beats)
         check(c.got().startswith(HEAD) and c.got().count(b"HTTP/1.1") == 1, f"queue: {name} stream has its head", c.got())
     ids = [set(re.findall(rb'"id":"([^"]*)"', c.got())) for c in (a, b, *both)]
     check(all(len(i) == 1 for i in ids[:2]) and len(set().union(*ids[:2])) == 2 and not (ids[0] | ids[1]) & (ids[2] | ids[3]),
@@ -1827,7 +1838,9 @@ def queue_signs(program):
     a.right("queue: the long stream", lambda c: c < 60, lambda e: e >= 8)
     beats = a.beats()
     gaps = [y - x for x, y in zip([0] + beats, beats)]
-    check(all(0.1 < g < 0.45 for g in gaps), "queue: chunks in time, also from the queue into the reading", gaps)
+    # (two chunks missing are a gap of 0.6 s; a shorter one may be a chunk that was read late)
+    check(none_early(beats, 0.2) and all(g < 0.58 for g in gaps),
+          "queue: chunks in time, also from the queue into the reading", gaps)
     b.right("queue: the short stream", lambda c: c < 60, lambda e: e >= 5)
     for c in silent:
         c.right("queue: a request without stream", lambda x: x < 60)
@@ -2217,13 +2230,13 @@ def decide(s, document, what, cached=None, limit=30, sent=None, top=None, slope=
     return got
 
 
-def settled(s):
-    """The lines the program has written so far, once no more come: a thread reads them, and those of a
-    request can arrive behind its answer."""
+def settled(s, quiet=0.05):
+    """The lines the program has written so far, once no more come for so many seconds: a thread reads
+    them, and those of a request can arrive behind its answer."""
     n = -1
     while n != len(s.text):
         n = len(s.text)
-        time.sleep(0.05)
+        time.sleep(quiet)
     return n
 
 
@@ -2505,9 +2518,11 @@ def decisions_full(program):
         decide(s, {"state": state, "questions": two}, f"decisions, full: two questions about it, {i}",
                sum(d_ids(state, q)[1] for q in two.values()) if i else None)
     # every question has its own numbers in its line on stderr
-    lines = s.log(r"inferasm: prompt (\d+) tokens \((\d+) cached of (\d+) shared")[-2:]
     want = [(str(len(d_ids(state, q)[0])), str(d_ids(state, q)[1]), str(d_ids(state, q)[1])) for q in two.values()]
-    check(lines == want, "decisions, full: the lines of two questions on stderr", (lines, want))
+    def lines():
+        return s.log(r"inferasm: prompt (\d+) tokens \((\d+) cached of (\d+) shared")[-2:]
+    s.wait(lambda: lines() == want, "decisions, full: the lines of two questions on stderr", 3)     # (behind the answer)
+    check(lines() == want, "decisions, full: the numbers in them", (lines(), want))
     # descriptions are long, the answers are not: 12 questions with 240,000 bytes each are answered
     big = {f"q{i}": {"type": "choice", "criteria": {"a": words(500 + i, 240000), "b": ""}} for i in range(12)}
     decide(s, {"state": "x", "questions": big}, "decisions, full: long descriptions", limit=120)
