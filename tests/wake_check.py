@@ -5,10 +5,11 @@ usage: wake_check.py <directory of the engine's objects>
 
 tests/wake_driver.s calls wake_ffn for two blocks of a small model whose expert stacks lie in a
 file this check writes, with the file in memory or not.  Checked by the pages of the file that
-are in memory afterwards (mincore), by what the helpers noted, and by the registers that
-wake_ffn has to keep.  A file system without a page cache of its own (tmpfs, ZFS) cannot show
-it: there the check says so and passes.  qemu does not pass the advice (madvise, MADV_WILLNEED) on
-to the kernel: under it the pages counted are those the port asks for.  With the model, by hand: tests/wake_live.py.
+were in memory at one of the driver's looks (mincore, ten a second: a busy system takes pages
+back), by what the helpers noted, and by the registers that wake_ffn has to keep.  A file system
+without a page cache of its own (tmpfs, ZFS) cannot show it: there the check says so and passes.
+qemu does not pass the advice (madvise, MADV_WILLNEED) on to the kernel: under it the pages
+counted are those the port asks for.  With the model, by hand: tests/wake_live.py.
 """
 import ctypes
 import mmap

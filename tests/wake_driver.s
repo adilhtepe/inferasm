@@ -3,7 +3,9 @@
 # argv: file, "1" or "0": is the private copy (16 tensors of a page) in memory, "1" or "0": is
 # the first block, "1" or "0": can the system give the memory of the stacks.
 # Writes to stdout, as 8 bytes each: wk_last of the two helpers, the calls of exp_ahead, the
-# pages of the file in memory before and after.  Linked with zzwake.o alone.
+# pages of the file in memory before, and those that were there at that look or any since: a system with
+# little room takes the first ones back while the last ones come, or before the last look.
+# Linked with zzwake.o alone.
 .include "defs.inc"
 .equ PAGES, 40*3*256
 .globl _start, env_ahead, env_sall, env_sexp, ex_cnt, cur_lt, cur_il, ltab, loc_new, tensors, n_tensors
@@ -27,6 +29,7 @@ n_tensors:  .skip 8
 calls:      .skip 8
 out:        .skip 5*8
 vec:        .skip PAGES
+seen:       .skip PAGES             # 1: in memory at one of the looks
 .text
 _start:
     mov rbx, [rsp+16]               # the file
@@ -122,13 +125,13 @@ _start:
     call pause_ms
     mov edi, 20                     # (the system's own read-ahead reaches into block 1)
     call block
-    mov ebp, 100                    # until all is there, at most 10 s; 1 s where not all is
+    mov ebp, 100                    # until all has been there, at most 10 s; 1 s where not all is
     cmp byte ptr [r15], '1'         # to come
     je 8f
     mov ebp, 10
 8:  mov edi, 100
     call pause_ms
-    call there
+    call there                      # (how many so far, not how many now)
     mov [rip+out+32], rax
     cmp rax, PAGES
     jae 9f
@@ -181,7 +184,7 @@ block:                              # wake_ffn in block rdi; it has to keep thes
     mov edi, 3
     syscall
 
-there:                              # -> rax = pages of the file in memory
+there:                              # -> rax = pages of the file in memory now or at a look before
     mov eax, 27
     mov rdi, r12
     mov esi, PAGES*4096
@@ -190,8 +193,11 @@ there:                              # -> rax = pages of the file in memory
     xor eax, eax
     xor ecx, ecx
     lea rdx, [rip+vec]
+    lea rdi, [rip+seen]
 1:  movzx esi, byte ptr [rdx+rcx]
     and esi, 1
+    or byte ptr [rdi+rcx], sil
+    movzx esi, byte ptr [rdi+rcx]
     add eax, esi
     inc ecx
     cmp ecx, PAGES

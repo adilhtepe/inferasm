@@ -4658,6 +4658,14 @@ memory nodes the helpers would have brought pages to the wrong one; a helper cou
 a pool thread; and T-KFILE did not try the new Q8_0 way. All corrected, the first with a case in T-WAKE. The
 corrections were read by no one else.
 
+*T-WAKE, 2026-12-31.* On the ARM server ([arm64.md](arm64.md#the-machine-it-was-begun-for)) it failed in 3 of 26 runs, with too few pages of its file in memory, while
+another program there read a model from the disk all the time. The program of the check took the count of its last look, up to 10 s later, unless one look found every
+page. In the one failed run that was watched, 29,696 to 30,336 of the 30,720 pages had come, more than the 29,184 the check asks for; then the system took them back, in one
+state all of them. A page counts now if it was in memory at any look. With a third of the file thrown out of the page cache 0.25 s after it came, the check as it was fails in
+all four states that bring the stacks back, and passes as it is. Five faults put into `src/zzwake.s` (three blocks left out, one stack of three, every second piece, nothing asked for, the room not
+looked at) are found by both, with the same counts. Then 20 of 20 runs passed on the ARM server with that program still reading, and 10 of 10 on the development laptop (btrfs). By the
+rate before, 20 runs without a failure could still be luck, about one time in eleven; the trial with the thrown out third could not. Read by one reader who had not written it: no fault, three wordings corrected. Nothing under `src/` changed.
+
 <a id="d112"></a>**D112 - A short answer in one pass (2026-12-28, on request: 100 tokens a second on the Ryzen 9 7950X).**
 The request was a number: generation at 100 tokens a second on that server, with whatever is special about
 it. What was measured first, on the build of [D111](#d111), with other programs on 10 to 30 of its 32 hardware
