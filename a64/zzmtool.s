@@ -2,21 +2,21 @@
 # in tools/a64/hand/ (docs/arm64.md).  The registers have the names of a64/defs.inc.
 #
 # The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s (what comes here with 10 or 11 goes on to zzxcall.s).  A call has a mark before it and none behind it:
-# 7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>
+# 7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>, Mistral Small 2409 (D152) with a blank before the bracket
 # 8  Small 3.2 [TOOL_CALLS]NAME[CALL_ID]ID[ARGS]{...} for each, then </s>
 # 9  the others    [TOOL_CALLS]NAME[ARGS]{...}        for each, then </s>
 # The tools stand as JSON between [AVAILABLE_TOOLS] and [/AVAILABLE_TOOLS], and what a tool gave between
 # [TOOL_RESULTS] and [/TOOL_RESULTS].  An id has nine letters or digits.  What else a template does is mt_kind,
-# three bits of its row in zztpl.inc: MT_*.
+# three bits of its row in zztpl.inc: MT_*.  The template of Mistral Small 2409 is a plain one (zzplain.s), which sets mt_kind itself.
 #
 # Many files have no name for some of these marks (their tokenizer has <SPECIAL_32> for [ARGS]).  Such a mark is
 # text, for the model to read and to write, as in llama.cpp.
 #
 # mt_known    mi_known        the form, from the row
 # mt_start    dh_start        the marks and the fixed text
-# mt_begin    mi_prompt       where the tools stand,
+# mt_begin    mi_prompt, pl_prompt    where the tools stand,
 # mt_here, mt_rest, mt_say    and there they are written; what a system text says of them
-# mt_turn     mi_prompt       a message with calls, or of a tool
+# mt_turn     mi_prompt, pl_prompt    a message with calls, or of a tool
 # mt_forced   dh_force        a named function
 # mt_named    jt_begin        a name the grammar can hold a call to
 # mt_state, mt_one    zzcall.s     the grammar: where a call begins, and the states it adds
@@ -34,6 +34,7 @@
 .equ MT_UNSLOTH, 5                  // form 8: the text stays, a longer id too, and the tools have another place
 .equ MT_NEMO, 6                     // form 7: as MT_NINE
 .equ MT_ANY, 7                      // form 7: any id
+.equ MT_SPACED, 8                   // form 7: as MT_NEMO, a blank behind each mark that opens (in no row: pl_known sets it)
 .equ MTB_TOOLS, 15                  // the bits of a row: DTB_TOOLS of zzchat.s,
 .equ MTB_KIND, 9                    // the two lower bits of the kind,
 .equ MTB_KIND2, 13                  // and the upper one
@@ -80,7 +81,9 @@ mt_open:
 mt_close:
     .asciz "]"
 mt_comma:
-    .asciz ", "
+    .ascii ","
+mt_blank:
+    .asciz " "
 mt_quote:
     .asciz "\""
 mt_colon:
@@ -109,6 +112,8 @@ mt_r_text:
     .asciz "{\"content\": "
 mt_r_id:
     .asciz ", \"call_id\": \""
+mt_f_gap:
+    .ascii " "
 mt_f_name:
     .asciz "[{\"name\": \""
 mt_f_args:
@@ -208,6 +213,20 @@ mt_put:
     cbnz t0w, 3b
     sub eax, eax, #1
     b 2b
+
+# The same for a mark that opens, with the blank behind it that MT_SPACED has.  Clobbers rax, rcx, rsi.
+mt_put_open:
+    PUSH x30
+    bl mt_put
+    adrp t1, mt_kind
+    ldr t0, [t1, :lo12:mt_kind]
+    cmp t0, #MT_SPACED
+    b.ne 1f
+    LA rsi, mt_blank
+    POP x30
+    b pb_cstr
+1:  POP x30
+    ret
 
 # ---- the prompt ----
 
@@ -342,7 +361,7 @@ mt_list:
     adrp t0, mt_due
     str xzr, [t0, :lo12:mt_due]
     mov eax, #0                     // M_TOOLS
-    bl mt_put
+    bl mt_put_open
     LA rsi, mt_open
     bl mt_brack
     mov r13d, #0                    // 1: one stands there
@@ -484,7 +503,7 @@ mt_turn:
     cmp t0, #7
     b.ne 3f
     mov eax, #M_CALL
-    bl mt_put
+    bl mt_put_open
     LA rsi, mt_open
     bl pb_cstr
 3:  mov r13, r12
@@ -567,7 +586,7 @@ mt_turn:
     POP x30
     ret
 5:  mov eax, #M_RES                 // ---- what a tool gave
-    bl mt_put
+    bl mt_put_open
     mov rsi, rbx
     LA rdi, mt_k_tcid
     bl js_get
@@ -673,7 +692,12 @@ mt_forced:
     cmp t0, #7
     b.ne 1f
     LA rsi, mt_f_name
-    bl dh_copy
+    adrp t1, mt_kind
+    ldr t0, [t1, :lo12:mt_kind]
+    cmp t0, #MT_SPACED
+    b.ne 2f
+    sub rsi, rsi, #1                // (mt_f_gap)
+2:  bl dh_copy
     adrp t0, tmp
     ldr rsi, [t0, :lo12:tmp]
     mov rdx, rbx

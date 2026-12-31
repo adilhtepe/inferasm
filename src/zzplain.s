@@ -5,6 +5,8 @@
 # Some have tools (D147): eight texts more, PL_HEAD and on, and the flags PLW_*; their calls are those of a form of zztool.s.
 # With Llama 3's (D151, zzllama.s) the message behind the tools stands in their turn, whoever sent it, a call is a turn of its own,
 # and what a tool gave is a JSON text.
+# With Mistral Small 2409's (D152, zzmtool.s) the tools stand before the last question, and all their texts are fixed: the
+# eight are empty.  Such a form has PLF_TAIL, and no other with tools has.
 #
 #   pl_known    dc_template     the form of a template that zztpl.inc does not have
 #   pl_tokens   dc_sysmarks     its texts, with the marks in them as tokens, and what ends an answer
@@ -84,6 +86,8 @@
 .equ PL_FREE, 44                    # bytes for a message that sv_fits (zserve.s) counts at the least, whatever its text
 .equ DT_PLAIN, 7                    # (as in zzchat.s)
 .equ DH_LLAMA, 6                    # (dh_form, zztool.s)
+.equ DH_NEMO, 7
+.equ MT_SPACED, 8                   # (mt_kind, zzmtool.s)
 .equ DC_MARK, 64                    # (as in zzchat.s)
 .equ DC_BIG, 12 << 20               # (as in zzchat.s)
 .equ PL_BLOCK, PL_SLOTS*16+32       # bytes of a form in work: pl_s, pl_flags, pl_open, pl_gap, pl_way
@@ -179,6 +183,7 @@ pl_known:
     mov eax, [rax+PLT_TEXTS*4]
     shr eax, PLW_FORM
     mov [rip+dh_form], rax          # (dh_start takes it away when the vocabulary has not the marks of a call)
+    mov qword ptr [rip+mt_kind], MT_SPACED      # (for DH_NEMO)
     mov qword ptr [rip+dh_json], 1  # (in Qwen3.5's form the published ones write true, not True)
 # The token before every text, if the tokenizer or the template (pl_own) puts one there: one, also where both do
 # -> dnc_bos.  Clobbers all caller-saved registers.
@@ -840,7 +845,9 @@ pl_said:
 # The calls of the answer rbx, whose text pl_said has written.  Clobbers all caller-saved registers.
 pl_calls:
     cmp qword ptr [rip+dh_form], DH_LLAMA
-    je 9f                           # (l3_turn found none)
+    je 9f                           # (l3_turn found none,
+    cmp qword ptr [rip+dh_form], DH_NEMO
+    je 9f                           # nor mt_turn)
     mov eax, [rip+pl_way]
     mov rdx, [rip+pl_outn]
     test eax, PLW_CUT|PLW_SENT
@@ -915,9 +922,13 @@ pl_prompt:
     call pl_scan
     mov r12d, PL_FIRST              # r12 = what stands before the next question,
     mov r13, -1                     # r13 = what is still to be written before anything else, -1 = nothing
-    cmp qword ptr [rip+dh_tools], 0
-    jne 16f                         # (no form with tools has PLF_JOIN or PLF_TAIL, none with Llama 3's PLF_TIGHT)
-    test dword ptr [rip+pl_flags], PLF_JOIN
+    cmp qword ptr [rip+dh_form], DH_NEMO
+    jne 24f
+    call mt_begin                   # the tools stand before the last question
+    jmp 25f
+24: cmp qword ptr [rip+dh_tools], 0
+    jne 16f                         # (no form with tools has PLF_JOIN, none with Llama 3's or Nemo's PLF_TIGHT)
+25: test dword ptr [rip+pl_flags], PLF_JOIN
     jz 3f
     mov r14, rbx
 1:  test rbx, rbx
@@ -991,7 +1002,15 @@ pl_prompt:
     jz 12f
     cmp qword ptr [rip+pb_over], 0
     jne dc_long
-    call dc_role
+    cmp qword ptr [rip+dh_form], DH_NEMO
+    jne 26f
+    call mt_turn                    # Nemo's calls, or what a tool gave (nothing is to be written before them: PLF_TAIL)
+    jne 26f
+    cmp eax, 2
+    jne 13f
+    mov eax, PL_ANSWER_END
+    jmp 10f
+26: call dc_role
     cmp eax, 1
     je 9f
     cmp eax, 3
@@ -1050,7 +1069,8 @@ pl_prompt:
     cmove eax, ecx
 15: call pl_put
     jmp 13f
-9:  mov eax, r12d
+9:  call mt_here                    # (Nemo's tools)
+    mov eax, r12d
     call pl_put
     mov rax, [rip+pl_tail]
     test rax, rax

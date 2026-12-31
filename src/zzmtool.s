@@ -1,19 +1,19 @@
 # The tools of Mistral's templates (D137), forms 7 to 9 of zztool.s (what comes here with 10 or 11 goes on to zzxcall.s).  A call has a mark before it and none behind it:
-#   7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>
+#   7  Nemo      [TOOL_CALLS][{"name": "NAME", "arguments": {...}, "id": "ID"}, ...]</s>, Mistral Small 2409 (D152) with a blank before the bracket
 #   8  Small 3.2 [TOOL_CALLS]NAME[CALL_ID]ID[ARGS]{...} for each, then </s>
 #   9  the others    [TOOL_CALLS]NAME[ARGS]{...}        for each, then </s>
 # The tools stand as JSON between [AVAILABLE_TOOLS] and [/AVAILABLE_TOOLS], and what a tool gave between
 # [TOOL_RESULTS] and [/TOOL_RESULTS].  An id has nine letters or digits.  What else a template does is mt_kind,
-# three bits of its row in zztpl.inc: MT_*.
+# three bits of its row in zztpl.inc: MT_*.  The template of Mistral Small 2409 is a plain one (zzplain.s), which sets mt_kind itself.
 #
 # Many files have no name for some of these marks (their tokenizer has <SPECIAL_32> for [ARGS]).  Such a mark is
 # text, for the model to read and to write, as in llama.cpp.
 #
 #   mt_known    mi_known        the form, from the row
 #   mt_start    dh_start        the marks and the fixed text
-#   mt_begin    mi_prompt       where the tools stand,
+#   mt_begin    mi_prompt, pl_prompt    where the tools stand,
 #   mt_here, mt_rest, mt_say    and there they are written; what a system text says of them
-#   mt_turn     mi_prompt       a message with calls, or of a tool
+#   mt_turn     mi_prompt, pl_prompt    a message with calls, or of a tool
 #   mt_forced   dh_force        a named function
 #   mt_named    jt_begin        a name the grammar can hold a call to
 #   mt_state, mt_one    zzcall.s     the grammar: where a call begins, and the states it adds
@@ -31,6 +31,7 @@
 .equ MT_UNSLOTH, 5                  # form 8: the text stays, a longer id too, and the tools have another place
 .equ MT_NEMO, 6                     # form 7: as MT_NINE
 .equ MT_ANY, 7                      # form 7: any id
+.equ MT_SPACED, 8                   # form 7: as MT_NEMO, a blank behind each mark that opens (in no row: pl_known sets it)
 .equ MTB_TOOLS, 15                  # the bits of a row: DTB_TOOLS of zzchat.s,
 .equ MTB_KIND, 9                    # the two lower bits of the kind,
 .equ MTB_KIND2, 13                  # and the upper one
@@ -69,7 +70,8 @@ mt_tells:   .ascii "\n\n<TOOL_CALL_FORMAT>\nWhen calling tools, use the followin
             .asciz "\n</TOOL_CALL_FORMAT>"
 mt_open:    .asciz "["
 mt_close:   .asciz "]"
-mt_comma:   .asciz ", "
+mt_comma:   .ascii ","
+mt_blank:   .asciz " "
 mt_quote:   .asciz "\""
 mt_colon:   .asciz "\": "
 mt_fn:      .asciz "{\"type\": \"function\", \"function\": {"
@@ -84,6 +86,7 @@ mt_c_end:   .asciz "\"}"
 mt_none:    .asciz "\"\""
 mt_r_text:  .asciz "{\"content\": "
 mt_r_id:    .asciz ", \"call_id\": \""
+mt_f_gap:   .ascii " "
 mt_f_name:  .asciz "[{\"name\": \""
 mt_f_args:  .asciz "\", \"arguments\":"     # (as dh_behind)
 mt_f_id:    .asciz "\"id\":\""
@@ -164,6 +167,15 @@ mt_put:
     jne 3b
     dec eax
     jmp 2b
+
+# The same for a mark that opens, with the blank behind it that MT_SPACED has.  Clobbers rax, rcx, rsi.
+mt_put_open:
+    call mt_put
+    cmp qword ptr [rip+mt_kind], MT_SPACED
+    jne 1f
+    lea rsi, [rip+mt_blank]
+    jmp pb_cstr
+1:  ret
 
 # ---- the prompt ----
 
@@ -272,7 +284,7 @@ mt_list:
     push r13
     mov qword ptr [rip+mt_due], 0
     xor eax, eax                    # M_TOOLS
-    call mt_put
+    call mt_put_open
     lea rsi, [rip+mt_open]
     call mt_brack
     xor r13d, r13d                  # 1: one stands there
@@ -399,7 +411,7 @@ mt_turn:
 22: cmp qword ptr [rip+dh_form], 7
     jne 3f
     mov eax, M_CALL
-    call mt_put
+    call mt_put_open
     lea rsi, [rip+mt_open]
     call pb_cstr
 3:  mov r13, r12
@@ -473,7 +485,7 @@ mt_turn:
     cmp eax, eax
     ret
 5:  mov eax, M_RES                  # ---- what a tool gave
-    call mt_put
+    call mt_put_open
     mov rsi, rbx
     lea rdi, [rip+mt_k_tcid]
     call js_get
@@ -560,7 +572,10 @@ mt_forced:
     cmp qword ptr [rip+dh_form], 7
     jne 1f
     lea rsi, [rip+mt_f_name]
-    call dh_copy
+    cmp qword ptr [rip+mt_kind], MT_SPACED
+    jne 2f
+    dec rsi                         # (mt_f_gap)
+2:  call dh_copy
     mov rsi, [rip+tmp]
     mov rdx, rbx
     sub rdx, rsi

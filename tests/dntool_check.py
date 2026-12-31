@@ -310,16 +310,22 @@ def mistral(kind, own=None):
 {{- (', ' if not loop.first else '') + '"' + k + '": ' }}{{- '"' + v + '"' if v is string else v | tojson }}{%- endfor %}{{- '}}' + (', ' if not loop.last else ']') }}{%- endfor %}""" if nemo else
             "{%- for t in tools %}{{- t | tojson }}{%- endfor %}" if kind in (1, 2) else "{{- tools | tojson }}") + "{{- '[/AVAILABLE_TOOLS]' }}"
     i = "[-9:]" if kind in (3, 4, 6) else ""
-    if kind in (3, 6):                  # (they refuse another length)
+    if kind in (3, 6, 8):                  # (they refuse another length)
         head += "{%- for m in messages %}{%- for x in [m.tool_call_id if m.role == 'tool' else '123456789'] + (m.tool_calls | map(attribute='id') | list if m.tool_calls else []) %}{%- if x | length != 9 %}{{- raise_exception('nine') }}{%- endif %}{%- endfor %}{%- endfor %}\n"
     calls = (r"""{{- '[TOOL_CALLS][' }}{%- for c in message.tool_calls %}{{- '{"name": ' + (c.function.name | tojson) + ', "arguments": ' + (c.function.arguments | tojson) + ', "id": "' + c.idNINE + '"}' + (', ' if not loop.last else ']') }}{%- endfor %}{{- eos_token }}"""
              if nemo else ("{{- message.content }}" if kind in (0, 1, 2, 5) else "") + "{%- for c in message.tool_calls %}{{- '[TOOL_CALLS]' + c.function.name" + (" + '[CALL_ID]' + c.idNINE" if ids else "")
              + " + '[ARGS]' + (c.function.arguments | tojson) }}{%- endfor %}" + ("{{- '' if not tools and loop.index0 == first else eos_token }}" if kind == 5 else "{{- eos_token }}"))
     gave = (r"""{{- '[TOOL_RESULTS]{"content": ' + message.content + ', "call_id": "' + message.tool_call_idNINE + '"}[/TOOL_RESULTS]' }}""" if nemo else
             "{{- '[TOOL_RESULTS]' + " + ("message.tool_call_idNINE + '[TOOL_CONTENT]' + " if ids else "") + "message.content + '[/TOOL_RESULTS]' }}")
-    t = D.mistral(kind < 6, own=own, unended=kind == 5, end="eos_token")
+    t = D.mistral(kind < 6, own=own, unended=kind == 5, end="eos_token", spaced=kind == 8)
+    if kind == 8:                       # Mistral Small 2409's (D152), a plain one: an answer is trimmed, a later system text is a question here; and a blank behind each mark that opens
+        t = changed(t, ("{%- for m in messages %}{%- if m['role'] == 'system' %}{%- set ns.text = ns.text + m['content'] + '\\n\\n' %}{%- endif %}{%- endfor %}", "{%- if messages[0]['role'] == 'system' %}{%- set ns.text = messages[0]['content'] + '\\n\\n' %}{%- endif %}"),
+                    ("' ' + message['content'] + eos_token", "' ' + message['content']|trim + eos_token"))
+        kit, calls, gave = kit.replace("[AVAILABLE_TOOLS]'", "[AVAILABLE_TOOLS] '"), calls.replace("[TOOL_CALLS][", "[TOOL_CALLS] ["), gave.replace("[TOOL_RESULTS]{", "[TOOL_RESULTS] {")
     t = changed(t, ("{%- for message in messages %}{%- if message['role'] == 'user' %}", "{%- for message in messages %}{%- if tools and loop.index0 == place %}" + kit + "{%- endif %}{%- if message.tool_calls %}" + calls
                     + "{%- elif message['role'] == 'tool' %}" + gave + "{%- elif message['role'] == 'user' %}"))
+    if kind == 8:
+        t = changed(t, ("{%- elif message['role'] == 'user' %}", "{%- elif message['role'] == 'user' or message['role'] == 'system' and not loop.first %}"))
     if kind == 5:
         t = changed(t, ("('' if loop.index0", "('' if not tools and loop.index0"))
     if kind in (1, 2):
@@ -339,7 +345,10 @@ def mistrals():
     def one(kind, own=None, tokens=D.TOKENS):
         return model("llama", mistral(kind, own), b"</s>", pre="tekken", bos=False, context=8192, tokens=tokens)
     return {"Mistral, A": one(0), "Mistral, A, a text of its own": one(0, OWN_TEXT), "Mistral, says how": one(1, OWN_TEXT), "Mistral, tells how": one(2, tokens=FEW), "Mistral, nine": one(3, OWN_TEXT),
-            "Mistral, last nine": one(4, tokens=FEW), "Mistral, Unsloth": one(5, OWN_TEXT), "Nemo": one(6, tokens=D.UNMARKED), "Nemo, any id": one(7)}
+            "Mistral, last nine": one(4, tokens=FEW), "Mistral, Unsloth": one(5, OWN_TEXT), "Nemo": one(6, tokens=D.UNMARKED), "Nemo, any id": one(7), "plain tools, Mistral": one(8, tokens=D.UNMARKED), "plain tools, Mistral, SPM": D.spm(one(8, tokens=D.UNMARKED), prefix=False, scheme="never")}      # (the published files have SPM)
+
+
+NEMOS = {"plain tools, Mistral": mistral(8)}
 
 
 # Plain templates with tools (D147): what tools/plain_templates.py finds in them is in the table of src/zzplain.s, with eight texts of which no two are alike.
@@ -445,7 +454,7 @@ TOOLED = {
 }
 # (their text about the tools is long, and here a token is a letter: a context of 4,096)
 XML = ("Qwen3.5", "Qwen3.5, kept and merged", "Qwen3.8", "Qwen3.8, merged", "Qwen3.5, JSON values", "Granite 4.2", "Coder", "Coder, other keys", "Coder, every key", "Coder, JSON lists")     # those with calls as the big model's
-MISTRAL = {name: kind for name, kind in zip(mistrals(), (0, 0, 1, 2, 3, 4, 5, 6, 7))}
+MISTRAL = {name: kind for name, kind in zip(mistrals(), (0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 8))}
 LLAMA = "Llama 3.1", "Llama 3.2", *LLAMAS    # a call is an answer of its own, without marks
 OWN = "Hermes, a text of its own", "Coder, JSON lists"      # their rows have the bit: a request with tools needs a system text
 
@@ -485,6 +494,7 @@ def waits_nested(binary, folder):
 def mistral_ids(s, m, form):
     """Ids of other lengths, calls that are none, a tool with a return value, and equal questions, before which the tools stand once."""
     kind, n = MISTRAL[form], 0
+    gap = " " * (kind == 8)
     def text(messages, **more):
         status, r = s.chat(messages, max_tokens=1, **more)
         return D.text_of(m, s.ids()).decode() if status == 200 else r
@@ -494,20 +504,21 @@ def mistral_ids(s, m, form):
         at = {"tool_call_id": given} if given is not None else {}
         have = text([user("a"), {"role": "assistant", "content": None, "tool_calls": [{"function": {"arguments": "{}", "name": "now"}, **given_id}]}, {"role": "tool", "content": "1", **at}])
         if kind > 5:
-            want = f'[TOOL_CALLS][{{"name": "now", "arguments": {{}}, "id": "{wanted or ""}"}}]</s>[TOOL_RESULTS]{{"content": 1, "call_id": "{wanted or ""}"}}[/TOOL_RESULTS]'
+            want = f'[TOOL_CALLS]{gap}[{{"name": "now", "arguments": {{}}, "id": "{wanted or ""}"}}]</s>[TOOL_RESULTS]{gap}{{"content": 1, "call_id": "{wanted or ""}"}}[/TOOL_RESULTS]'
         elif kind > 2:
             want = "[TOOL_CALLS]now" + (f"[CALL_ID]{wanted}" if wanted is not None else "") + f"[ARGS]{{}}</s>[TOOL_RESULTS]{wanted or ''}[TOOL_CONTENT]1[/TOOL_RESULTS]"
         else:
             want = "[TOOL_CALLS]now[ARGS]{}</s>[TOOL_RESULTS]1[/TOOL_RESULTS]"
         n += 1
-        check(isinstance(have, str) and have.endswith("[INST]a[/INST]" + want), f"{form}: the id {given!r}", (have, want))
+        check(isinstance(have, str) and have.endswith(f"[INST]{gap}a[/INST]" + want), f"{form}: the id {given!r}", (have, want))
+    here = f"[INST]{gap}a[/INST]"
     for function in ({"arguments": "{}"}, {"name": 7, "arguments": "{}"}, {"name": None, "arguments": "{}"}, {}, None, "now"):        # a call without a name: a client can send it
         have = text([user("a"), {"role": "assistant", "content": None, "tool_calls": [{"id": "123456789"} | ({"function": function} if function is not None else {})]}, tool("1", "123456789")])
-        gave = '{"content": 1, "call_id": "123456789"}' if kind > 5 else "123456789[TOOL_CONTENT]1" if kind > 2 else "1"
+        gave = gap + '{"content": 1, "call_id": "123456789"}' if kind > 5 else "123456789[TOOL_CONTENT]1" if kind > 2 else "1"
         name = function.get("name", "") if isinstance(function, dict) else ""      # (a number is its text)
-        want = f'[{{"name": {json.dumps(name)}, "arguments": {{}}, "id": "123456789"}}]' if kind > 5 else f"{name or ''}[CALL_ID]123456789[ARGS]{{}}" if kind > 2 else f"{name or ''}[ARGS]{{}}"
+        want = f'{gap}[{{"name": {json.dumps(name)}, "arguments": {{}}, "id": "123456789"}}]' if kind > 5 else f"{name or ''}[CALL_ID]123456789[ARGS]{{}}" if kind > 2 else f"{name or ''}[ARGS]{{}}"
         n += 1
-        check(isinstance(have, str) and have.endswith(f"[INST]a[/INST][TOOL_CALLS]{want}</s>[TOOL_RESULTS]{gave}[/TOOL_RESULTS]"), f"{form}: a call without a name: {function}", have)
+        check(isinstance(have, str) and have.endswith(f"{here}[TOOL_CALLS]{want}</s>[TOOL_RESULTS]{gave}[/TOOL_RESULTS]"), f"{form}: a call without a name: {function}", have)
     it = call("now", "{}", "123456789")
     for calls in ([1], [1, it], [it, "x"], [None, it, [], it]):
         have = [text([user("a"), said("so", **more), user("b")], tools=[NOW]) for more in ({"tool_calls": calls}, {"tool_calls": [c for c in calls if c == it]} if it in calls else {})]
@@ -515,7 +526,7 @@ def mistral_ids(s, m, form):
         check(have[0] == have[1] and isinstance(have[0], str), f"{form}: calls that are none: {calls}", have)
     have = text([user("a"), said("b"), user("a"), said("b"), user("a")], tools=[NOW])
     n += 2
-    check(have.count("[AVAILABLE_TOOLS]") == 1 and (kind < 3 or have.endswith("[/AVAILABLE_TOOLS][INST]a[/INST]")), f"{form}: equal questions", have)
+    check(have.count("[AVAILABLE_TOOLS]") == 1 and (kind < 3 or have.endswith("[/AVAILABLE_TOOLS]" + here)), f"{form}: equal questions", have)
     have = text([user("a")], tools=[ODD_TOOL])
     check(('{"type": "function", "function": {"name": "f", "description": "say "x"\n", "none": null}}]' if kind > 5 else json.dumps(ODD_TOOL)) in have, f"{form}: a tool with a return value", have)
     return n
@@ -532,7 +543,7 @@ def prompts(binary, folder, form):
     with Server(binary, path) as s:
         for kit, tools in (KITS | (SCHEMAS if form.startswith("Coder") or form in LLAMA else {}) | (NO_NAME if form.startswith("Coder") else {}) | (NO_FUNCTIONS if form in ("Coder, every key", "Coder, JSON lists") else {})).items():
             for talk, messages in (nine(TALKS | TURNS) | LONG_ID if form in MISTRAL else TALKS).items():
-                if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6):
+                if form in MISTRAL and talk == "a longer id" and MISTRAL[form] in (3, 6, 8):
                     continue            # (the template refuses it; below)
                 for think in (True, False) if form.startswith("Qwen3") or form in ("Granite 4.2", "plain tools, cut", "plain tools, shown", "plain tools, MiniCPM") else (None,):
                     what = f"{form}: {talk}, {kit}" + ("" if think is None else f", enable_thinking {think}")
@@ -594,9 +605,10 @@ def prompts(binary, folder, form):
                                   ({"a": [1, 2.0]}, (("a", "[1, 2.0]"),))) if in_xml else ():
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
             check(isinstance(have, str) and around[0] + "".join(around[1] % x for x in wanted) + around[2] in have, f"{form}: arguments {arguments!r}", have)
+        gap = " " * (MISTRAL.get(form) == 8)
         over = "[A]<|eot_id|>" if form.endswith("reasoned") else "<|eot_id|>"        # (Llama's: behind an answer)
         key, end = ("parameters", "}" + over) if form in LLAMA else ("arguments", "}\n</tool_call>")
-        begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS][{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
+        begun, end = (f'{{"name": "f", "{key}": ', end) if form not in MISTRAL else ('[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": ', ', "id": "c1"}]</s>') if MISTRAL[form] > 5 else (
             "[TOOL_CALLS]f" + "[CALL_ID]c1" * (MISTRAL[form] > 2) + "[ARGS]", "</s>")
         for arguments, wanted in () if in_xml else (("", "{}"), (None, "{}"), ("  ", "{}"), ("x y", "x y"), ("  x y", "  x y"), ("[1,2]", "[1,2]"), ('{"a":', '{"a":'), ('{"a":1}\0 b', '{"a":1}\0 b'), ('{"a":1e3,"a":2}', '{"a": 1e3, "a": 2}'), ('"x"', '"x"')):
             have = text([*q, said("", tool_calls=[call("f", arguments)]), tool("1")])
@@ -604,7 +616,7 @@ def prompts(binary, folder, form):
         have = text([*q, said("", tool_calls=[{"name": "f", "arguments": {}}, {"function": {"name": "g"}}]), tool("1")])
         check(isinstance(have, str) and (around[0] + around[2] + around[3] + around[0].replace("f\"", "g\"").replace("=f", "=g") + around[2] if in_xml else
                                          f'{{"name": "f", "parameters": {{}}}}{over}<|start_header_id|>assistant<|end_header_id|>\n\n{{"name": "g", "parameters": {{}}}}{over}' if form in LLAMA else
-                                         '[TOOL_CALLS][{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
+                                         '[TOOL_CALLS]' + gap + '[{"name": "f", "arguments": {}, "id": ""}, {"name": "g", "arguments": {}, "id": ""}]</s>' if MISTRAL.get(form, 0) > 5 else
                                          "[TOOL_CALLS]f[ARGS]{}[TOOL_CALLS]g[ARGS]{}</s>" if form in MISTRAL else
                                          spelled(m, '<tool_call>\n{"name": "f", "arguments": {}}\n</tool_call>\n<tool_call>\n{"name": "g", "arguments": {}}\n')) in have, f"{form}: a bare call, and one without arguments", have)
         # Texts in parts, for the templates that put something between them, and the other name of a system text.
@@ -1796,14 +1808,14 @@ def mistral_answers(binary, folder, form):
     """What a client gets of the calls of Mistral's models, and that the grammar holds them."""
     kind, template, path = MISTRAL[form], TOOLED[form].template, folder / "mistral.gguf"
     q, free, kit = [user("go")], {"tools": [*KITS["two tools"], FREE]}, {"tools": KITS["two tools"]}
-    nemo, ids, dice = kind > 5, 2 < kind < 6, random.Random(137)
+    nemo, ids, dice, gap = kind > 5, 2 < kind < 6, random.Random(137), " " * (kind == 8)
     here = {"starts": (b"[/INST]",), "end": b"</s>"}
     now, NINE = made("now", "{}"), "abcDEF123"
     def one(name, arguments, id=NINE):
         return (f'{{"name": "{name}", "arguments": {arguments}' + (f', "id": "{id}"' if id else "") + "}" if nemo else
                 name + (f"[CALL_ID]{id}" if ids and id else "") + f"[ARGS]{arguments}")
     def several(*x):
-        return "[" + ", ".join(x) + "]" if nemo else "".join(x)
+        return gap + "[" + ", ".join(x) + "]" if nemo else "".join(x)
     def has_ids(s, what, *wanted, **more):
         """Every id has nine letters or digits and is another; the model's own where it wrote one."""
         r = s.chat(q, **more)[1]["choices"][0]["message"].get("tool_calls", [])
@@ -1838,7 +1850,7 @@ def mistral_answers(binary, folder, form):
         cases |= {"now[CALL_ID]abc[ARGS]{}": ("", [now], [None]), "now[CALL_ID]abc-EF123[ARGS]{}": ("", [now], [None]), "now[CALL_ID]abcDEF123": (None, [], [])}
     for letters in (False,) if nemo else (False, True):
         for text, (content, calls, wanted) in cases.items():
-            content = f"[TOOL_CALLS]{text}" if content is None else content
+            content = (f"[TOOL_CALLS]{text}" if content is None else content).removeprefix(gap)      # (a blank before an answer is of the template)
             for at in ((), range(1, 90), [dice.randrange(1, 99) for _ in range(3)]):
                 write(path, template, [CALL_MARK, *cut_at(text, letters, *at)], names_of=NAMED if letters else {}, **here)
                 what = f"a call: {text!r}, cut at {[*at][:5]}, letters {letters}"
@@ -1902,7 +1914,7 @@ def mistral_answers(binary, folder, form):
             s.chat(q, max_tokens=1, **named, **kit)
             names = [NAMED.get(t, t) if letters else t for t in D.TOKENS]
             have = D.text_of(type("", (), {"names": names}), s.ids()).decode()
-            check(have.endswith("[INST]go[/INST][TOOL_CALLS]" + ('[{"name": "now", "arguments":' if nemo else "now[CALL_ID]" if ids else "now[ARGS]")), f"{form}: the prompt opens the call", have[-90:])
+            check(have.endswith(f"[INST]{gap}go[/INST][TOOL_CALLS]" + (gap + '[{"name": "now", "arguments":' if nemo else "now[CALL_ID]" if ids else "now[ARGS]")), f"{form}: the prompt opens the call", have[-90:])
             check(nemo or (s.ids()[-1] in (ID[ARGS], ID[CALL_ID])) != letters, f"{form}: the mark is a token where the vocabulary has it", s.ids()[-9:])
         text = several(one("now", "{}"))
         write(path, template, cut_at(text, letters, 2), starts=(CALL_MARK,), end=b"</s>", names_of=NAMED if letters else {})
@@ -1954,6 +1966,8 @@ def mistral_answers(binary, folder, form):
     write(path, template, [b"[THINK]", b"hm", b" So."], names_of={b"[/THINK]": b"<|unused_9|>"}, **here)
     with Server(binary, path) as s:     # nor is there reasoning without its second mark
         asked(s, q, f"{form}: a vocabulary without the end of the reasoning", "[THINK]hm So.", [], "stop", **kit)
+    if kind == 8:                       # (the marks of the reasoning are of later models)
+        return
     # The reasoning between its marks, at the beginning of an answer; elsewhere they are left out, as those of the other models.
     text = several(one("now", "{}"))
     for tokens, reason, content, calls in (([b"[THINK]", b"hm", b"[/THINK]", b"So."], "hm", "So.", []), ([b"[THINK]", b"hm", b"[/THINK]", CALL_MARK, *cut_at(text, False)], "hm", "", [now]), ([b"So.", b"[THINK]", b"hm", b"[/THINK]"], "", "So.hm", [])):
@@ -2189,11 +2203,30 @@ def plain_table(binary, folder):
     for name, t in LLAMAS.items():
         have = pt.form(t)
         check(have and have[0][2] and have == known[pt.key(t.encode())][0] and have[0][2][1] == pt.LLAMA * pt.FORM and len(set(have[0][2][0])) == 7, f"{name}: the table is of now", have and have[0][2])
+    for name, t in NEMOS.items():
+        have = pt.form(t)
+        check(have and have == known[pt.key(t.encode())][0] and have[0][2] == (("",) * len(pt.OFFER), pt.NEMO * pt.FORM), f"{name}: the table is of now", have and have[0][2])
     check(used == {0, pt.CUT, pt.SENT, pt.AHEAD, pt.UNOPENED} and forms == {*pt.CALLS, pt.LLAMA}, "every flag of the tools and every form of a call is one of these forms'", (used, forms))
     check(len(set(texts[0])) == len(pt.OFFER) and len(set(texts[3])) == len(pt.OFFER), "no two texts are alike", texts)
     odd = CALLS.replace("(c.function.arguments | tojson)", "ARGS")
-    own = LLAMAS["plain tools, Llama"]
+    own, nemo = LLAMAS["plain tools, Llama"], NEMOS["plain tools, Mistral"]
     for what, t in {
+            "Mistral's calls without the blank": changed(nemo, ("[TOOL_CALLS] [", "[TOOL_CALLS][")),
+            "Mistral's list without the blank": changed(nemo, ("[AVAILABLE_TOOLS] '", "[AVAILABLE_TOOLS]'")),
+            "Mistral's results without the blank": changed(nemo, ("[TOOL_RESULTS] {", "[TOOL_RESULTS]{")),
+            "Mistral's calls with the text": changed(nemo, ("{{- '[TOOL_CALLS]", "{{- message.content }}{{- '[TOOL_CALLS]")),
+            "Mistral's calls without the end": changed(nemo, ("', ' if not loop.last else ']') }}{%- endfor %}{{- eos_token }}", "', ' if not loop.last else ']') }}{%- endfor %}")),
+            "Mistral's results as JSON": changed(nemo, ("message.content + ', \"call_id\"", "(message.content | tojson) + ', \"call_id\"")),
+            "Mistral's results, the old ones cut": changed(nemo, ("message.content + ', \"call_id\"", "('[old]' if loop.index0 + 10 < messages | length else message.content) + ', \"call_id\"")),
+            "Mistral's tools as JSON": changed(nemo, ("'\"' + v + '\"' if v is string else v | tojson", "v | tojson")),
+            "Mistral's tools with the return value": changed(nemo, (" if k != 'return'", "")),
+            "Mistral's tools before the first question": changed(nemo, ("{%- set at.user = loop.index0 %}", "{%- if at.user < 0 %}{%- set at.user = loop.index0 %}{%- endif %}")),
+            "Mistral's tools before every question": changed(nemo, ("loop.index0 == place", "message.role == 'user'")).replace("[AVAILABLE_TOOLS]", "[AVAILABLE_' + 'TOOLS]").replace("[/AVAILABLE_TOOLS]", "[/AVAILABLE_' + 'TOOLS]"),
+            "another list of Mistral's before the earlier questions": changed(nemo, ("{%- if tools and loop.index0 == place %}", "{%- if tools and message.role == 'user' and loop.index0 < place %}{{- '[AVAILABLE_TOOLS] older[/AVAILABLE_TOOLS]' }}{%- endif %}{%- if tools and loop.index0 == place %}")),
+            "Mistral's ids of any length": changed(nemo, ("x | length != 9", "x | length == 0")),
+            "Mistral's ids of any length in a call": changed(nemo, ("for x in [m.tool_call_id if m.role == 'tool' else '123456789'] + (m.tool_calls | map(attribute='id') | list if m.tool_calls else [])", "for x in [m.tool_call_id if m.role == 'tool' else '123456789']")),
+            "Mistral's ids of any length in a result": changed(nemo, ("for x in [m.tool_call_id if m.role == 'tool' else '123456789'] + (", "for x in (")),
+            "Mistral's tools without the question": changed(nemo, ("{%- if tools and loop.index0 == place %}", "{%- if tools and loop.index0 == place and loop.last %}")),
             "Llama's results, the old ones cut": changed(own, ("{{- message.content | tojson }}", "{{- ('[old]' if loop.index0 + 10 < messages | length else message.content) | tojson }}")),
             "Llama's reasoning behind a last question that is not the one with the tools": reasoned(llama(D.LLAMA31), late=True),
             "Llama's calls with arguments": changed(own, ('"parameters": \' }}', '"arguments": \' }}')),
@@ -2255,7 +2288,7 @@ def main():
     binary = os.path.abspath(sys.argv[1])
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo")), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), (plain_llama, binary, folder), *((tight_held, binary, folder, form) for form in ("plain tools, MiMo", "plain tools, MiniCPM")), (plain_table, binary, folder)])
+        c, b, n = D.side_by_side([*((prompts, binary, folder, form) for form in TOOLED), *((mistral_answers, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo", *NEMOS)), *((mistral_held, binary, folder, form) for form in ("Mistral, A", "Mistral, last nine", "Nemo", *NEMOS)), (answers, binary, folder), (waits, binary, folder), (waits_nested, binary, folder), (unmarked, binary, folder), (unmarked_held, binary, folder), (written, binary, folder, "Qwen3.5"), (written, binary, folder, "Granite 4.2"), (written, binary, folder, "Coder"), *((held, binary, folder, form) for form in ("Qwen2.5", "Qwen3", "Granite 4")), (kept, binary, folder), (refusals, binary, folder), (plain_calls, binary, folder), (plain_llama, binary, folder), *((tight_held, binary, folder, form) for form in ("plain tools, MiMo", "plain tools, MiniCPM")), (plain_table, binary, folder)])
     if b:
         sys.exit(f"T-DNTOOL: {b} of {c} checks failed")
     print(f"T-DNTOOL: {c} checks passed: {n} prompts of {len(TOOLED)} templates with tools as jinja2 writes them, calls in answers and streams, calls that must be made, what is refused")

@@ -389,7 +389,7 @@ def calls_first(messages):
 def once(prompt):
     """A prompt of Mistral's with the last list of its tools alone."""
     first, *more = prompt.split("[AVAILABLE_TOOLS]")
-    return first + "".join(x.split("[/AVAILABLE_TOOLS]", 1)[1] for x in more[:-1]) + ("[AVAILABLE_TOOLS]" + more[-1] if more else "")
+    return first + "".join(x.partition("[/AVAILABLE_TOOLS]")[2] for x in more[:-1]) + ("[AVAILABLE_TOOLS]" + more[-1] if more else "")
 
 
 def granite(messages, flags, now, think=False, tools=None):
@@ -760,11 +760,13 @@ def table(files):
     from dntool_check import TOOLED
     # A row that is there was compared when it was added, and stays (but for those of the test).
     known, lines = {int(k, 16): (int(f, 16), 0, name) for k, f, name in ROW.findall(TABLE.read_text()) if not name.startswith("tests/")}, []
-    for name, t in [*((name, m.template) for name, m in FORMS.items()), ("63 marks", TRIED), ("64 marks", UNTRIED)]:
+    for name, t in [*((name, m.template) for name, m in FORMS.items() if not name.startswith("plain")), ("63 marks", TRIED), ("64 marks", UNTRIED)]:
         flags, _ = flags_of(t)
         assert flags is not None, name
         known[key(t.encode())] = flags, 0, f"tests/dnchat_check.py: {name}"
     for name, m in TOOLED.items():
+        if name.startswith("plain"):        # (those of tools/plain_templates.py)
+            continue
         flags, _ = flags_of(m.template)
         assert flags and flags & TOOLS, name
         known[key(m.template.encode())] = flags, 0, f"tests/dntool_check.py: {name}"
@@ -788,7 +790,7 @@ def table(files):
             known[k] = flags, sum(r[1] for r in repos) + (was[1] if was else 0), was[2] if was else name
     # Who changes the default text of a template of Mistral's may leave it empty, fill an empty one, or write one without a date
     # where one was: these are rows of their own.
-    pairs = [(f"tests/dnchat_check.py: {name}, its text turned", m.template) for name, m in FORMS.items()]
+    pairs = [(f"tests/dnchat_check.py: {name}, its text turned", m.template) for name, m in FORMS.items() if not name.startswith("plain")]
     pairs += [(f"{max(repos, key=lambda r: r[1])[0]}, its text turned", t) for (t, repos), (flags, _) in zip(fresh.items(), found) if flags is not None]
     pairs = [(name, o) for name, t in pairs if (first := turned(t)) for o in (first, turned(first))]
     with concurrent.futures.ProcessPoolExecutor(8) as pool:

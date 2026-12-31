@@ -37,7 +37,7 @@
 <div>
 <h1>A language model server written entirely in <span class="nb">x86-64</span> assembly</h1>
 <p class="lead">No libraries, no libc, one static binary of 847 KB. inferasm runs open language, decision and embedding models from GGUF files on the processor alone, and serves them through an OpenAI-compatible API.</p>
-<p class="fine">58,600 lines of GNU assembler that talk to Linux through system calls only.</p>
+<p class="fine">58,700 lines of GNU assembler that talk to Linux through system calls only.</p>
 <div class="actions"><a class="btn" href="https://github.com/adilhtepe/inferasm">Read the code on GitHub</a><a class="btn plain" href="#start">Quick start</a></div>
 </div>
 <svg class="chip" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
@@ -61,7 +61,7 @@
 <p class="note">Where no file is named, the pass was checked on small models with random weights, and the tokenizer and the chat template on those of published files. <a href="https://github.com/adilhtepe/inferasm/blob/main/docs/usage.md#with-another-model">Every form, the tokenizers and the limits</a>.</p>
 <h3 style="margin-top:2.5rem">Two forward passes</h3>
 <p>Qwen4-35B-A3B has a pass written for it alone. Every other model runs in a second one that reads its sizes from the file, so the two do not offer the same.</p>
-<div class="scroll" tabindex="0"><table class="table"><thead><tr><td></td><th scope="col"><span class="name">Qwen4-35B-A3B</span></th><th scope="col">Every other model</th></tr></thead><tbody><tr><td>Context</td><td>262,144 tokens</td><td>That of the file, at most 32,768 tokens</td></tr><tr><td>Chat requests</td><td>Two at a time, more in a queue</td><td>One at a time, more in a queue</td></tr><tr><td>Speculative decoding, LoRA adapters</td><td>Yes</td><td>No</td></tr><tr><td>Kept conversations</td><td>In memory, and with <code>-k</code> in a file</td><td>In memory</td></tr><tr><td>Tools</td><td>Yes</td><td>With 207 of the 598 chat templates the server knows</td></tr><tr><td>Reasoning on request</td><td>Yes</td><td>Where the model's template has it</td></tr><tr><td>Decisions</td><td>Yes</td><td>Yes</td></tr><tr><td>Embeddings</td><td>No</td><td>With a model trained for them</td></tr></tbody></table></div>
+<div class="scroll" tabindex="0"><table class="table"><thead><tr><td></td><th scope="col"><span class="name">Qwen4-35B-A3B</span></th><th scope="col">Every other model</th></tr></thead><tbody><tr><td>Context</td><td>262,144 tokens</td><td>That of the file, at most 32,768 tokens</td></tr><tr><td>Chat requests</td><td>Two at a time, more in a queue</td><td>One at a time, more in a queue</td></tr><tr><td>Speculative decoding, LoRA adapters</td><td>Yes</td><td>No</td></tr><tr><td>Kept conversations</td><td>In memory, and with <code>-k</code> in a file</td><td>In memory</td></tr><tr><td>Tools</td><td>Yes</td><td>With 208 of the 598 chat templates the server knows</td></tr><tr><td>Reasoning on request</td><td>Yes</td><td>Where the model's template has it</td></tr><tr><td>Decisions</td><td>Yes</td><td>Yes</td></tr><tr><td>Embeddings</td><td>No</td><td>With a model trained for them</td></tr></tbody></table></div>
 </div>
 </section>
 <section id="results" style="padding-top:0">

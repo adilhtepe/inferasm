@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143, D146 to D149 and D151): the table src/zzplain.inc.
+"""The plain chat templates that `inferasm serve` knows (docs/decisions.md, D143, D146 to D149, D151 and D152): the table src/zzplain.inc.
 
     python3 tools/plain_templates.py table FILE...          add those of the files to tools/plain_templates.json, and write the table
     python3 tools/plain_templates.py table                  write the table again from tools/plain_templates.json
@@ -70,6 +70,7 @@ OFFER = ("head", "list", "tail",        # before the first system text, between 
 CUT, SENT, AHEAD, UNOPENED, FORM = 1, 2, 4, 8, 1 << 8
 LLAMA = 6                               # that of Llama 3's calls (D151): a call is a turn of its own without the text, one for each; the tools have an indent of 4 and an
                                         # empty line behind each, and stand in the first message behind the system text, whoever sent it; what a tool gave is a JSON text
+NEMO = 7                                # that of Mistral Small 2409's (D152): Nemo's with a blank behind each mark that opens; the tools stand before the last question, and no text of OFFER is needed
 PLACES = "<tool_def_sep>", "<tool_sep>"     # two words that a template may look for in a text and the server does not
 TAIL, TIGHT = 1 << 20, 1 << 21          # TAIL: the system text stands in the last question, when that is the last message; TIGHT: an answer that is the last message has no line feed behind it
 MARKS = "<think>", "</think>"
@@ -283,9 +284,9 @@ def form(source):
     return (*on, tools[0]), (*off, tools[1])
 
 
-def tool_talks():
-    from dntool_check import TALKS, plain
-    return {name: plain(m) for name, m in TALKS.items()}
+def tool_talks(mistral=False):
+    from dntool_check import TALKS, TURNS, nine, plain
+    return {name: plain(m) for name, m in (nine(TALKS | TURNS) if mistral else TALKS).items()}
 
 
 def llama_offer(t, f):
@@ -309,8 +310,10 @@ def offer(source, on, form_):
     """What the template of a plain form does with tools -> (the texts of OFFER, the flags), or None when it is not that or the calls are others."""
     t, *others = (Template(source, now, on=on) for now in (NOW, *THEN))
     f, flags = dict(zip(STRINGS, form_[0])), form_[1]
-    if flags & (JOIN | TAIL):
+    if flags & JOIN:
         return None
+    if flags & TAIL:                    # (the system text stands in the last question: only Mistral's are such)
+        return None if flags & (NONE | DROP | WRAPPED | TIGHT) else tried(t, others, f, flags, dict.fromkeys(OFFER, ""), 0, NEMO, [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": {"k": 1}}}] * 2)
     if not flags & TIGHT and (texts_ := llama_offer(t, f)):
         return tried(t, others, f, flags, texts_, 0, LLAMA, [{"id": "c1", "type": "function", "function": {"name": "f", "arguments": {"k": 1}}}] * 2)
     q, r, a, s, g, h = "QoneQ", "QtwoQ", "QansQ", "QsayQ", "QgaveQ", "QmoreQ"
@@ -343,18 +346,22 @@ def tried(t, others, f, flags, texts_, ahead, own, calls):
         return None
     from dntool_check import FREE, NOW as SOON, ODD_TOOL, WEATHER
     kits = [WEATHER, SOON], [WEATHER], None, [ODD_TOOL, FREE, WEATHER]
-    want = [(m, k, w) for m in tool_talks().values() for k in kits if (w := t.render(m, tools=k)) is not None]
-    if len(want) < len(tool_talks()) * len(kits) * (2 if own == LLAMA else 3) // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
+    talks_ = tool_talks(own == NEMO)
+    want = [(m, k, w) for m in talks_.values() for k in kits if (w := t.render(m, tools=k)) is not None]
+    if own == NEMO and any(t.render(talks_[name], tools=k) is None for name in USUAL for k in kits) or own == NEMO and not takes_nine(t):
+        return None
+    if len(want) < len(talks_) * len(kits) * (2 if own in (LLAMA, NEMO) else 3) // 4 or any(o.render(m, tools=k) != w for o in others for m, k, w in want) \
             or any(t.render(m, tools=k, **ask) != w for ask in ASKED if "reasoning_effort" in ask for m, k, w in want):
         return None
-    for some in (0,) if own == LLAMA else (x | n for n in (0, UNOPENED) for x in (0, CUT, SENT)):       # (its calls have no text before them)
+    for some in (0,) if own in (LLAMA, NEMO) else (x | n for n in (0, UNOPENED) for x in (0, CUT, SENT)):       # (its calls have no text before them)
         both = texts_, some | ahead | own * FORM
-        if all(w == written(m, f, flags, k, both) for m, k, w in want) and faithful_tools(t, f, flags, both, calls):
-            return tuple(texts_[k] for k in OFFER), both[1]
+        for again in (False, True)[:1 + (own == NEMO)]:     # (the published one writes them again, the server does not)
+            if all(w == written(m, f, flags, k, both, again) for m, k, w in want) and faithful_tools(t, f, flags, both, calls, again):
+                return tuple(texts_[k] for k in OFFER), both[1]
     return None
 
 
-def faithful_tools(t, f, flags, both, calls):
+def faithful_tools(t, f, flags, both, calls, again):
     """The same of what a tool, a call and what it gave say, of how long that is, and of how many there are."""
     numbers = numbers_in(t)
     words, tries = [*(w for w in literals(t) if w not in PLACES), *MARKS, BOS, EOS, "", " ", "\n", "7", "None", "<tool_response>\nx\n</tool_response>"], []
@@ -388,7 +395,19 @@ def faithful_tools(t, f, flags, both, calls):
         tries += [([system("s" * 5000), user("a"), {**said(x), "tool_calls": many}, *gave, *([user("b")] * (n % 2))], kit) for x in ("", "b" * 5000)]
         turns = [m for k in range(n) for m in ({**said("b" * (k % 2)), "tool_calls": calls[:1 + k % 2 * two]}, *gave[:1 + k % 2 * two])]
         tries += [([user("a"), *turns, *more], kit) for more in ([], [{**said(""), "tool_calls": calls[:1]}])]
-    return all((want := t.render(talk, tools=kit)) is None or want == written(talk, f, flags, kit, both) for talk, kit in tries)
+    if both[1] // FORM == NEMO:         # (`takes_nine`)
+        from dntool_check import nine
+        tries = [(nine({0: talk})["0"], kit) for talk, kit in tries]
+    return all((want := t.render(talk, tools=kit)) is None or want == written(talk, f, flags, kit, both, again) for talk, kit in tries)
+
+
+USUAL = "a question", "a system text", "a call and what it gave", "with an answer", "four calls, with names in what they gave", "it ends with a call"      # what a template that refuses much must take
+
+
+def takes_nine(t):
+    """Does the template refuse a longer id, of which the server writes the last nine characters, in a call and in what a tool gave?"""
+    nine, long = "abcDEF123", "call_ab12CD34ef"
+    return all(t.render([user("a"), {**said(""), "tool_calls": [{"id": a, "type": "function", "function": {"name": "f", "arguments": {}}}]}, {"role": "tool", "tool_call_id": b, "content": "1"}]) is None for a, b in ((long, nine), (nine, long)))
 
 
 def shown(tools):
@@ -399,6 +418,15 @@ def shown(tools):
 def listed(tools):
     """The same as Llama 3's templates have it."""
     return "".join(json.dumps(x, ensure_ascii=False, indent=4) + "\n\n" for x in tools)
+
+
+def nemo(what):
+    """The tools of a request, the calls of a message or what a tool gave, as Mistral Small 2409's template has them."""
+    if isinstance(what, list):
+        return "[AVAILABLE_TOOLS] [" + ", ".join('{"type": "function", "function": {' + ", ".join(f'"{k}": ' + (f'"{v}"' if isinstance(v, str) else json.dumps(v, ensure_ascii=False)) for k, v in x["function"].items() if k != "return") + "}}" for x in what) + "][/AVAILABLE_TOOLS]"
+    if what["role"] == "tool":
+        return f'[TOOL_RESULTS] {{"content": {what["content"]}, "call_id": "{what["tool_call_id"]}"}}[/TOOL_RESULTS]'
+    return "[TOOL_CALLS] [" + ", ".join(f'{{"name": {json.dumps(c["function"]["name"], ensure_ascii=False)}, "arguments": {json.dumps(c["function"]["arguments"], ensure_ascii=False)}, "id": "{c["id"]}"}}' for c in what["tool_calls"]) + "]"
 
 
 def lone(call):
@@ -525,8 +553,8 @@ def wrapped(text):
     return text.startswith("<tool_response>") and text.endswith("</tool_response>")
 
 
-def written(messages, f, flags, tools=None, both=(None, 0)):
-    """The prompt as src/zzplain.s writes it, both: the texts and flags of the tools."""
+def written(messages, f, flags, tools=None, both=(None, 0), again=False):
+    """The prompt as src/zzplain.s writes it, both: the texts and flags of the tools; again: as the template does, Mistral's tools before every question that is the same as the last."""
     offer_, way = both
     def say(text, bit): return text.strip() if flags & bit else text
     ms = [m for m in messages if not (flags & NONE and m["role"] == "system" and not m["content"])]
@@ -539,7 +567,8 @@ def written(messages, f, flags, tools=None, both=(None, 0)):
             ms[:n + 1] = [{**m, "content": "\n".join([x["content"] for x in ms[:n]] + ([] if m["content"] is None else [m["content"]]))}]
     tail = ms.pop(0)["content"] if flags & TAIL and ms and ms[0]["role"] == "system" else None
     asked, there = max((n for n, m in enumerate(ms) if m["role"] == "user" and not (flags & WRAPPED and wrapped(say(m["content"], TRIM_USER)))), default=len(ms) - 1), len(ms)
-    if tools:
+    own_form, kit_at = way // FORM, max((n for n, m in enumerate(ms) if m["role"] == "user"), default=None)
+    if tools and own_form != NEMO:
         llama = way // FORM == LLAMA
         begins, own = f["user"], [listed(tools) if llama else shown(tools)]
         if ms and ms[0]["role"] == "system":
@@ -561,7 +590,9 @@ def written(messages, f, flags, tools=None, both=(None, 0)):
             continue
         if role == "user" or role == "system" and flags & AS_USER:
             own = say(tail, TRIM_SYSTEM) + f["system_user"] if tail is not None and ends and n == len(ms) - 1 else ""
-            out += begins + own + say(text, TRIM_USER) + f["user_end"]
+            out += (nemo(tools) if tools and own_form == NEMO and role == "user" and (n == kit_at or again and m == ms[kit_at]) else "") + begins + own + say(text, TRIM_USER) + f["user_end"]
+        elif own_form == NEMO and (role == "tool" or m.get("tool_calls")):
+            out += nemo(m) + (f["answer_end"] if role != "tool" else "")
         elif role == "tool":
             before = offer_["gave"]
             if way & UNOPENED and messages[0]["role"] == "tool" and not n:
@@ -647,8 +678,8 @@ def table(files):
     for source in ASIDE:
         assert (f := form(source))
         known[key(source.encode())] = f, 0, "tests/dnchat_check.py: long texts"
-    from dntool_check import HEAVY, LLAMAS, PLAIN
-    for name, source in (PLAIN | LLAMAS | HEAVY).items():
+    from dntool_check import HEAVY, LLAMAS, NEMOS, PLAIN
+    for name, source in (PLAIN | LLAMAS | NEMOS | HEAVY).items():
         assert (f := form(source)) and f[0][2], name
         known[key(source.encode())] = f, 0, f"tests/dntool_check.py: {name}"
     forms = sorted({f for both, _, _ in known.values() for f in both}, key=order)
@@ -674,7 +705,7 @@ def assemble(known):
     for s in pool:
         at[s] = n
         n += len(s.encode()) + 1
-    out = [f"# The plain chat templates (src/zzplain.s, D143, D146 to D149 and D151), written by tools/plain_templates.py from tools/plain_templates.json:",
+    out = [f"# The plain chat templates (src/zzplain.s, D143, D146 to D149, D151 and D152), written by tools/plain_templates.py from tools/plain_templates.json:",
            f"# {len(known)} hashes of 48 bits, each with the number of its form; {len(pairs)} forms, each the places of its {len(STRINGS)} texts, its flags,",
            f"# the number of the form for a prompt without reasoning and that of its tools, 0 without; {len(tools) - 1} of tools, each the places of {len(OFFER)} texts and its flags; and the texts.  A name is that of the most downloaded repository with the template, for those of 100,000 and more.", "pl_rows:"]
     for k, (f, n, name) in sorted(known.items()):       # (a sign in the middle of a line begins no comment on AArch64)
@@ -705,6 +736,10 @@ def compare(job):
     if any(x[2] and x[2][1] // FORM == 11 for x in both):       # (the program wants the marks of these calls in the vocabulary)
         from dntool_check import CPM_NAMES, rich
         m = rich(m, CPM_NAMES)
+    nemos = any(x[2] and x[2][1] // FORM == NEMO for x in both)
+    if nemos:
+        from dntool_check import rich
+        m = rich(m)
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "m.gguf"
         m.write(file)
@@ -717,12 +752,15 @@ def compare(job):
             for on, t, one_ in zip((True, False), sides, both):
                 asks = [(talk, messages, messages, None) for talk, messages in talks().items()]
                 if one_[2]:
-                    from dntool_check import KITS, TALKS
-                    asks += [(f"{talk}, {kit}", TALKS[talk], messages, tools) for kit, tools in KITS.items() for talk, messages in tool_talks().items()]
+                    from dntool_check import KITS, TALKS, TURNS, nine
+                    sent = nine(TALKS | TURNS) if nemos else TALKS
+                    asks += [(f"{talk}, {kit}", sent[talk], messages, tools) for kit, tools in KITS.items() for talk, messages in tool_talks(nemos).items()]
                 for talk, sent, messages, tools in asks:
                     want = t.render(messages, tools=tools) if one_[2] else prompt(t, one_, messages)
                     if want is None:
                         continue
+                    if nemos and tools:
+                        want = ct.once(want)
                     status, _ = s.chat(sent, max_tokens=1, enable_thinking=on, **({"tools": tools} if tools else {}))
                     have = D.text_of(m, s.ids()).decode(errors="replace") if status == 200 else status
                     n += 1
