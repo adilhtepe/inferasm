@@ -1075,6 +1075,26 @@ class Emitter:
                 return True, a.name
         return False, a.name
 
+    def distances(s, f, text):
+        """A line of a table of distances, `.long label - table`.  The jump through it leaves x30 where it
+        is, so a target that is a routine of its own is entered behind its PUSH x30 when the jump stands
+        behind one, as by a jump to its name (leave)."""
+        jumps = next((v for (name, tab), v in s.p.tables.items()
+                      if name == f.name and re.search(r'- *' + re.escape(tab) + r'\b', text)), None)     # (as table)
+        if not jumps:
+            return text
+        for x in dict.fromkeys(a.split('-')[0].strip() for a in split_args(text[5:])):
+            t = s.p.ins_at(jumps[0], x)
+            if t.n not in s.p.entries or t.st != ('R',):
+                continue
+            saved = s.p.entries[t.n].saved
+            for n in jumps:
+                if n.saved != jumps[0].saved or n.saved and not (saved and t.fsrc is f and t.sec == n.sec):
+                    s.p.note(n, f'BY HAND: the table leads to {x}, which has the return address elsewhere')
+            if saved and jumps[0].saved:
+                text = re.sub(rf'(?<![\w.$]){re.escape(x)}(?=\s*-)', lambda _: s.inner(t), text)
+        return text
+
     def inner(s, t):
         t.inner = True
         nm = [l for l, _ in t.labels if not l.isdigit()]

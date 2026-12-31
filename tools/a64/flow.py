@@ -302,6 +302,7 @@ class Program:
     def __init__(s):
         s.consts, s.macros, s.unknown = {}, {}, set()
         s.files, s.ins, s.glob, s.notes = {}, [], {}, []
+        s.tables = {}                       # {(file, table of distances): the jumps through it}
         s.ext_flags = set()
 
     def note(s, n, text):
@@ -459,6 +460,7 @@ class Program:
                         if it[0] == 'dir' and it[1].startswith('.long') and re.search(r'- *' + re.escape(t) + r'\b', it[1]):
                             r += [s.ins_at(n, x.split('-')[0].strip()) for x in split_args(it[1][5:])]
                     if r:
+                        s.tables.setdefault((n.fsrc.name, t), []).append(n)
                         return r
             k = k.prev
         s.note(n, 'where does it jump')

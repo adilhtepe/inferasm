@@ -34,6 +34,16 @@ DATA = ('.ascii', '.asciz', '.string', '.byte', '.short', '.word', '.hword', '.l
 UPPER = {'vexp8'}
 
 
+# directives that another processor's GNU as reads otherwise: .word has 2 bytes on x86-64 and 4 on AArch64, .align counts
+# bytes there and is a power of two here
+SAME = {'.word': '.hword', '.align': '.balign'}
+
+
+def same(t):
+    """A line with a directive of x86-64, as the assembler for AArch64 has to read it."""
+    return re.sub(r'^(\s*(?:[\w.$]+:\s*)?)(\.word|\.align)\b', lambda m: m.group(1) + SAME[m.group(2)], t)
+
+
 def norm(t):
     return re.sub(r'\s*,\s*', ', ', re.sub(r'\s+', ' ', t.strip()))
 
@@ -292,7 +302,7 @@ class Port(Program):
                 line(f'.macro {it[1].name} ' + ', '.join(p + (f'={d}' if d else '') for p, d in it[1].params), it[2])
                 for l, _ in it[1].body:
                     c, com = split_comment(l)
-                    line(c.rstrip(), com)
+                    line(same(c.rstrip()), com)
                 out.append('.endm')
             elif it[0] == 'label':
                 if it[1] in f.drop:
@@ -309,6 +319,9 @@ class Port(Program):
                 d = t.split()[0]
                 if d == '.include' and 'defs.inc' not in t:
                     t = t
+                if d == '.long':
+                    t = em.distances(f, t)
+                t = same(t)
                 if sec in CODE:
                     if d in ('.balign', '.align', '.p2align', '.skip', '.space'):
                         j = k
@@ -455,7 +468,7 @@ INCLUDED = ('zztpl.inc', 'zzzjinja.inc')      # of src/, without instructions
 
 def included(name):
     """An include file of src/, whose comments behind a line begin with a sign that is none there on AArch64."""
-    t = open(f'{ROOT}/src/{name}').read()
+    t = '\n'.join(map(same, open(f'{ROOT}/src/{name}').read().split('\n')))
     head = f'# AArch64.  Written by tools/a64/port.py from src/{name}.\n'
     return head + re.sub(r'(?m)^([^#\n]*\S)(\s+)# ', r'\1\2// ', t)
 

@@ -103,7 +103,7 @@ def a64(run, program):
             makefile = f.read()
         left = re.search(r"^A64SRC := .*filter-out (\S+),", makefile, re.M)[1]
         names = sorted(f"a64/{n}" for n in os.listdir(d + "/a64") if n.endswith(".s") and f"a64/{n}" != left)
-        names += ["a64/defs.inc", "a64/zztpl.inc"] + sorted(f"src/{n}" for n in os.listdir(d + "/src") if n.endswith(".inc"))
+        names += ["a64/defs.inc", "a64/zztpl.inc", "a64/zzzjinja.inc"] + sorted(f"src/{n}" for n in os.listdir(d + "/src") if n.endswith(".inc"))
         lines = "".join(f"{hashlib.sha256(whole(f'{d}/{n}')).hexdigest()}  {n}\n" for n in names)
         lines += re.search(r"^A64LDFLAGS := (.*)$", makefile, re.M)[1] + "\n"
         expect("the identity of the port", want == [hashlib.sha256(lines.encode()).hexdigest()[:16]], want)

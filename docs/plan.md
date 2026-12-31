@@ -571,10 +571,6 @@ takes the machine while it runs
 
 To be measured:
 
-- <a id="aarch64-interpreter"></a>(Needs no model, but the ARM server.) The interpreter for chat templates ([D154](decisions.md#d154)) on
-  AArch64: 15 of the 171 small templates of T-JINJA fail there, ten with "the chat template calls itself too often", five with a
-  signal, all of them longer ones whose parts are right alone. The code is what `tools/a64/port.py` writes; the cause is not known.
-  Until then `make check-a64` stops at T-JINJA, and T-JSERVE did not run there.
 - Options `-e` and `-E` with the model were measured on the Ryzen 9 7950X ([D158](decisions.md#d158)): `-e 6 -E 8` writes 12% more and
   `-e 4 -E 8` 17% more, with no loss in 210 questions; `-E 16`, which the program takes without `-E`, loses answers. Open: the default of
   `-E` (8 instead of 16; it is a change of `src/zzfew.s`, of T-FEW and T-GGUF and of the usage text), more questions, so that a loss of one

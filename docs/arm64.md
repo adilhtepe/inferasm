@@ -84,6 +84,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
   | `rep movsb`, `repe cmpsb` | byte loops |
   | 8- and 16-bit register names | `ldrb` / `strb` / `ldrh` / `strh`; `out_char` and `str_eq` leave `rax` whole |
   | comments after `#` | `//` after an instruction (`#` begins an immediate) |
+  | `.word` (2 bytes), `.align` (in bytes) | `.hword`, `.balign`: here `.word` has 4 bytes and `.align` is a power of two |
 
 - **Messages, exit statuses and output are those of `src/`,** byte for byte, so the
   checks of the engine are the checks of the port. Two things are its own: `env` names an ARM
@@ -160,7 +161,9 @@ follows the whole program (`flow.py`): which registers, which parts of them and 
 still read after an instruction, and what lies on the stack at each. From that `emit.py` writes
 the AArch64 instructions that do the same, and no more of it than is read: an `add` becomes
 `adds` only where a later instruction asks for its flags, a 32-bit result is not widened where
-nobody looks at the upper half. The comments come along. Three things are for a person:
+nobody looks at the upper half. The comments come along. A routine that is jumped to from code with `x30` on the stack
+already is entered behind its `PUSH x30` (the label `.L<name>_in`), by a table of jumps as by a jump to its name
+([D154](decisions.md#d154)); from another file, a jump takes `x30` off the stack first. Three things are for a person:
 
 - **What has no counterpart** (a signal frame, the switch between fibers, `cpuid`, a kernel that
   is one long use of 256-bit registers) stands in `tools/a64/hand/<file>.s`, each passage under

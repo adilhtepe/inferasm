@@ -911,7 +911,7 @@ jr_next:
     b .Ln_have
 jr_two:
     .ascii "==!=<=>=//**"
-    .word 0
+    .hword 0
 jr_one:
     .asciz "+-/*%~[](){}<>=.:|,"
 
