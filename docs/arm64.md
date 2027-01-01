@@ -881,7 +881,19 @@ The six requests of these cases were sent to the x86 build of the same sources t
 with the 9B against the one in the service there (`c80c1c050cee6849`). So the cause is the models and not the port.
 
 Not asked, since that server has none of it (`NOT HERE` in the output): the pinned checkpoint, going back four turns, an end changed twice, four requests
-written at the same time, and the conversations in a file across a restart. **These five remain unchecked on ARM.**
+written at the same time, and the conversations in a file across a restart. They are asked with shorter texts below.
+
+<a id="t-srv-short-texts"></a>**What only the server of the large model has, with short texts**, 2027-01-01. `tests/serve_large_check.py` asks these five with the
+shortest texts that still show them, so that the machine can read Qwen4-35B-A3B from its disk meanwhile (the service with a language model stopped). The build is that
+of 0548d42 (`8436991c0d352d54`), `-c 3`.
+
+| Part | x86-64 (84d834376f4e938c, dl360p) | ARM |
+|---|---|---|
+| `keep`: a conversation comes back from the file of `-k` after SIGKILL and after SIGTERM | passed | **passed**, 17 minutes; 384 of 410 tokens from the file, the four answers and all token counts as on x86-64 |
+| `four`: four requests written at the same time, with the texts they give alone | passed | not yet run |
+| `cache`: the pinned checkpoint, going back four turns, an end changed twice | not finished: the machine ran out of memory | running when this was written |
+
+So **four of the five remain unchecked on ARM**, and the part `cache` has not yet run to its end on any machine: until then its own limits are untried too.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
@@ -950,4 +962,4 @@ lowest priority and 1.2 GB of memory at most, and the service was not restarted.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B
-has not run to its end on the port: [what only its server has](#t-srv-with-other-models) is open, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
+has not run to its end on the port: [what only its server has](#t-srv-short-texts) is open but for the conversations in a file, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).

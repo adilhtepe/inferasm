@@ -574,8 +574,9 @@ Checks:
 
 - T-SRV with Qwen4-35B-A3B reads some 70,000 tokens, more than a day on the machine at hand, and its bounds on waits are for a faster machine: it needs an
   ARM machine that holds the model (36 GB) in memory. What the server of the other models has of it was asked there on 2027-01-01 with Qwen3.5-2B and -9B
-  (`--other`), and nothing failed by the port ([arm64.md](arm64.md#t-srv-with-other-models)). Open is what only the server of the large model has:
-  checkpoints inside a prompt, requests written at the same time, and the file of conversations across a restart.
+  (`--other`), and nothing failed by the port ([arm64.md](arm64.md#t-srv-with-other-models)). What only the server of the large model has
+  can be asked with shorter texts while the machine at hand reads the model from its disk (`tests/serve_large_check.py`, [arm64.md](arm64.md#t-srv-short-texts)):
+  the file of conversations across a restart passed on 2027-01-01. Open are checkpoints inside a prompt and requests written at the same time.
 
   Under emulation it was ended without a result ([arm64.md](arm64.md#what-has-been-checked)). The other checks with this model have passed:
   T-ISA, T-TWO, T-DECIDE, T-PART ([arm64.md](arm64.md#the-night-to-2026-12-31)) and T-SPEC ([arm64.md](arm64.md#t-spec-on-the-arm-machine))
