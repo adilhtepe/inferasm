@@ -151,6 +151,7 @@ section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
 .table td:first-child { width: 42%; }
 .table.sides td:first-child { width: 27%; }        /* two passes side by side: the room is for what they say */
 .table.sides td:nth-child(2) { width: 31%; }
+.table.pairs td + td { white-space: nowrap; }     /* 506 / 51.6 is one figure */
 .scroll { overflow-x: auto; }
 .plain-list { margin: 0; padding-left: 1.2rem; max-width: 70ch; }
 .plain-list li { margin-bottom: 0.55rem; }

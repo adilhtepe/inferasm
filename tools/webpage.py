@@ -597,7 +597,7 @@ def ticks(cell):
 def page(t):
     r, img = t["root"], t["img"]
     models = grid(t["mod"], [[ticks(c) for c in row] for row in MODELS[t["lang"]]])
-    small = grid(t["small"], [[ticks(c) for c in row] for row in SMALL[t["lang"]]])
+    small = grid(t["small"], [[ticks(c) for c in row] for row in SMALL[t["lang"]]], "pairs")
     nav = "".join('<a href="#%s">%s</a>' % a for a in t["nav"])
     terms = "".join("<dt>%s</dt><dd>%s</dd>" % term for term in t["terms"])
     steps = "".join("<li><p>%s</p>%s</li>" % (text, block) for text, block in zip(
