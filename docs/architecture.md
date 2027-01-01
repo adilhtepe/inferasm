@@ -80,7 +80,8 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
    checked.
 4. `thread.s` starts the worker threads (23 on the server) and pins every thread to
    the cpu `zenv.s` found for it. `zzroam.s` lets them leave it while other programs crowd
-   it ([D144](decisions.md#d144), [D171](decisions.md#d171)).
+   it ([D144](decisions.md#d144), [D171](decisions.md#d171)); with one memory node only when
+   `INFERASM_CPUS=follow` asks for it.
 5. `model_localize` copies the weights that products read (22.7 GiB) into private memory.
    That is the server; on a machine with less memory, or with AVX2, see the end of this
    step.

@@ -761,6 +761,30 @@ The system would end the program, perhaps hours after its start. So the limit or
 
 Some of the slow requests of the night of 2026-12-30 ran beside checks of this project; those of 2026-12-31 did not all, the slowest among them came an hour after a measurement had ended.
 
+### Threads that leave their cpus, 2027-01-01
+
+[D144](../decisions.md#d144) and [D171](../decisions.md#d171) let the threads leave their cpus when other programs make them wait. On a machine with one memory node, as this one, they do so only with `INFERASM_CPUS=follow`; the service did not have it, and had
+none of the files open that the rule reads. With the service stopped from 05:32:04 to 06:00:44, three forms in an order drawn anew for each case and round: the build of D174 with `fixed` and with `follow` (the rule of D144), and that of D171
+(`fab3e984c8b338ee`) with `follow`. The two builds differ in `src/zzroam.s` only. A first start at 05:29:02 was ended after a minute and a half for a fault of the script, and its runs are not used.
+
+Each run is a new server in a container of its own in `arkaplan.slice`, as the service is (`CPUWeight=5`), with `-t 16 -s gain -c 8`, the trained draft block and the list of ids. After two requests to warm it: a prompt of 25 notes with 90 tokens of answer, four requests
+at once with 60 tokens each, six short ones one behind the other. The programs beside it run at `nice 19` outside that slice, so together they weigh more than the engine; they begin when the engine is warm. Seconds for the whole, medians and range:
+
+| Beside it | Bound | `follow`, D144 | `follow`, D171 | Runs of each | Looks with the threads free, D144 and D171 |
+|---|---|---|---|---|---|
+| nothing | 10.13 (10.11 to 10.14) | 10.12 (10.11 to 10.14) | 10.12 (10.11 to 10.16) | 4 | 0 and 0% |
+| a busy loop bound to cpu 5, a worker's | 35.92 (34.51 to 37.77) | 17.50 (16.35 to 18.95) | **10.85** (10.82 to 10.87) | 3 | 44 and 93% |
+| 16 busy loops, not bound | 13.29 (13.15 to 13.29) | **12.07** (12.00 to 12.15) | 12.84 (12.83 to 13.22) | 3 | 82 and 15% |
+| 24 programs, 5 to 60 ms busy and 2 to 30 ms asleep by turns | 14.05 (13.57 to 14.34) | **12.97** (12.76 to 13.04) | 14.02 (13.45 to 14.11) | 3 | 86 and 28% |
+| 32 busy loops, not bound | 126.50 (119.50 to 126.58) | 65.93 (60.99 to 67.65) | 66.50 (64.85 to 69.25) | 3, 4, 4 | 100 and 99% |
+
+The text was the same in all 50 runs. Five rounds were planned; the time set for the window ended in the fourth. What counts as a gain was written down after the first runs had been seen and before the others: at most 2% slower with nothing beside it, at most 3% in any other case, and ranges
+apart in one. D171 with `follow` meets that against bound threads. Against the rule of D144 it is mixed: far better where one worker shares its cpu with a program that cannot move, 6 and 8% slower beside programs that can.
+
+*Installed in the service* at 06:05:42 the same day, at the user's word: the build of D171 and `INFERASM_CPUS=follow` in its start script. It was away for some three seconds. Four requests at once all began before the first had ended and had the texts they have alone; damaged arguments of an
+earlier call ([D174](../decisions.md#d174)) were answered. Since 05:03 the same day the service has had four requests at a time, with the build of [D173](../decisions.md#d173) first and that of D174 from 05:08. What `follow` gives in the service's own use is not measured, and the checks with the
+model were last run with the build of [D170](../decisions.md#d170).
+
 ## Checks
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build

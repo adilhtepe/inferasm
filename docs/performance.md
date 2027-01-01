@@ -503,7 +503,10 @@ In the order they were made, each kept only after the same checks passed:
     Q8_0, a prompt and an answer, the builds in turn: 14.4 s where it was 19.0 beside an engine in the
     slice for checks, 15.5 where it was 23.3 beside three engines at `nice 19`, 16.7 where it was 19.2 with one
     cpu taken by another program, the same with 0 to 11 processors busy, and about 3 s more in runs of 26 and 38 s in the crowd
-    that step 57 was made for. Not measured with the served model, and not in the service.
+    that step 57 was made for. Not measured with the served model on that server, and not in its service. On the
+    Ryzen, with Qwen4-35B-A3B and `INFERASM_CPUS=follow`, which a machine with one memory node needs for it: 10.9 s
+    where bound threads take 35.9 with one cpu taken by another program, 66.5 where they take 126.5 beside 32 busy
+    loops, 12.8 and 13.3 beside 16, and the same with nothing beside it.
 
 ## What did not help
 

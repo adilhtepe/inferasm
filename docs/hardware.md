@@ -154,7 +154,8 @@ slower and uses the other socket's channels, so:
 - Threads are pinned, one per core, 12 on each socket. A product is one job over the rows
   of a matrix; a thread takes rows of its own socket first. Beside other work that keeps them waiting
   they may run on any cpu of their socket until it is over ([D144](decisions.md#d144), [D171](decisions.md#d171)): the main thread's part
-  of a pass cannot be taken over by another, so all 24 wait for the cpu it is bound to.
+  of a pass cannot be taken over by another, so all 24 wait for the cpu it is bound to. On a machine with one
+  memory node they do so only with `INFERASM_CPUS=follow`.
 - What has to cross the sockets is kept small: the quantized activation (a few kilobytes,
   prepared once per product by the main thread) and the results.
 

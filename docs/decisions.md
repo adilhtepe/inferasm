@@ -7171,7 +7171,22 @@ throughout, the short run takes 91.5 s (six rounds).
 
 **By reading:** a worker's waiting is compared with the time of the main thread, which stands still while that thread sleeps or waits for the disk. A worker that waits meanwhile counts for more than its share, as it did with the average before.
 
-**Not measured:** the served model, for which there is no room beside the service, and the live service, which runs the rule before. Another machine with two memory nodes.
+**Not measured:** the served model on this server, for which there is no room beside the service, and the live service, which runs the rule before. Another machine with two memory nodes.
+
+**With the served model on a machine with one memory node (the Ryzen, the same day, later).** The rule does not run there unless `INFERASM_CPUS=follow` asks for it, so the build alone changes nothing. Its service was stopped and three forms compared, each run a new server in the
+service's slice with the service's options: bound (`fixed`, as the service was), `follow` with the rule of D144, and `follow` with this one. Seconds for a prompt with an answer, four requests at once and six short ones, medians of three or four runs
+([all of it](machines/ryzen7950x.md#threads-that-leave-their-cpus-2027-01-01)):
+
+| Beside it | Bound | The rule of D144 | This rule |
+|---|---|---|---|
+| nothing | 10.1 | 10.1 | 10.1 |
+| a loop bound to the cpu of one worker | 35.9 | 17.5 | **10.9** |
+| 16 loops that may run anywhere | 13.3 | **12.1** | 12.8 |
+| 24 programs that run and sleep by turns | 14.1 | **13.0** | 14.0 |
+| 32 loops that may run anywhere | 126.5 | 65.9 | 66.5 |
+
+So `follow` with this rule is in no case slower than bound threads there, by the medians, and 3.3 and 1.9 times as fast in two; the service has had it since, at the user's word. It is not the better rule everywhere: beside programs the system can move, the lower limit of D144 took 6 and 8% less time,
+in every run. What being free costs on this server it does not cost there. Whether the rule should run on machines with one node without being asked, and with which limit, is open.
 
 **Verified:** T-ROAM, whose rule is written anew with loads above and below 1/4 and with single threads: 741 cases, none failed, and eleven faults put in one at a time (both sides of the limit, one look, no worker, the last worker, what is kept between looks) are all seen. An independent review of this form found no fault in the code, one that the check could not see (what the first look keeps; it sees it now) and several points in these documents, which are corrected. `make check-nomodel` on the development server without a failure, before D167 to D174 were brought in; with them T-PLACE, T-ROAM, T-THREAD, T-LINEAR, T-ARGS, T-JSON and T-MAKE there.
 Where a thread runs changes no result, so no check with the model was run.

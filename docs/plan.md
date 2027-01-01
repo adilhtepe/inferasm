@@ -364,7 +364,10 @@ two memory nodes. The rules of the machine:
 
 Robustness:
 
-- What [D144](decisions.md#d144) and [D171](decisions.md#d171) give with the served model is not measured, and D171 is not in the live service, whose threads
+- On a machine with one memory node the threads leave their cpus only with `INFERASM_CPUS=follow`. On the Ryzen that was in no case slower than bound threads and 3.3 and 1.9 times as fast
+  in two of five cases, and its service has it ([D171](decisions.md#d171)). Open: whether it should be so without being asked (`src/zzroam.s` still says that no such machine was measured), and the
+  limit: beside programs the system can move, the 1/16 of [D144](decisions.md#d144) took 6 and 8% less time there than the 1/4 of D171.
+- What [D144](decisions.md#d144) and [D171](decisions.md#d171) give with the served model is not measured on the development server, and D171 is not in its live service, whose threads
   were free on 2026-12-31 though its main thread waited 1.8% of the time.
 - On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)), and with the checks in their
   slice 12 to 20 were 8 to 32% slower ([D171](decisions.md#d171)); the engine does not change their number while it runs.
