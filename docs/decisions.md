@@ -7410,3 +7410,17 @@ Since [D107](#d107) `deploy/install` starts every program in a session of its ow
 *Reviewed* by an agent that had not written it. It found the service between two starts, a message that was lost when a file could not be written on the way back, six faults that the first version of the check let pass, and two waits that were too short for a loaded machine.
 
 *On a real systemd* (262, a user manager, with a unit made for it and taken away again): `stop` of a unit without a file fails with "not loaded" (status 5); one whose file lies there is loaded for the command, without a `daemon-reload`, and its `stop` succeeds; `disable` of a unit whose file is gone takes its link away as long as systemd still has the unit, and fails where there is no link. The stand-in of T-INSTALL answers the first two the same way now. A service between two starts was not tried there.
+
+<a id="d185"></a>**D185 - The GPU program writes the file of kept conversations that the engine reads (2027-01-01, on request: go on with the open topics).**
+
+`q4g -k` writes the state after a prompt as a file for `serve -k`, so that a long prompt is read by the GPU and answered by the processor. The header is compared field by field, and a file that differs is not used. The program was written for an engine with 8 checkpoints to a conversation; `main` has 16, so every file it wrote since the merge was refused, with the line that the file does not fit this model or build. [plan.md](plan.md) had it as a suspicion from reading.
+
+*Corrected.* The header says 16, and the two tables of the checkpoints behind the ids have 16 places. Nothing else in the form was wrong.
+
+*Found beside it.* The engine makes the file with the mode 0600, since a conversation is in it. `q4g` left that to the umask, so as a rule every user of the machine could read it. It writes a new file with the mode 0600 now, which takes the name at the end: who has the old file open does not see the new one, and a disk that is full, or an error while the state comes from the GPU, leaves the old one as it was and nothing beside it. The new file has a name of its own, not the `<file>.tmp` of the engine, which may be writing the same file. A `q4g` that is killed or interrupted (Ctrl-C) while it writes leaves it there.
+
+*Why it does not come back.* The form is written in two programs that are not built together. What writes it is a file of its own now, `gpu/keep.h`, and T-KEEP compiles it without OpenCL: conversations of 256, 257, 299 and 302 tokens have the bytes the engine would write, but for the n-gram tokens at the end, without which it takes a file too; the engine reads each and takes it up again, and the size of the state is held to the one in the engine's `model.o`. Fourteen faults were put into `gpu/keep.h`, one at a time, and all are seen.
+
+*Reviewed* by an agent that had not written it. It found that the first version set the mode of the old file and wrote into it, which a reader that had it open could follow, and that no check held the size of the state to the engine's: three numbers written by hand were compared with each other. Of the second version it found that a part of a file stayed behind when the disk was full, and that the engine and `q4g` could write into one file.
+
+*Not tried.* A pass on a GPU: the state and the caches are stand-ins in the check, of the right size, so that it says nothing of what `q4g` puts there. That part did not change.

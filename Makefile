@@ -79,7 +79,7 @@ build/macemu/darwin_emu.o: tests/darwin_emu.s
 # OpenCL (docs/machines/laptop.md).  Not part of inferasm and not built by default; needs a
 # C compiler and the OpenCL library.
 q4g: build/q4g
-build/q4g: gpu/q4g.c gpu/files.h gpu/q4g.cl
+build/q4g: gpu/q4g.c gpu/files.h gpu/keep.h gpu/q4g.cl
 	@mkdir -p build
 	gcc -O2 -o $@ gpu/q4g.c -l:libOpenCL.so.1 -lm
 # The program the checks run.
@@ -435,7 +435,8 @@ check-qsa: inferasm
 	python3 tests/qsa_check.py build
 # T-KEEP: which kept conversation gives way (src/zpark.s, option -c), and the file of -k
 # written, read and damaged, in a program of its own with stand-ins for the model; no model
-# needed.  It writes some hundred MB below the directory for temporary files (TMPDIR).
+# needed.  It writes some hundred MB below the directory for temporary files (TMPDIR).  With a C
+# compiler it asks for the file of q4g -k too (gpu/keep.h); without one it says that it did not.
 .PHONY: check-keep
 check-keep: inferasm
 	python3 tests/keep_check.py build

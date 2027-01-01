@@ -23,6 +23,9 @@ No model needed. It asks:
   the program really had in use stays below it; a file that holds more than the bound; the
   caches of the second fiber given back; two long requests at once, whose own caches the
   places make room for (park_begin);
+- the file that the program for the GPU writes with -k (gpu/keep.h, compiled alone; without a
+  C compiler it is not asked): its bytes are those the engine writes, but for the n-gram tokens, and the engine reads it;
+  nobody who has an older file open can read it, and that one stays when the writing fails;
 - that the end of the server leaves a current file alone, that -q changes the id of the
   weights, and that state_save and state_restore copy every byte.
 
@@ -31,6 +34,9 @@ usage: keep_check.py <directory of the objects>
 import os
 import random
 import re
+import resource
+import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -1013,6 +1019,80 @@ def files(binary, rng, tmp):
     path.unlink()
 
 
+def from_gpu(objects, binary, rng, tmp):
+    """The file that q4g -k writes: gpu/keep.h with the state and the caches of the driver."""
+    compiler = shutil.which("gcc") or shutil.which("clang")
+    if not compiler:
+        return "no C compiler here: what q4g -k writes was NOT asked"
+    subprocess.run([compiler, "-O1", "-Wall", "-Wno-unused-function", "-I", "gpu", "-o", tmp / "gpu", "tests/keep_gpu_driver.c"], check=True)
+    path = tmp / "gpu" / "kept.bin"
+    (tmp / "gpu").rename(tmp / "writer")
+    path.parent.mkdir()
+    old = bytes(9 << 20)                        # (longer than the new one)
+
+    def alone():
+        return [p.name for p in path.parent.iterdir()] == ["kept.bin"]
+
+    def write(c, **more):
+        return subprocess.run([tmp / "writer", path, str(STATE), "0", str(c.tag), str(c.tag + 1000000), *map(str, c.ids)], capture_output=True, **more)
+    for n in (256, 257, 299, 302):              # (fewer than PARK_MIN the engine would not keep either)
+        c = Conversation([rng.randrange(VOCAB) for _ in range(n)], rng, end=0)
+        c.ck, c.age = [NONE] * N_CK, [0] * N_CK
+        path.write_bytes(old)
+        path.chmod(0o644)
+        engine = path.parent / "kept.bin.tmp"   # what the engine is writing just now
+        engine.write_bytes(b"of the engine")
+        with open(path, "rb") as before:
+            made = write(c)
+            case(f"q4g -k, {n} tokens: who has the old file open", before.read() == old, "can read the new one")
+        case(f"q4g -k, {n} tokens: the engine's new file", engine.exists() and engine.read_bytes() == b"of the engine", "is another")
+        engine.unlink()
+        case(f"q4g -k, {n} tokens: the file", made.returncode == 0 and path.read_bytes() == head(1) + c.stored(), f"other bytes {made.stderr!r}")
+        case(f"q4g -k, {n} tokens: who can read it", path.stat().st_mode & 0o777 == 0o600, oct(path.stat().st_mode))
+        case(f"q4g -k, {n} tokens: no other file is left", alone(), "")
+        places = Places(4)
+        places.kept = [c]
+        prompt = np.append(c.ids, 7).astype("<u4")
+        done = run(binary, ["-k", path], [struct.pack("<Q", 5), switch_order(places, prompt), struct.pack("<Q", 6)])
+        read = done.returncode == 0 and b"inferasm: read 1 kept conversations\n" in done.stdout
+        case(f"q4g -k, {n} tokens: the engine reads it", read, f"status {done.returncode}, it says {done.stdout!r}")
+        if read:
+            places.switch(prompt)
+            compare(f"q4g -k, {n} tokens: it comes back", Reader(done.stderr).dump(), places, ends=False)
+
+    def small():                                # a disk that is full after 1 MB
+        signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+        resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 20, 1 << 20))
+    whole = path.read_bytes()
+    made = write(c, preexec_fn=small)
+    case("q4g -k on a full disk", made.returncode == 1 and b"is not complete" in made.stderr and path.read_bytes() == whole, f"status {made.returncode}, {made.stderr!r}, or the old file changed")
+    case("q4g -k on a full disk: no other file is left", alone(), "")
+    other = path.parent / "other"
+    other.write_bytes(b"another file")
+    path.unlink()
+    path.symlink_to(other)
+    made = write(c)
+    case("q4g -k through a link", made.returncode == 0 and not path.is_symlink() and path.read_bytes() == whole and other.read_bytes() == b"another file", repr(made))
+    path.unlink()
+    path.symlink_to("/dev/null")
+    case("q4g -k to what is no file", write(c).returncode == 0 and path.is_symlink(), "")
+    path.unlink()
+
+    # with the size of the engine's own state, as it stands in the object
+    table = objtools.tools(objects)("objdump", "-t", objects / "model.o", capture_output=True, text=True).stdout
+    at, section = re.search(r"^([0-9a-f]+) .* (\S+)\t[0-9a-f]+ state_size$", table, re.M).groups()
+    objtools.tools(objects)("objcopy", "-O", "binary", "-j", section, objects / "model.o", tmp / "data")
+    state = struct.unpack_from("<Q", (tmp / "data").read_bytes(), int(at, 16))[0]
+    subprocess.run([tmp / "writer", path, "0", str(NONE - 4), "1", "1", "3", "4", "5"], check=True)
+    data = path.read_bytes()
+    want = bytearray(head(1, NONE - 4))
+    want[32:40] = struct.pack("<Q", state)
+    case("q4g -k: the header with the engine's state", data[:64] == want, f"{data[:64].hex()}, expected {want.hex()}")
+    case("q4g -k: the length with the engine's state", len(data) == 64 + 8 + 16 + 256 + state + 11 * (3 * 2048 + 512), len(data))
+    path.unlink()
+    return "what q4g -k writes, and that it is read"
+
+
 def connected(objects):
     sh = objtools.tools(objects)
     """The routines whose callers the driver does not run: serve and hp_check need a model."""
@@ -1044,6 +1124,7 @@ def main():
         files(binary, rng, tmp)
         damaged_tables(binary, rng, tmp)
         ngrams(binary, rng, tmp)
+        gpu = from_gpu(Path(sys.argv[1]), binary, random.Random(185), tmp)
         for lossy in (None, 4, 5, 6):
             done = run(binary, [] if lossy is None else ["-q", lossy], [struct.pack("<2Q", 8, 123456789012345)])
             want = 123456789012345 if lossy is None else (123456789012345 * 1000003 % 2 ** 64) ^ lossy
@@ -1053,7 +1134,7 @@ def main():
     if failures:
         sys.exit(f"T-KEEP: {failures} of {cases} comparisons failed")
     print(f"T-KEEP: {cases} comparisons: which conversation gives way with 1, 2, 4 and 16 places ({back} came back in "
-          "the random orders), the bound on their memory, also beside two long requests, the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state")
+          "the random orders), the bound on their memory, also beside two long requests, the file and its n-gram tokens written, read and damaged, the end of the server, the id with -q, the copy of the state; " + gpu)
 
 
 if __name__ == "__main__":

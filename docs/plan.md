@@ -619,10 +619,9 @@ Defects:
   check computes anything with `-q` ([D14](decisions.md#d14)).
 - The jobs of the draft block are booked to the timer section "rest", so "section minus
   jobs" is not serial time there ([D26](decisions.md#d26)).
-- By reading: `q4g -k` writes a file of kept conversations whose header says 8
-  checkpoints; the `serve -k` of this build asks for 16. Not tried since the merge
-  ([machines/laptop.md](machines/laptop.md#not-done), `write_keep` in
-  [`gpu/q4g.c`](../gpu/q4g.c)).
+- What `q4g -k` puts into the state and the caches of its file was not held against the engine's
+  since the merge; the form of the file is ([D185](decisions.md#d185)). It needs a GPU and the
+  big model ([machines/laptop.md](machines/laptop.md#not-done)).
 
 Robustness:
 

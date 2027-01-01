@@ -82,6 +82,7 @@ static void die(const char *fmt, ...) { va_list ap; va_start(ap, fmt); fputs("q4
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
 #include "files.h"       // the GGUF files: find() gives a tensor of the shape this program expects; shut() ends a written file
+#include "keep.h"        // the file of -k
 
 // ---- weights -------------------------------------------------------------------------------
 static size_t pg(size_t n) { return (n + 4095) & ~(size_t) 4095; }
@@ -738,17 +739,10 @@ static uint64_t gguf_id; static void gid(const char *path) { struct stat st; if 
 static float f16r(float x) { return (float) (_Float16) x; }
 static void rd(cl_mem m, size_t n, void *dst) { if (clEnqueueReadBuffer(q, m, 1, 0, n, dst, 0, 0, 0)) die("reading state back"); }
 static void write_keep(const char *path, const int32_t *ids, int n, int64_t prev1, int64_t prev2) {
-    enum { MAX_CTX = 98304, N_CK = 8, CW_SIZE = 3 * 8192 * 4, LSTATE = CW_SIZE + 32 * 128 * 128 * 4, O_RING = 30 * LSTATE, SET_SIZE = O_RING + 9 * 8192 * 4 };
-    const uint64_t state_size = SET_SIZE + 11 * 32 * 128 * 4 + 8192 * 4 + 16, ctx_size = 11ull * (2ull * MAX_CTX * 1024 + (MAX_CTX / 4) * 512);
     if (NB != 40) die("-k needs all 40 blocks");
-    FILE *f = fopen(path, "wb"); if (!f) die("cannot write %s", path);
-    uint64_t head[8] = { 0, 1, MAX_CTX, N_CK, state_size, ctx_size, gguf_id, 1 }; memcpy(head, "q4kept01", 8);
-    fwrite(head, 8, 8, f);
-    uint64_t n64 = n; fwrite(&n64, 8, 1, f);
-    uint32_t *pad = calloc(1, ((size_t) 4 * n + 7) & ~(size_t) 7); if (!pad) die("out of memory"); memcpy(pad, ids, (size_t) 4 * n); fwrite(pad, 1, ((size_t) 4 * n + 7) & ~(size_t) 7, f); free(pad);
-    int64_t ck[2 * N_CK]; for (int i = 0; i < N_CK; i++) { ck[i] = -1; ck[N_CK + i] = 0; } fwrite(ck, 8, 2 * N_CK, f);
-    uint8_t *st = calloc(1, state_size); float *kr = malloc((size_t) CTX * 128 * 4);
-    uint8_t *ctxb = calloc(1, (size_t) 11 * (((size_t) n << 11) + ((((size_t) n + 3) >> 2) << 9))), *cp = ctxb;
+    FILE *f = keep_begin(path, ids, n, KEEP_STATE, gguf_id);
+    uint8_t *st = calloc(1, KEEP_STATE); float *kr = malloc((size_t) CTX * 128 * 4);
+    uint8_t *ctxb = calloc(1, keep_caches(n)), *cp = ctxb;
     if (!st || !kr || !ctxb) die("out of memory");
     int ab = 0;
     for (int il = 0; il < 40; il++) {
@@ -772,9 +766,8 @@ static void write_keep(const char *path, const int32_t *ids, int n, int64_t prev
     }
     rd(PH, 9 * 8192 * 4, st + O_RING);
     if (clEnqueueReadBuffer(q, bR, 1, (size_t) (T - 1) * 8192 * 4, 8192 * 4, st + SET_SIZE + 11 * 32 * 128 * 4, 0, 0, 0)) die("reading the hidden state");
-    memcpy(st + state_size - 16, &prev1, 8); memcpy(st + state_size - 8, &prev2, 8);
-    fwrite(st, 1, state_size, f); fwrite(ctxb, 1, (size_t) 11 * (((size_t) n << 11) + ((((size_t) n + 3) >> 2) << 9)), f);
-    shut(f, path);
+    memcpy(st + KEEP_STATE - 16, &prev1, 8); memcpy(st + KEEP_STATE - 8, &prev2, 8);
+    keep_end(f, path, st, KEEP_STATE, ctxb, n);
     free(st); free(kr); free(ctxb);
 }
 

@@ -75,9 +75,11 @@ What the branch measured (Arc 130T, quiet machine, from its commits of 2026-12-1
 | One token a pass | 5 tokens/s: generation stays on the processor |
 | `-g`: greedy generation with drafts copied from the longest earlier match | 32 to 107 tokens/s on edits of existing text, 4 to 7 on new text (a measuring mode: no sampling, template or stop tokens) |
 
-Not checked since the merge: that a file written by `q4g -k` is read by the `serve -k` of
-this build. The program wrote it for the branch's engine, whose kept conversations had 8
-checkpoints where `main` has 16, and `main` has moved 44 commits since.
+A file written by `q4g -k` was refused by the `serve -k` of `main` from the merge until
+2027-01-01: the program wrote it for the branch's engine, whose kept conversations had 8
+checkpoints where `main` has 16. The form is right since [D185](../decisions.md#d185), and
+T-KEEP has the engine read such a file, with stand-ins for the state and the caches. Not
+checked since the merge: a file with those of a pass on the GPU.
 
 `gpu/first/` holds the first design (`zgpu.s`, `q4gpu.c`): the GPU took a share of the
 rows of single products. It was 30% slower end to end and was off unless a file existed.
@@ -206,5 +208,5 @@ the families do. The least of each is what the processor needs with nothing to w
   batches of 128.
 - The kernels of D68 to D76 for AVX2 and AVX-VNNI.
 - Whether 12 threads is the best number here, and where the main thread should run.
-- `q4g -k` with the `serve -k` of this build.
+- `q4g -k` after a pass on the GPU, with the `serve -k` of this build and the model.
 - The checks with the model on the build of [D90](../decisions.md#d90).
