@@ -882,9 +882,6 @@ Robustness:
   ([D80](decisions.md#d80)).
 - When the system refuses the memory for a long piece of text without a break, 12 bytes for each of its
   bytes and 2.4 MB, the program ends, the server too ([D168](decisions.md#d168)).
-- By reading: the GGUF reader of the GPU program moves through the file without a look
-  at its end, and the results of its writes are not read
-  ([`gpu/q4g.c`](../gpu/q4g.c)).
 
 Engine code:
 

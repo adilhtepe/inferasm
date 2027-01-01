@@ -56,7 +56,7 @@ switch, off by default, that put the first threads on efficiency cores; it is go
 
 ## The GPU program
 
-`gpu/q4g.c` and `gpu/q4g.cl` are a program of their own in C and OpenCL, not part of
+`gpu/q4g.c`, `gpu/files.h` and `gpu/q4g.cl` are a program of their own in C and OpenCL, not part of
 inferasm: all 40 blocks of a batch as one chain of kernels on the integrated GPU, with one
 wait. Build it with `make q4g` (a C compiler and the OpenCL library; the program is
 `build/q4g`, its options are at the top of `gpu/q4g.c`). The engine does not start it and

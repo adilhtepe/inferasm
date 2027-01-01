@@ -7360,3 +7360,19 @@ Independent reviews found 16, 12 and 3 faults of the check, and they are correct
 - a store into the stack at an offset that is computed, and where a pointer that runs along the stack ends.
 
 What it does not know it refuses, also where it is valid: a new instruction in a file written by hand has to be added to the lists of the check. `make check-a64` on an ARM machine stays the check of the port.
+
+<a id="d182"></a>**D182 - What the program for the GPU believes of a file (2027-01-01, on request: go on with the open topics).**
+
+`gpu/q4g.c` is a program of its own for the integrated GPU of a laptop. It walked through the header of a GGUF file without a look at its end, took every tensor to lie in the file and to have the shape it has in the one model the program is for, and closed what it wrote without asking whether the writes before had gone well. This was known by reading only.
+
+*Tried.* A header that announces a name of 2^40 bytes ended the old program with a memory fault and no word. A file whose embedding table has 4 rows, and one whose data is cut off, were taken, and the program went on to the GPU.
+
+*What was done.* The reader lies in `gpu/files.h` now. Every length is held against the bytes that are left before it is used, also where a product would wrap. A tensor has to lie in the file, and its rows have to be whole blocks. Arrays may be nested four deep. `find` gives a tensor only when it has the shape in a table of 43 kinds, which was taken from the headers of the 35B model: the copies, the kernels and the rows of the embedding tables count on these numbers. The end of a written file is asked for errors of earlier writes too. Memory that the system refuses ends the program with a sentence in the places that copy weights and write a state.
+
+*Checks.* T-GPUFILE (new, no GPU, no OpenCL, no model). It reads from memory of exactly the size of the file, so that the address sanitizer sees one byte too many. The 43 shapes stand in the check a second time. A machine that builds inferasm need not have a C compiler: without one the check says that it asked nothing, and without the sanitizer's library what it left out.
+
+*The reader with the real model.* The headers of both parts of the 35B model and of the draft block the service there uses were read on the first server, with the sanitizer: 912 and 30 tensors. All 43 kinds have the shape of the table, as the table is made from them.
+
+*Reviewed* by an agent that had not written it. No file it made, 300,000 random ones among them, got past the reader. It found that the check failed where the sanitizer is not installed, that two development switches (`Q4G_TRUE`, `Q4G_CHECK`) took the format of the experts for granted and the first read the expert behind the last one where one is left out, that a dump with `-r 0` was not asked for errors, and that wrong numbers in the table of shapes were not seen. All are corrected, and standard output is asked for errors too. The four that need a pass were tried before and after with a library in the place of OpenCL that computes nothing, and files whose tensors are empty.
+
+*Not run.* A pass on the GPU with this build: the weights are not loaded on the laptop for a trial. `write_keep` still writes the header of an older build ([plan.md](plan.md), defects).

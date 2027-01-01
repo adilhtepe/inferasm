@@ -81,50 +81,7 @@ static int opt_fuse = 1, opt_d4 = 0, opt_g4 = 0, opt_att = 2, opt_mx = 1;      /
 static void die(const char *fmt, ...) { va_list ap; va_start(ap, fmt); fputs("q4g: ", stderr); vfprintf(stderr, fmt, ap); fputc('\n', stderr); exit(1); }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 
-// ---- GGUF ----------------------------------------------------------------------------------
-typedef struct { char name[80]; uint32_t type, nd; uint64_t d[4], size; const uint8_t *data; } tens;
-static tens tt[1024]; static int ntt;
-enum { F32 = 0, F16 = 1, Q8_0 = 8, Q4_K = 12, Q5_K = 13, Q6_K = 14, IQ4_NL = 20, BF16 = 30 };
-static uint64_t r64(const uint8_t **p) { uint64_t v; memcpy(&v, *p, 8); *p += 8; return v; }
-static uint32_t r32(const uint8_t **p) { uint32_t v; memcpy(&v, *p, 4); *p += 4; return v; }
-static void skip(const uint8_t **p, uint32_t t) {
-    static const int sz[13] = { 1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8 };
-    if (t == 8) { uint64_t n = r64(p); *p += n; }
-    else if (t == 9) { uint32_t et = r32(p); uint64_t n = r64(p); if (et == 8 || et == 9) for (uint64_t i = 0; i < n; i++) skip(p, et); else *p += n * sz[et]; }
-    else if (t < 13) *p += sz[t];
-    else die("unknown metadata type %u", t);
-}
-static void gguf(const char *path) {
-    int fd = open(path, O_RDONLY); struct stat st;
-    if (fd < 0 || fstat(fd, &st)) die("cannot open %s", path);
-    // Q4G_FMAP (development): mapped private and writable, the form the driver may take as a buffer without a copy
-    const uint8_t *m = getenv("Q4G_FMAP") ? mmap(0, st.st_size, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0) : mmap(0, st.st_size, PROT_READ, MAP_SHARED, fd, 0), *p = m;
-    if (m == MAP_FAILED) die("cannot map %s", path);
-    if (r32(&p) != 0x46554747) die("%s is not a GGUF file", path);
-    r32(&p); uint64_t nt = r64(&p), nkv = r64(&p), align = 32; int first = ntt;
-    for (uint64_t i = 0; i < nkv; i++) {
-        uint64_t kl = r64(&p); const char *k = (const char *) p; p += kl; uint32_t t = r32(&p);
-        if (kl == 17 && !memcmp(k, "general.alignment", 17) && t == 4) { const uint8_t *z = p; align = r32(&z); }
-        skip(&p, t);
-    }
-    for (uint64_t i = 0; i < nt; i++) {
-        tens *x = &tt[ntt++]; uint64_t nl = r64(&p);
-        if (ntt > 1024 || nl >= sizeof x->name) die("tensor table");
-        memcpy(x->name, p, nl); x->name[nl] = 0; p += nl; x->nd = r32(&p);
-        uint64_t n = 1; for (uint32_t j = 0; j < x->nd; j++) { x->d[j] = r64(&p); n *= x->d[j]; }
-        x->type = r32(&p); x->data = (const uint8_t *) r64(&p);
-        int bb = x->type == F32 ? 4 : x->type == F16 || x->type == BF16 ? 2 : x->type == Q8_0 ? 34 : x->type == Q4_K ? 144 : x->type == Q5_K ? 176
-               : x->type == Q6_K ? 210 : x->type == IQ4_NL ? 18 : 0, vb = x->type == F32 || x->type == F16 || x->type == BF16 ? 1 : x->type == Q8_0 || x->type == IQ4_NL ? 32 : 256;
-        x->size = bb ? n / vb * bb : 0;
-    }
-    uint64_t base = ((uint64_t) (p - m) + align - 1) / align * align;
-    for (int i = first; i < ntt; i++) tt[i].data = m + base + (uint64_t) tt[i].data;
-}
-static tens *find(const char *fmt, ...) {
-    char name[96]; va_list ap; va_start(ap, fmt); vsnprintf(name, sizeof name, fmt, ap);
-    for (int i = 0; i < ntt; i++) if (!strcmp(tt[i].name, name)) return &tt[i];
-    die("the model has no tensor %s", name); return 0;
-}
+#include "files.h"       // the GGUF files: find() gives a tensor of the shape this program expects; shut() ends a written file
 
 // ---- weights -------------------------------------------------------------------------------
 static size_t pg(size_t n) { return (n + 4095) & ~(size_t) 4095; }
@@ -183,7 +140,7 @@ static cl_mem w_k6x(tens *x) { size_t n = x->d[0], rows = x->d[1], ne = x->d[2],
 static cl_mem w_raw(tens *x) { void *dst = amap(x->size); memcpy(dst, x->data, x->size); drop(x); return hostbuf(dst, x->size); }
 static float *t_f32(tens *x, size_t *count) {
     size_t n = 1; for (uint32_t j = 0; j < x->nd; j++) n *= x->d[j];
-    float *f = malloc(n * 4); if (count) *count = n;
+    float *f = malloc(n * 4); if (!f) die("out of memory"); if (count) *count = n;
     if (x->type == F32) memcpy(f, x->data, n * 4);
     else if (x->type == F16) for (size_t i = 0; i < n; i++) { _Float16 h; memcpy(&h, x->data + 2 * i, 2); f[i] = (float) h; }
     else if (x->type == BF16) for (size_t i = 0; i < n; i++) { uint16_t h; memcpy(&h, x->data + 2 * i, 2); uint32_t u = (uint32_t) h << 16; memcpy(&f[i], &u, 4); }
@@ -195,13 +152,13 @@ static uint16_t f2h(float f) { uint32_t u; memcpy(&u, &f, 4); uint32_t s = u >> 
     if (e >= 31) return s | 0x7c00; if (e <= 0) { if (e < -10) return s; m |= 0x800000; return s | (m >> (14 - e)); } return s | e << 10 | m >> 13; }
 static float h2f(uint16_t h) { int e = h >> 10 & 31; uint32_t m = h & 1023; float v = e ? ldexpf((float) (m | 1024), e - 25) : ldexpf((float) m, -24); return h & 0x8000 ? -v : v; }
 // a float tensor as halves; reports how many values the conversion changes
-static cl_mem w_half(tens *x) { size_t n; float *f = t_f32(x, &n); uint16_t *h = malloc(n * 2); size_t bad = 0;
+static cl_mem w_half(tens *x) { size_t n; float *f = t_f32(x, &n); uint16_t *h = malloc(n * 2); size_t bad = 0; if (!h) die("out of memory");
     for (size_t i = 0; i < n; i++) { h[i] = f2h(f[i]); if (h2f(h[i]) != f[i]) bad++; }
     printf("q4g: %s as halves: %zu of %zu values change\n", x->name, bad, n);
     cl_int e; cl_mem m = clCreateBuffer(ctx, CL_RO | CL_COPY_HOST, n * 2, h, &e); if (e) die("buffer (%d)", e); free(f); free(h); return m; }
 static cl_mem w_f32(tens *x) { size_t n; float *f = t_f32(x, &n); cl_mem m = fbuf(f, n); free(f); return m; }
 // conv weights [4, 8192] (flat k + 4c) -> [k][8192]
-static cl_mem w_conv(tens *x) { size_t n; float *f = t_f32(x, &n), *g = malloc(n * 4);
+static cl_mem w_conv(tens *x) { size_t n; float *f = t_f32(x, &n), *g = malloc(n * 4); if (!g) die("out of memory");
     for (int c = 0; c < 8192; c++) for (int k = 0; k < 4; k++) g[k * 8192 + c] = f[k + 4 * c];
     cl_mem m = fbuf(g, n); free(f); free(g); return m; }
 
@@ -247,7 +204,7 @@ static void load_block(int il) {
     b->an = w_f32(W("hc_attn_norm")); b->adi = w_q8(W("hc_attn_down_inject")); b->aup = w_q8(W("hc_attn_up"));
     b->fn = w_f32(W("hc_ffn_norm")); b->fdi = w_q8(W("hc_ffn_down_inject")); b->fup = w_q8(W("hc_ffn_up"));
     float *r = malloc(257 * 2048 * 4), *a = t_f32(W("ffn_gate_inp"), 0), *s = t_f32(W("ffn_gate_inp_shexp"), 0);
-    memcpy(r, a, 256 * 2048 * 4); memcpy(r + 256 * 2048, s, 2048 * 4); b->router = fbuf(r, 257 * 2048); free(r); free(a); free(s);
+    if (!r) die("out of memory"); memcpy(r, a, 256 * 2048 * 4); memcpy(r + 256 * 2048, s, 2048 * 4); b->router = fbuf(r, 257 * 2048); free(r); free(a); free(s);
     tens *g = W("ffn_gate_exps"), *u = W("ffn_up_exps"), *d = W("ffn_down_exps");
     if (g->type != u->type || (g->type != Q4_K && g->type != Q5_K) || (d->type != Q5_K && d->type != Q6_K)) die("block %d: expert formats this engine has no kernel for", il);
     if (getenv("Q4G_TYPES")) fprintf(stderr, "block %d: gate/up %s, down %s\n", il + blk0, g->type == Q4_K ? "Q4_K" : "Q5_K", d->type == Q6_K ? "Q6_K" : "Q5_K");
@@ -396,7 +353,8 @@ static void deq_k(const uint8_t *p, int type, int n, float *y) {
 static void moe_true(int il, int t, const float *x, const int32_t *sel, const float *wt, float *mo) {
     tens *g = find("blk.%d.ffn_gate_exps.weight", il), *u = find("blk.%d.ffn_up_exps.weight", il), *d = find("blk.%d.ffn_down_exps.weight", il);
     static float row[2048], hh[512]; memset(mo, 0, 2048 * 4);
-    for (int k = 0; k < 8; k++) { int e = sel[t * 8 + k];
+    if (g->type != Q4_K || u->type != Q4_K || d->type != Q5_K) die("Q4G_TRUE needs a block %d whose experts are Q4_K, Q4_K and Q5_K", il);
+    for (int k = 0; k < 8; k++) { int e = sel[t * 8 + k]; if (e < 0 || e > 255) continue;      // (256: left out, Q4G_WMIN)
         for (int r = 0; r < 512; r++) { double a = 0, b = 0;
             deq_k(g->data + ((size_t) e * 512 + r) * 1152, Q4_K, 2048, row); for (int i = 0; i < 2048; i++) a += row[i] * (double) x[t * 2048 + i];
             deq_k(u->data + ((size_t) e * 512 + r) * 1152, Q4_K, 2048, row); for (int i = 0; i < 2048; i++) b += row[i] * (double) x[t * 2048 + i];
@@ -415,7 +373,7 @@ static void check_kq(int il) {
     clEnqueueReadBuffer(q, bAq2, 1, 0, T * 2048, aq, 0, 0, 0); clEnqueueReadBuffer(q, bAd2, 1, 0, T * 8 * 4, ad, 0, 0, 0);
     clEnqueueReadBuffer(q, bBs2, 1, 0, T * 128 * 2, bs, 0, 0, 0); clEnqueueReadBuffer(q, bGrp, 1, 0, sizeof grp, grp, 0, 0, 0);
     clEnqueueReadBuffer(q, bGt, 1, 0, (size_t) T * 8 * 512 * 4, gt, 0, 0, 0); clEnqueueReadBuffer(q, bX, 1, 0, (size_t) T * 2048 * 4, x, 0, 0, 0);
-    tens *g = find("blk.%d.ffn_gate_exps.weight", il);
+    tens *g = find("blk.%d.ffn_gate_exps.weight", il); if (g->type != Q4_K) die("Q4G_CHECK needs a block %d whose gate experts are Q4_K", il);
     double e1 = 0, e2 = 0, nn = 0;
     for (int gi = 0; gi < 3; gi++) { int *gp = grp + gi * (GE + 3), e = gp[0], tk = gp[3], slot = gp[2]; if (!gp[1]) continue;
       for (int r = 0; r < 512; r++) {
@@ -787,10 +745,11 @@ static void write_keep(const char *path, const int32_t *ids, int n, int64_t prev
     uint64_t head[8] = { 0, 1, MAX_CTX, N_CK, state_size, ctx_size, gguf_id, 1 }; memcpy(head, "q4kept01", 8);
     fwrite(head, 8, 8, f);
     uint64_t n64 = n; fwrite(&n64, 8, 1, f);
-    uint32_t *pad = calloc(1, ((size_t) 4 * n + 7) & ~(size_t) 7); memcpy(pad, ids, (size_t) 4 * n); fwrite(pad, 1, ((size_t) 4 * n + 7) & ~(size_t) 7, f); free(pad);
+    uint32_t *pad = calloc(1, ((size_t) 4 * n + 7) & ~(size_t) 7); if (!pad) die("out of memory"); memcpy(pad, ids, (size_t) 4 * n); fwrite(pad, 1, ((size_t) 4 * n + 7) & ~(size_t) 7, f); free(pad);
     int64_t ck[2 * N_CK]; for (int i = 0; i < N_CK; i++) { ck[i] = -1; ck[N_CK + i] = 0; } fwrite(ck, 8, 2 * N_CK, f);
     uint8_t *st = calloc(1, state_size); float *kr = malloc((size_t) CTX * 128 * 4);
     uint8_t *ctxb = calloc(1, (size_t) 11 * (((size_t) n << 11) + ((((size_t) n + 3) >> 2) << 9))), *cp = ctxb;
+    if (!st || !kr || !ctxb) die("out of memory");
     int ab = 0;
     for (int il = 0; il < 40; il++) {
         blk *b = &B[il];
@@ -815,7 +774,7 @@ static void write_keep(const char *path, const int32_t *ids, int n, int64_t prev
     if (clEnqueueReadBuffer(q, bR, 1, (size_t) (T - 1) * 8192 * 4, 8192 * 4, st + SET_SIZE + 11 * 32 * 128 * 4, 0, 0, 0)) die("reading the hidden state");
     memcpy(st + state_size - 16, &prev1, 8); memcpy(st + state_size - 8, &prev2, 8);
     fwrite(st, 1, state_size, f); fwrite(ctxb, 1, (size_t) 11 * (((size_t) n << 11) + ((((size_t) n + 3) >> 2) << 9)), f);
-    if (fclose(f)) die("writing %s", path);
+    shut(f, path);
     free(st); free(kr); free(ctxb);
 }
 
@@ -1085,7 +1044,7 @@ int main(int c, char **v) {
         printf("run %d: %d tokens in %.3f s = %.1f tokens/s", rep, nid, dt, nid / dt);
         if (nid > batch) printf(" (%.1f without the first batch)", (nid - batch) / (dt - tfirst));
         putchar('\n');
-        if (dumpf) { fclose(dumpf); dumpf = 0; }
+        if (dumpf) { shut(dumpf, dumpname); dumpf = 0; }
         if (keepname && rep == reps - 1) { double tk = now(); write_keep(keepname, ids, nid, prev1, prev2); fprintf(stderr, "q4g: state of %d tokens written to %s in %.2f s\n", nid, keepname, now() - tk); }
     }
     if (getenv("Q4G_AB") && abn[0] && abn[1])
@@ -1111,5 +1070,7 @@ int main(int c, char **v) {
     if (wstat) fprintf(stderr, "q4g: %ld of %ld token-expert pairs left out (%.1f%%)\n", wst[0], wst[1], 100.0 * wst[0] / (wst[1] ? wst[1] : 1));
     if (prof) { stage("end"); double sum = 0; for (int i = 0; i < nst; i++) sum += st[i].s;
         for (int i = 0; i < nst; i++) if (st[i].s > 0) printf("%-32s %8.1f ms %5.1f%%\n", st[i].name, st[i].s * 1e3, 100 * st[i].s / sum); }
+    if (dumpf) shut(dumpf, dumpname);            // (-r 0: no run has closed it)
+    if (fflush(stdout) || ferror(stdout)) die("writing to standard output failed");
     return 0;
 }
