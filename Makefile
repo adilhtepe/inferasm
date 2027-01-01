@@ -196,6 +196,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/sample_check.py build/a64
 	python3 tests/act_check.py build/a64
 	python3 tests/json_check.py build/a64
+	python3 tests/prompt_check.py build/a64
 	$(A64SLOW) python3 tests/qsa_check.py build/a64
 	$(A64SLOW) python3 tests/keep_check.py build/a64
 	python3 tests/schema_check.py build/a64
@@ -440,6 +441,11 @@ check-act: inferasm
 .PHONY: check-json
 check-json: inferasm
 	python3 tests/json_check.py build
+# T-PROMPT: the prompt of the large model and its reader of tool calls (src/chat.s) on requests and texts made at random,
+# against the rules of the template written a second time in Python; no model needed.  (T-CHAT holds these to the template.)
+.PHONY: check-prompt
+check-prompt: inferasm
+	python3 tests/prompt_check.py build
 # T-THREAD: the thread pool (src/thread.s) in a program of its own: jobs of every kind in an order made at random, every row,
 # index and call exactly once, and every thread at work; no model needed.
 .PHONY: check-thread
@@ -619,7 +625,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-clobber check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-clobber check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-prompt check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

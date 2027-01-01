@@ -198,7 +198,7 @@ machine it cannot be built, and the checksums of its output that the Makefile re
 stand for it. The x86 engine chooses its kernels when it starts
 ([D87](decisions.md#d87)): T-KFILE runs it with the kernels of every level the processor
 has, and the port must write the bits of each. The checks with a part in assembly (T-HC, T-FEW,
-T-QSA, T-KEEP, T-SCHEMA, T-WHOLE, T-LONG, T-SAMPLE, T-ACT, T-JSON, T-WAKE, T-LOCK, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
+T-QSA, T-KEEP, T-SCHEMA, T-WHOLE, T-LONG, T-SAMPLE, T-ACT, T-JSON, T-PROMPT, T-WAKE, T-LOCK, T-DAY, T-STUB) take the objects of the port, and `port.py --driver`
 translates that part (`tests/objtools.py`).
 
 With a model, any check runs on the port with `Q`: `make check-srv Q=build/a64/run`. `make check-a64` runs nothing of the

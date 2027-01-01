@@ -90,8 +90,8 @@ def check(ok, what, note=""):
         print(f"T-STUB: {what}: {str(note)[:600]}", flush=True)
 
 
-def build(objects, tmp):
-    """The program: the engine's objects with the driver in the place of model and tokenizer."""
+def build(objects, tmp, driver=None):
+    """The program: the engine's objects with the stub in the place of model and tokenizer, and another driver for its start."""
     sh = objtools.tools(objects)
     sh("as", "--64", "-I", HERE.parent / "src", "-o", tmp / "stub.o", HERE / "serve_stub.s")
     parts = []
@@ -104,6 +104,9 @@ def build(objects, tmp):
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
         parts.append(tmp / f"{name}.o")
+    if driver:
+        sh("as", "--64", "-I", HERE.parent / "src", "-o", tmp / "driver.o", HERE / f"{driver}.s")
+        parts[:0] = ["-e", "prompt_start", tmp / "driver.o"]
     sh("ld", "-static", "-o", tmp / "stub", *parts, tmp / "stub.o")
     return tmp / "stub"
 

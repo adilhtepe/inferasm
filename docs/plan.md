@@ -934,11 +934,8 @@ Checks:
   of the exponential, 2,000 products of several segments, about 15,000 adapters and
   command lines, about 65,700 runs of the tokenizer
   ([arm64.md](arm64.md#what-has-been-checked)).
-- The prompt and the reader of tool calls of the big model are held against their reference with the model
-  files only: `render` and `toolcall` load the model ([`src/main.s`](../src/main.s),
-  [`tests/chat_check.py`](../tests/chat_check.py)). Without them T-STUB runs both in parts. The JSON reader has
-  T-JSON since [D174](decisions.md#d174), the grammars T-SCHEMA and T-STUB, the other models T-DNCHAT, T-DNTOOL
-  and T-JSERVE.
+- That the rules T-PROMPT holds the prompt of the big model to are those of the template is asked with the model file only
+  ([`tests/chat_check.py`](../tests/chat_check.py), [D176](decisions.md#d176)).
 - Of what `src/zenv.s` finds and chooses, the checks compare three lines of `inferasm env`:
   `processor`, `kernels` and `memory`. T-ARGS asks that the lines of weights, nodes,
   threads and cpus are there and that the count of threads is one from 1 to 48; whether

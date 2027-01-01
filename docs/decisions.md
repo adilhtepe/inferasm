@@ -7247,3 +7247,17 @@ Exceptions stand in the check by name, each with its reason: 12 reads of somethi
 *What it does not see.* Vector registers and flags; that a comment names more registers than are changed; what is called through a register or a variable, which is taken to change all caller-saved registers and to give back `rax` (what the kernels of a product and the bodies of `tp_fn` change besides is named in the check, and `keep_poll` always holds `conn_waits`); what comes after a routine that leaves its caller; that only a part of a register was written and the rest is read; that one of the routines of a file that moves r15 on overwrites it. One routine, `ro_begin`, is described by hand. `roam_env` has no statement yet, and the check knows it.
 
 *Not run.* With the big model, and on an ARM processor: the port has the same change in `jt_feed`.
+
+<a id="d176"></a>**D176 - The prompt of the large model is checked without it (2027-01-01, on request: go on with the open topics).**
+
+T-CHAT compares the prompt with the template in the model file, for 33 requests, and it needs that file. On a machine without the model nothing asked whether a prompt is right, and the crash of [D174](#d174) was in this very code. T-PROMPT runs `render_prompt` and `tool_finish` of `src/chat.s` in the program of T-STUB, on some 14,000 requests and 20,000 texts of calls, in about five seconds.
+
+*The reference* is the template's rules written a second time, in Python, and those of [D11](#d11) for the values of a call. A reference written by the one who tests could repeat a mistake of the engine, so T-CHAT holds it to the template: on 20,000 requests made at random both give the same text. That was tried here with the template as its makers publish it; with the one in the model file it is asked the next time `make check-chat` runs.
+
+*No defect was found.* Where the engine parts from the template is known and is in the rules: a byte 0xff and half a pair of surrogates in a text, parts that are no text, white space that only Python takes for such, results put in order for 64 at a time and not behind more than 256 calls. For an object with a key twice, of which Python keeps one and the engine writes both, nothing is asked.
+
+*How it was tried.* A number or a condition was changed at 237 places of the routines that write the prompt, one at a time. 217 are refused. The other 20 have no effect that is asked for here: six values of `kind_bit` with the lowest bit set as well; two comparisons of `tool_finish` with 64 that come out the same; the types of a schema that hold for every value, with a bit more (two); five flags set to another value where the prompt only depends on whether they are zero; and five in what the prompt does not show: `fmt_u64`, for it has no such number, the byte behind the arguments of a call, where the line with the language begins, and how `req_think` finds the text that ends the reasoning (two). A first run let 24 pass; results of 65 tools in a row, calls around the limit of 256 and parts of unknown kinds were added for it.
+
+*What it does not see.* The stand-in of T-STUB takes a byte for a token, so how the prompt becomes tokens is left to T-TOK. Arguments of an earlier call that are no JSON are written in some way that is not laid down; only what stands around them is compared.
+
+*Not run.* T-CHAT with the model file, and on an ARM processor.
