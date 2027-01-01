@@ -8,8 +8,8 @@ the second.  How long the threads ran and waited for a cpu comes from files this
 every time of the rule is taken from there, so nothing here depends on how busy the machine is.
 After every look the cpus each thread may run on are asked of the system and compared with the
 rule, which is written here a second time from its description at the head of the source: free when
-the main thread, or the threads on average, waited more than 1/16 of the time; bound again when the main
-thread was not seen waiting like that for the time to hold; that time doubled (2 to 64 s) when it went
+one thread, the same one, waited more than 1/4 of the time in two looks that count, one behind the other, since
+they were bound; bound again when the main thread was not seen waiting like that in any look for the time to hold; that time doubled (2 to 64 s) when it went
 wrong within twice the time.  The time is what the main thread ran and waited: a pause in which it sleeps changes
 nothing, however long, and a look at less than 50 ms of it is put off.  A file that cannot be read
 changes nothing either, and nor does a look less than 100 ms after the last one.
@@ -118,24 +118,28 @@ def main():
 
         # the rule, in the order of a run
         rng = random.Random(124)
-        frees = binds = longest = short = bad = early = 0
+        frees = binds = longest = short = bad = early = single = 0
         for run in range(6):
             p = start()
             tids = struct.unpack_from(f"<{N}I", read(p, 4 * N + 8))
             before = [os.sched_getaffinity(t) for t in tids]
             first = look(p, 0)
-            expect("the first look changes nothing", first and first[0] == 1 and [os.sched_getaffinity(t) for t in tids] == before)
+            expect("the first look changes nothing", first and first[0] == 1 and first[5] == 1 and [os.sched_getaffinity(t) for t in tids] == before)
             waited, ran, now, since, hold, free, moves, calls = [0] * N, 0, 0, 0, S, 0, 0, first[4]
             back = 0                        # what the clock was set back by
             left = [0] * N                  # waited since the last look that counted
+            over = [False] * N              # more than 1/4 in that look
+            kind = "quiet"
             masks = before
             for step in range(120):
                 dt = rng.choice((S, S, S, 3 * S, 9 * S, 40 * S, 300 * S))
-                kind = rng.choice(("quiet", "quiet", "quiet", "main", "all", "few", "less"))
+                if rng.random() < 0.5:      # as often the same as in the step before
+                    kind = rng.choice(("quiet", "quiet", "main", "all", "one", "other", "turns", "less"))
                 if run % 2:                 # a machine that stays crowded: held back as soon as bound
-                    dt, kind = (40 * S, kind) if free else (S, rng.choice(("main", "all")))
-                add = {"quiet": [0] * N, "main": [dt // 8] + [0] * (N - 1), "all": [0] + [dt // 8] * (N - 1),
-                       "few": [0, dt // 5, 0, 0, 0], "less": [dt // 20] * N}[kind]
+                    dt, kind = (40 * S, kind) if free else (S, rng.choice(("all", "one")))
+                add = {"quiet": [0] * N, "main": [dt // 3] + [0] * (N - 1), "all": [0] + [dt // 3] * (N - 1),
+                       "one": [0, 0, 0, dt * 2 // 7, 0], "other": [0, 0, 0, 0, dt * 9], "less": [dt * 2 // 9] * N,
+                       "turns": [dt // 2 if i == step % N else 0 for i in range(N)]}[kind]
                 wall = dt
                 if rng.random() < 0.2:      # a short request behind a long pause
                     dt //= 1000
@@ -156,19 +160,22 @@ def main():
                 counts = took >= S // 20 and not broken and not soon
                 if counts:
                     now += took
-                    held = left[0] * 16 > took or not free and sum(left) * 16 > took * N
+                    now_over = [4 * w > took for w in left]
+                    held = now_over[0] if free else any(x and y for x, y in zip(over, now_over))
+                    over = now_over
+                    single += not free and any(now_over) and not held
                     left = [0] * N
                 if not counts:
                     pass
                 elif not free and held:
                     hold = min(2 * hold, 64 * S) if now - since < 2 * hold else 2 * S
-                    free, moves, since = 1, moves + 1, now
+                    free, moves, since, over = 1, moves + 1, now, [False] * N
                     masks = [set(a)] * HALF + [set(b)] * (N - HALF)
                     frees += 1
                 elif free and held:
                     since = now
                 elif free and now - since >= hold:
-                    free, since = 0, now
+                    free, since, over = 0, now, [False] * N
                     masks = [{a[i]} for i in range(HALF)] + [{b[i]} for i in range(N - HALF)]
                     binds += 1
                 longest = max(longest, hold)
@@ -183,7 +190,7 @@ def main():
             p.stdin.close()
             p.wait()
         expect("the runs reach every part of the rule", frees > 20 and binds > 20 and longest == 64 * S
-               and min(short, bad, early) > 10, (frees, binds, longest, short, bad, early))
+               and min(short, bad, early, single) > 10, (frees, binds, longest, short, bad, early, single))
     print(f"T-ROAM: {cases} cases, {fails} failures; set free {frees} times, bound again {binds} times")
     return 1 if fails else 0
 

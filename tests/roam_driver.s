@@ -102,6 +102,11 @@ _start:
 6:  pause
     cmp dword ptr [rip+begun], N-1
     jne 6b
+    lea rcx, [rip+ro_old]           # no thread has waited this long: the first look has to put
+    mov edx, 5                      # what it reads in its place
+1:  mov qword ptr [rcx+rdx*8-8], -1
+    dec edx
+    jnz 1b
     lea rsi, [rip+ro_tid]
     mov edx, 4*N
     call put
@@ -149,6 +154,19 @@ _start:
     cmp r15, 0x5555
     jne 10f
     inc eax
+    cmp qword ptr [rip+swapped], 0  # the first look that is at work: it begins from what each
+    jne 10f                         # thread has waited so far
+    cmp qword ptr [rip+ro_ready], 1
+    jne 10f
+    lea rsi, [rip+ro_cur]
+    lea rcx, [rip+ro_old]
+    mov edx, 5
+2:  mov rdi, [rsi+rdx*8-8]
+    cmp rdi, [rcx+rdx*8-8]
+    je 3f
+    xor eax, eax
+3:  dec edx
+    jnz 2b
 10: lea rsi, [rip+out]
     mov [rsi+40], rax
     mov rax, [rip+ro_ready]
@@ -177,8 +195,11 @@ _start:
     xor eax, eax                    # which begin at 0
     mov [rip+ro_awake], rax
     mov [rip+ro_since], rax
-    mov [rip+ro_main], rax
-    mov [rip+ro_all], rax
+    lea rcx, [rip+ro_old]
+    mov edx, 5
+1:  mov [rcx+rdx*8-8], rax
+    dec edx
+    jnz 1b
     xor ebx, ebx
 11: mov eax, SYS_open
     mov rcx, [rip+args]

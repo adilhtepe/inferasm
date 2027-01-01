@@ -58,8 +58,9 @@ of [D85](decisions.md#d85) does, by 9% on fourteen Turkish requests with the sam
 
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
 tokens a second with a small model, because its main thread waited for one cpu. Since
-[D144](decisions.md#d144) (2026-12-29) the threads leave such a cpu and idle ones sleep sooner, and the same runs give 10 to 13. The live
-service has that change since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)), and since
+[D144](decisions.md#d144) (2026-12-29) the threads leave such a cpu and idle ones sleep sooner, and the same runs give 10 to 13. Since
+[D171](decisions.md#d171) (2027-01-01) they do so only when a thread waits a quarter of the time, which takes a quarter off the time of a small model beside
+an engine in the slice for checks. The live service does not have D171 yet; it has D144 since 2026-12-30, with Heretic v3 in 4 bits in the place of 8 ([D145](decisions.md#d145)), and since
 2026-12-31 the build with what came to `main` by [D143](decisions.md#d143) too. Two thirds of that service's time are prompts, nearly all of them new text, and
 checks beside it took a share of the processors that `nice` does not give back; they run in a slice of their own now
 ([machines/dl360p.md](machines/dl360p.md#checks-in-their-slice)).
@@ -363,10 +364,10 @@ two memory nodes. The rules of the machine:
 
 Robustness:
 
-- What [D144](decisions.md#d144) costs on the quiet server, and whether it ever sets the threads free there,
-  is not measured; nor what it gives with the served model when that is in memory.
-- On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)); the engine does not change
-  their number while it runs.
+- What [D144](decisions.md#d144) and [D171](decisions.md#d171) give with the served model is not measured, and D171 is not in the live service, whose threads
+  were free on 2026-12-31 though its main thread waited 1.8% of the time.
+- On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)), and with the checks in their
+  slice 12 to 20 were 8 to 32% slower ([D171](decisions.md#d171)); the engine does not change their number while it runs.
 - With two groups of cpus each takes half the threads whatever its size, so a mask that
   leaves two cpus of one node and twelve of the other puts seven threads on the two;
   nothing is announced ([usage.md](usage.md#the-machine)).

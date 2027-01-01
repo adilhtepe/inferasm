@@ -13,11 +13,16 @@
 # Every time here is the main thread's, the sum of its two numbers: it stands still while that
 # thread sleeps, so what a server sleeps between two requests is no time without waiting.
 # A look comes every LOOK_NS at the most and counts when LOOK_MIN of that time has passed:
-#   bound    until the main thread, or the threads on average, waited 1/16 of the time.
+#   bound    until one thread waited more than 1/4 of the time in two looks that count, one
+#            behind the other.  One is enough: every product waits for its last rows, and one
+#            worker that shares its cpu with a busy program makes a pass a third to a half
+#            longer.  Less is not enough: a bound main thread waits 4 to 6% on the server with
+#            little beside it, and being free costs more than that (D171).  Two looks, because
+#            a single thread is over the limit for one look now and then on any machine.
 #            Then every thread may run on all cpus of its half of the threads (its memory
 #            node, where its weights lie), and the system finds it a place.
-#   free     until the main thread was not seen waiting like that for ro_hold.  Then each is
-#            bound to its cpu again.
+#   free     until the main thread was not seen over the limit, in a single look, for ro_hold.
+#            Then each is bound to its cpu again.
 #            If that goes wrong within twice that time, the next try waits twice as long
 #            (HOLD_MIN to HOLD_MAX); a try lasts until the next look that counts.
 # While they are free, a worker without a job also sleeps sooner, SPIN_FREE looks at the job
@@ -52,7 +57,7 @@
 .section zvars,"aw",@nobits
 .balign 8
 .globl ro_free, ro_moves, ro_want, ro_ready, ro_jobs, ro_t, ro_since, ro_hold, ro_tid, ro_fd   # T-ROAM
-.globl ro_awake, ro_main, ro_all    # T-ROAM
+.globl ro_awake, ro_cur, ro_old     # T-ROAM
 ro_zero:
 ro_want:    .skip 8                 # INFERASM_CPUS: 1 follow, 2 fixed, 0 not given
 ro_ready:   .skip 8                 # 0 before the first look, 1 at work, 2 does not run
@@ -62,11 +67,12 @@ ro_jobs:    .skip 8                 # jobs until the next look at the clock
 ro_t:       .skip 8                 # when the threads were last looked at (ns, the clock)
 ro_since:   .skip 8                 # free: when they last waited; bound: since when
 ro_hold:    .skip 8
-ro_awake:   .skip 8                 # the main thread's time at the last look that counted,
-ro_main:    .skip 8                 # what that thread had waited by then,
-ro_all:     .skip 8                 # and all threads together
+ro_awake:   .skip 8                 # the main thread's time at the last look that counted
 ro_tid:     .skip MAXTHR*4          # the id of every thread, 0 = it has not begun
 ro_fd:      .skip MAXTHR*4          # its schedstat
+ro_cur:     .skip MAXTHR*8          # what it has waited (ns), as last read,
+ro_old:     .skip MAXTHR*8          # and at the last look that counted
+ro_over:    .skip MAXTHR            # 1: it was over the limit in that look
             .skip 4096-(.-ro_zero)  # whole pages, as the other z files
 
 .section zcode,"ax",@progbits
@@ -164,31 +170,39 @@ roam_wake:
     cmp rcx, LOOK_NS
     jl 8f
     mov [rip+ro_t], rax
-    call ro_read                    # -> rax: the main thread, rdx: all of them, rcx: its time
+    call ro_read                    # -> rcx: the main thread's time
     mov rbx, rcx
     mov r12, rcx
     sub r12, [rip+ro_awake]         # r12 = its time since the last look that counted
     cmp r12, LOOK_MIN               # (signed: a file could not be read, rcx = 0)
     jl 8f
     mov [rip+ro_awake], rbx
-    mov r13, rax
-    mov r14, rdx
-    sub r13, [rip+ro_main]
-    sub r14, [rip+ro_all]
-    mov [rip+ro_main], rax
-    mov [rip+ro_all], rdx
-    xor ebp, ebp                    # ebp = 1: they are held back
-    shl r13, 4
-    cmp r13, r12
-    ja 3f
+    xor ebp, ebp                    # ebp = 1: a thread was over the limit now and in the last
+    xor r13d, r13d                  # look, r13 = 1: the main thread is now
+    xor ecx, ecx
+    lea r8, [rip+ro_cur]
+    lea r9, [rip+ro_old]
+    lea r10, [rip+ro_over]
+3:  mov rdx, [r8+rcx*8]
+    mov rax, rdx
+    sub rax, [r9+rcx*8]             # what it waited since the last look that counted
+    mov [r9+rcx*8], rdx
+    shl rax, 2                      # the limit: 1/4
+    xor edx, edx
+    cmp rax, r12
+    seta dl
+    movzx eax, byte ptr [r10+rcx]
+    mov [r10+rcx], dl
+    and eax, edx
+    or ebp, eax
+    test ecx, ecx
+    cmovz r13d, edx
+    inc ecx
+    cmp rcx, [rip+pool_n]
+    jb 3b
     cmp qword ptr [rip+ro_free], 0
-    jne 4f                          # (free: only the main thread counts)
-    shl r14, 4
-    imul r12, [rip+pool_n]
-    cmp r14, r12
-    jbe 4f
-3:  inc ebp
-4:  mov rcx, rbx
+    cmovne ebp, r13d                # (free: only the main thread counts, and one look)
+    mov rcx, rbx
     sub rcx, [rip+ro_since]
     cmp qword ptr [rip+ro_free], 0
     jne 6f
@@ -298,9 +312,15 @@ ro_begin:
     call ro_read
     test rcx, rcx                   # not to be read, or this system does not count
     jz 7f
-    mov [rip+ro_main], rax
-    mov [rip+ro_all], rdx
     mov [rip+ro_awake], rcx
+    xor edx, edx
+    lea rsi, [rip+ro_cur]
+    lea rdi, [rip+ro_old]
+5:  mov rax, [rsi+rdx*8]
+    mov [rdi+rdx*8], rax
+    inc edx
+    cmp rdx, [rip+pool_n]
+    jb 5b
     mov [rip+ro_since], rcx
     call ro_now
     mov [rip+ro_t], rax
@@ -321,17 +341,14 @@ ro_begin:
     pop rbx
     ret
 
-# What the threads have waited for a cpu since they began -> rax = the main thread, rdx =
-# all together, rcx = the time the main thread ran or waited (ns); rcx = 0 when a file could
-# not be read.  Clobbers the other caller-saved registers.
+# What every thread has waited for a cpu since it began -> ro_cur; rcx = the time the main
+# thread ran or waited (ns), 0 when a file could not be read.  Clobbers the other
+# caller-saved registers.
 ro_read:
     push rbx
-    push rbp
-    push r12
     push r13
     sub rsp, 64
     xor ebx, ebx
-    xor ebp, ebp
 1:  mov eax, SYS_pread
     lea rcx, [rip+ro_fd]
     mov edi, [rcx+rbx*4]
@@ -359,19 +376,15 @@ ro_read:
     jnz 2b
     test ebx, ebx
     jnz 6f
-    mov r12, rdx
     lea r13, [rdi+rdx]
-6:  add rbp, rdx
+6:  lea rax, [rip+ro_cur]
+    mov [rax+rbx*8], rdx
     inc ebx
     cmp rbx, [rip+pool_n]
     jb 1b
-7:  mov rax, r12
-    mov rdx, rbp
-    mov rcx, r13
+7:  mov rcx, r13
     add rsp, 64
     pop r13
-    pop r12
-    pop rbp
     pop rbx
     ret
 8:  xor r13d, r13d
@@ -418,6 +431,8 @@ ro_set:
     mov rdx, rsp
     syscall
     add rsp, MAXCPU/8
+    lea rax, [rip+ro_over]          # what it was elsewhere does not count here
+    mov byte ptr [rax+rbx], 0
     inc ebx
     cmp rbx, [rip+pool_n]
     jb 1b

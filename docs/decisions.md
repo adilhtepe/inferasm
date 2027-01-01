@@ -6381,7 +6381,7 @@ The core alone is as good while the crowd is on one cpu, and falls behind when s
 cpus. So it is the node, where the thread's weights lie. The main thread alone on its node, or on its core, gave 2.50 and 3.25: the workers have to go too.
 
 **What it does** (`src/zzroam.s`). At most every 100 ms, from the call that starts a job, the main thread reads the `schedstat` of all threads.
-When the main thread, or the threads on average, waited more than 1/16 of the time, every thread may run on all cpus of its
+(Since [D171](#d171) the limit is another one.) When the main thread, or the threads on average, waited more than 1/16 of the time, every thread may run on all cpus of its
 half of the threads. When the main thread was not seen waiting like that for 2 seconds, each is bound again (the workers do not count then: they sleep and wake for
 nearly every job, and every wake-up counts a little as waiting, on an idle machine too); if that goes wrong within twice the time, the next try waits twice as long,
 up to 64 seconds. Time here is what the main thread ran and waited, so a server that sleeps between two requests neither
@@ -7120,6 +7120,59 @@ A product with a quantized matrix begins with `act_q8`, `act_q8k` or `act_q8kp` 
 *Reviewed* by an agent that had not written it. The values between two bytes were none for the blocks of 256: their largest was 127.5, not 127, and rounding away from zero passed. They are now, and it fails.
 
 *Not run.* On an ARM processor.
+
+<a id="d171"></a>**D171 - Threads leave their cpus when one of them waits a quarter of the time, not when all wait a sixteenth (2027-01-01, on request: optimise for the development server as far as measurements support).**
+The rule of [D144](#d144) set the threads free when the main thread, or the threads on average, waited for a cpu for more than 1/16 of the time, and bound them again when the main thread had not been seen waiting like that for 2 to 64
+seconds. The crowd it was made for kept the main thread waiting 92% of the time. The limit itself was never measured.
+
+**Found.** On 2026-12-31 the live service of the development server had all 24 threads free, although its main thread had waited 1.8% of its time since the start. In a measurement beside the checks of another session, which ran in
+[`checks.slice`](machines/dl360p.md#checks-in-their-slice), `INFERASM_CPUS=fixed` was ahead of the rule in each of seven rounds (medians 13.9 and 15.2 s). Read ten times a second, a *bound* main thread waits 4.2% of the time there (the median;
+5.6% in one look of ten), and 1 to 12% of the looks of a run are above 6.25%. One such look set the threads free, and to be bound again they needed up to 64 seconds without one. Being free costs: two threads can
+get the same core, and an idle worker sleeps after 2,000 looks.
+
+The average is the wrong measure as well. Busy programs on four cpus of workers keep those four waiting half of the time, which is 8% on average, no more than a light crowd that harms little; on one cpu it is 2%, and the old rule mostly did not see it. That one makes
+a run a third to a half longer, because every product waits for its last rows (19.9 s against 13.4, two rounds each, bound).
+
+**Now** the threads are set free when one thread, any of them, waited more than 1/4 of the time in two looks that count, one behind the other. They stay free while the main thread is over 1/4 in any look; the time to hold is as before. The counts that
+decided it, bound threads, share of the looks with at least one worker over 1/4: 0 to 2% beside nothing, beside checks, beside three engines at `nice 19` and beside an engine in the slice; 8 and 12% beside 48 loops in the slice; 100% with one, two or four cpus taken. Two looks, because
+single ones happen everywhere. Only `src/zzroam.s` changed, and nothing outside it moved.
+
+**Gives**, the build before and the build with it in turn, the order drawn anew every round, Qwen3 1.7B as Q8_0, 24 threads, a prompt of 110 short sentences and 120 tokens, as a unit of the user manager as the service is; seconds for the whole run, medians and range:
+
+| Beside it | Rounds | Before | Now |
+|---|---|---|---|
+| what else ran (0 to 11 processors, most of it checks in the slice) | 7 | 13.4 (12.1 to 16.3) | 13.5 (12.3 to 14.6) |
+| an engine with 24 threads in `checks.slice` | 5 | 19.0 (18.3 to 19.9) | **14.4** (14.0 to 17.0) |
+| 48 busy loops in `checks.slice` | 7 | 26.6 (24.9 to 28.0) | **22.3** (21.6 to 23.3) |
+| three engines, bound, `nice 19` | 7 | 23.3 (13.6 to 25.5) | **15.5** (13.4 to 17.2) |
+| a busy loop on the cpu of one worker | 7 | 19.2 (16.5 to 19.4) | **16.7** (14.4 to 18.3) |
+| busy loops on the cpus of four workers | 7 | 17.8 (15.3 to 18.8) | 16.6 (15.4 to 21.0) |
+| three engines, bound, the same priority: a bound main thread waits 76%; 40 tokens | 7 | **22.5** (20.7 to 25.7) | 26.1 (22.9 to 27.7) |
+| the same, 240 tokens | 5 | **35.3** (33.6 to 38.1) | 38.0 (35.2 to 42.3) |
+
+With little beside the engine nothing is gained in runs this short: the threads were free for a part of them only. The gain is beside work that does not deserve that they leave.
+
+The last two lines are the crowd of D144, and they are the price: about 3 s, in the short run as in the long one, with ranges that overlap. The threads were free for 82 to 86% of the looks there, 93 to 94% before. Two causes are likely and were not told apart: a try to be bound again now takes two
+looks to be seen as wrong, and the threads are bound again sooner, since a free main thread that waits 6 to 25% no longer keeps them free. The tries go on, at most one in 64 s once each has gone wrong. A run of more than 42 s was not measured. Bound
+throughout, the short run takes 91.5 s (six rounds).
+
+**Tried and not taken**, the same model and place:
+
+- *A higher limit for the old rule.* 1/4 for the main thread and for the average gave 14.9 s where 1/16 gave 17.7 beside another session's checks, and 13.3 against 21.2 beside three engines at `nice 19` (seven rounds). But with four cpus of workers taken it was not set free, and took 24.7 and 24.8 s
+  against 17.9 and 19.1 (two rounds, then stopped). An independent review of that form had pointed at this gap. 1/8 has it too, 23.4 and 22.9.
+- *A lower limit for staying free than for leaving*, for that price. In the same crowd of equal priority, 40 tokens, seven rounds later the same night: 26.1 s before (22.9 to 28.3), 29.2 now (25.7 to 31.2), 27.0 with 1/8 (25.4 to 30.6) and 28.4 with 1/16 (24.7 to 29.9). With a loop on
+  the cpu of one worker 17.8, 17.4 and 17.7. The ranges lie in each other and 1/16 is not better than 1/8, so this is not a gain that was shown.
+- *Fewer threads.* 24, 20, 16 and 12: 15.2, 16.4, 17.6 and 20.1 s, seven rounds. D144 found 12 to 18 faster in a crowd of the same priority; since the checks run in their slice there is none most of the time.
+- *No core shared with the checks* (`coresched new`, a cookie of core scheduling on what runs in `checks.slice`; no privilege needed). Beside a second engine 19.3 s against 19.5, beside 48 loops 23.2 against 25.9 (five rounds, the old rule), and the checks got 4.4 processors where
+  they had 10.2, and 13.5 where they had 23.8. Too little for that price.
+- *Another frequency governor.* The cores under the engine's threads run at 2,993 MHz; the processor gives no more with all cores at work.
+
+**By reading:** a worker's waiting is compared with the time of the main thread, which stands still while that thread sleeps or waits for the disk. A worker that waits meanwhile counts for more than its share, as it did with the average before.
+
+**Not measured:** the served model, for which there is no room beside the service, and the live service, which runs the rule before. Another machine with two memory nodes.
+
+**Verified:** T-ROAM, whose rule is written anew with loads above and below 1/4 and with single threads: 741 cases, none failed, and eleven faults put in one at a time (both sides of the limit, one look, no worker, the last worker, what is kept between looks) are all seen. An independent review of this form found no fault in the code, one that the check could not see (what the first look keeps; it sees it now) and several points in these documents, which are corrected. `make check-nomodel` on the development server without a failure, before D167 to D174 were brought in; with them T-PLACE, T-ROAM, T-THREAD, T-LINEAR, T-ARGS, T-JSON and T-MAKE there.
+Where a thread runs changes no result, so no check with the model was run.
 
 <a id="d173"></a>**D173 - The thread pool checked by itself, and a hang that it had (2027-01-01, on request: go on with the open topics).**
 

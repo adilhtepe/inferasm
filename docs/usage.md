@@ -57,9 +57,9 @@ which is the order that was fixed in the source before.
 | `cpus` | Thread i runs on the i-th cpu of this list; after a bar, the cpus of the second half of the threads (the second node, or the second chiplet of a Ryzen that has two). Only cpus the process may run on are used (`taskset`, control groups). On macOS threads are not pinned |
 | `build` | Which build the program is ([below](#which-build-it-is)) |
 
-**Beside other work** ([D144](decisions.md#d144)). On Linux and x86-64 with two memory nodes the threads leave the cpus of this list while
-other programs keep them waiting there: when the main thread, or the threads on average, waited for a cpu for more than a
-sixteenth of the time, every thread may run on all cpus of its group, and when that was not seen for 2 seconds of work (up to 64, when
+**Beside other work** ([D144](decisions.md#d144), [D171](decisions.md#d171)). On Linux and x86-64 with two memory nodes the threads leave the cpus of this list while
+other programs keep them waiting there: when one thread waited for a cpu for more than a
+quarter of the time, in two looks one behind the other (ten a second at the most, while the engine works), every thread may run on all cpus of its group, and when that was not seen of the main thread for 2 seconds of work (up to 64, when
 going back went wrong before) each goes back to its own. Meanwhile threads without work sleep sooner. `INFERASM_CPUS=follow` asks for it with one node or two chiplets too, where it was not
 measured; `INFERASM_CPUS=fixed` keeps every thread on its cpu. The results are the same. Nothing is announced, also not where
 the system does not say how long a thread waited (`/proc/<pid>/task/<tid>/schedstat`) or in the macOS build: there `follow` changes nothing.

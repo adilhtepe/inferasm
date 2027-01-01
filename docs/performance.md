@@ -496,6 +496,14 @@ In the order they were made, each kept only after the same checks passed:
     With Qwen4-35B-A3B the disk was the limit of the one measurement (0.44 and 0.80). Not
     measured on a quiet machine: there it is a look every 100 ms that takes about 64
     microseconds of the main thread. Installed in the service of that server on 2026-12-30.
+58. **They leave it for a reason** ([D171](decisions.md#d171)). The rule of step 57 set the threads free
+    when they waited 1/16 of the time. A bound main thread waits 4 to 6% on that server with little
+    beside it, so an engine that ran for long was free without a crowd, and free it is slower: two of its
+    threads can meet on one core. Now one thread has to wait a quarter of the time, in two looks. Qwen3 1.7B as
+    Q8_0, a prompt and an answer, the builds in turn: 14.4 s where it was 19.0 beside an engine in the
+    slice for checks, 15.5 where it was 23.3 beside three engines at `nice 19`, 16.7 where it was 19.2 with one
+    cpu taken by another program, the same with 0 to 11 processors busy, and about 3 s more in runs of 26 and 38 s in the crowd
+    that step 57 was made for. Not measured with the served model, and not in the service.
 
 ## What did not help
 
@@ -507,6 +515,8 @@ They are listed because the reasons are more useful than the attempts.
 | 2 MB pages for the weights | 70% slower | the kernel placed them all on one socket |
 | 2 MB pages for the private copy on the Ryzen 9 7950X, with its one memory node ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)) | not answered: the kernel gave 76 of 2,436 MB | the memory of a machine that runs for days beside other work has few free blocks of 2 MB |
 | Short scheduler slices (0.1 and 0.5 ms) for the threads on a crowded machine | nothing that stands out of the noise ([D144](decisions.md#d144)) | a bound main thread still shares its cpu with the same others |
+| Fewer threads than cores beside checks in their own slice (20, 16, 12) | 8, 16 and 32% slower ([D171](decisions.md#d171)) | what is beside the engine gives its cpus back |
+| A core scheduling cookie on the checks, so that they never share a core with the service | 1% beside another engine, 10% beside busy loops ([D171](decisions.md#d171)) | the checks lose half of their processors for it |
 | 48 threads | 13% slower on a batch of 32, 41% on a prompt of 2,700 tokens ([D81](decisions.md#d81)) | two hardware threads share a core's caches and requests |
 | Helper threads on the sibling hardware threads that only prefetch | 52% slower | 24 more threads watching the job word cost more than any fetch gains |
 | Finer chunks, per-socket counters, no stealing between sockets | within 0.5% | the bus is the limit, not the hand-out |
