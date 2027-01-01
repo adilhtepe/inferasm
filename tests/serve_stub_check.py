@@ -41,6 +41,7 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
   read holds nothing up; and a stream that is refused after its head gets an event;
 - the full queue: the ninth request is not read before there is room, then answered;
 - the routes with and without /v1, the bodies of the errors, a header without an end;
+- arguments of an earlier call that are no JSON: the members in front of the fault, and the server goes on;
 - five stop strings, and the longest one that is used;
 - a client that sends its request in pieces, to an idle server and to a busy one;
 - standard output closed, full, or a pipe nobody reads; SIGINT; no file descriptor left.
@@ -3007,6 +3008,29 @@ def no_end(program):
     s.stop("no end")
 
 
+def bad_arguments(program):
+    """The arguments of an earlier call are a text in the request, so they may be no JSON: the members end where no key
+    follows, what is wrong inside one is copied or passed over, and the server goes on."""
+    s = Server(program, 0)
+
+    def answered(arguments):
+        call = {"id": "1", "type": "function", "function": {"name": "f", "arguments": arguments}}
+        c = Client(s, [], body=json.dumps({"max_tokens": 8, "temperature": 0, "messages": [
+            {"role": "user", "content": "x"}, {"role": "assistant", "content": None, "tool_calls": [call]},
+            {"role": "tool", "tool_call_id": "1", "content": "y"}]}))
+        c.end()
+        head, _, data = c.got().partition(b"\r\n\r\n")
+        if not head.startswith(b"HTTP/1.1 200 "):
+            return c.got()
+        data = json.loads(data)
+        return data["choices"], data["usage"]["prompt_tokens"]
+    for bad, good in (('{"a":1,}', '{"a":1}'), ('{"a":1,b:2}', '{"a":1}'), ('{"a":1,2}', '{"a":1}'), ('{"a":1,', '{"a":1}'), ('{"a":1}}', '{"a":1}'),
+                      ('{"a":tru,e}', '{"a":tru}'), ('{"a",1}', '{"a":'), ("{'a':1}", "{}"), ("{,}", "{}"), ("[1,", "{}"), ('{"a":"b', '{"a":"b"}')):
+        want, got = answered(good), answered(bad)
+        check(isinstance(want, tuple) and got == want, f"bad arguments: {bad}", got)
+    s.stop("bad arguments")
+
+
 def stops(program):
     """What docs/usage.md says of "stop": four strings are used, and none that is longer than
     253 bytes as it is written."""
@@ -3140,7 +3164,7 @@ def main():
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values, logprobs,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
-              left_unread, pins, no_end, stops, pieces, no_output, interrupted, no_descriptor]
+              left_unread, pins, no_end, bad_arguments, stops, pieces, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
         if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:
             sys.exit(f"T-STUB: no group {', '.join(unknown)}")

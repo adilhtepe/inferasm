@@ -11,7 +11,8 @@
 .globl js_unesc, utf8_put
 .globl esc_put, js_str, js_num, js_copy, js_esc, js_is_str, js_valid
 
-# rsi -> rsi at the next character that is not white space.
+# rsi -> rsi at the next character that is not white space, al = that character.  Clobbers
+# rax.
 js_ws:
 1:  ldrb t0w, [rsi]
     bfi rax, t0, #0, #8
@@ -144,17 +145,19 @@ js_obj_next:
     bl js_skip
     mov rsi, rax
     bl js_ws
-    mov eax, #0
-    ldrb t0w, [rsi]
+    uxtb t0w, eax
     cmp t0w, #','
     b.ne 1f
     add rsi, rsi, #1
     bl js_ws
-    ldrb t0w, [rsi]
+    uxtb t0w, eax
     cmp t0w, #'"'
     b.ne 1f
     mov rax, rsi
-1:  POP x30
+    POP x30
+    ret
+1:  mov eax, #0                     // (the character of js_ws is no pointer)
+    POP x30
     ret
 
 # Value of a key of the object at rsi ('{'; anything else gives 0).

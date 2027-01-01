@@ -7148,3 +7148,19 @@ A product with a quantized matrix begins with `act_q8`, `act_q8k` or `act_q8kp` 
 *After the review.* T-THREAD asks for the processors it may use, not for those of the machine and allows ten runs instead of three where there are more threads than those. T-ARGS reads a word that lies across the border of a page. T-MATH refuses a NaN as the sine of a number.
 
 *Not run.* With the big model, and on an ARM processor.
+
+<a id="d174"></a>**D174 - The JSON reader checked by itself, and a request that ended the server (2027-01-01, on request: go on with the open topics).**
+
+Every request goes through `src/json.s` first, and no check called it by itself. T-JSON links `json.o` with a driver and gives it whole documents, damaged ones and bytes at random, each in front of a page that must not be touched. Python's `json` says what is right.
+
+*Found: one request could end the server.* `js_obj_next` gives the next key of an object, or 0. Where something else than a key stood behind a comma it gave neither, but the character `js_ws` had left in `rax`, as a pointer. Its caller read there and the program ended with SIGSEGV. The comment of `js_first` names this trap and clears the register a second time; `js_obj_next` did not.
+
+*Who could reach it.* The body of a request passes `js_valid` before anything walks through it, so a damaged body is refused as before. But a client sends the arguments of an earlier tool call as a text that holds JSON. `render_prompt` in `src/chat.s`, which writes the prompt of the big model, decodes that text and walks through it without a check. A conversation whose earlier call has the arguments `{"a":1,}` was enough. No bad intent is needed: a model may write such arguments, and the client sends them back with its next request. The prompts of the other models (`dh_args` and `dh_params` in `zztool.s`, `zzzjserve.s`) look with `js_valid` first, and so does what reads the calls a model has just written. The fault is as old as the routine, and the AArch64 port had it too.
+
+*Now.* `js_obj_next` has one way out for "no key", which gives 0. The members then end where no key follows; what is wrong inside a member is copied or passed over, as before. Nothing changes for arguments that are JSON. The routine is as long as before, so no symbol moved. T-STUB sends eleven kinds of damaged arguments to the server and asks for the same answer as with what is left of them; with the code before, the first of them ends it.
+
+*Sensitivity.* 419 changes were put into `src/json.s` one at a time: each conditional jump turned round, each number and each character in a comparison one larger and one smaller, each mask and shift one larger. T-JSON sees 412. Five of the others give the same result: 399 or 401 in place of the largest exponent 400, and three borders where both ways do the same. Two take a `!` for white space behind a number, which only a text that is no JSON has. An independent review found what the first form of the check missed: where a value ends inside an object or an array, a request for a member of nothing, and a fault of the driver that a repetition with half of the calls does not show.
+
+*Nothing else was wrong* in the reader: what is JSON, strings, numbers, copies and escapes are as Python has them, and no routine reads or writes beyond its end, damaged texts included.
+
+*Not run.* With the big model, and on an ARM processor.
