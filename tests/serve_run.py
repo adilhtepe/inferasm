@@ -7,6 +7,11 @@ saves every chat request (-L): the last one saved before the first restart must 
 document that was sent and the token ids of its prompt.
 
     serve_run.py <port> <inferasm> <split 1> <split 2>
+    serve_run.py --other <port> <inferasm> <model.gguf>
+
+--other: a model of another architecture (docs/usage.md, With another model).  Its server writes no
+conversations to a file, so nothing is asked of one across a restart; SIGTERM must end it all the same.
+SERVE_OPTIONS in the environment: more options for the server (-c 1 where memory is short).
 """
 import json
 import os
@@ -15,6 +20,8 @@ import sys
 import time
 import urllib.request
 
+other = [a for a in sys.argv if a == "--other"]
+sys.argv = [a for a in sys.argv if a != "--other"]
 port, exe, files = sys.argv[1], sys.argv[2], sys.argv[3:5]
 here = os.path.dirname(os.path.abspath(__file__))
 build = os.path.join(here, "..", "build")
@@ -23,11 +30,12 @@ log = open(os.path.join(build, "check-srv.log"), "wb")
 kept = os.path.join(build, "check-kept.bin")
 note = os.path.join(build, "check-kept.json")
 reqs = os.path.join(build, "check-requests")
-check = [sys.executable, os.path.join(here, "serve_check.py"), port]
+check = [sys.executable, os.path.join(here, "serve_check.py"), port] + other
+options = ([] if other else ["-k", kept, "-K", "5"]) + ["-L", reqs] + os.environ.get("SERVE_OPTIONS", "").split()
 
 
 def start(more=()):
-    server = subprocess.Popen([exe, "-k", kept, "-K", "5", "-L", reqs] + list(more) + ["serve", port] + files,
+    server = subprocess.Popen([exe] + options + list(more) + ["serve", port] + files,
                               stdout=log, stderr=log)
     for _ in range(int(600 * SLOW)):    # one that ended is seen at once; the disk may be busy
         if server.poll() is not None:
@@ -72,6 +80,19 @@ try:
             status = 1
         t0 = time.time()                    # idle for five seconds: the file is written
         ok = False
+        if other:
+            server.terminate()              # no file there: the server ends, and that is all
+            try:
+                code = server.wait(timeout=120 * SLOW)
+            except subprocess.TimeoutExpired:
+                code = None
+            print(("PASS " if code == 0 else "FAIL ") + "SIGTERM ends the server : status %s" % code, flush=True)
+            status |= code != 0
+            print("NOT HERE the conversations in a file, across a restart", flush=True)
+            if code is None:
+                raise SystemExit(1)
+            server = start(["-G"])          # the sampler without its short cuts: the same answers
+            sys.exit(status | subprocess.call(check + ["--sampler", smp]))
         for _ in range(int(120 * SLOW)):
             if os.path.exists(kept) and os.path.getmtime(kept) > t0 and not os.path.exists(kept + ".tmp"):
                 ok = True

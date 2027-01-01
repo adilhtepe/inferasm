@@ -204,6 +204,10 @@ Run by hand, not part of `make check`:
   it out where it is missing): that of the llama.cpp tree (`GGUF_PY`, by default
   `$(W)/gguf-py`) or an installed `gguf` package. T-DNCHAT, T-JINJA and T-INIT need jinja2 beside
   them. T-CHAT installs it into a private environment under `build/`.
+- T-SRV with a model of [the second pass](usage.md#with-another-model): `python3 tests/serve_run.py --other 8197 ./inferasm <model.gguf>`. Its server has no
+  checkpoints inside a prompt, writes one answer at a time and keeps no file of conversations: the cases about these print `NOT HERE` and count as neither passed
+  nor failed; the rest is asked as of the large model. `SERVE_OPTIONS="-c 1"` in the environment gives the server more options, `CHECK_SLOW` multiplies the limits of time.
+  Cases judged by the model's answer can fail with a small model: send the saved request (`build/check-requests/`) to another build to tell the model from the program.
 - T-SRV starts a server of its own on port 8197 (`PORT=` changes it). Only one inferasm
   should run at a time: two do not fit the memory of one socket. With the weights read from the
   file (`INFERASM_MEM=file`) and less page cache than the model, its time is that of the disk: 58

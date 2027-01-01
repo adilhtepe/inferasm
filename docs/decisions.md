@@ -5306,7 +5306,9 @@ service stopped; T-ISA, `fwd`, `gen` and fourteen requests to a server passed th
 *Added 2026-12-31:* so did T-TWO, T-DECIDE and T-PART, with the build of ecdf3b1
 ([arm64.md](arm64.md#the-night-to-2026-12-31)). T-SPEC and T-SRV are open ([plan.md](plan.md#needs-an-arm-machine)).
 *Added 2027-01-01:* T-SPEC passed there, 77 runs and 75 cases, in 19 hours with the service stopped
-([arm64.md](arm64.md#t-spec-on-the-arm-machine)). T-SRV is open.
+([arm64.md](arm64.md#t-spec-on-the-arm-machine)). T-SRV in its mode `--other`, with Qwen3.5-2B and -9B: 116 and 117 of 119 cases passed, and the
+requests of those that failed get the same answers from the x86 build ([arm64.md](arm64.md#t-srv-with-other-models)). What only the
+server of the large model has is open.
 
 *A model for a small ARM machine.* Llama 3.2 3B Instruct as `Q4_K_M` (2.0 GB) was run on both builds, and, since it had not
 been run before, on the x86-64 build against llama.cpp by the rule of [D110](#d110) (`tests/dense_ref.py`): 39 of 39 texts

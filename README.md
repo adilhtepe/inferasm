@@ -420,7 +420,9 @@ Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10
 second. The smaller one reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of
 the speed of llama.cpp there. Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those
 bytes too, read from the disk at up to half a token a second. Of the checks with it only
-T-SRV has not passed on ARM: it needs an ARM machine that holds the model in memory.
+T-SRV has not passed on ARM: it needs an ARM machine that holds the model in memory. With the two
+smaller models the server was asked all of T-SRV that they have: 116 and 117 of 119 cases pass, and
+in the others the x86 engine gives the same wrong answers.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests

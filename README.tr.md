@@ -424,6 +424,7 @@ testleri geçiyor; yalnız en yenileri, 2027-01-01 tarihli olanlar, orada henüz
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
 Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
 Bu modelle yapılan testlerden ARM'da yalnız T-SRV geçmedi: modeli bellekte tutabilen bir ARM makinesi istiyor.
+İki küçük modelle sunucuya T-SRV'nin onlarda bulunan bütün bölümü soruldu: 119 testin 116'sı ve 117'si geçiyor, geri kalanlarda x86 motoru da aynı yanlış yanıtı veriyor.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler

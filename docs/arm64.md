@@ -231,7 +231,7 @@ where it did not run.
 | A5 | The tokenizer; `tokenize` | `tok.s` (875); `unitab.inc` is used as it is in `src/` (data only) | T-TOKFILE, a check on a vocabulary the test writes, against a tokenizer in Python and the ids of the x86 engine; the three tokenizer files of T-GGUF. T-TOK (llama.cpp, the model's vocabulary) needs the model | **Done 2026-12-24**, under emulation; T-TOK 2026-12-28 |
 | A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | **Done 2026-12-28** ([D117](decisions.md#d117)), under emulation |
 | A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | **Done 2026-12-28**, under emulation, with `gen` against the x86 engine and T-AGAIN; T-SPEC [was ended before its end](#what-has-been-checked); on the ARM machine it [passed, 2027-01-01](#t-spec-on-the-arm-machine) |
-| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
+| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); the part of T-SRV that other models have [ran on the ARM machine, 2027-01-01](#t-srv-with-other-models); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
 | A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110); and `qwen35` ([D123](decisions.md#d123)) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only), `zzdnmul.s`, `zzdnlin.s` | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, `qwen35` 2026-12-29, under emulation; `embed` and the chat server with A8 |
 
 Not decided by a measurement, for want of an ARM machine with more than two cores: the chunks of the
@@ -861,6 +861,28 @@ for 7 hours 5 minutes for the last five:
 
 That is 75 cases, none failed. This too is a form of the check that keeps the result of every run, which is how the five could go on behind the 72.
 
+<a id="t-srv-with-other-models"></a>**T-SRV with the models that fit**, 2027-01-01, the build of 6d34eaa (`249c7601e3111e2f`). T-SRV asks for the server of Qwen4-35B-A3B,
+which this machine cannot hold in memory. Its mode `--other` ([testing.md](testing.md#what-the-suite-needs)) leaves out what the server of the other models does not
+have and asks the rest: HTTP, JSON, streams, tools, reasoning, schemas, the kept conversation, requests that wait, hostile requests, `-L`, `-G`, SIGTERM.
+
+| Model (`Q4_K_M`), options | Passed | Failed | Time |
+|---|---|---|---|
+| Qwen3.5-2B, beside the service, `INFERASM_MEM=file -c 1`, `CHECK_SLOW=6` | 116 | 3 | 59 min |
+| Qwen3.5-9B, the service stopped, `INFERASM_MEM=copy -c 1`, `CHECK_SLOW=12` | 117 | 2 | 2 h 15 min |
+
+The five that failed ask for an answer these models do not give:
+
+- 2B: for a number out of 60 records it began to quote the records and met the limit of 16 tokens, twice, and answered 5 in place of 16 once. One of the two is the
+  case of the follow-up in the cache: 1,095 of its 1,134 tokens did come from there.
+- 9B: without reasoning it makes 17 times 23 to be 399; asked to read two files at once it makes one call, also where two are allowed, so the case of
+  `parallel_tool_calls` has nothing to tell apart.
+
+The six requests of these cases were sent to the x86 build of the same sources too, and its answers are the same, byte for byte: with the 2B against this build of the port,
+with the 9B against the one in the service there (`c80c1c050cee6849`). So the cause is the models and not the port.
+
+Not asked, since that server has none of it (`NOT HERE` in the output): the pinned checkpoint, going back four turns, an end changed twice, four requests
+written at the same time, and the conversations in a file across a restart. **These five remain unchecked on ARM.**
+
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
 report of the service fell into:
@@ -871,7 +893,8 @@ report of the service fell into:
 | now | **29.1 to 30.8** | **10.1 to 10.7** |
 | llama.cpp (`llama-bench -p 512 -n 32 -r 2`) | 31.3 to 33.5 | 7.8 to 9.3 |
 
-The prompt: 531 tokens less one of 12, so loading is not in it. The 9B model was not measured again: it does not fit beside the service.
+The prompt: 531 tokens less one of 12, so loading is not in it. The 9B model, which does not fit beside the service, in T-SRV of 2027-01-01 with the service stopped:
+a prompt at 6.1 tokens a second (12,342 tokens in 48 requests), an answer at 2.9.
 
 Where the time went, by the processor's counters: over 90% in `a64/qdotf.s`. A block of 256 weights times one activation, in cycles,
 with the data in the first cache: Q4_K 26.5 now, Q6_K 36.0. In a run, with the memory, Q4_K took 41 before and
@@ -904,4 +927,4 @@ is too slow for them.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B
-has not run to its end on the port; what it needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
+has not run to its end on the port: [what only its server has](#t-srv-with-other-models) is open, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).

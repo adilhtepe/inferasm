@@ -9,6 +9,9 @@
                                                  file; when the file exists: the same answers?
                                                  (serve_run.py asks a server started with -G,
                                                  whose sampler takes no short cut)
+    serve_check.py ... --other       the server has another model than the language model (docs/usage.md,
+                                     With another model).  It has no checkpoints inside a prompt and answers
+                                     one request at a time: what asks for these prints NOT HERE and is no case
 
 Every case prints PASS or FAIL; the exit status is 1 when a case failed.  The hostile cases
 end by asking /health again: a server that died or hung fails them.
@@ -24,6 +27,8 @@ import time
 PORT = int(sys.argv[1])
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 HOSTILE = "--hostile" in sys.argv
+OTHER = "--other" in sys.argv
+THINK = 3000 if OTHER else 700      # tokens an answer with reasoning may have: small models reason longer
 HERE = os.path.dirname(os.path.abspath(__file__))
 with open(os.path.join(HERE, "..", "src", "defs.inc")) as f:
     MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", f.read(), re.M).group(1))
@@ -34,6 +39,10 @@ def case(name, ok, note=""):
     print(("PASS " if ok else "FAIL ") + name + (" : " + note if note else ""))
     if not ok:
         failed.append(name)
+
+
+def not_here(name):
+    print("NOT HERE " + name)
 
 
 # The server looks at its connections between the batches of a prompt (128 tokens, D48), so the bounds on
@@ -182,7 +191,8 @@ if "--sampler" in sys.argv:
 # ---- routes -------------------------------------------------------------------------------
 case("health", alive())
 st, out = call("GET", "/v1/models")
-case("models", st == 200 and json.loads(out)["data"][0]["id"] == "qwen4-35b-a3b")
+model = json.loads(out)["data"][0]["id"] if st == 200 else ""
+case("models", bool(model) and (model == "qwen4-35b-a3b") != OTHER, model)
 st, _ = call("GET", "/nothing-here")
 case("unknown route is 404", st == 404, str(st))
 
@@ -196,8 +206,9 @@ case("chat answers", "ten" in m["message"]["content"].lower() and m["finish_reas
      repr(m["message"]["content"][:60]))
 case("usage adds up", u["total_tokens"] == u["prompt_tokens"] + u["completion_tokens"] and u["completion_tokens"] > 5)
 again = chat(q)
+# (with linear attention another model goes back to where the turn of its answer begins, a few tokens before the end)
 case("the same prompt again comes from the cache, with the same answer",
-     again["usage"]["prompt_tokens_details"]["cached_tokens"] == u["prompt_tokens"]
+     u["prompt_tokens"] - 16 * OTHER <= again["usage"]["prompt_tokens_details"]["cached_tokens"] <= u["prompt_tokens"]
      and again["choices"][0]["message"]["content"] == m["message"]["content"], str(again["usage"]))
 text, _, finish, su, done = stream(q)
 case("stream gives the same text", text == m["message"]["content"] and finish == "stop" and done,
@@ -268,7 +279,7 @@ def stream_reasoning(req):
 
 
 rq = {"messages": [{"role": "user", "content": "What is 17 times 23? Give the number."}],
-      "temperature": 0, "max_tokens": 700, "reasoning_effort": "low"}
+      "temperature": 0, "max_tokens": THINK, "reasoning_effort": "low"}
 a = chat(rq)
 rm = a["choices"][0]["message"]
 rr, rc = rm.get("reasoning_content") or "", rm.get("content") or ""
@@ -294,7 +305,7 @@ case("enable_thinking false turns it off", "reasoning_content" not in a["choices
      and "391" in (a["choices"][0]["message"].get("content") or ""))
 a = chat({"messages": rq["messages"] + [{"role": "assistant", "content": rc, "reasoning_content": rr},
                                          {"role": "user", "content": "And twice that number?"}],
-          "temperature": 0, "max_tokens": 700, "chat_template_kwargs": {"enable_thinking": True}})
+          "temperature": 0, "max_tokens": THINK, "chat_template_kwargs": {"enable_thinking": True}})
 rm2 = a["choices"][0]["message"]
 case("the next turn, with the reasoning sent back, by chat_template_kwargs",
      "782" in (rm2.get("content") or "") and len(rm2.get("reasoning_content") or "") > 0,
@@ -302,7 +313,7 @@ case("the next turn, with the reasoning sent back, by chat_template_kwargs",
 wt = {"messages": [{"role": "user", "content": "What is the weather in Ankara right now?"}],
       "tools": [{"type": "function", "function": {"name": "get_weather", "description": "Current weather of a city",
                  "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}}],
-      "temperature": 0, "max_tokens": 700, "reasoning_effort": "low"}
+      "temperature": 0, "max_tokens": THINK, "reasoning_effort": "low"}
 a = chat(wt)
 m = a["choices"][0]
 calls = m["message"].get("tool_calls") or []
@@ -310,7 +321,7 @@ case("reasoning, then a tool call",
      m["finish_reason"] == "tool_calls" and len(calls) == 1 and len(m["message"].get("reasoning_content") or "") > 0
      and calls[0]["function"]["name"] == "get_weather"
      and json.loads(calls[0]["function"]["arguments"]).get("city") == "Ankara", json.dumps(m)[:300])
-a = chat(dict(json.load(open(os.path.join(HERE, "data", "req_tools.json"))), reasoning_effort="low", max_tokens=700))
+a = chat(dict(json.load(open(os.path.join(HERE, "data", "req_tools.json"))), reasoning_effort="low", max_tokens=THINK))
 m = a["choices"][0]
 calls = m["message"].get("tool_calls") or []
 case("a tool call of a request that asks for reasoning and gets none from the model",
@@ -426,8 +437,8 @@ c3 = json.loads(json.dumps(c1))
 c3["messages"][1]["content"] = "At which mile is the depot of record 5? Answer with the number."
 a3 = chat(c3)
 cached = a3["usage"]["prompt_tokens_details"]["cached_tokens"]
-case("changed question goes back to a checkpoint",
-     0 < cached < a1["usage"]["prompt_tokens"] and "16" in a3["choices"][0]["message"]["content"],
+case("changed question is answered" if OTHER else "changed question goes back to a checkpoint",
+     (OTHER or 0 < cached) and cached < a1["usage"]["prompt_tokens"] and "16" in a3["choices"][0]["message"]["content"],
      "%d cached, %r" % (cached, a3["choices"][0]["message"]["content"]))
 b1 = chat(c1)
 case("same request again gives the same answer",
@@ -482,72 +493,78 @@ kD1 = {"messages": [{"role": "system", "content": docS},
        "temperature": 0, "max_tokens": 8}
 rD1 = chat(kD1)
 cached = rD1["usage"]["prompt_tokens_details"]["cached_tokens"]
-case("a new conversation with the system prompt of a long one goes back into it",
-     rC1["usage"]["prompt_tokens"] > 6000 and cached >= 1024 and cached < rD1["usage"]["prompt_tokens"],
+case("a new conversation with the system prompt of a long one " + ("is answered" if OTHER else "goes back into it"),
+     rC1["usage"]["prompt_tokens"] > 6000 and (OTHER or cached >= 1024) and cached < rD1["usage"]["prompt_tokens"],
      "%d cached of %d, the long one %d" % (cached, rD1["usage"]["prompt_tokens"], rC1["usage"]["prompt_tokens"]))
-# The next new conversation parts a little earlier or later than the one before (a date or
-# an id where the system prompts differ); a checkpoint PIN_BACK tokens before the point
-# where the second one parted stays while that one grows, and the third goes back to it.
-docT = " ".join("Clause %d: a parcel of zone %d pays %d lira." % (i, 3 * i + 1, 7 * i % 41) for i in range(150))
-docU = " ".join("Entry %d: the valve on pipe %d is set to %d turns." % (i, 5 * i + 2, 11 * i % 23) for i in range(260))
-docW = " ".join("Item %d: the lamp in room %d draws %d watts." % (i, 8 * i + 1, 13 * i % 47) for i in range(300))
-def sysT(k):
-    return docT + "\nSession %d, opened at 09:%02d." % (k, 10 + 7 * k)
-rX = chat({"messages": [{"role": "system", "content": sysT(1)},
-                        {"role": "user", "content": docU + "\n\nHow many turns is the valve of entry 3 set to? Answer with the number."}],
-           "temperature": 0, "max_tokens": 8})
-kY = {"messages": [{"role": "system", "content": sysT(2)},
-                   {"role": "user", "content": docW + "\n\nHow many watts does the lamp of item 5 draw? Answer with the number."}],
-      "temperature": 0, "max_tokens": 8}
-rY = chat(kY)
-kY["messages"] += [rY["choices"][0]["message"],
-                   {"role": "user", "content": docU + "\n\nAnd how many turns is the valve of entry 7 set to?"}]
-rY2 = chat(kY)
-rZ = chat({"messages": [{"role": "system", "content": sysT(3)},
-                        {"role": "user", "content": "Which zone has clause 4? Answer with the number."}],
-           "temperature": 0, "max_tokens": 8})
-cY = rY["usage"]["prompt_tokens_details"]["cached_tokens"]
-cZ = rZ["usage"]["prompt_tokens_details"]["cached_tokens"]
-case("a third new conversation goes back to a pinned checkpoint near where the second parted",
-     rY2["usage"]["prompt_tokens"] > 8000 and cZ > cY + 100,
-     "%d cached of %d; the second %d of %d, then %d tokens" % (cZ, rZ["usage"]["prompt_tokens"], cY,
-                                                               rY["usage"]["prompt_tokens"], rY2["usage"]["prompt_tokens"]))
+if OTHER:
+    for name in ("a third new conversation goes back to a pinned checkpoint",
+                 "a request that goes back four turns takes the prompt up to there from the cache",
+                 "a request whose end changed twice goes back as far the second time"):
+        not_here(name)
+else:
+    # The next new conversation parts a little earlier or later than the one before (a date or
+    # an id where the system prompts differ); a checkpoint PIN_BACK tokens before the point
+    # where the second one parted stays while that one grows, and the third goes back to it.
+    docT = " ".join("Clause %d: a parcel of zone %d pays %d lira." % (i, 3 * i + 1, 7 * i % 41) for i in range(150))
+    docU = " ".join("Entry %d: the valve on pipe %d is set to %d turns." % (i, 5 * i + 2, 11 * i % 23) for i in range(260))
+    docW = " ".join("Item %d: the lamp in room %d draws %d watts." % (i, 8 * i + 1, 13 * i % 47) for i in range(300))
+    def sysT(k):
+        return docT + "\nSession %d, opened at 09:%02d." % (k, 10 + 7 * k)
+    rX = chat({"messages": [{"role": "system", "content": sysT(1)},
+                            {"role": "user", "content": docU + "\n\nHow many turns is the valve of entry 3 set to? Answer with the number."}],
+               "temperature": 0, "max_tokens": 8})
+    kY = {"messages": [{"role": "system", "content": sysT(2)},
+                       {"role": "user", "content": docW + "\n\nHow many watts does the lamp of item 5 draw? Answer with the number."}],
+          "temperature": 0, "max_tokens": 8}
+    rY = chat(kY)
+    kY["messages"] += [rY["choices"][0]["message"],
+                       {"role": "user", "content": docU + "\n\nAnd how many turns is the valve of entry 7 set to?"}]
+    rY2 = chat(kY)
+    rZ = chat({"messages": [{"role": "system", "content": sysT(3)},
+                            {"role": "user", "content": "Which zone has clause 4? Answer with the number."}],
+               "temperature": 0, "max_tokens": 8})
+    cY = rY["usage"]["prompt_tokens_details"]["cached_tokens"]
+    cZ = rZ["usage"]["prompt_tokens_details"]["cached_tokens"]
+    case("a third new conversation goes back to a pinned checkpoint near where the second parted",
+         rY2["usage"]["prompt_tokens"] > 8000 and cZ > cY + 100,
+         "%d cached of %d; the second %d of %d, then %d tokens" % (cZ, rZ["usage"]["prompt_tokens"], cY,
+                                                                   rY["usage"]["prompt_tokens"], rY2["usage"]["prompt_tokens"]))
 
-# An agent framework may go back a few turns: a request that repeats the conversation up
-# to an earlier answer and goes on from there.  The ends of the last six prompts stay
-# among the checkpoints, so it goes back to the end of that turn's prompt.
-docB = [" ".join("Turn %d row %d: the meter on line %d shows %d units." % (t, i, 4 * i + t, (17 * i + t) % 53)
-                 for i in range(60)) for t in range(7)]
-kB = {"messages": [{"role": "system", "content": "Answer with one number."}], "temperature": 0, "max_tokens": 6}
-turns = []
-for t in range(7):
-    kB["messages"].append({"role": "user", "content": docB[t] + "\n\nWhat does the meter of row %d show?" % t})
-    rB = chat(kB)
-    turns.append(rB["usage"]["prompt_tokens"])
-    kB["messages"].append(rB["choices"][0]["message"])
-branch = {"messages": kB["messages"][:1 + 2 * 3] + [{"role": "user", "content": "And the meter of row 9 of turn 2?"}],
-          "temperature": 0, "max_tokens": 6}
-rBr = chat(branch)
-cBr = rBr["usage"]["prompt_tokens_details"]["cached_tokens"]
-case("a request that goes back four turns takes the prompt up to there from the cache",
-     cBr >= turns[2], "%d cached of %d; the prompts were %s tokens" % (cBr, rBr["usage"]["prompt_tokens"], turns))
+    # An agent framework may go back a few turns: a request that repeats the conversation up
+    # to an earlier answer and goes on from there.  The ends of the last six prompts stay
+    # among the checkpoints, so it goes back to the end of that turn's prompt.
+    docB = [" ".join("Turn %d row %d: the meter on line %d shows %d units." % (t, i, 4 * i + t, (17 * i + t) % 53)
+                     for i in range(60)) for t in range(7)]
+    kB = {"messages": [{"role": "system", "content": "Answer with one number."}], "temperature": 0, "max_tokens": 6}
+    turns = []
+    for t in range(7):
+        kB["messages"].append({"role": "user", "content": docB[t] + "\n\nWhat does the meter of row %d show?" % t})
+        rB = chat(kB)
+        turns.append(rB["usage"]["prompt_tokens"])
+        kB["messages"].append(rB["choices"][0]["message"])
+    branch = {"messages": kB["messages"][:1 + 2 * 3] + [{"role": "user", "content": "And the meter of row 9 of turn 2?"}],
+              "temperature": 0, "max_tokens": 6}
+    rBr = chat(branch)
+    cBr = rBr["usage"]["prompt_tokens_details"]["cached_tokens"]
+    case("a request that goes back four turns takes the prompt up to there from the cache",
+         cBr >= turns[2], "%d cached of %d; the prompts were %s tokens" % (cBr, rBr["usage"]["prompt_tokens"], turns))
 
-# A request asked again with a different end (its last message changed) parts just before
-# the end of the prompt before; the checkpoint the first such request went back to is
-# pinned, so the second goes back as far.
-docA = " ".join("Record %d: the pump in station %d moves %d litres." % (i, 9 * i + 4, 19 * i % 61) for i in range(330))
-rA = chat({"messages": [{"role": "user", "content": docA + "\n\nSummarize."}], "temperature": 0, "max_tokens": 1})
-def appended(k):
-    return {"messages": [{"role": "user", "content": docA + "\n\n" + " ".join(
-        "Appendix %d, row %d: the valve on pipe %d is set to %d turns." % (k, i, 7 * i + k, (13 * i + k) % 29)
-        for i in range(60)) + "\n\nSummarize."}], "temperature": 0, "max_tokens": 1}
-rA1 = chat(appended(1))
-rA2 = chat(appended(2))
-cA1 = rA1["usage"]["prompt_tokens_details"]["cached_tokens"]
-cA2 = rA2["usage"]["prompt_tokens_details"]["cached_tokens"]
-case("a request whose end changed twice goes back as far the second time",
-     rA["usage"]["prompt_tokens"] > 5000 and cA1 > 4000 and cA2 >= cA1,
-     "%d and %d cached of %d; the first prompt %d tokens" % (cA1, cA2, rA2["usage"]["prompt_tokens"], rA["usage"]["prompt_tokens"]))
+    # A request asked again with a different end (its last message changed) parts just before
+    # the end of the prompt before; the checkpoint the first such request went back to is
+    # pinned, so the second goes back as far.
+    docA = " ".join("Record %d: the pump in station %d moves %d litres." % (i, 9 * i + 4, 19 * i % 61) for i in range(330))
+    rA = chat({"messages": [{"role": "user", "content": docA + "\n\nSummarize."}], "temperature": 0, "max_tokens": 1})
+    def appended(k):
+        return {"messages": [{"role": "user", "content": docA + "\n\n" + " ".join(
+            "Appendix %d, row %d: the valve on pipe %d is set to %d turns." % (k, i, 7 * i + k, (13 * i + k) % 29)
+            for i in range(60)) + "\n\nSummarize."}], "temperature": 0, "max_tokens": 1}
+    rA1 = chat(appended(1))
+    rA2 = chat(appended(2))
+    cA1 = rA1["usage"]["prompt_tokens_details"]["cached_tokens"]
+    cA2 = rA2["usage"]["prompt_tokens_details"]["cached_tokens"]
+    case("a request whose end changed twice goes back as far the second time",
+         rA["usage"]["prompt_tokens"] > 5000 and cA1 > 4000 and cA2 >= cA1,
+         "%d and %d cached of %d; the first prompt %d tokens" % (cA1, cA2, rA2["usage"]["prompt_tokens"], rA["usage"]["prompt_tokens"]))
 
 # ---- a second connection while a request runs --------------------------------------------------
 import threading
@@ -590,8 +607,9 @@ still = th.is_alive()
 th.join()
 long_done = time.time() - t0
 # A request that failed leaves nothing in res, and its thread ends as well: the time alone says nothing.
-case("a short request goes first after a while",
-     still and "long" in res and "short" in res and short_done < long_done - 5
+# (another model's server reads one prompt to its end: the short request waits, and is answered then)
+case("a short request waits for the long one" if OTHER else "a short request goes first after a while",
+     "long" in res and "short" in res and (OTHER or still and short_done < long_done - 5)
      and "yes" in res["short"][0]["choices"][0]["message"]["content"].lower(),
      "short done after %.0f s, long after %.0f s" % (short_done, long_done)
      + "".join(", the %s one failed" % k for k in ("short", "long") if k not in res))
@@ -673,7 +691,10 @@ for t in th:
     t.start()
 for t in th:
     t.join()
-case("and all four are written at the same time",
+if OTHER:
+    not_here("four requests written at the same time")
+else:
+    case("and all four are written at the same time",
      len(span) == 4 and max(a for a, b in span.values()) < min(b for a, b in span.values()), repr(span))
 # each again, alone: what was kept of the shared passes gives drafts only, which the model checks
 together, got = got, {}
@@ -761,6 +782,8 @@ if HOSTILE:
         ("unknown method", b"BREW /health HTTP/1.1\r\n\r\n", (400, 404, 405)),
     ]
     for name, payload, accept, *shut in hostile:
+        if OTHER and b'"messages":[]' in payload:       # no conversation is an error there
+            accept += (400,)
         st = status_of(raw(payload, shut=bool(shut)))
         up = alive()
         case("hostile: " + name, st in accept and up, "status %d%s" % (st, "" if up else ", SERVER DOWN"))

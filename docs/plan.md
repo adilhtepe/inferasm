@@ -573,7 +573,9 @@ Documents:
 Checks:
 
 - T-SRV with Qwen4-35B-A3B reads some 70,000 tokens, more than a day on the machine at hand, and its bounds on waits are for a faster machine: it needs an
-  ARM machine that holds the model (36 GB) in memory.
+  ARM machine that holds the model (36 GB) in memory. What the server of the other models has of it was asked there on 2027-01-01 with Qwen3.5-2B and -9B
+  (`--other`), and nothing failed by the port ([arm64.md](arm64.md#t-srv-with-other-models)). Open is what only the server of the large model has:
+  checkpoints inside a prompt, requests written at the same time, and the file of conversations across a restart.
 
   Under emulation it was ended without a result ([arm64.md](arm64.md#what-has-been-checked)). The other checks with this model have passed:
   T-ISA, T-TWO, T-DECIDE, T-PART ([arm64.md](arm64.md#the-night-to-2026-12-31)) and T-SPEC ([arm64.md](arm64.md#t-spec-on-the-arm-machine))
@@ -750,7 +752,8 @@ Checks:
   ([`tests/serve_check.py`](../tests/serve_check.py)).
 - No check gives `-M` or `-F` a file that does not fit ([usage.md](usage.md#options-before-the-command-in-this-order)).
 - T-SRV judges some cases by what the model answers, so another model file can fail
-  them ([testing.md](testing.md#what-is-not-covered)).
+  them ([testing.md](testing.md#what-is-not-covered)); its mode `--other` for the models of the second pass is in no `make` target for
+  that reason. Two models have been asked with it, both `qwen35`.
 - A key `inferasm.gain.cal` in the main model files has no test: it would need a copy of
   the model ([D85](decisions.md#d85)).
 - `bench-mv` is in no check ([usage.md](usage.md#other-commands)).
