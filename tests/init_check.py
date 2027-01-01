@@ -110,6 +110,8 @@ def status(before, binary, words, waits, send, ignored=()):
 
 def main():
     objects, binary = Path(sys.argv[1]), os.path.abspath(sys.argv[2])
+    if run := re.match(rb'#!/bin/sh\nexec +"([^"]+)"', open(binary, "rb").read(4096)):
+        binary = os.fsdecode(run[1])            # (build/a64/run on an ARM machine: a script; what waits has the program's name)
     if objtools.emulated(objects):
         sys.exit(print("T-INIT: NOT RUN: under an emulator the first process is the emulator"))
     with tempfile.TemporaryDirectory() as folder:

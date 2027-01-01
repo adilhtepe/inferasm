@@ -3224,6 +3224,21 @@ def silent(program):
         got = rest(c)                           # (what lay behind the body was not read: the end is a reset)
         c.close()
         check(b'"content":"%s"' % answer(tokens(user("late")), 6).encode() in got, f"silent: a request in two parts, the first of {cut} bytes", got[:200])
+    # What stands behind the header is not read as a part of it.
+    c = other(s, b"GET /health HTTP/1.1\r\n\r\n\r\nContent-Length: 500\r\n\r\n")
+    c.settimeout(5 * SLOW)
+    got = rest(c)
+    check(got == HEALTH, "silent: a length behind the header", got[:200])
+    c.close()
+    # The one that sends its rest is not the last that came.
+    c, c2 = other(s, late[:-20]), other(s, begun)
+    c.settimeout(5 * SLOW)
+    time.sleep(0.2)
+    c.sendall(late[-20:-9])
+    got = rest(c)
+    check(b'"content":"%s"' % answer(tokens(user("late")), 6).encode() in got, "silent: the second part of a request, with a silent client behind it", got[:200])
+    c.close()
+    c2.close()
     # The fast clock of other groups is not that of the door (at 200 times it let a client go after 0.15 s).
     fast = Server(program, 5, 200, 200)
     c = Client(fast, user("runs"), 100000)
@@ -3253,20 +3268,19 @@ def silent(program):
     check(took is not None and took < 1 * SLOW, "silent: a client that leaves in the middle is let go", took)
     c2.close()
     # Two whose requests become whole at the same moment: both have their answers, with nothing that comes behind them.
-    two = [other(s, late[:-20]), other(s, late[:-20])]
-    time.sleep(0.2)
-    s.p.send_signal(signal.SIGSTOP)
-    for c in two:
-        c.sendall(late[-20:-9])
-    s.p.send_signal(signal.SIGCONT)
-    for c in two:
-        c.settimeout(5 * SLOW)
-        try:
-            got = c.recv(1 << 16)
-        except OSError as e:
-            got = repr(e).encode()
-        check(got.startswith(b"HTTP/1.1 200 OK"), "silent: one of two requests that became whole at the same moment", got[:200])
-        c.close()
+    # (The second of two chats is looked for while the first is computed, that of two short ones by a server with nothing to do.)
+    for start, end in (late[:-20], late[-20:-9]), (b"GET /health HTTP/1.1\r\n", b"\r\n"):
+        two = [other(s, start), other(s, start)]
+        time.sleep(0.2)
+        s.p.send_signal(signal.SIGSTOP)
+        for c in two:
+            c.sendall(end)
+        s.p.send_signal(signal.SIGCONT)
+        for c in two:
+            c.settimeout(5 * SLOW)
+            got = rest(c)
+            check(got.startswith(b"HTTP/1.1 200 OK"), "silent: one of two requests that became whole at the same moment", got[:200])
+            c.close()
     # The server sleeps beside silent ones, and does not ask for them again and again.
     some = [other(s, begun) for _ in range(5)]
     time.sleep(0.2)
@@ -3318,6 +3332,11 @@ def silent(program):
         whole = head % (size - len(head % 0)) + document % (b"x" * room)
         got = raw(s, whole)
         check(got.startswith(b"HTTP/1.1 " + want), f"silent: a request of {size} bytes", got[:200])
+    c2 = other(s, (b"GET /health HTTP/1.1\r\nX: " + b"x" * (16 << 20))[:(16 << 20) - 1])
+    c2.settimeout(5 * SLOW)
+    got = rest(c2)
+    check(got.startswith(b"HTTP/1.1 431"), "silent: a header without an end that fills the buffer", got[:200])
+    c2.close()
     c.close()
     # What the buffers of the door held of large requests is given back.
     before = used(s)[1]
