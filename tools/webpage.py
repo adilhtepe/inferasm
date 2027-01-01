@@ -224,7 +224,7 @@ T = {
         "skip": "Skip to the content", "nav_label": "On this page",
         "nav": [("models", "Models"), ("results", "Results"), ("start", "Quick start"), ("how", "How it works"), ("machines", "Machines"), ("docs", "Documents")],
         "logo_alt": "inferasm",
-        "h1": "A language model server written entirely in <span class=\"nb\">x86-64</span> assembly",
+        "h1": "A language model server written entirely in x86-64 assembly",
         "lead": "No libraries, no libc, one static binary of %s KB. inferasm runs open language, decision and embedding models from "
                 "GGUF files on the processor alone, and serves them through an OpenAI-compatible API." % SIZE,
         "fine": "%s lines of GNU assembler that talk to Linux through system calls only." % LINES["en"],
@@ -251,7 +251,7 @@ T = {
         "two_h": "Two forward passes",
         "two_p": "Qwen4-35B-A3B has a pass written for it alone. Every other model runs in a second one that reads its sizes from the "
                  "file, so the two do not offer the same.",
-        "two": ("", "<span class=\"name\">Qwen4-<span class=\"nb\">35B-A3B</span></span>", "Every other model"),
+        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Every other model"),
         "twos": [("Context", "262,144 tokens", "That of the file, at most 32,768 tokens"),
                  ("Chat requests", "Four at a time, more in a queue", "One at a time, more in a queue"),
                  ("Speculative decoding, LoRA adapters", "Yes", "No"),
@@ -394,7 +394,7 @@ T = {
         "skip": "İçeriğe geç", "nav_label": "Bu sayfada",
         "nav": [("models", "Modeller"), ("results", "Sonuçlar"), ("start", "Hızlı başlangıç"), ("how", "Nasıl çalışır"), ("machines", "Makineler"), ("docs", "Belgeler")],
         "logo_alt": "inferasm",
-        "h1": "Baştan sona <span class=\"nb\">x86-64</span> assembly ile yazılmış bir dil modeli sunucusu",
+        "h1": "Baştan sona x86-64 assembly ile yazılmış bir dil modeli sunucusu",
         "lead": "Kütüphane yok, libc yok, %s KB'lık tek bir statik program. inferasm; açık dil, karar ve embedding modellerini GGUF "
                 "dosyalarından okur, yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar." % SIZE,
         "fine": "Linux ile yalnız sistem çağrılarıyla konuşan %s satır GNU assembler kodu." % LINES["tr"],
@@ -422,7 +422,7 @@ T = {
         "two_h": "İki ileri geçiş",
         "two_p": "Qwen4-35B-A3B'nin yalnız onun için yazılmış bir geçişi vardır. Öteki bütün modeller, boyutlarını dosyadan okuyan "
                  "ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz.",
-        "two": ("", "<span class=\"name\">Qwen4-<span class=\"nb\">35B-A3B</span></span>", "Öteki bütün modeller"),
+        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Öteki bütün modeller"),
         "twos": [("Bağlam", "262.144 token", "Dosyanınki, en çok 32.768 token"),
                  ("Sohbet istekleri", "Aynı anda dört, fazlası kuyrukta", "Aynı anda bir, fazlası kuyrukta"),
                  ("Spekülatif üretim, LoRA uyarlayıcıları", "Var", "Yok"),
@@ -605,6 +605,30 @@ def ticks(cell):
     return re.sub(r"`([^`]+)`", r"<code>\1</code>", html.escape(cell))
 
 
+# Names and sizes that a line must not break inside. In a table, where columns are narrow on a
+# phone, DeepSeek-R1 may break, and the long name of the large model once, before 35B.
+NAMES = re.compile(r"Qwen4-35B-A3B|x86-64|AVX-512|AVX-VNNI|DDR3-1600|2 x Xeon|E5-2697 v2|i5-8279U|Neoverse-N1|DeepSeek-R1(?!-)"
+                   r"|Ryzen 9 7950X|Qwen3 0\.6B|docs/usage\.md|\b\d+(?:[.,]\d+)? [KG]B(?:/s)?")
+
+
+def whole(page):
+    """The page with every name of NAMES in its text, outside code, kept on one line."""
+    def keep(m):
+        if cell and m[0] == "DeepSeek-R1":
+            return m[0]
+        big = cell and m[0].startswith("Qwen4-")
+        return '%s<span class="nb">%s</span>' % ("Qwen4-" if big else "", m[0][6:] if big else m[0])
+    head, body = page.split("<body>")
+    out, code, cell = [], 0, 0
+    for part in re.split(r"(<[^>]+>)", body):
+        tag = re.match(r"<(/?)(code|t[dh])\b", part)
+        if tag:
+            step = -1 if tag[1] else 1
+            code, cell = code + step * (tag[2] == "code"), cell + step * (tag[2] != "code")
+        out.append(part if code or part.startswith("<") else NAMES.sub(keep, part))
+    return head + "<body>" + "".join(out)
+
+
 def page(t):
     r, img = t["root"], t["img"]
     models = grid(t["mod"], [[ticks(c) for c in row] for row in MODELS[t["lang"]]])
@@ -776,5 +800,5 @@ if __name__ == "__main__":
     os.makedirs("docs/tr", exist_ok=True)
     for lang, path in (("en", "docs/index.html"), ("tr", "docs/tr/index.html")):
         with open(path, "w", encoding="utf-8") as f:
-            f.write(page(T[lang]))
+            f.write(whole(page(T[lang])))
     print("wrote docs/index.html, docs/tr/index.html: a program of %s KB, %s lines, %d rows of speeds" % (SIZE, LINES["en"], len(ROWS["en"])))
