@@ -1,6 +1,6 @@
 # T-ROAM: a program that calls src/zzroam.s as thread.s and zenv.s do, with 5 threads (3 in
 # the first group) that do nothing.  Linked with zzroam.o alone.
-# argv: the number of memory nodes, "1" = no thread has begun, "2" = the id of the last one is wrong,
+# argv: the number of memory nodes (and 10 more where the control group has a quota), "1" = no thread has begun, "2" = the id of the last one is wrong,
 # "0" = neither; an entry of the environment; four cpus of the first group, four of the second
 # ("-" = no cpus are known); five files that take the place of the schedstat of the threads.
 # Writes the ids of the threads (5 x 4 bytes), then the value of ro_want (8).  Then, for every
@@ -11,13 +11,14 @@
 .equ N, 5
 .equ SYS_clone, 56
 .equ SYS_pause, 34
-.globl _start, env_na, env_nb, env_nnode, env_cpu_a, env_cpu_b, pool_n, pool_half
+.globl _start, env_na, env_nb, env_nnode, env_cpu_a, env_cpu_b, pool_n, pool_half, quota_cpus
 .globl env_after, env_eq, env_var, env_pin, wake, die
 .bss
 .balign 16
 env_na:     .skip 8
 env_nb:     .skip 8
 env_nnode:  .skip 8
+quota_cpus: .skip 8
 env_cpu_a:  .skip 512
 env_cpu_b:  .skip 512
 pool_n:     .skip 8
@@ -54,7 +55,11 @@ _start:
     mov qword ptr [rip+pool_half], 3
     mov rsi, [r15]
     call number
-    mov [rip+env_nnode], rax
+    cmp eax, 10
+    jb 3f
+    sub eax, 10
+    mov qword ptr [rip+quota_cpus], 4
+3:  mov [rip+env_nnode], rax
     mov rax, [r15+24]
     cmp byte ptr [rax], '-'
     je 2f

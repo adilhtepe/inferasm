@@ -7,13 +7,14 @@
 .include "defs.inc"
 .equ JOBS, 6000
 .equ PLACES, 256
-.globl _start, env_na, env_nb, env_nnode, env_cpu_a, env_cpu_b, prof
+.globl _start, env_na, env_nb, env_nnode, env_cpu_a, env_cpu_b, prof, quota_cpus
 .globl env_after, env_eq, env_var, env_pin, alloc, die
 .bss
 .balign 64
 env_na:     .skip 8                 # 0: no cpus are known, so no look changes ro_free
 env_nb:     .skip 8
 env_nnode:  .skip 8
+quota_cpus: .skip 8
 env_cpu_a:  .skip 512
 env_cpu_b:  .skip 512
 prof:       .skip 512               # (counters of the engine)

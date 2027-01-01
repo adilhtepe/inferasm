@@ -7438,3 +7438,34 @@ One rule is worth knowing: efficiency cores without a third-level cache are low-
 *That it can fail.* Each instruction of the seven routines was taken out, each conditional jump turned round or moved by one: 876 changes, of which the first form of the check saw 733. What it missed showed what was not asked: the `-t` in front of the arguments, the messages for a wrong variable, a system that binds the process to no cpu, an environment without variables, registers that hold something at the start. The form that went to the review saw 833. The other 43 were read one by one and change nothing that can be observed on a machine as described here: a zero written over a zero, guards that nothing reaches, a bound beyond which an unused record lies, a register that holds the value already, a mask the shift applies itself.
 
 *What it does not show.* That a processor answers as its manual says, or that the choice is the fast one: `inferasm env` shows the first for a person to compare, the second was measured where it was made. The port has an `a64/zenv.s` of its own, which asks no processor and counts every cpu as a full core; it is not in the check.
+
+<a id="d187"></a>**D187 - No more threads than the control group has time for (2027-01-01, on request: go on with the open topics).**
+
+A container started with `docker run --cpus=4`, or a service with `CPUQuota=400%`, sees all cpus of the machine and may use the time of four. The program took a thread for every core ([D87](#d87)). Linux deals the time out in periods of 100 ms: 24 threads use up that of four cpus in a sixth of a period and stand still for the rest. It gives the time to each cpu in slices, so some threads stop before the others, with rows that the others wait for, and those look at a word and use up what is left.
+
+*Measured* on two Xeon E5-2697 v2, Qwen2.5 0.5B as Q4_K_M, `gen 48`, the time of the whole run, medians of six rounds in turn, the same text in each, in `checks.slice` with up to 16 other cpus of the machine busy:
+
+| Time of so many cpus | 24 threads, the default until now | as many threads as cpus | |
+|---|---|---|---|
+| 1.5 | 11.6 s | 3.1 s (2 threads) | 3.7 times as fast |
+| 4 | 4.5 s | 1.45 s | 3.1 |
+| 8 | 2.1 s | 0.95 s | 2.2 |
+| 12 | 1.5 s | 0.98 s | 1.5 |
+| 20 | 1.15 s | 1.0 s | 1.1 |
+
+*What was built* (`src/zzquota.s`). The default of `-t` is at most the least quota of the program's control group and of those around it, `cpu.max`, in cpus and rounded up. `inferasm env` says so in a line of its own, which is there only with a quota. A `-t` that is given is left as it is. The walk over the groups is that of option `-w` ([D159](#d159)), now a routine of its own (`lk_find`, `lk_up`).
+
+*And the cpus.* Few threads are bound to the first cpus of the list. The next container on the machine has the same list. So where the quota is below the number of threads there would be, the threads may leave their cpus on a machine of any kind, as with `INFERASM_CPUS=follow` ([D171](#d171)), also with a `-t` that is given; `INFERASM_CPUS=fixed` keeps them. With two memory nodes that was so before. On one node of the same machine (`taskset`), `gen 96`, medians of six rounds in turn, in `checks.slice`; the load average of the machine was 5 before and 13 behind them, how busy the other cpus were in each run was not noted:
+
+| Engines side by side, each with the time of so many cpus | free to leave | bound |
+|---|---|---|
+| one, 1.25 | 6.38 s | 6.00 s |
+| one, 4 | 2.22 s | 2.15 s |
+| two, 4 each | 3.70 s | 5.68 s |
+| three, 2.25 each | 5.48 s | 11.90 s |
+
+Linux counts the time a group is held back as waiting, so threads that are held back more than a quarter of the time come free with nobody beside them: two threads with the time of 1.25 cpus, one with that of 0.6, or a `-t` well above the quota (the review saw all three). That is the first row.
+
+*Left out.* Version 1 of the control groups, as with `-w`: there `-t` has to be given. A quota that changes while the program runs: it is read at the start. macOS has none.
+
+*Verified.* T-TOPO with 30 arrangements of groups that are files of the check (a service, a limit further out, a container whose group is the root it sees, a part of a cpu, version 1 beside version 2 and alone) and 60 random ones; T-ROAM with a quota on one node; T-LOCK, which reads the memory limits by the same walk, as before. Each instruction of the new routine and of the walk was taken out and each condition turned, 115 changes; 100 were seen at first, 109 with the six arrangements added for what was missed. The other six change no result with what the kernel writes: the end of the text looked for twice, the root read once more, a flag that is clear already, a number replaced by an equal one. Two more were first taken for such and were not: without them a text that ends with no line feed is read beyond its end, and the review saw the program end by a signal. The AArch64 port has the same code from the same source, without the threads that leave their cpus; it is not run there yet.

@@ -329,7 +329,7 @@ wk_field:
     POP x30
     ret
 
-# The number at rdi -> rax, 0 if there is none.  Clobbers rcx, rdi.
+# The number at rdi -> rax, 0 if there is none, and rdi = behind it.  Clobbers rcx.
 wk_num:
     mov eax, #0
 1:  ldrb ecx, [rdi]

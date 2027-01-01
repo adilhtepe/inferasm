@@ -145,7 +145,8 @@ What fits a machine like this one are the models of A9: one of a billion weights
   them to the pages that the system names when the program starts.
 - **Not carried over:** the padding (`.skip`) that keeps code where it was measured on
   the server; the threads that leave a crowded cpu, and with them `INFERASM_CPUS`
-  ([D144](decisions.md#d144)): it is for two memory nodes, and was measured on none of these processors.
+  ([D144](decisions.md#d144)): it was measured on none of these processors. A quota of the control group lowers the number of threads
+  here too ([D187](decisions.md#d187)).
 - **Cores of two kinds.** `a64/zenv.s` does not ask what kind of core a cpu is: each counts as a
   full one and gets a thread, the slow ones too. On a processor that has both, `taskset` with
   the fast cpus keeps the threads on them, and `-t` follows; `-t` alone takes the cpus of the
@@ -154,7 +155,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzlong zzlogp zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzquota zzlong zzlogp zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)

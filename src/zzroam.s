@@ -31,7 +31,11 @@
 # so only the main thread, which does not sleep in a pass, says when the crowd is gone.
 # Where a thread runs changes no result.  A machine without these files stays bound.
 #
-# It runs where the cpus are on two memory nodes, the only kind of machine it was measured on;
+# It runs where the cpus are on two memory nodes, the kind of machine it was made for, and where the
+# control group has the time of fewer cpus than there would be threads (zzquota.s): others have the
+# rest.  Time the group is held back counts as waiting here, so threads that are held back more than
+# a quarter of the time come free with nobody beside them.  Measured on one node, free threads take
+# 3 and 6% more time alone, and 35 and 54% less beside one and two engines of the same kind (D187).
 # INFERASM_CPUS=follow asks for it on any other, INFERASM_CPUS=fixed keeps every thread bound.
 # Not in the macOS builds, which do not bind threads.
 #
@@ -263,6 +267,8 @@ ro_begin:
     je 8f
     cmp rax, 1
     je 1f
+    cmp qword ptr [rip+quota_cpus], 0   # a container or service with a part of the machine's time
+    jne 1f
     cmp qword ptr [rip+env_nnode], 2
     jne 8f
 1:  xor ebx, ebx

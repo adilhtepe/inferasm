@@ -35,6 +35,7 @@ lk_path:
     .skip 4096-(.-lock_on)          // whole pages, as the other z files
 
 .globl lock_on, lock_weights
+.globl lk_find, lk_name, lk_up      // zzquota.s
 
 .text
 lk_ok:
@@ -183,42 +184,8 @@ lk_fits:
     cbz eax, 9f
     mov t0, #(1 << 30)
     add rbx, rbx, t0
-    LA rdi, lk_group
-    bl wk_read
-    LA rsi, wk_buf                  // the line "0::<path>"; without one (no version 2 of the
-1:  ldrb t0w, [rsi]                 // control groups) no limit is known
-    cbz t0w, 8f
-    ldrh t0w, [rsi]
-    mov t1w, #0x3a30
-    cmp t0w, t1w
-    b.ne 2f
-    ldrb t0w, [rsi, #2]
-    cmp t0w, #':'
-    b.eq 3f
-2:  ldrb eax, [rsi]
-    add rsi, rsi, #1
-    cbz eax, 8f
-    cmp eax, #10
-    b.ne 2b
-    b 1b
-3:  add r8, rsi, #3
-    LA rdi, lk_path
-    LA rsi, lk_root
-    mov ecx, #lk_root_n
-    REP_MOVSB
-    mov r12, rdi                    // the end of the root
-4:  ldrb eax, [r8]
-    cmp eax, #10
-    b.eq 5f
-    cbz eax, 5f
-    strb eax, [rdi]
-    add rdi, rdi, #1
-    add r8, r8, #1
-    b 4b
-5:  mov r13, rdi                    // the end of the group's path
-    add rax, r12, #1
-    cmp r13, rax                    // ("/" is the root itself)
-    csel r13, r12, r13, eq
+    bl lk_find
+    b.lo 8f
 6:  LA rsi, lk_now
     bl lk_number
     mov r14, rax
@@ -253,13 +220,9 @@ lk_fits:
     LA rsi, lk_high
     bl lk_limited
     b.lo 7f
-    cmp r13, r12
-    b.eq 8f
-61: sub r13, r13, #1                // the group around it
-    ldrb t0w, [r13]
-    cmp t0w, #'/'
-    b.ne 61b
-    b 6b
+    bl lk_up
+    b.hs 6b
+    b 8f
 7:  mov eax, #0
     b 9f
 8:  mov eax, #1
@@ -268,6 +231,67 @@ lk_fits:
     POP r12
     POP rbx
     POP x30
+    ret
+
+# The control group of the program, for lk_name: its path, at lk_path -> r13 = its end, r12 = the end
+# of the root's; CF = 1: no group of version 2 is told.  Clobbers the caller-saved registers.
+lk_find:
+    PUSH x30
+    LA rdi, lk_group
+    bl wk_read
+    LA rsi, wk_buf                  // the line "0::<path>"; without one (no version 2 of the
+1:  ldrb t0w, [rsi]                 // control groups) no limit is known
+    cbz t0w, 9f
+    ldrh t0w, [rsi]
+    mov t1w, #0x3a30
+    cmp t0w, t1w
+    b.ne 2f
+    ldrb t0w, [rsi, #2]
+    cmp t0w, #':'
+    b.eq 3f
+2:  ldrb eax, [rsi]
+    add rsi, rsi, #1
+    cbz eax, 9f
+    cmp eax, #10
+    b.ne 2b
+    b 1b
+3:  add r8, rsi, #3
+    LA rdi, lk_path
+    LA rsi, lk_root
+    mov ecx, #lk_root_n
+    REP_MOVSB
+    mov r12, rdi                    // the end of the root
+4:  ldrb eax, [r8]
+    cmp eax, #10
+    b.eq 5f
+    cbz eax, 5f
+    strb eax, [rdi]
+    add rdi, rdi, #1
+    add r8, r8, #1
+    b 4b
+5:  mov r13, rdi                    // the end of the group's path
+    add rax, r12, #1
+    cmp r13, rax                    // ("/" is the root itself)
+    csel r13, r12, r13, eq
+    cmp xzr, xzr
+    POP x30
+    ret
+9:  cmn xzr, xzr
+    POP x30
+    ret
+
+# The group around the one whose path ends at r13 -> r13 = its end; CF = 1: that one was the root.
+# Clobbers nothing else.
+lk_up:
+    cmp r13, r12
+    b.eq 2f
+1:  sub r13, r13, #1
+    ldrb t0w, [r13]
+    cmp t0w, #'/'
+    b.ne 1b
+    cmp xzr, xzr
+    ret
+2:  cmn xzr, xzr
     ret
 
 # The name of the file rsi of the group whose path ends at r13 -> rdi.  Clobbers rcx, rsi.

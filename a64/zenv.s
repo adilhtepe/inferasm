@@ -19,7 +19,8 @@
 # of the bytes, stay in the mapped file; an AVX machine then reads them with
 # the AVX kernels of kfile.inc.  Where the model does not fit into memory, the
 # experts a pass has chosen are read ahead (exp_ahead).
-# threads   One for every core that is not a low-power core, unless -t says how many;
+# threads   One for every core that is not a low-power core, but no more than the control group
+# has time for (zzquota.s), unless -t says how many;
 # thread i runs on the i-th cpu of an order that takes the cores of a memory
 # node first and their second hardware threads last; half of them on each
 # chiplet of a Ryzen that has two (env_ccd).
@@ -370,6 +371,7 @@ env_eq:
 # process (macOS), threads are not pinned and their number is the cores of the package.
 # Clobbers all caller-saved registers.
 env_topo:
+    PUSH x30
     PUSH rbx
     PUSH rbp
     PUSH r12
@@ -578,6 +580,7 @@ env_topo:
     mov eax, #MAXTHR
     cmp r14, rax
     csel r14, rax, r14, hi
+    bl env_quota                    // r14: no more than the control group gives time for (zzquota.s)
     adrp t0, env_threads
     str r14, [t0, :lo12:env_threads]
     add sp, sp, #64
@@ -587,6 +590,7 @@ env_topo:
     POP r12
     POP rbp
     POP rbx
+    POP x30
     ret
 
 # The third-level cache of the cpu this runs on, into the record at rbp: the x2APIC id
@@ -636,6 +640,7 @@ env_report:
     adrp t0, env_threads
     ldr rax, [t0, :lo12:env_threads]
     bl out_u64
+    bl quota_report
     LA rsi, r_cpus
     bl out_cstr
     adrp t1, env_na

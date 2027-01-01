@@ -300,7 +300,7 @@ wk_field:
     pop rbx
     ret
 
-# The number at rdi -> rax, 0 if there is none.  Clobbers rcx, rdi.
+# The number at rdi -> rax, 0 if there is none, and rdi = behind it.  Clobbers rcx.
 wk_num:
     xor eax, eax
 1:  movzx ecx, byte ptr [rdi]

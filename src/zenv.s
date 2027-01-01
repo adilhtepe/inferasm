@@ -16,7 +16,8 @@
 #             of the bytes, stay in the mapped file; an AVX machine then reads them with
 #             the AVX kernels of kfile.inc.  Where the model does not fit into memory, the
 #             experts a pass has chosen are read ahead (exp_ahead).
-#   threads   One for every core that is not a low-power core, unless -t says how many;
+#   threads   One for every core that is not a low-power core, but no more than the control group
+#             has time for (zzquota.s), unless -t says how many;
 #             thread i runs on the i-th cpu of an order that takes the cores of a memory
 #             node first and their second hardware threads last; half of them on each
 #             chiplet of a Ryzen that has two (env_ccd).
@@ -627,6 +628,9 @@ env_topo:
     mov eax, MAXTHR
     cmp r14, rax
     cmova r14, rax
+.ifndef MACOS
+    call env_quota                  # r14: no more than the control group gives time for (zzquota.s)
+.endif
     mov [rip+env_threads], r14
     add rsp, 56
     pop r15
@@ -803,6 +807,9 @@ env_report:
     call out_cstr
     mov rax, [rip+env_threads]
     call out_u64
+.ifndef MACOS
+    call quota_report
+.endif
     lea rsi, [rip+r_cpus]
     call out_cstr
     cmp qword ptr [rip+env_na], 0

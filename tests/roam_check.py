@@ -100,6 +100,7 @@ def main():
         # who runs it at all
         for name, args, want, ready in (
                 ("two nodes", {}, 0, 1), ("one node", {"nodes": "1"}, 0, 2),
+                ("one node and a quota", {"nodes": "11"}, 0, 1), ("one node, a quota, fixed", {"nodes": "11", "entry": "INFERASM_CPUS=fixed"}, 2, 2),
                 ("one node, follow", {"nodes": "1", "entry": "INFERASM_CPUS=follow"}, 1, 1),
                 ("two nodes, fixed", {"entry": "INFERASM_CPUS=fixed"}, 2, 2),
                 ("no cpus known", {"known": False, "entry": "INFERASM_CPUS=follow"}, 1, 2),

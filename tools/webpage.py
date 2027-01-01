@@ -354,6 +354,7 @@ T = {
         "busy": "On a machine shared with other programs the threads leave the cpus that those crowd. On the Ryzen the same requests to "
                 "Qwen4-35B-A3B then took 10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread, and as long as before "
                 "with nothing beside it. With one memory node this has to be asked for: <code>INFERASM_CPUS=follow</code>. "
+                "In a container with the time of fewer cpus than it would take threads it comes unasked, and there are no more threads than that. "
                 "<a href=\"%sdocs/machines/ryzen7950x.md#threads-that-leave-their-cpus-2027-01-01\">The measurement</a>." % BLOB,
         "a64": "<code>make inferasm-a64</code> builds the engine for 64-bit ARM processors with the dot product, from "
                "<code>a64/</code>: everything the Linux build does, with the bits of the x86 engine. On two Neoverse-N1 cores "
@@ -527,7 +528,7 @@ T = {
         "busy": "Başka programlarla paylaşılan bir makinede iş parçacıkları, o programların doldurduğu işlemcilerden ayrılır. Ryzen'de "
                 "Qwen4-35B-A3B'ye giden aynı istekler, bir iş parçacığının işlemcisine bağlı bir programın yanında böylece 35,9 yerine 10,9 "
                 "saniye sürdü; yanında bir şey yokken süre aynı. Tek bellek düğümlü makinede bunu istemek gerekir: "
-                "<code>INFERASM_CPUS=follow</code>. "
+                "<code>INFERASM_CPUS=follow</code>. İşlemci süresi kotası açılacak iş parçacıklarından az olan bir kapta bu kendiliğinden olur ve kotadan fazlası açılmaz. "
                 "<a href=\"%sdocs/machines/ryzen7950x.md#threads-that-leave-their-cpus-2027-01-01\" hreflang=\"en\">Ölçümü</a>." % BLOB,
         "a64": "<code>make inferasm-a64</code>, motoru <code>a64/</code> altından nokta çarpımlı 64 bit ARM işlemciler için derler: "
                "Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. İki Neoverse-N1 çekirdeğinde "

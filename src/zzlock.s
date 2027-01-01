@@ -31,6 +31,7 @@ lk_path:    .skip 2048+64           # the group of the program, and a file of it
             .skip 4096-(.-lock_on)  # whole pages, as the other z files
 
 .globl lock_on, lock_weights
+.globl lk_find, lk_name, lk_up       # zzquota.s
 
 .text
 .ifdef MACOS
@@ -168,41 +169,8 @@ lk_fits:
     test eax, eax
     jz 9f
     add rbx, 1 << 30
-    lea rdi, [rip+lk_group]
-    call wk_read
-    lea rsi, [rip+wk_buf]           # the line "0::<path>"; without one (no version 2 of the
-1:  cmp byte ptr [rsi], 0           # control groups) no limit is known
-    je 8f
-    cmp word ptr [rsi], 0x3a30
-    jne 2f
-    cmp byte ptr [rsi+2], ':'
-    je 3f
-2:  mov al, [rsi]
-    inc rsi
-    cmp al, 0
-    je 8f
-    cmp al, 10
-    jne 2b
-    jmp 1b
-3:  lea r8, [rsi+3]
-    lea rdi, [rip+lk_path]
-    lea rsi, [rip+lk_root]
-    mov ecx, lk_root_n
-    rep movsb
-    mov r12, rdi                    # the end of the root
-4:  mov al, [r8]
-    cmp al, 10
-    je 5f
-    cmp al, 0
-    je 5f
-    mov [rdi], al
-    inc rdi
-    inc r8
-    jmp 4b
-5:  mov r13, rdi                    # the end of the group's path
-    lea rax, [r12+1]
-    cmp r13, rax                    # ("/" is the root itself)
-    cmove r13, r12
+    call lk_find
+    jc 8f
 6:  lea rsi, [rip+lk_now]
     call lk_number
     mov r14, rax
@@ -237,12 +205,9 @@ lk_fits:
     lea rsi, [rip+lk_high]
     call lk_limited
     jc 7f
-    cmp r13, r12
-    je 8f
-61: dec r13                         # the group around it
-    cmp byte ptr [r13], '/'
-    jne 61b
-    jmp 6b
+    call lk_up
+    jnc 6b
+    jmp 8f
 7:  xor eax, eax
     jmp 9f
 8:  mov eax, 1
@@ -250,6 +215,62 @@ lk_fits:
     pop r13
     pop r12
     pop rbx
+    ret
+
+# The control group of the program, for lk_name: its path, at lk_path -> r13 = its end, r12 = the end
+# of the root's; CF = 1: no group of version 2 is told.  Clobbers the caller-saved registers.
+lk_find:
+    lea rdi, [rip+lk_group]
+    call wk_read
+    lea rsi, [rip+wk_buf]           # the line "0::<path>"; without one (no version 2 of the
+1:  cmp byte ptr [rsi], 0           # control groups) no limit is known
+    je 9f
+    cmp word ptr [rsi], 0x3a30
+    jne 2f
+    cmp byte ptr [rsi+2], ':'
+    je 3f
+2:  mov al, [rsi]
+    inc rsi
+    cmp al, 0
+    je 9f
+    cmp al, 10
+    jne 2b
+    jmp 1b
+3:  lea r8, [rsi+3]
+    lea rdi, [rip+lk_path]
+    lea rsi, [rip+lk_root]
+    mov ecx, lk_root_n
+    rep movsb
+    mov r12, rdi                    # the end of the root
+4:  mov al, [r8]
+    cmp al, 10
+    je 5f
+    cmp al, 0
+    je 5f
+    mov [rdi], al
+    inc rdi
+    inc r8
+    jmp 4b
+5:  mov r13, rdi                    # the end of the group's path
+    lea rax, [r12+1]
+    cmp r13, rax                    # ("/" is the root itself)
+    cmove r13, r12
+    clc
+    ret
+9:  stc
+    ret
+
+# The group around the one whose path ends at r13 -> r13 = its end; CF = 1: that one was the root.
+# Clobbers nothing else.
+lk_up:
+    cmp r13, r12
+    je 2f
+1:  dec r13
+    cmp byte ptr [r13], '/'
+    jne 1b
+    clc
+    ret
+2:  stc
     ret
 
 # The name of the file rsi of the group whose path ends at r13 -> rdi.  Clobbers rcx, rsi.

@@ -19,6 +19,8 @@ them in words.  Asked are
 - random machines, about half of them with a random part of their cpus allowed;
 - every level of the processor with every INFERASM_ISA, and each feature a level needs taken away
   alone;
+- control groups with a quota of time, in files of this check: the group of the program, those
+  around it, a container, version 1 alone;
 - where the experts of a model lie and who reads them ahead, at the borders of the rule.
 
 No model needed.  Usage: topo_check.py <directory of the objects>
@@ -26,6 +28,7 @@ No model needed.  Usage: topo_check.py <directory of the objects>
 import os
 import random
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -69,12 +72,19 @@ def build(objects, tmp):
         sys.exit(f"T-TOPO: src/zenv.s still asks the machine: {left}")
     (tmp / "zenv.s").write_text(text + "\n.globl env_tau, env_sig, env_kp, env_q8p, env_kf, env_done, env_xmask, env_test\n")
     sh = objtools.tools(objects)
+    lock = Path("src/zzlock.s").read_text()         # where the control groups are read: files of this check
+    for name, mine in ("/proc/self/cgroup", "group"), ("/sys/fs/cgroup", "groups"):
+        if lock.count(f'"{name}"') != 1:
+            sys.exit(f"T-TOPO: {name} is not once in src/zzlock.s")
+        lock = lock.replace(f'"{name}"', f'"{tmp / mine}"')
+    (tmp / "zzlock.s").write_text(lock)
+    sh("as", "--64", "-I", "src", "-o", tmp / "zzlock.o", tmp / "zzlock.s")
     sh("as", "--64", "-I", "src", "-o", tmp / "zenv.o", tmp / "zenv.s")
     sh("as", "--64", "-I", "src", "--defsym", "MACOS=1", "-o", tmp / "mac.o", tmp / "zenv.s")
     sh("as", "--64", "-I", "src", "-o", tmp / "driver.o", "tests/topo_driver.s")
-    rest = [o for o in sorted(objects.glob("*.o")) if o.name != "zenv.o"]
+    rest = [o for o in sorted(objects.glob("*.o")) if o.name not in ("zenv.o", "zzlock.o")]
     for program, own in ("topo", "zenv.o"), ("topo-mac", "mac.o"):
-        sh("ld", "-static", "-e", "env_start", "-o", tmp / program, *rest, tmp / own, tmp / "driver.o")
+        sh("ld", "-static", "-e", "env_start", "-o", tmp / program, *rest, tmp / "zzlock.o", tmp / own, tmp / "driver.o")
     return tmp / "topo", tmp / "topo-mac"
 
 
@@ -166,7 +176,7 @@ def run(binary, m):
         raise NoEnd(f"{m.args} {m.env}, {len(m.cpus)} cpus, {m.vendor}, {m.level}, allowed {m.allowed}") from None
     lines = dict(re.match(r"(\w+): *(.*)", line).groups() for line in done.stdout.decode().splitlines() if ":" in line)
     return SimpleNamespace(status=done.returncode, error=done.stderr.decode(), **{k: lines.get(k, "") for k in
-                           ("processor", "kernels", "memory", "weights", "nodes", "threads", "cpus", "costs", "back", "bound", "choice", "table", "kept", "added", "arguments", "after", "localize")})
+                           ("processor", "kernels", "memory", "weights", "nodes", "threads", "cpus", "costs", "back", "bound", "choice", "table", "kept", "added", "arguments", "after", "localize", "quota")})
 
 
 # ------------------------------------------------------------------ the rules, in Python
@@ -313,6 +323,7 @@ def main():
             unbound(binary)
             levels(binary)
             words(binary)
+            quotas(binary, Path(tmp))
             weights(binary, 2)
             weights(mac, 0)             # (no read-ahead there where the model fits)
         except NoEnd as e:
@@ -323,7 +334,7 @@ def main():
         print(*("T-TOPO: " + f for f in failures[:20]), sep="\n")
         sys.exit(f"T-TOPO: {len(failures)} of {cases} comparisons failed")
     print(f"T-TOPO: {cases} comparisons: {len(NAMED)} machines by name and {RANDOM} random ones: nodes, threads, the order of the cpus and the cpu of every thread, the costs of -s gain; "
-          "systems that do not tell their cpus; every level of the processor with every INFERASM_ISA; where the weights lie and who reads ahead")
+          "systems that do not tell their cpus; every level of the processor with every INFERASM_ISA; the time control groups give; where the weights lie and who reads ahead")
 
 
 def machine_like(m, **more):
@@ -425,6 +436,57 @@ def words(binary):
                 many = str(len({**base, **extra}))         # (without a new stack the system's own vector is behind them)
                 case(f"the arguments {args} with {threads} threads", (got.status, got.arguments.strip(), got.after.split()),
                      (0, want, ["0", many, *(["0", "0"] if front else got.after.split()[2:4]), "0"]))
+
+
+def quotas(binary, tmp):
+    """the time a control group gives: the least of the group of the program and of those around it, rounded up to cpus"""
+    rng = random.Random(SEED)
+    xeon, ryzen, blind = machine(XEON, level="avx"), machine(RYZEN, "amd", "avx512"), machine(RYZEN, "amd", affinity=-38)
+    v1 = "12:cpu,cpuacct:/a\n1:name=systemd:/a/b\n"
+    deep = "/" + "/".join("x" * 199 for _ in range(9))
+    cases_ = [("a service", xeon, "0::/a/b\n", {"/a/b": "400000 100000"}, 4), ("the group around it", xeon, "0::/a/b\n", {"/a": "300000 100000", "/a/b": "max 100000"}, 3),
+              ("the smaller one within", xeon, "0::/a/b\n", {"/a": "900000 100000", "/a/b": "200000 100000"}, 2), ("the smaller one around", xeon, "0::/a/b/c\n", {"/a": "200000 100000", "/a/b/c": "900000 100000"}, 2),
+              ("a container", ryzen, "0::/\n", {"": "600000 100000"}, 6), ("a part of a cpu more", ryzen, "0::/\n", {"": "600001 100000"}, 7), ("half a cpu", ryzen, "0::/\n", {"": "50000 100000"}, 1),
+              ("another period", ryzen, "0::/\n", {"": "25000 10000"}, 3), ("as many as there are", ryzen, "0::/\n", {"": "1600000 100000"}, 0), ("one less", ryzen, "0::/\n", {"": "1500000 100000"}, 15),
+              ("more than there are", ryzen, "0::/\n", {"": "3200000 100000"}, 0), ("no limit", xeon, "0::/a/b\n", {"/a": "max 100000", "/a/b": "max 100000"}, 0), ("no such file", xeon, "0::/a/b\n", {}, 0),
+              ("an empty file", xeon, "0::/a\n", {"/a": ""}, 0), ("a time without its period", xeon, "0::/a\n", {"/a": "400000"}, 0), ("no line feed at the end", xeon, "0::/a", {"/a": "400000 100000"}, 4), ("version 1 alone, no line feed", machine_like(xeon, allowed=[0, 1, 2, 3]), "12:cpu:/a", {"/a": "100000 100000"}, 0),   # no cpu 10: nothing behind the text looks like a line feed
+              ("a hierarchy whose number ends in 0", xeon, "10::/a\n", {"/a": "100000 100000"}, 0), ("a hierarchy with a name", xeon, "0:x:/a\n", {"/a": "100000 100000"}, 0), ("a group whose name begins as this one's", xeon, "0::/a/bb\n", {"/a/b": "100000 100000"}, 0),
+              ("another group's", xeon, "0::/a\n", {"/b": "100000 100000", "/a/b": "100000 100000"}, 0),
+              ("behind groups of version 1", xeon, v1 + "0::/a/b\n", {"/a/b": "500000 100000"}, 5), ("version 1 alone", xeon, v1, {"/a": "100000 100000"}, 0), ("no groups", xeon, None, {"/a": "100000 100000"}, 0),
+              ("a group outside of what is seen", xeon, "0::/../other\n", {"": "700000 100000"}, 7), ("a long path", xeon, f"0::{deep}\n", {deep: "400000 100000", "/" + "x" * 199: "800000 100000"}, 4),
+              ("threads that are not pinned", blind, "0::/\n", {"": "300000 100000"}, 3), ("fewer cpus allowed than time", machine_like(xeon, allowed=[0, 1, 12, 13]), "0::/\n", {"": "800000 100000"}, 0),
+              ("fewer cpus allowed, and less time", machine_like(xeon, allowed=[0, 1, 12, 13]), "0::/\n", {"": "300000 100000"}, 3), ("more than 48 cores", machine(grid(1, 1, 64, 2)), "0::/\n", {"": "5000000 100000"}, 0)]
+    for i in range(60):
+        path = "".join("/" + rng.choice("abc") * rng.randint(1, 9) for _ in range(rng.randint(0, 6)))
+        files, least = {}, 0
+        for end in [0] + [k for k in range(1, len(path) + 1) if path[k:k + 1] in ("", "/")]:
+            if rng.random() < 0.6:
+                period = rng.choice((100000, 100000, 10000, 1000000))
+                time = rng.choice((None, rng.randint(1000, period * 30)))
+                files[path[:end]] = f"{time or 'max'} {period}"
+                least = min(least or 1 << 60, -(-time // period)) if time else least
+        cases_.append((f"random groups {i}", xeon, f"0::{path or '/'}\n", files, least if least < 24 else 0))
+    for i, (name, m, mine, files, least) in enumerate(cases_):
+        groups = tmp / "groups"
+        if groups.exists():
+            shutil.rmtree(groups)
+        for path, line in files.items():
+            (groups / path.lstrip("/")).mkdir(parents=True, exist_ok=True)
+            (groups / path.lstrip("/") / "cpu.max").write_text(line + "\n" if line else "")
+        (tmp / "group").unlink(missing_ok=True)
+        if mine is not None:
+            (tmp / "group").write_text(mine)
+        plain = 16 if m is blind else found(m)[1]
+        got = run(binary, machine_like(m, pins=least or plain))
+        case(f"quota, {name}", (got.status, got.error, got.threads, got.quota), (0, "", str(least or plain), f"{least} of {plain}: what the control group has time for" if least else ""))
+        if m is not blind:
+            _, _, a, b = found(m)
+            case(f"quota, {name}: the cpus stay those of the machine", (got.cpus.strip(), got.bound.split()), (text(a, b), [str(n + 1) for n in binding(a, b, least or plain)]))
+        got = run(binary, machine_like(m, args=("x",)))
+        case(f"quota, {name}: -t", got.arguments.split()[2:], ["-t", str(least or plain), "x"])
+        got = run(binary, machine_like(m, args=("-t", "5", "x")))
+        case(f"quota, {name}: -t given", got.arguments.split()[2:], ["-t", "5", "x"])
+    (tmp / "group").unlink()
 
 
 def weights(binary, fits):

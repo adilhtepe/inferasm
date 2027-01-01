@@ -506,9 +506,15 @@ In the order they were made, each kept only after the same checks passed:
     that step 57 was made for. Not measured with the served model on that server; in its service since 2027-01-01,
     whose log shows 57.6 and then 66.5 tokens a second for long prompts and 25.1 and then 30.1 for answers, medians of 11 and 13
     requests that were not the same ([the numbers](machines/dl360p.md#the-service-before-and-after-d171)). On the
-    Ryzen, with Qwen4-35B-A3B and `INFERASM_CPUS=follow`, which a machine with one memory node needs for it: 10.9 s
+    Ryzen, with Qwen4-35B-A3B and `INFERASM_CPUS=follow`, which a machine with one memory node needs for it without a quota (step 59): 10.9 s
     where bound threads take 35.9 with one cpu taken by another program, 66.5 where they take 126.5 beside 32 busy
     loops, 12.8 and 13.3 beside 16, and the same with nothing beside it.
+59. **No more threads than there is time for** ([D187](decisions.md#d187)). In a container or service with a quota (`docker run --cpus=4`,
+    `CPUQuota=400%`) the program took a thread for every core, and all of them stood still for most of each period. The
+    default of `-t` is now the quota in cpus, rounded up. Qwen2.5 0.5B on the server, 24 threads against that: 11.6 and 3.1 s with
+    the time of 1.5 cpus, 4.5 and 1.45 with 4, 2.1 and 0.95 with 8, 1.15 and 1.0 with 20. Under such a quota
+    the threads may leave their cpus on one memory node too, unasked: two engines side by side, 4 cpus each, take 3.7 s where
+    bound threads take 5.7, one alone 2.22 where they take 2.15. Nothing changes without a quota.
 
 ## What did not help
 

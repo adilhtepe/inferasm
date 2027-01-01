@@ -787,7 +787,7 @@ No process was ended for want of memory. The service was started again as it was
 
 ### Threads that leave their cpus, 2027-01-01
 
-[D144](../decisions.md#d144) and [D171](../decisions.md#d171) let the threads leave their cpus when other programs make them wait. On a machine with one memory node, as this one, they do so only with `INFERASM_CPUS=follow`; the service did not have it, and had
+[D144](../decisions.md#d144) and [D171](../decisions.md#d171) let the threads leave their cpus when other programs make them wait. On a machine with one memory node, as this one, they did so only with `INFERASM_CPUS=follow` (since [D187](../decisions.md#d187) also under a quota of the control group); the service did not have it, and had
 none of the files open that the rule reads. With the service stopped from 05:32:04 to 06:00:44, three forms in an order drawn anew for each case and round: the build of D174 with `fixed` and with `follow` (the rule of D144), and that of D171
 (`fab3e984c8b338ee`) with `follow`. The two builds differ in `src/zzroam.s` only. A first start at 05:29:02 was ended after a minute and a half for a fault of the script, and its runs are not used.
 
