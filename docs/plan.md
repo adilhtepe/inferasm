@@ -572,14 +572,12 @@ Documents:
 
 Checks:
 
-- T-SPEC with Qwen4-35B-A3B: the last five of its 77 runs (`-n 24`, `-F`), all with the prompt of more than 2,051 tokens. The other 72 ran on the
-  machine at hand from 2026-12-31 to 2027-01-01, no comparison failed, and their results are kept. About 6.5 hours there, at 71 to 82 minutes
-  a run, with its service stopped ([arm64.md](arm64.md#t-spec-on-the-arm-machine)).
-- T-SRV with that model reads some 70,000 tokens, more than a day at that speed, and its bounds on waits are for a faster machine: it needs an
+- T-SRV with Qwen4-35B-A3B reads some 70,000 tokens, more than a day on the machine at hand, and its bounds on waits are for a faster machine: it needs an
   ARM machine that holds the model (36 GB) in memory.
 
-  Under emulation both were ended without a result ([arm64.md](arm64.md#what-has-been-checked)). The other checks with this model have passed:
-  T-ISA, T-TWO, T-DECIDE and T-PART on the machine at hand ([arm64.md](arm64.md#the-night-to-2026-12-31)), the rest under emulation.
+  Under emulation it was ended without a result ([arm64.md](arm64.md#what-has-been-checked)). The other checks with this model have passed:
+  T-ISA, T-TWO, T-DECIDE, T-PART ([arm64.md](arm64.md#the-night-to-2026-12-31)) and T-SPEC ([arm64.md](arm64.md#t-spec-on-the-arm-machine))
+  on the machine at hand, the rest under emulation.
 
 ### Needs the model
 

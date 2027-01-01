@@ -418,8 +418,8 @@ newest, of 2027-01-01, which have not run there yet. There
 Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a
 second. The smaller one reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of
 the speed of llama.cpp there. Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those
-bytes too, read from the disk at up to half a token a second. Of the checks with it T-SPEC lacks 5
-of its 77 runs there, and T-SRV needs an ARM machine that holds the model in memory.
+bytes too, read from the disk at up to half a token a second. Of the checks with it only
+T-SRV has not passed on ARM: it needs an ARM machine that holds the model in memory.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests

@@ -422,7 +422,7 @@ rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
 testleri geçiyor; yalnız en yenileri, 2027-01-01 tarihli olanlar, orada henüz koşmadı. 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
 Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
-Bu modelle yapılan testlerden T-SPEC'in orada 77 koşusundan 5'i eksik; T-SRV ise modeli bellekte tutabilen bir ARM makinesi istiyor.
+Bu modelle yapılan testlerden ARM'da yalnız T-SRV geçmedi: modeli bellekte tutabilen bir ARM makinesi istiyor.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler
