@@ -503,9 +503,9 @@ In the order they were made, each kept only after the same checks passed:
     Q8_0, a prompt and an answer, the builds in turn: 14.4 s where it was 19.0 beside an engine in the
     slice for checks, 15.5 where it was 23.3 beside three engines at `nice 19`, 16.7 where it was 19.2 with one
     cpu taken by another program, the same with 0 to 11 processors busy, and about 3 s more in runs of 26 and 38 s in the crowd
-    that step 57 was made for. Not measured with the served model on that server; in its service since 2027-01-01,
-    whose log shows 57.6 and then 66.5 tokens a second for long prompts and 25.1 and then 30.1 for answers, medians of 11 and 13
-    requests that were not the same ([the numbers](machines/dl360p.md#the-service-before-and-after-d171)). On the
+    that step 57 was made for. With the served model on that server, in its service since 2027-01-01,
+    the gain is small: the builds before and after, the same six requests, two runs each on a full machine, read prompts at 52.3 and
+    54.5 tokens a second, 4% more, and wrote answers at 23.5 and 23.2 ([the numbers](machines/dl360p.md#the-served-model-before-and-after-d171)). On the
     Ryzen, with Qwen4-35B-A3B and `INFERASM_CPUS=follow`, which a machine with one memory node needs for it without a quota (step 59): 10.9 s
     where bound threads take 35.9 with one cpu taken by another program, 66.5 where they take 126.5 beside 32 busy
     loops, 12.8 and 13.3 beside 16, and the same with nothing beside it.

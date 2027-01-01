@@ -367,9 +367,9 @@ Robustness:
 - On a machine with one memory node the threads leave their cpus only with `INFERASM_CPUS=follow`, or where the control group has a quota below the threads there would be ([D187](decisions.md#d187)). On the Ryzen that was in no case slower than bound threads and 3.3 and 1.9 times as fast
   in two of five cases, and its service has it ([D171](decisions.md#d171)). Open: whether it should be so without being asked (two and three engines side by side on one node gain by it too, D187), and the
   limit: beside programs the system can move, the 1/16 of [D144](decisions.md#d144) took 6 and 8% less time there than the 1/4 of D171.
-- What [D144](decisions.md#d144) and [D171](decisions.md#d171) give with the served model is not measured on the development server. D171 is in its live service since
-  2027-01-01; by its log it reads long prompts 15% and writes 20% faster than the night before, without a comparison under equal
-  conditions ([the numbers](machines/dl360p.md#the-service-before-and-after-d171)).
+- With the served model on the development server the build with [D171](decisions.md#d171) reads prompts 4% faster than the one before and writes answers as fast, the same requests
+  to both beside checks that filled the machine ([the numbers](machines/dl360p.md#the-served-model-before-and-after-d171)). Not measured with it: a quiet machine, prompts of 70,000 tokens and more, and
+  what [D144](decisions.md#d144) gives.
 - On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)), and with the checks in their
   slice 12 to 20 were 8 to 32% slower ([D171](decisions.md#d171)); the engine does not change their number while it runs.
 - With two groups of cpus each takes half the threads whatever its size, so a mask that
