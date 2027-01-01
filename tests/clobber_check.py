@@ -23,6 +23,10 @@ What it cannot see:
 - vector registers and the flags, and a comment that names more than is changed (that is allowed);
 - what a routine does that is reached through an address in a register or a variable: it is taken to change all caller-saved
   registers, no other (but for those of MORE_THAN), and to give back rax;
+- a register to which a routine that says nothing gives a value on one way, and which a call changes on another; and a result
+  that a routine promises and that a call in it, behind which it returns, has changed;
+- whether a routine that is reached through a variable, is not exported and says nothing keeps what it has to;
+- a write into the frame of the caller ([rsp+n] behind the last word pushed), and the time of a futex that waits (r10);
 - what comes after a routine of LEAVES: its path ends where it takes the return address of its caller off the stack;
 - that only a part of a register was written after a call (mov al, 1), and the rest is read; that a saved register is written
   over through an address other than [rsp+n];
@@ -68,16 +72,18 @@ BY_HAND = {
 }
 # The same, and only what is left on the stack at the end is not followed.
 DIGITS = {"hp_dec"}
-# They take more off the stack than they put there, at so many places.
-LEAVES = {
+# They take more off the stack than they put there, with these instructions.
+LEAVES = {name: what for names, *what in (
     # parts of a routine of another file, which jumps to them with its own registers on the stack
-    **dict.fromkeys("""chat_answer dc_no dc_valid dn_aout dn_moe dh_forced fwd_go loc_next loc_skip model_init_go mt_forced mtp_follow pl_valid sv_431
-                    tf_emit tg_nofit tok_long jj_leave jr_leave""".split(), 1),
+    ("chat_answer dc_no jj_leave jr_leave mtp_follow tf_emit", "pop r15"),
+    ("fwd_go loc_skip model_init_go tok_long", "pop r13"),
+    ("dc_valid dh_forced dn_aout dn_moe mt_forced pl_valid", "pop rbx"),
+    ("sv_431", "pop r14"), ("loc_next", "add rsp, 0x58"), ("tg_nofit", "add rsp, 0x18"),
     # they do not return to where they were called but end the caller, or go on at another place of it
-    **dict.fromkeys("dh_again dh_find dnc_prompt env_loc_pick gn_504 gn_find gn_hook jc_step sb_msgs sv_reply sv_switch sy_stop xc_find".split(), 1),
-    "sy_cmd": 2, "tk_pre": 3,
-    "hp_dec": 1,                        # (as above: the loop that takes the digits back)
-}
+    ("dh_again dh_find dnc_prompt env_loc_pick gn_504 gn_find gn_hook jc_step sb_msgs sv_reply sv_switch sy_stop xc_find", "add rsp, 0x8"),
+    ("sy_cmd", "add rsp, 0x8", "add rsp, 0x8"), ("tk_pre", "add rsp, 0x8", "add rsp, 0x8", "add rsp, 0x8"),
+    ("hp_dec", "pop rax"),              # (as above: the loop that takes the digits back)
+) for name in names.split()}
 # System calls whose number comes from elsewhere, with what it is.
 NUMBERS = {"keep_io": "pread64 or pwrite64, from its caller", "handle": "HANDLE"}
 # Calls through a variable that always holds the same routine.
@@ -260,6 +266,7 @@ class Routines:
         self.heads, self.changed, self.callers, self.reads, self.taken = heads, {}, collections.defaultdict(set), None, None
         self.unknown = {}                   # system calls whose number is not seen, or not known here
         self.odd = {}                       # places that set rsp in a way that is not followed
+        self.uneven = {}                    # places where two ways with different stacks of 64 words and more meet
         self.left = {}                      # places that return with something on the stack -> how many words
         self.parts, self.ends = set(), collections.defaultdict(set)     # those that take what their caller pushed; who ends in whom
         self.under = {}                     # places that take more off the stack than was put there
@@ -291,7 +298,7 @@ class Routines:
         while again:
             again = {h for p in again for h in self.ends[p]} - self.parts
             self.parts |= again
-        self.reads = collections.defaultdict(set)
+        self.reads, self.origin, self.given = collections.defaultdict(set), {}, set()       # (what was noted before all was known: again)
         for h in self.changed:
             self.run(h)
 
@@ -323,6 +330,8 @@ class Routines:
                     way = place, min(len(stack), 64)        # (each depth for itself: a loop that pushes ends at some depth)
                     if way in seen:
                         old_regs, old_stack = seen[way]
+                        if len(stack) != len(old_stack):        # (from 64 words on they are one way: then they may not differ)
+                            self.uneven[place] = len(stack), len(old_stack)
                         depth = min(len(stack), len(old_stack))
                         regs = [met(a, b) for a, b in zip(regs, old_regs)]
                         stack = [met(a, b) for a, b in zip(stack[:depth], old_stack)]
@@ -345,6 +354,9 @@ class Routines:
                     break
                 if operation == "jmp" and not target:
                     out = (out or frozenset()) | CALLER | {REGS[i] for i in range(16) if i != RSP and regs[i] != i}
+                    self.trace(entry, [i if REGS[i] in CALLER else v for i, v in enumerate(regs)])
+                    for x in CALLER - {"rax"}:
+                        self.origin.setdefault((entry, REGS.index(x)), set()).add((None, REGS.index(x)))
                     break
                 if operation == "call" or target in self.heads and target != entry and not stack:
                     changes = self.call(target, entry) if target else CALLER | VIA.get(place, frozenset())
@@ -359,7 +371,7 @@ class Routines:
                             regs[RAX] = None
                     else:                                       # the end of this routine is that one
                         self.ends[target].add(entry)
-                        self.trace(entry, regs)
+                        self.trace(entry, [i if REGS[i] in (changes or ()) else v for i, v in enumerate(regs)])
                         for x in changes or ():                 # what that one leaves, this one does
                             self.origin.setdefault((entry, REGS.index(x)), set()).add((target, REGS.index(x)))
                         if changes is not None:
@@ -510,6 +522,10 @@ class Routines:
         read = set()
         if operation in ("push", "pop") or "nop" in operation or operation == "xchg" and args[0] == args[1]:
             return
+        if operation in ("call", "jmp") and args and args[0] in NAMES:
+            read.add(NAMES[args[0]][0])
+        if operation == "cmpxchg":
+            read.add(RAX)
         for i, a in enumerate(args):
             if (m := re.fullmatch(r"\w+ PTR \[rsp(?:\+0x([0-9a-f]+))?\]|\[rsp(?:\+0x([0-9a-f]+))?\]", a)) and operation not in ("mov", "lea") and (
                     i or operation in READS_FIRST) and (word := int(m[1] or m[2] or "0", 16) // 8) < len(stack) and left(stack[-1 - word]):
@@ -552,6 +568,8 @@ class Comment:
     # behind a semicolon a result is named with what it is, or it is the other case
     FURTHER = re.compile(r";(?!\s*(?:else|or|otherwise)\b)[^;]*")
     NAMED = re.compile(r"\b(" + "|".join(sorted(NAMES, key=len, reverse=True)) + r")\b(?= =|, \w+ =| and \w+ =)")
+    # a register that is part of a value, or of which it is said that it is as before, is no result
+    AS_IT_WAS = re.compile(r"(?<=[=+*/-]) (?:" + "|".join(sorted(NAMES, key=len, reverse=True)) + r")\b|(?:\b\w+(?:, | and ))*\b\w+ (?:is |are |stays? )?(?:unchanged|kept|as (?:it|they) (?:was|were))\b")
     WHEN = re.compile(r"\b(?:when|where|if|unless|while|until|whether|for which)\b(?:(?!->|\bor\b|\belse\b)[^,.;:])*")
     MOVES = re.compile(r"(?:\b(\w+) and )?\b(\w+),? (?:which |that )?(?:advances?|moves? on|grows?|goes behind)\b")
     OTHERS = re.compile(r"\b(all|the) others?\b|\bthe (others|rest)\b|\ball but\b")
@@ -579,7 +597,7 @@ class Comment:
     @classmethod
     def given(cls, text):
         """The registers that what stands behind "->" gives as results."""
-        text = cls.ABOUT.sub(" ", cls.WHEN.sub(" ", text))      # ("-> rax = the byte at rsi": rax)
+        text = cls.ABOUT.sub(" ", cls.WHEN.sub(" ", cls.AS_IT_WAS.sub(" ", text)))      # ("-> rax = the byte at rsi": rax)
         return cls.registers(cls.FURTHER.sub(lambda m: " " + " ".join(cls.NAMED.findall(m[0])), text))
 
     @classmethod
@@ -729,9 +747,15 @@ def judge(where, sources, show=()):
             idle.add(around(a))
             continue
         faults["returns with something on the stack"].append(f"{spell(a)}: {words} words")
-    places = collections.Counter(around(a) for a in routines.under)
+    for a, (one, other) in sorted(routines.uneven.items()):
+        if around(a) in DIGITS:
+            continue
+        faults["returns with something on the stack"].append(f"{spell(a)}: ways with {one} and {other} words meet here")
+    places, leaves = collections.defaultdict(list), lambda a: f"{CODE[a][0]} {', '.join(CODE[a][1])}".strip()
     for a in sorted(routines.under):
-        if places[around(a)] != LEAVES.get(around(a)):
+        places[around(a)].append(leaves(a))
+    for a in sorted(routines.under):
+        if sorted(places[around(a)]) != LEAVES.get(around(a)):
             faults["takes more off the stack than it put there"].append(spell(a))
     for a, number in sorted(routines.unknown.items()):
         if around(a) in NUMBERS:
@@ -778,6 +802,8 @@ CASES = [
     ("# Clobbers rax.\na: test eax, eax\njz 1f\npush rbx\n1: pop rbx\nret", [(UNDER, "a", "")]),
     ("# Clobbers rax.\na: pop rax\nret", [(UNDER, "a", "")]),
     ("# Clobbers rax.\na: sub rsp, 8\nadd rsp, 16\nret", [(UNDER, "a", "")]),
+    ("# Clobbers rax.\na: sub rsp, 1024\npush rbx\ntest eax, eax\njz 1f\npop rbx\n1: add rsp, 1024\nret", [(LEFT, "a", "")]),
+    ("# Clobbers rax.\na: sub rsp, 1024\ntest eax, eax\njz 1f\npush rbx\n1: add rsp, 1024\nret", [(LEFT, "a", "")]),
     # what is read after a call
     ("# Clobbers rax.\na: call b\nmov rax, rcx\nret\n# Clobbers rcx.\nb: xor ecx, ecx\nret", [(MORE, "a", "rcx"), (READ, "b", "rcx")]),
     ("# Clobbers rax, rcx.\na: call b\nmov rax, rcx\nret\n# -> rcx = 0.\n# Clobbers nothing else.\nb: xor ecx, ecx\nret", []),
@@ -802,7 +828,16 @@ CASES = [
     ("# Clobbers rax, rcx.\na: call b\nmov rax, rcx\nret\nb: call c\nret\n# Clobbers rcx.\nc: xor ecx, ecx\nret", [(READ, "c", "rcx")]),
     ("# -> rcx = 0.  Clobbers rax.\na: jmp b\n# Clobbers rcx.\nb: xor ecx, ecx\nret", [(READ, "b", "rcx")]),
     ("# -> rcx = 0.  Clobbers rax.\na: jmp b\n# -> rcx = 0.  Clobbers rax.\nb: xor ecx, ecx\nret", []),
+    # (b leaves rcx as c does, whatever it puts there before)
+    ("# Clobbers rax, rcx.\na: call b\nmov rax, rcx\nret\nb: mov ecx, 5\njmp c\n# Clobbers rcx.\nc: xor ecx, ecx\nret", [(READ, "c", "rcx")]),
+    ("# Clobbers all caller-saved registers.\na: call b\nmov rax, rcx\nret\nb: mov ecx, 5\njmp rax", [(THERE, "a", "rcx")]),
+    ("# Clobbers all caller-saved registers.\na: call b\ncall rax\nret\n# Clobbers rax.\nb: xor eax, eax\nret", [(READ, "b", "rax")]),
+    ("# Clobbers all caller-saved registers.\na: call b\njmp rcx\n# Clobbers rcx.\nb: xor ecx, ecx\nret", [(READ, "b", "rcx")]),
+    ("# Clobbers rax, rcx.\na: call b\nlock cmpxchg [rdi], rcx\nret\n# Clobbers rax.\nb: xor eax, eax\nret", [(READ, "b", "rax")]),
     # how a comment is read
+    ("# -> rax = rcx + 1.\na: lea rax, [rcx+1]\nxor ecx, ecx\nret", []),
+    ("# -> rax = rcx + 1.  Clobbers rdx.\na: lea rax, [rcx+1]\nxor ecx, ecx\ncdq\nret", [(MORE, "a", "rcx")]),
+    ("# -> rax = 1, rcx unchanged.  Clobbers rdx.\na: xor eax, eax\nxor ecx, ecx\nret", [(MORE, "a", "rcx")]),
     ("# Clobbers all other caller-saved registers.\na: xor ebx, ebx\nret", [(MORE, "a", "rbx")]),
     ("# Clobbers rax; the rest is kept.\na: xor ebx, ebx\nret", [(MORE, "a", "rbx")]),
     ("# Clobbers rax, leaves the others alone.\na: xor ebx, ebx\nret", [(MORE, "a", "rbx")]),
