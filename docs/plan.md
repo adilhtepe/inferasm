@@ -368,7 +368,8 @@ Robustness:
   in two of five cases, and its service has it ([D171](decisions.md#d171)). Open: whether it should be so without being asked (`src/zzroam.s` still says that no such machine was measured), and the
   limit: beside programs the system can move, the 1/16 of [D144](decisions.md#d144) took 6 and 8% less time there than the 1/4 of D171.
 - What [D144](decisions.md#d144) and [D171](decisions.md#d171) give with the served model is not measured on the development server. D171 is in its live service since
-  2027-01-01; the times of its log are to be compared with those before.
+  2027-01-01; by its log it reads long prompts 15% and writes 20% faster than the night before, without a comparison under equal
+  conditions ([the numbers](machines/dl360p.md#the-service-before-and-after-d171)).
 - On a crowded server 12 to 18 threads were 19 to 33% faster than 24 with a small model ([D144](decisions.md#d144)), and with the checks in their
   slice 12 to 20 were 8 to 32% slower ([D171](decisions.md#d171)); the engine does not change their number while it runs.
 - With two groups of cpus each takes half the threads whatever its size, so a mask that
