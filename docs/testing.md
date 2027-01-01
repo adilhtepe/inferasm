@@ -209,8 +209,8 @@ Run by hand, not part of `make check`:
   nor failed; the rest is asked as of the large model. `SERVE_OPTIONS="-c 1"` in the environment gives the server more options, `CHECK_SLOW` multiplies the limits of time.
   Cases judged by the model's answer can fail with a small model: send the saved request (`build/check-requests/`) to another build to tell the model from the program.
 - What only the server of the large model has, for a machine that reads it from its disk: `python3 tests/serve_large_check.py 8197 ./inferasm <split 1> <split 2>`,
-  with `--part keep`, `four` or `cache` for one part and `--out <file>` for the answers and token counts, to compare two engines. `CHECK_SLOW` and `SERVE_OPTIONS` as above.
-  It does not take the place of T-SRV, which asks the same with longer texts. The part `cache` has not yet run to its end ([arm64.md](arm64.md#t-srv-short-texts)).
+  with `--part keep`, `four`, `cache` or `pin` for one part and `--out <file>` for the answers and token counts, to compare two engines. `CHECK_SLOW` and `SERVE_OPTIONS` as above.
+  It does not take the place of T-SRV, which asks the same with longer texts. Results: [arm64.md](arm64.md#t-srv-short-texts).
 - T-SRV starts a server of its own on port 8197 (`PORT=` changes it). Only one inferasm
   should run at a time: two do not fit the memory of one socket. With the weights read from the
   file (`INFERASM_MEM=file`) and less page cache than the model, its time is that of the disk: 58

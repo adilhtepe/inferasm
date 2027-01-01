@@ -889,11 +889,19 @@ of 0548d42 (`8436991c0d352d54`), `-c 3`.
 
 | Part | x86-64 (84d834376f4e938c, dl360p) | ARM |
 |---|---|---|
-| `keep`: a conversation comes back from the file of `-k` after SIGKILL and after SIGTERM | passed | **passed**, 17 minutes; 384 of 410 tokens from the file, the four answers and all token counts as on x86-64 |
-| `four`: four requests written at the same time, with the texts they give alone | passed | not yet run |
-| `cache`: the pinned checkpoint, going back four turns, an end changed twice | not finished: the machine ran out of memory | running when this was written |
+| `keep`: a conversation comes back from the file of `-k` after SIGKILL and after SIGTERM | passed | **passed**, 17 minutes; 384 of 410 tokens from the file |
+| `cache`: a request goes back four turns; the end of a request changes twice | passed | **passed**, 3 h 39 min; 2,674 of 2,700 tokens from the cache; 5,120 and 5,255 of 5,982 |
+| `four`: four requests written at the same time, with the texts they give alone | passed | running when this was written |
+| `pin`: a third conversation goes back to where the second parted from the first | passed, 1,209 of 1,244 tokens from the cache | not yet run |
 
-So **four of the five remain unchecked on ARM**, and the part `cache` has not yet run to its end on any machine: until then its own limits are untried too.
+In `keep` and `cache` every answer and every token count on ARM is that of x86-64. On x86-64 the model had room in memory, and the four parts took 5 minutes together.
+
+`pin` was first a case of `cache` and failed there, on ARM and, asked the same way, on x86-64: 256 tokens from the cache where more than 512 were expected.
+The cause was the test. The server pins the place where two conversations part only when they share at least 1,024 tokens (`PIN_MIN` in `chat.s`), and the shortened texts
+shared 723. The part now has a longer shared text and checks first that it is long enough. The two cases that stay in
+`cache` passed on ARM before that change; on x86-64 they give the same counts before and after it.
+
+So **two of the five remain unchecked on ARM**: four requests at the same time, and the pinned checkpoint.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
@@ -962,4 +970,4 @@ lowest priority and 1.2 GB of memory at most, and the service was not restarted.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B
-has not run to its end on the port: [what only its server has](#t-srv-short-texts) is open but for the conversations in a file, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
+has not run to its end on the port: [what only its server has](#t-srv-short-texts) is open for four requests at the same time and the pinned checkpoint, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
