@@ -57,6 +57,7 @@ l_loaded_end:
 
 .text
 # rdi = path, xmm0 = finite user scale. Registers callee-saved preserved.
+# Clobbers rax, rcx.
 .globl lora_register
 lora_register:
     mov rax, [rip+lora_count]
@@ -75,6 +76,7 @@ lora_register:
 # Load all adapters after the base and draft GGUF files. The base tables and
 # their metadata counts are restored after each file, mapped data remain valid.
 # The persisted sequence identity includes the order and scales of adapters.
+# Clobbers all caller-saved registers.
 .globl lora_load
 lora_load:
     cmp qword ptr [rip+lora_count], 0

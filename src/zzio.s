@@ -84,7 +84,8 @@ out_write:
 
 # The flush that die begins with: out_flush, but a buffer that cannot be written is
 # reported by out_write without ending the program there, and die still writes the
-# message it was called with.  Preserves all registers except rax, rcx, r11.
+# message it was called with.
+# Clobbers rax, rcx, r11 and nothing else.
 die_flush:
     mov qword ptr [rip+out_dying], 1
     jmp out_flush

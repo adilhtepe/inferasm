@@ -131,6 +131,7 @@ act_q8:
 # rows first .. end of a node, once per activation of the segment.  Node 0 owns the first
 # half of the rows of every segment, node 1 the second half; the weights are placed in
 # memory the same way.  rdi = node, rsi = first row, rdx = end row.
+# Clobbers all caller-saved registers.
 mv_rows:
     push rbx
     push rbp
@@ -287,6 +288,7 @@ mv_rows:
 # every register except rbp, r13 and rsp.
 
 # Any tensor type: dequantize the row on the stack, f32 dot product.
+# Clobbers all caller-saved registers, r12, r14 and r15.
 kern_float:
     sub rsp, 8192*4+8
     mov r14, [rip+mv_rb]
@@ -316,7 +318,8 @@ kern_float:
 # the first-level cache, two rows at a time (dot2_f32).  One row at a time, the
 # activations of a batch (1 MB for 128 of 2,048 values) came from the third-level cache
 # for every row (D59).  Each product is computed in the order and with the operations of
-# kern_float.
+# kern_float.  r10 = the pairs, r11 = their number.
+# Clobbers all caller-saved registers, rbx, r12, r14 and r15.
 .equ KF_BYTES, 1 << 17
 .equ KF_L, KF_BYTES                 # frame: pairs, their number, rows a group, rows of this group, bytes a row
 kern_float_m:
@@ -446,6 +449,7 @@ dot2_f32:
 .skip PAD_FLM, 0xcc                 # keeps the code after it a multiple of 256 bytes from where it was measured
 
 # Q8_0 weights (blocks of f16 scale + 32 int8), activation with one scale per 32.
+# Of the general registers it clobbers rax, rcx, rbx, r8, r9, r12, r14, r15.
 kern_q8:
     mov r14, [rip+mv_rb]
     imul r14, r12
@@ -499,6 +503,7 @@ kern_q8:
 # step: the sums of the blocks by plain adds, then one scale multiply for the eight.
 # (With the blocks one after the other the sums took six vphaddd a step: 18 operations
 # and 9 cycles in the way of the multiply, where these take 6 and 3.)
+# Of the general registers it clobbers rcx, rbx, r8, r9, r10, r11, r12, r14, r15.
 kern_q8r:
     mov r14, [rip+mv_rb]
     imul r14, r12
@@ -640,6 +645,7 @@ kern_q8r:
 # Lossy 6-bit rows (GT_N6): all f16 block scales of the row, then per block of 32
 # values 16 bytes of low nibbles (value j and value j + 16), then the high bits.
 # Values are stored plus 32; the kernel subtracts 32 times the activation sum of the block.
+# Of the general registers it clobbers rcx, rbx, rdi, r8, r9, r10, r11, r12, r14, r15.
 kern_n6:
     sub rsp, 72
     mov r14, [rip+mv_rb]
@@ -873,6 +879,7 @@ kern_n6:
 # Lossy 5-bit rows (GT_N5): all f16 block scales of the row, then per block of 32
 # values 16 bytes of low nibbles (value j and value j + 16), then the high bits.
 # Values are stored plus 16; the kernel subtracts 16 times the activation sum of the block.
+# Of the general registers it clobbers rcx, rbx, rdi, r8, r9, r10, r11, r12, r14, r15.
 kern_n5:
     sub rsp, 72
     mov r14, [rip+mv_rb]
@@ -1099,6 +1106,7 @@ kern_n5:
 # Lossy 4-bit rows (GT_N4): all f16 block scales of the row, then per block of 32
 # values 16 bytes of low nibbles (value j and value j + 16).
 # Values are stored plus 8; the kernel subtracts 8 times the activation sum of the block.
+# Of the general registers it clobbers rcx, rbx, rdi, r8, r9, r10, r11, r12, r14, r15.
 kern_n4:
     sub rsp, 72
     mov r14, [rip+mv_rb]
@@ -1393,6 +1401,7 @@ k_mask48: .fill 16,1,48
 .endm
 
 # Q4_K weights (144 bytes per 256: d, dmin, 12 scale bytes, 128 nibble bytes).
+# Of the general registers it clobbers rcx, rbx, r8, r9, r10, r12, r14, r15.
 kern_q4k:
     KJOB_ENTER
 1:  KJOB_ROW
@@ -1440,7 +1449,7 @@ kern_q4k:
 .skip 66, 0xcc
 
 # Q5_K weights (176 bytes per 256: d, dmin, 12 scale bytes, 32 high-bit bytes,
-# 128 nibble bytes).
+# 128 nibble bytes).  Of the general registers it clobbers rcx, rbx, r8, r9, r10, r12, r14, r15.
 kern_q5k:
     KJOB_ENTER
 1:  KJOB_ROW
@@ -1525,6 +1534,7 @@ kern_q5k:
 
 # Q6_K weights (210 bytes per 256: 128 low-nibble bytes, 64 high-bit bytes,
 # 16 int8 scales, d).  Values are stored with an offset of 32.
+# Of the general registers it clobbers rax, rcx, rbx, r8, r9, r10, r12, r14, r15.
 kern_q6k:
     KJOB_ENTER
     # Directly place the two high bits in positions 4 and 5.
@@ -1878,6 +1888,8 @@ kern_q6k:
 6:
 .endm
 
+# kern_q4k for the r11 activations whose pairs are at r10.
+# Clobbers all caller-saved registers, rbx, r12, r14 and r15.
 kern_q4k_m:
     cmp r11,2
     je .Lpair4
@@ -1917,6 +1929,8 @@ kern_q4k_m:
     ret
 .skip 294, 0xcc
 
+# kern_q5k for the r11 activations whose pairs are at r10.
+# Clobbers all caller-saved registers, rbx, r12, r14 and r15.
 kern_q5k_m:
     cmp r11,2
     je .Lpair5
@@ -2082,6 +2096,8 @@ kern_q5k_m:
     vaddps xmm6, xmm6, [r15]
     vmovups [r15], xmm6
 .endm
+# kern_q6k for the r11 activations whose pairs are at r10.
+# Of the general registers it clobbers rax, rcx, rdx, rbx, rsi, r8, r9, r10, r11, r12, r14, r15.
 kern_q6k_m:
     KM_ENTER
     vmovdqa xmm14, [rip+k_03]
@@ -2481,6 +2497,8 @@ k_perm:
     vpor xmm4, xmm4, xmm5
     vmovdqu [rdi+\off+16], xmm4
 .endm
+# The arguments: see above.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, rdi, r8.
 act_q8kp:
     push rdi
     push rcx
@@ -2885,6 +2903,8 @@ kern_q8r_c2:
     mov r10, [rsp+Q8M_Y+8*\a]
     vmovss [r10+r12*4], xmm0
 .endm
+# kern_q8r for the r11 activations whose pairs are at r10.
+# Clobbers all caller-saved registers, rbx, r12, r14 and r15.
 kern_q8r_w:
     sub rsp, Q8M_FRAME
     mov [rsp+Q8M_NP], r11
@@ -3151,6 +3171,8 @@ kern_q8r_c4:
 .endm
 
 .balign 64
+# The output layer, for the r11 activations whose pairs are at r10.
+# Clobbers all caller-saved registers, rbx, r12, r14 and r15.
 kern_head_quad:
     KM_ENTER
     vmovdqa xmm14, [rip+k_03]
@@ -3504,6 +3526,7 @@ fq_one: .float 1.0
 .globl rms_q8_4
 # rms_norm4 whose scaling loop also quantizes: rdi, rdx(out) as rms_norm4; rsi = x, rcx = n (multiple of 32),
 # r8 = g, xmm0 = eps; r12 = int8 out, r13 = scales, r14 = block sums (four vectors one after the other).
+# Of the general registers it clobbers rax, rdx, rsi, rdi, r8, r9, r10, r11, r12, r13, r14.
 rms_q8_4:
     vmovaps xmm7, xmm0
     lea r9, [rsi+rcx*4]

@@ -18,6 +18,9 @@
 #   xc_find     dh_find         the text of a call
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .equ X_CALL, 0                      # an earlier call: before the name,
@@ -241,6 +244,7 @@ xc_shut:
 1:  ret
 
 # Is the token eax a mark inside a call, to be read as its letters?  -> ZF set: yes.
+# Clobbers no general register.
 xc_mark:
     cmp rax, [rip+xc_in]
     je 1f
@@ -248,6 +252,7 @@ xc_mark:
 1:  ret
 
 # The reader at r8 in the state rcx, one of those from XC_WORD on, takes the byte r11: as jt_one.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 xc_one:
     cmp rcx, XC_VSTR
     je .Lx_text
@@ -496,8 +501,8 @@ xc_white:
 # ---- the answer ----
 
 # In dh_find, in tool_finish: the text of a call, cap .. cap_p, closed by a 0.  A whole one goes on at tf_emit with r12, r13 =
-# the name and its length, and argj .. r14 = the arguments without their last brace.  Anything else is text, with its marks.
-# Clobbers all caller-saved registers, and rbx and r12 to r15, which tool_finish has saved.
+# the name and its length, and argj .. r14 = the arguments without their last brace.  Anything else is text, with its marks:
+# -> rax = 0.  Clobbers all caller-saved registers, and rbx and r12 to r15, which tool_finish has saved.
 xc_find:
     mov rsi, [rip+cap]
     call js_ws

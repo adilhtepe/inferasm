@@ -26,6 +26,9 @@
 # other three forms is held to the grammar of gen.s and read by tool_finish, as the big model's.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .equ DH_HEAD, 0                     # the texts in dh_t: before the tools and behind them,
@@ -183,7 +186,8 @@ dh_start:
 8:  mov qword ptr [rip+dh_form], 0
 9:  ret
 
-# The text at rsi goes to the entry rbx of dh_t, which moves on.
+# The text at rsi goes to the entry of dh_t at rbx, which moves on.
+# Clobbers all caller-saved registers.
 dh_text:
     call cstr_len
     call dc_markup
@@ -891,7 +895,7 @@ dh_copy:
 1:  ret
 
 # In chat_complete, in the place of its call of tool_expect: the frame of a call as drafts is
-# for the big model alone.
+# for the big model alone.  Clobbers all caller-saved registers.
 dh_expect:
     cmp qword ptr [rip+dnc_on], 0
     je tool_expect
@@ -964,7 +968,7 @@ dh_tok:
 
 # In tool_finish, in the place of its call of mem_find for the end of a value, whose arguments these are:
 # under the grammar a value ends where the reader ended it, and "</parameter>" alone is text.  The text of a call that was
-# cut may end before the last line feed of that: this is taken for the end, too.
+# cut may end before the last line feed of that: this is taken for the end, too.  -> rax.  Clobbers rcx, rsi, rdi, r8.
 dh_vend:
     cmp qword ptr [rip+tg_on], 0
     je mem_find
@@ -1049,6 +1053,7 @@ dh_type:
 # templates shows a call so (DTB_TWICE), and Qwen2.5 1.5B writes what it was shown.
 # A call of the forms of dh_params is one when it names a function and ends with </function>: it goes on in
 # tool_finish, as mem_find has it -> rax = its beginning.
+# Clobbers all caller-saved registers, rbx, r12, r13, r14 and r15.
 dh_find:
     cmp qword ptr [rip+dh_form], 0
     je mem_find
@@ -1154,7 +1159,7 @@ dh_find:
 8:  xor eax, eax
     ret
 
-# Is the JSON object r12, a part of cap .. cap_p, a call?  -> CF set: no, and nothing is changed there; else what tf_emit takes,
+# Is the JSON object r12, a part of cap .. cap_p, a call?  -> CF set: no, and nothing is changed there; else what tf_emit takes (r12, r13, r14),
 # the name written over the beginning of cap: it stands behind it, and is no shorter as it was written.  Clobbers r15 and all
 # caller-saved registers.
 dh_object:

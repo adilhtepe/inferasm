@@ -309,7 +309,7 @@ dl_conv:
     jnz 1b
 9:  ret
 
-# In dn_init: rax = the values the widest vector of a token has so far -> with those of this file.
+# In dn_init: rax = the values the widest vector of a token has so far -> rax with those of this file.
 # Also where no block is linear: the attention with a gate has two values for each of q.  Clobbers rcx.
 dl_widest:
     mov rcx, [rip+dn_arch]
@@ -449,6 +449,7 @@ dl_tail:
 
 # dn_each, a block with attention: the heads of q of token r12 one after the other, their gates
 # to dn_u; then as the other architectures.
+# Clobbers all caller-saved registers, r13, r14 and r15.
 dl_qkv:
     TOK rsi, dn_q
     TOK rdi, dn_u
@@ -473,6 +474,7 @@ dl_qkv:
     jmp dn_qkv
 
 # dn_each, behind the heads: what they have read times sigmoid(gate).
+# Of the general registers it clobbers rax, rcx, rdx, rsi.
 dl_gate:
     TOK rsi, dn_u
     mov rcx, [rip+dn_dim+DM_Q*8]

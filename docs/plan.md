@@ -957,9 +957,8 @@ Checks:
 
 Documents:
 
-- R3: `alloc` and `gguf_load` name no clobbered registers. A scan of the comments above
-  the exported labels of `src/` finds about 60 without the word "clobbers" or "keeps",
-  these two among them; they were not read one by one ([standards.md](standards.md#r3)).
+- R3: T-CLOBBER does not look at vector registers, and says nothing of a routine that is not exported
+  and has no statement ([D175](decisions.md#d175)). `roam_env` of `src/zzroam.s` has none yet.
 
 ### The AArch64 port
 
@@ -1133,8 +1132,8 @@ list above and only named here.
 - Deviations from the rules at adoption:
   - R3: `alloc`, `write_all`, `gguf_load`, `linear` and `linear_at` had no clobber list
     and `exit_ok` no comment. `linear`, `linear_at` and, since [D90](decisions.md#d90),
-    `write_all` state theirs now, and `exit_ok` has a comment; the others are in the list
-    above.
+    `write_all` state theirs, and `exit_ok` has a comment; the others do since
+    [D175](decisions.md#d175).
   - R4: `linear_at` did not check the row length against its buffer, the tensor type, or
     the block multiple, and the GGUF reader did not check the file bounds. Since
     [D80](decisions.md#d80) the reader checks every length, count and offset against the

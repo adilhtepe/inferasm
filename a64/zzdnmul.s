@@ -308,7 +308,7 @@ dnl_open:
     ret
 
 # The tensor rbx (index r12) stays in the file: Q5 rows are to be read as such rows, which
-# dn_kq8 makes one by one.  Keeps and clobbers the same.
+# dn_kq8 makes one by one.  Keeps rbx, r12, r13.  Clobbers the other registers.
 dnl_stays:
     PUSH x30
     ldr edi, [rbx, #T_TYPE]
@@ -515,8 +515,8 @@ dnl_16:
 # ---- work on every token ----
 
 # Call the routine rdi for every token of the batch, r12 = its index, rbx = dn_lcur, the
-# block: on all threads, or on this one when they are few.  The routine keeps rbx, rbp
-# and r12 and may clobber the other registers.  Clobbers rbx and all but rbp, r13 .. r15.
+# block: on all threads, or on this one when they are few.  The routine has to leave rbx, rbp
+# and r12 as they are.  Clobbers all registers but rbp, r13 .. r15.
 .balign 4
 dn_each:
     PUSH x30
@@ -599,6 +599,7 @@ dn_mul:
     mov t0, #-1
     adrp t1, dn_akey
     str t0, [t1, :lo12:dn_akey]
+# The same without that.  Clobbers all caller-saved registers.
 dn_mul_same:
     PUSH x30
     PUSH rbx
@@ -808,6 +809,7 @@ dn_mulx:
     mov t0, #-1
     adrp t1, dn_akey
     str t0, [t1, :lo12:dn_akey]
+# The same without that.  Clobbers all caller-saved registers.
 dn_mulx_same:
     PUSH x30
     PUSH rbx

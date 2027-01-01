@@ -385,7 +385,7 @@ dl_conv:
 9:  POP x30
     ret
 
-# In dn_init: rax = the values the widest vector of a token has so far -> with those of this file.
+# In dn_init: rax = the values the widest vector of a token has so far -> rax with those of this file.
 # Also where no block is linear: the attention with a gate has two values for each of q.  Clobbers rcx.
 dl_widest:
     adrp t0, dn_arch
@@ -552,6 +552,7 @@ dl_tail:
 
 # dn_each, a block with attention: the heads of q of token r12 one after the other, their gates
 # to dn_u; then as the other architectures.
+# Clobbers all caller-saved registers, r13, r14 and r15.
 dl_qkv:
     // TOK rsi, dn_q
     mov rsi, r12
@@ -596,6 +597,7 @@ dl_qkv:
     b dn_qkv
 
 # dn_each, behind the heads: what they have read times sigmoid(gate).
+# Of the general registers it clobbers rax, rcx, rdx, rsi.
 dl_gate:
     PUSH x30
     // TOK rsi, dn_u

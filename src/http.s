@@ -148,6 +148,7 @@ client_check:
     jmp 1b
 
 # Send a complete JSON response whose body is the response buffer.  rdi = status text.
+# Clobbers all caller-saved registers.
 http_reply:
     push rbx
     mov rbx, rdi
@@ -469,7 +470,7 @@ conn_waits:
 
 # The other fibers (fiber.s): whenever one is woken it takes the requests that wait, one
 # after the other, and gives way when there is none.  A conversation it has served goes
-# to the kept ones (gen_park).
+# to the kept ones (gen_park).  Never returns.
 .globl f1_main
 f1_main:
 1:  cmp qword ptr [rip+pq_n], 0
@@ -713,7 +714,7 @@ handle:
     ret
 
 # Receive and send timeouts of the connection rdi: rsi seconds.  Clobbers rax, rcx, rdx,
-# r8, r10, r11.
+# rsi, r8, r10, r11.
 sock_timeouts:
     sub rsp, 16
     mov [rsp], rsi
@@ -825,6 +826,8 @@ side_door:
 # Only fiber zero may yield, Y_BUDGET times and then as y_left says. Move the first small
 # queued request to the front. Keep the rest in order, with one free slot
 # for the paused request. No fiber switch between selection and reinsertion.
+# -> rax = 0: go on, else this one gives way (yielded = 1) or its client left.
+# Clobbers all caller-saved registers.
 feed_check:
     call ka_check                   # client_check, and a stream hears of the request (zserve.s)
     test rax, rax
@@ -873,7 +876,8 @@ feed_check:
 8:  xor eax, eax
 9:  ret
 
-# As mem_find, with ASCII letters compared without case (the needle is lower case).
+# As mem_find, with ASCII letters compared without case (the needle is lower case) -> rax.
+# Clobbers rcx, rsi, r8.
 find_nocase:
 1:  cmp rsi, rdx
     jae 4f

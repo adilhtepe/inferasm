@@ -815,7 +815,7 @@ dyn_worker:
     ret
 .skip PAD_GD, 0xcc                  # keeps the code after it a multiple of 256 bytes from where it was measured
 
-# Share of thread rsi in n items among rcx threads: rax = first, rdx = one past the last.
+# Share of thread rsi in n items among rcx threads -> rax = first, rdx = one past the last.
 # rdi = n, rsi = index, rcx = threads (> 0).  Clobbers r8.
 part_range:
     mov rax, rdi

@@ -67,6 +67,7 @@ NOT_MACEMU = {
 NOT_A64 = {
     "place_check.py": "the places of the x86-64 code in the caches of the server",
     "fall_check.py": "the filler between the x86-64 code, which the port has none of",
+    "clobber_check.py": "the comments of src/ against the x86-64 code; a64/ is made from both",
     "hparam_check.py": "compares src/zhparam.s with src/model.s; both files of a64/ are made from them",
     "bench_live.py": "about a tool, not the engine",
     "abs_check.py": "about position-dependent x86-64 instructions in the macOS build",

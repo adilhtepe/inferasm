@@ -18,6 +18,9 @@
 # A template without a place for a system text gets it as llama.cpp gives it: at the begin of the text of the first
 # other message, with a line feed behind it (PLF_JOIN).
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 .equ DN_NUMBERS, 1
 .include "dense.inc"
@@ -659,7 +662,8 @@ pl_gave:
 8:  or eax, 1                       # (ZF clear)
 9:  ret
 
-# The text of the earlier answer rbx, with its reasoning as the template has it.  Clobbers all caller-saved registers, r12 to r14.
+# The text of the earlier answer rbx, with its reasoning as the template has it -> r12 = where it begins.
+# Clobbers all caller-saved registers, r13 and r14.
 pl_said:
     mov qword ptr [rip+pl_cutn], -1
     mov r12, r15                    # r12 = where it is written,
@@ -900,7 +904,7 @@ pl_list:
     pop r12
     ret
 
-# The text from rsi to rcx without the line feeds around it, or (pl_lead_nl) before it.  Clobbers nothing else.
+# The text from rsi to rcx without the line feeds around it, or (pl_lead_nl) before it -> rsi, rcx.  Clobbers nothing else.
 pl_feeds:
     cmp rsi, rcx
     jae 1f
@@ -1276,6 +1280,7 @@ pl_valid:
     ret
 
 # eax = the token of an answer symbol, for sp_answer (zzspm.s): ZF set when a blank goes before it.
+# Clobbers no general register.
 pl_answer:
     cmp qword ptr [rip+pl_gap], 1
     ret

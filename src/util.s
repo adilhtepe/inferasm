@@ -22,7 +22,7 @@ str_eq:
     jnz 1b
 2:  ret
 
-# rsi = decimal string -> rax. Stops at the first non-digit. Clobbers rcx, rsi.
+# rsi = decimal string -> rax, rsi = at the first character that is no digit. Clobbers rcx.
 parse_u64:
     xor eax, eax
 1:  movzx ecx, byte ptr [rsi]
@@ -63,7 +63,7 @@ find_tensor:
 6:  xor eax, eax
 7:  ret
 
-# rdi = table entry -> rax = number of elements.
+# rdi = table entry -> rax = number of elements.  Clobbers no other general register.
 tensor_count:
     mov rax, [rdi+T_DIMS]
     imul rax, [rdi+T_DIMS+8]
@@ -72,6 +72,7 @@ tensor_count:
     ret
 
 # rdi = byte count -> rax = zero-filled, page-aligned memory. Exits when the kernel refuses.
+# Clobbers all caller-saved registers.
 alloc:
     mov rsi, rdi
     mov eax, SYS_mmap

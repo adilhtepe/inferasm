@@ -384,6 +384,7 @@ sb_begins:
 # From sy_msgs, in the place of js_get for "messages" (rsi = the request, rdi = the key), with the
 # return address of its call on the stack: the schema of the answer first.  One that cannot be
 # kept to is status 400, and chat_complete, whose five registers are on the stack, ends.
+# -> rax as js_get.  Clobbers rcx, rdx, rsi, r8, r9, r10, r11.
 .balign 4
 sb_msgs:
     PUSH x30
@@ -977,6 +978,7 @@ sa_spent:
 # be possible.
 
 # In chat.s, in the place of its call of tg_build: and the calls of the big model, which are XML.
+# Clobbers all caller-saved registers.
 sa_build:
     PUSH x30
     adrp t0, sa_on
@@ -1737,6 +1739,7 @@ sa_late:
     ret
 
 # The same for tg_byte (gen.s) -> carry set: no; rcx = TS_VPOS, rdx = what ends the text.  Keeps what sa_text keeps.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10.
 sa_gtext:
     PUSH x30
     LA rdx, tg_vend
@@ -1830,7 +1833,7 @@ sa_whole_n:
     POP x30
     ret
 
-# In tg_byte: a number ended before the byte r11.  When it does not fit, r11 is a byte that cannot come.  Keeps rbx, r8, r9, r12.
+# In tg_byte: a number ended before the byte r11 -> r11 as it is, or when the number does not fit a byte that cannot come.  Keeps rbx, r8, r9, r12.
 # Clobbers all other caller-saved registers.
 sa_gend:
     PUSH x30
@@ -1845,7 +1848,7 @@ sa_gend:
     ret
 
 # tg_tok, tg_take and tg_first for values that are held to a schema (as jt_tok, jt_take and jt_first have it).  They clobber
-# all caller-saved registers but xmm0 and xmm1.
+# all caller-saved registers but xmm0 and xmm1.  sg_tok: -> eax = 1: it may come.
 sg_tok:
     PUSH x30
     bl sa_spent
@@ -1861,6 +1864,7 @@ sg_tok:
 1:  mov eax, #0
     POP x30
     ret
+# tg_take.  Clobbers all caller-saved registers.
 sg_take:
     PUSH x30
     PUSH rdi
@@ -1868,6 +1872,7 @@ sg_take:
     POP rdi
     POP x30
     b tg_take
+# tg_first.  Clobbers all caller-saved registers.
 sg_first:
     PUSH x30
     bl tg_first
@@ -3226,7 +3231,7 @@ sb_all:
     POP x30
     ret
 
-# Is each schema of the list rdi in the list rsi?  -> ZF set: yes.  rdx counts the steps.  Clobbers rax, rcx, rdi.
+# Is each schema of the list rdi in the list rsi?  -> ZF set: yes, and rdx = itself and the steps.  Clobbers rax, rcx, rdi.
 sb_within:
 1:  ldr rax, [rdi, #X_TEXT]
     mov rcx, rsi
@@ -4221,7 +4226,7 @@ sb_need:
 
 # ---- one byte ----
 
-# May the byte al come behind the state rdi?  -> eax = 1 and the state behind it at rsi, or 0.
+# May the byte al come behind the state rdi?  -> eax = 1, rsi = the state behind it, or eax = 0.
 # Clobbers all caller-saved registers but xmm0 and xmm1.
 sb_byte:
     PUSH x30
@@ -4531,7 +4536,7 @@ sb_half:
     b 1b
 9:  ret
 
-# The byte rbx behind the reading r12: none, one or more in the state r15.  Clobbers all caller-saved registers
+# The byte rbx behind the reading r12: none, one or more in the state r15.  Clobbers r14 and all caller-saved registers
 # but xmm0 and xmm1.
 sb_read:
     PUSH x30

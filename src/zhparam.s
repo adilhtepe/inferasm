@@ -207,7 +207,8 @@ hp_check:
     jmp model_init_go
 
 # From tok_init (tok.s), in the place of its first call of find_kv, whose input rsi is:
-# compares the metadata with hp_ttab, then goes on as find_kv.
+# compares the metadata with hp_ttab, then goes on as find_kv -> rax.
+# Clobbers rax, rcx, rdx, rdi, r8, r9.
 hp_tok:
     push rsi
     lea rsi, [rip+hp_kpre]          # a tokenizer of another model: taken too, and tok.s is
@@ -242,8 +243,8 @@ hp_tok:
     pop rsi
     jmp find_kv
 
-# Where the file says of what kind its tokens are, for tk_whole (ztok.s).  Clobbers what
-# find_kv does.
+# Where the file says of what kind its tokens are, for tk_whole (ztok.s) -> rax.
+# Clobbers rsi, and as find_kv.
 tk_marks:
     lea rsi, [rip+hp_ktypes]
     call find_kv
@@ -493,6 +494,7 @@ hp_say:
     lea rsi, [rip+hp_head]
     add rsi, rax
 .globl hp_cat                       # nm_hphead (zzname.s)
+# The same with rsi given -> rdi, rsi.  Clobbers rax.
 hp_cat:
     lodsb
     stosb

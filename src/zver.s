@@ -47,7 +47,7 @@ ver_word:
     lea rsi, [rip+v_build]
     jmp 1f
 
-# The end of env_report (zenv.s), in the place of its jump to exit_ok.
+# The end of env_report (zenv.s), in the place of its jump to exit_ok.  Does not return.
 ver_env:
     lea rsi, [rip+v_env]
     call out_cstr

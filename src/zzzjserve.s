@@ -17,6 +17,9 @@
 # The areas of the walker are one for all requests: from jj_with to the end of jv_marks nothing here gives way.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 .equ DN_NUMBERS, 1
 .include "dense.inc"
@@ -226,7 +229,7 @@ jv_known:
     mov qword ptr [rip+dnc_tpl], DT_JINJA
     jmp pl_first
 
-# From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers.
+# From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers, r13 and r14.
 jv_tokens:
     push rbx
     push r12
@@ -607,7 +610,7 @@ jv_has:
     jz jv_in
     xor eax, eax
     ret
-# The same of the rdx bytes at rdi.  Clobbers rcx, rdi, rsi.
+# The same of the rdx bytes at rdi -> the flag Z, rax and rdx.  Clobbers rcx, rdi, rsi.
 jv_in:
     push rbx
     mov rbx, rsi
@@ -637,13 +640,14 @@ jv_in:
 
 # ---- the variables ----
 
-# The request rdi (a decision: 0) with jv_what = eax -> as jj_with.  Clobbers all caller-saved registers.
+# The request rdi (a decision: 0) with jv_what = eax -> eax, rsi and rdx as jj_with.  Clobbers all caller-saved registers.
 jv_render:
     mov [rip+jv_what], rax
     lea rsi, [rip+jv_vars]
     jmp jj_with
 
-# The same into jv_buf, jv_bufn bytes (-1: refused), as far as it holds it.  Clobbers all caller-saved registers.
+# The same into jv_buf, jv_bufn bytes (-1: refused), as far as it holds it.  -> eax = 1: refused, and rsi, rdx as jj_with.
+# Clobbers all caller-saved registers.
 jv_other:
     call jv_render
     mov qword ptr [rip+jv_bufn], -1
@@ -2347,6 +2351,7 @@ hy_whom:
 # ---- the grammar of such a call (zzcall.s) ----
 
 # May token edi come next?  -> eax = 1 yes, 0 no.  As jt_tok.
+# Clobbers rcx, rdx, rsi, rdi, r8, r10, r11.
 hy_tok:
     push rdi
     lea rsi, [rip+tg_st]
@@ -2537,6 +2542,7 @@ hy_whole:
     ret
 
 # From jt_one: the reader at r8 in the state rcx, one of HC_*, takes the byte r11.  As jt_one.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 hy_byte:
     cmp rcx, HC_NAME
     je 3f

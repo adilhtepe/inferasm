@@ -30,6 +30,7 @@ s_alignment:    .ascii "general.alignment"
 .equ FILE_TYPES, 0x401071c3         # ggml types a file may hold: 0, 1, 6, 7, 8, 12, 13, 14, 20, 30
 
 # rdi = path (zero-terminated). One call per file of a split model.
+# Clobbers all caller-saved registers.
 gguf_load:
     push rbx
     push rbp

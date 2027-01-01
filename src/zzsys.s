@@ -23,6 +23,9 @@
 # Linked behind the code of every other file but zzwhole.s, in the section zcode
 # (docs/agent-engineering.md, Code placement): nothing moves.  http.s, zserve.s, chat.s
 # and main.s reach it through instructions that replace instructions of the same length.
+#
+# In this file r14 = the end of the answer that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .equ SY_MAXOPT, 62                  # as many options as there are answer symbols
@@ -206,6 +209,7 @@ sy_route:
 # In sv_known2 (zserve.s), in the place of its call of js_valid: rbp = the entry of a
 # request in the queue, rsi = its document.  A decision is no stream, whatever its
 # document says: -> eax = 0, and nothing is sent to it while it waits.  Else js_valid.
+# Clobbers rcx, rdx, rsi, rdi, r8, r9.
 sy_valid:
     push rsi
     mov rsi, [rbp+RQ_KEY]
@@ -217,6 +221,7 @@ sy_valid:
     ret
 
 # In sv_chat (zserve.s), where it jumped to chat_complete: rdi = the document.
+# Clobbers all caller-saved registers.
 sy_enter:
     push rdi
     mov rsi, [rip+req]
@@ -239,6 +244,7 @@ sy_lost:
     jne 1f
     lea rsi, [rip+sy_j501]
 1:  ret
+# -> rdi = the status.  Clobbers rax, rcx, rsi.
 sy_lost2:
     mov rsi, [rip+req]
     lea rdi, [rip+sy_path2]
@@ -259,6 +265,7 @@ sy_is:
 
 # In chat_complete, in the place of its call of js_get for "messages": a decision has
 # none and needs none.  -> rax = an array, or what js_get finds (sb_msgs: behind the schema of the answer).
+# Clobbers rcx, rdx, rsi, r8, r9, r10, r11.
 sy_msgs:
     mov qword ptr [rip+sb_on], 0    # an answer's own schema (zzzschema.s)
     push rsi
@@ -277,7 +284,7 @@ sy_msgs:
 # request with this question, and sy_keep goes back there.  A prompt that goes on from
 # there has the checkpoint taken again in its place, which keeps its pin.  One that goes
 # on from behind it (another fiber read the same text, or the request gave way and comes
-# again) gets r12 = 0, and chat_complete looks for a place itself: the last <|im_start|>,
+# again) -> r12 = 0, and chat_complete looks for a place itself: the last <|im_start|>,
 # if ten tokens or more follow it.  Behind this one follow "assistant", a line feed, the
 # two tokens of the reasoning and two line feeds: six tokens with the tokenizer of the
 # model (T-DECIDE counts them), so nothing is pinned.
@@ -428,7 +435,8 @@ sy_keep:
 
 # In chat_complete, in the place of its call of now_ms behind the prompt: a decision is
 # at its end here.  Its line on stderr, and chat_complete is left the way it ends itself.
-# The driver finds the logits in pe_logits.
+# The driver finds the logits in pe_logits.  For another request -> rax as now_ms.
+# Clobbers rcx, rdx, rsi, rdi, r11.
 sy_stop:
     call sy_is
     jz now_ms
@@ -532,6 +540,7 @@ sy_text:
 
 # In chat_complete, in the place of its call of render_prompt: the prompt of the question
 # in work, for a decision.  -> r15 = its end, as render_prompt.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 sy_render:
     cmp qword ptr [rip+dnc_on], 0   # a model of another architecture: its whole way to the
     jne dnc_prompt                  # answer is in zzchat.s
@@ -634,7 +643,8 @@ sy_ask:
     pop rbx
     ret
 
-# The text of the user turn: a string as it is, anything else as JSON.  As sy_ask.
+# The text of the user turn: a string as it is, anything else as JSON, behind the prompt at r15,
+# which grows.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 sy_about:
     mov rsi, [rbp+SY_STATE]
     cmp byte ptr [rsi], '"'
@@ -665,7 +675,7 @@ sy_same:
 9:  ret
 
 # ZF set when the JSON string rsi is the word rdi (small letters and digits), in any
-# letter case.  Clobbers rax, rcx, rsi, rdi.
+# letter case; -> rdi = in that word, where they part, or at its end (sy_word3 goes on from there).  Clobbers rax, rcx, rsi.
 sy_word_is:
     inc rsi
 1:  mov al, [rdi]
@@ -968,7 +978,7 @@ sy_abs:     .quad 0x7fffffffffffffff, 0x7fffffffffffffff
 
 # ---- numbers ----
 
-# xmm0 -> e to the power of it.  Clobbers rax.
+# xmm0 -> e to the power of it.  Of the general registers it clobbers rax.
 sy_exp:
     sub rsp, 8
     vmovsd [rsp], xmm0
@@ -989,7 +999,7 @@ sy_exp:
     add rsp, 8
     ret
 
-# xmm0 (above 0) -> its natural logarithm.
+# xmm0 (above 0) -> its natural logarithm.  Clobbers no general register.
 sy_ln:
     sub rsp, 8
     vmovsd [rsp], xmm0
@@ -1657,7 +1667,7 @@ sy_complete:
 # ---- the command ----
 
 # In the usage of main.s, in the place of the load of its last piece: the line of this
-# file's command, and -> rsi = that piece.
+# file's command, and -> rsi = that piece.  Clobbers rax, rcx, rdx, rdi, r11.
 sy_usage:
     lea rsi, [rip+sy_u1]
     call err_cstr
@@ -1669,7 +1679,7 @@ sy_usage:
 # In the commands of main.s, in the place of the load of the last word it compares: rsi =
 # the command, rbp = the arguments, rbx = their number.  inferasm decide <request file>
 # <files...>: the answer of POST /v1/systemone to the document of the file, on stdout.
-# Any other command: -> rsi = the command, rdi = the word that stood there.
+# Any other command: -> rsi = the command, rdi = the word that stood there.  Clobbers rax.
 sy_cmd:
     lea rdi, [rip+sy_word]
     call str_eq

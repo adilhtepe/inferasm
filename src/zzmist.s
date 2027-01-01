@@ -18,6 +18,9 @@
 # Tools (D137): zzmtool.s.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 .equ MIB_MARKED, 2                  # the system text has marks of its own
 .equ MIB_SPACED, 3                  # a blank stands behind [INST], [SYSTEM_PROMPT] and before an answer
@@ -55,7 +58,7 @@ mi_names:   .byte MI_TODAY              # the names of dates in a default text, 
             .byte 0
 
 # The template r12 .. r13, r14 = 0 when dc_default found no text of ChatML's in it.  With a default text as
-# above: r12 .. r13 = a copy with a byte 1 for every literal, or 2 for an empty text, mi_said = the text, a date
+# above -> r12 .. r13 = a copy with a byte 1 for every literal, or 2 for an empty text, mi_said = the text, a date
 # as MI_DATE bytes.  With one of the bytes 0 to 2 in it: r12 = r13, whose hash no template has.  The same as spoken()
 # and key() of tools/chat_templates.py.  Clobbers all caller-saved registers.
 mi_default:

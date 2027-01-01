@@ -852,7 +852,7 @@ jr_one:     .asciz "+-/*%~[](){}<>=.:|,"
 jr_esc:     .byte 'n', 10, 't', 9, 'r', 13, 'a', 7, 'b', 8, 'f', 12, 'v', 11, '\\', '\\', '"', '"', 0x27, 0x27, 0
 .balign 8
 
-# Keep what the reader is at in the JR_ST words at rdi, and bring it back from there.
+# What the reader is at goes to the JR_ST words at rdi, and (jr_back) comes back from there.  Clobbers rcx, rsi, rdi.
 jr_save:
     lea rsi, [rip+jr_st]
     mov ecx, JR_ST
@@ -919,6 +919,7 @@ jr_node:
 jr_find:
     xor r10d, r10d
     jmp jr_seek
+# -> rax: a new one when there is none.  Clobbers rcx, rdi, r8, r9, r10.
 jr_id:
     mov r10d, 1
 jr_seek:

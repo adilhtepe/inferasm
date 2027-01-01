@@ -7219,3 +7219,31 @@ Every request goes through `src/json.s` first, and no check called it by itself.
 *Nothing else was wrong* in the reader: what is JSON, strings, numbers, copies and escapes are as Python has them, and no routine reads or writes beyond its end, damaged texts included.
 
 *Not run.* With the big model, and on an ARM processor.
+
+<a id="d175"></a>**D175 - The comments that say which registers a routine changes are held against the code (2027-01-01, on request: go on with the open topics).**
+
+R3 asks every exported routine to say which registers it clobbers. Nothing compared that with the code. T-CLOBBER reads the objects with `objdump`, follows what is pushed, popped and kept in the frame, goes through the routines that are called and the tables that are jumped through, and finds for each of some 1,300 routines which general registers can differ at its return. It fails when
+
+- an exported routine says nothing, or never returns and does not say so;
+- a routine changes a register that its comment does not allow;
+- code reads a register after a call that changed it, also in the next routine it calls or goes on in, or in a system call, and the comment does not give that register as a result; a routine that says nothing hands on what the ones it calls leave;
+- a routine returns with something left on the stack on any way through it, takes more off than it put there, or sets `rsp` in a way that cannot be followed.
+
+*One defect of the engine was found.* `jt_feed` (`src/zzcall.s`) asks for a token once more after it has called `tok_piece`, which uses `rdi`. So behind a call in Llama 3's form a token that ends the answer was compared as an address and refused, if it has no text and is not one of the control tokens, which go another way. `rdi` is kept now. It was found by reading the code; no model is known that showed it.
+
+*The rest were comments.* With the sources before this change the check finds:
+
+- 131 exported routines without a statement. They were written from what the check finds, so they are as exact as it is.
+- 39 routines that change more than they say, or say it in a form the check does not read (`part_range`, `cls_at` and others name a result without `->`), among them `mv_act` (r9), `th_end` (r9 to r11), `ctx_save` (r11), `park_leave` (rbx) and `mi_default` (r12, r13).
+- 56 registers that a caller goes on with though the comment does not name them as a result in that form, among them `parse_u64` and `rb_cstr` (rsi, at the end of the text), `sy_word_is` and `sv_there`. Whoever had changed such a routine by its comment would have broken its caller.
+- Some 80 routines of eleven files that move r15 or r14 on, the end of the text that is being written. The head of each of these files says so now, in a sentence the check reads, and the comments do not repeat it.
+
+Exceptions stand in the check by name, each with its reason: 12 reads of something that does not matter there, and 35 routines that take the return address of their caller off the stack, most of them parts of a routine of another file. One that nothing needs any more is a fault too.
+
+*How it was tried.* The check first judges 59 small routines with a known fault or none, each time it runs. Thirteen faults were put into copies of the sources, one at a time: registers written without being saved, two `pop` in the wrong order, a `pop` into another register, a path that returns without restoring, statements taken out or made wrong, a read after a call, and `jt_feed` as it was. All are refused. So are 40 faults of the stack at places drawn at random, 20 exits that go past a `pop` and 20 `pop` too many.
+
+*Tried and dropped.* A first form excused a read when the register stood anywhere in the comment. That let the most likely mistake pass: to take an input for unchanged after the call. Results have to be marked as such now. An independent review of the second form showed ways past it, by a register handed on to the next routine, by a jump table and by a write to a part of a saved value; the defect above came to light when they were closed. A review of the third form found that it took the lesser depth where two ways with different stacks meet, which let 9 of 12 such faults pass, and that one `pop` too many made a routine count as one that never returns, without a word. Both are refused now.
+
+*What it does not see.* Vector registers and flags; that a comment names more registers than are changed; what is called through a register or a variable, which is taken to change all caller-saved registers and to give back `rax` (what the kernels of a product and the bodies of `tp_fn` change besides is named in the check, and `keep_poll` always holds `conn_waits`); what comes after a routine that leaves its caller; that only a part of a register was written and the rest is read; that one of the routines of a file that moves r15 on overwrites it. One routine, `ro_begin`, is described by hand. `roam_env` has no statement yet, and the check knows it.
+
+*Not run.* With the big model, and on an ARM processor: the port has the same change in `jt_feed`.

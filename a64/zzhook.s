@@ -13,8 +13,8 @@
 # kernels of qdot.s for Q8R rows read them transposed; those for AVX2 and AVX-VNNI read
 # them as act_q8 leaves them (env_mv_fix in zenv.s gives such a product the type GT_Q8_0);
 # those of zk_zen4.s eight blocks in turn, as env_act has them.  Arguments of transpose_q8r
-# (blas.s): rdi = the bytes, rcx = their number, a multiple of 256.  Its clobbers, and zmm16
-# to zmm31.
+# (blas.s): rdi = the bytes, rcx = their number, a multiple of 256.  Clobbers rcx, rdi and
+# the vector registers.
 .globl hc_order
 hc_order:
     LA t1, mv_type

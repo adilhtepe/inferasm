@@ -49,6 +49,9 @@
 # conversation where the turn of the answer begins, in that of a decision where its text does.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 .equ DN_NUMBERS, 1                  // of dense.inc the numbers alone: the tables are zzdense.s's
 .include "dense.inc"
@@ -994,6 +997,7 @@ dc_template:
     adrp t2, dnc_eos
     str t0, [t2, :lo12:dnc_eos]
     b 72b
+# A file whose chat template is not known.  Does not return.
 dc_bad:
 .Ldt_bad:
     LA rsi, dc_e_tpl
@@ -1122,7 +1126,7 @@ dc_said:
 # The marks in that text are tokens, as every mark a template writes: dnc_sys again, with byte 0xff
 # and the id for each (pb_special), and dnc_sysn.  A mark of more than DC_MARK bytes, and every mark
 # where the file does not say the kinds of its tokens, stays text.  Behind dc_kinds.  Clobbers all caller-saved
-# registers.
+# registers, r13 and r14.
 dc_sysmarks:
     PUSH x30
     adrp t1, dnc_tpl
@@ -1149,6 +1153,7 @@ dc_sysmarks:
     ret
 
 # The same for the text of rdx bytes at rsi -> rax = the new one, rdx = its length.
+# Clobbers all caller-saved registers.
 dc_markup:
     PUSH x30
     PUSH rbx
@@ -1358,6 +1363,7 @@ dc_tokens:
     bl cstr_len
     POP x30
     b tok_find
+# A vocabulary without a mark that the template needs.  Does not return.
 dc_noend:
 9:  LA rsi, dc_e_tok
     b die
@@ -1501,6 +1507,7 @@ dc_say:
 # ---- where the other files come in ----
 
 # In serve (http.s), in the place of its call of fb_init.
+# Clobbers all caller-saved registers.
 dnc_fibers:
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
@@ -1508,6 +1515,7 @@ dnc_fibers:
     ret
 
 # In handle (http.s), in the place of the load of j_models: -> rsi = what is left to say.
+# Clobbers rax, rcx, rdx, rdi, r8, r9.
 dnc_models:
     PUSH x30
     adrp t1, dnc_on
@@ -1523,7 +1531,8 @@ dnc_models:
     ret
 
 # In chat_init, in the place of its call of tok_find: a token this server's vocabulary lacks
-# has the number 0xffffffff, and the start goes on.
+# has the number 0xffffffff, and the start goes on -> rax.
+# Clobbers rcx, rdi, r8, r9, r10, r11.
 dnc_find:
     PUSH x30
     adrp t1, dnc_on
@@ -1590,7 +1599,7 @@ dnc_keep:
     str rcx, [rax, #DS_P]
     ret
 
-# In chat_complete, in the place of its call of gen_begin.
+# In chat_complete, in the place of its call of gen_begin.  Clobbers rax, rcx, rsi, rdi.
 dnc_begin:
     adrp t1, dnc_on
     ldr t0, [t1, :lo12:dnc_on]
@@ -1666,7 +1675,7 @@ dc_valid:
 
 # In jc_ok (gen.s), in the place of its call of jc_tok: may token edi come next in a JSON
 # answer (sb_tok: with its schema)?  jc_spec is a bound on the ids, and in these vocabularies a mark may have any: it is
-# asked about as if the bound were 0.  Clobbers as jc_tok.
+# asked about as if the bound were 0.  -> eax.  Clobbers all caller-saved registers.
 dnc_tok:
     PUSH x30
 .Ldnc_tok_in:
@@ -1709,7 +1718,8 @@ dnc_tok:
     ret
 
 # The same for its call of tg_tok, the grammar of calls: in a call no mark may come.  (jt_tok of
-# zzcall.s asks dh_tok when the calls are not JSON; jt_take and jt_first ask tg_take and tg_first.)
+# zzcall.s asks dh_tok when the calls are not JSON; jt_take and jt_first ask tg_take and tg_first.)  -> eax = 1: it may.
+# Clobbers all caller-saved registers.
 dnc_tgt:
     PUSH x30
     adrp t1, sb_on                  // (the answer has a schema: zzzschema.s)
@@ -1757,6 +1767,7 @@ dnc_tgt:
     ret
 
 # In jc_take (gen.s), in the place of its jump to tg_take: token edi was chosen.
+# Clobbers all caller-saved registers.
 dnc_take:
     adrp t1, sb_on
     ldr t0, [t1, :lo12:sb_on]
@@ -2934,8 +2945,8 @@ dc_refuse:
     ret
 
 # The role of the message rbx (dc_rolev: rsi) -> eax: 0 system, 1 user, 2 assistant, 3 tool (with a
-# template that has the form of zztool.s), or -1, and the flags of eax.  "developer" is the newer name of "system".  Keeps rsi; clobbers
-# rcx, rdx, rdi, r8, r9.
+# template that has the form of zztool.s), or -1, and the flags of eax.  "developer" is the newer name of "system".  Clobbers
+# rcx, rdx, rdi, r8, r9, and dc_role rsi.
 dc_role:
     mov rsi, rbx
 dc_rolev:
@@ -2987,7 +2998,7 @@ dc_rname:
     LA rsi, dc_role2
 1:  ret
 
-# Has the message rbx tool calls?  ZF set when not.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# Has the message rbx tool calls?  -> ZF set when not, else rax = the first.  Clobbers rcx, rdx, rsi, rdi, r8, r9.
 dc_calls:
     PUSH x30
     mov rsi, rbx
@@ -3000,6 +3011,7 @@ dc_calls:
     ret
 
 # Append the content of the message rbx: a text, or the texts of an array.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r15.
 dc_content:
     PUSH x30
     mov rsi, rbx
@@ -3086,6 +3098,7 @@ dc_trim:
     ret
 
 # The same for the text from r12 on, with the template that trims every text.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r15.
 dc_trim35:
     adrp t1, dnc_opened
     ldr t0, [t1, :lo12:dnc_opened]
@@ -3252,6 +3265,7 @@ dc_open:
     LA rsi, dc_nl
     POP x30
     b pb_cstr
+# The end of a turn, behind the prompt at r15, which grows.  Clobbers rax, rcx, rsi.
 dc_close:
     PUSH x30
     adrp t0, id_im_end
@@ -3792,7 +3806,7 @@ tf_text:
     str rdi, [t0, :lo12:ct_p]
     b stop_first
 
-# What of the reasoning can be sent: rsi = its first byte that was not, rdx = the end.
+# What of the reasoning can be sent -> rsi = its first byte that was not, rdx = the end.
 # th_ends (also for rb_tail, chat.s): the end rdx of the text at rsi without an unfinished
 # character and white space, in any order, so that nothing is left to take away: what a
 # stream has sent is then always the beginning of what one document has.
@@ -3802,6 +3816,7 @@ th_trim:
     ldr rsi, [t0, :lo12:ct_sent]
     adrp t0, ct_p
     ldr rdx, [t0, :lo12:ct_p]
+# -> rdx = that end.  Clobbers rax, rcx, r8.
 th_ends:
     PUSH x30
 .Lth_ends_in:
@@ -4038,7 +4053,8 @@ dc_smnone:
 # none).  The reasoning it came with stands before an answer behind that question; every other
 # one has <think></think> there, and nothing of what lies before its last </think>.  Where a
 # text has one of the two marks alone, or both behind the last question, the template leaves
-# it as it is, and so they are letters.  Clobbers all caller-saved registers, r12 and r13.
+# it as it is, and so they are letters.  -> r12 = where the text begins behind the reasoning.
+# Clobbers all caller-saved registers and r13.
 dc_past:
     PUSH x30
     mov r13d, #0
@@ -4300,7 +4316,7 @@ dc_smhead:
     POP x30
     ret
 
-# The text tmp .. r14 without the text rdi in it, wherever that stands, as Python's replace.
+# The text tmp .. r14 without the text rdi in it, wherever that stands, as Python's replace -> r14 = its new end.
 # Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r10.
 dc_drop:
     PUSH x30

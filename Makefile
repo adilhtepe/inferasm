@@ -552,6 +552,11 @@ check-ctx: $(Q) need-model
 check-place: inferasm
 	python3 tests/place_check.py inferasm tests/place.txt
 	python3 tests/fall_check.py inferasm
+# T-CLOBBER: the general registers that a routine changes, read from the objects, against what the comment above it says,
+# and code that reads one of them after a call.  Of the Linux build, whatever Q is.  No model needed.
+.PHONY: check-clobber
+check-clobber: inferasm
+	python3 tests/clobber_check.py build
 # T-STUB: requests that wait at the server (src/zserve.s, and what http.s, chat.s, gen.s and
 # fiber.s do with several requests), and what src/zreq.s does, over HTTP on free ports of 127.0.0.1, with
 # tests/serve_stub.s in the place of the model and the tokenizer.  It links the objects of
@@ -614,7 +619,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-clobber check-port check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

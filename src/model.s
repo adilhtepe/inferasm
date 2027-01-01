@@ -510,7 +510,7 @@ dump_write:
 # Append one record to the dump file, when one is open: a 40-byte header (name[24], block
 # i32, half i32, position i32, count i32) and count 4-byte values.
 # rdi = name, rsi = values, rdx = count, rcx = index of the token in the batch.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
 dump_vec:
     cmp qword ptr [rip+dump_fd], 0
     jl 9f
@@ -550,7 +550,7 @@ dump_vec:
 9:  ret
 
 # rsi = adapter target name (NUL-terminated).
-# eax = 1 matmul, 2 embedding lookup, 3 convolution, 0 unsupported.
+# -> eax = 1 matmul, 2 embedding lookup, 3 convolution, 0 unsupported.
 # Clobbers caller-saved registers.
 .globl model_lora_kind
 model_lora_kind:
@@ -3743,7 +3743,7 @@ score_job:
 #
 # Job 1: q . K.  Row = token * ATT_NCH + chunk of ATT_CH cells.  The K of a cell is
 # converted to f32 once and multiplied with the q of the 8 heads, four at a time.
-# rdi = group, rsi = first row, rdx = end row.
+# rdi = group, rsi = first row, rdx = end row.  Clobbers all caller-saved registers.
 attn_score_job:
     push rbx
     push rbp
@@ -4960,6 +4960,7 @@ lay_solo:
     cmp rdx, N_SETS-1
     seta al
     mov [rip+bt_big], rax
+# The tokens r8 .. r8 + rdx of the sequence r9.  Clobbers rax, rcx, r10, r11.
 lay_seg:
     xor ecx, ecx
 1:  cmp rcx, rdx
@@ -5081,7 +5082,7 @@ state_restore:
 # to rdi, ctx_load back from rsi; there they lie packed, block after block.  With
 # state_save / state_restore this is all a sequence of rdx tokens has in the model.
 # ctx_size: bytes of the copy for MAX_CTX positions.
-# Clobber rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+# Clobber rax, rcx, rsi, rdi, r8, r9, r10, r11.
 .equ CTX_BLK, 2*MAX_CTX*1024 + (MAX_CTX/4)*512
 .section .rodata
 ctx_size: .quad 11*CTX_BLK
@@ -5090,6 +5091,7 @@ ctx_save:
     xor r10d, r10d
     mov r9, rdi
     jmp 1f
+# The other way.  Clobbers rax, rcx, rsi, rdi, r8, r9, r10, r11.
 ctx_load:
     mov r10d, 1
     mov r9, rsi
@@ -5639,7 +5641,7 @@ q6kp_f32:
 
 # rdi = a GT_N4 row, rsi = its values (f32), rcx = their number (a multiple of 32).
 # Per block of 32: scale d = max |x| / 7, value round(x / d) + 8 (1 .. 15).
-# Clobbers rax, r8-r10, xmm0-xmm15.
+# Clobbers rax, rsi, r8-r10, xmm0-xmm15.
 n4_quant:
     mov r8, rcx
     shr r8, 5

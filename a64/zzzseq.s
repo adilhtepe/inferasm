@@ -280,6 +280,7 @@ fwd_join:
 # state: those of gen2 and gen2s must be the same, and the ids those of `-s 0 gen` for each text (T-TWO).
 # From main.s: rbp = argv less the options, rbx = its words, and the name of the command one of
 # the four.  Comes back when a word is missing or the number is too large, else ends the program.
+# Of the general registers it clobbers rax, rcx, rsi.
 cmd_seqs:
     PUSH x30
     ldr rax, [rbp, #8]

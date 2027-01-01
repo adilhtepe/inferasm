@@ -16,6 +16,9 @@
 #   dq_first    dnc_prompt      the first message behind the system text (dh_first)
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .section zcode,"ax",@progbits
@@ -428,6 +431,7 @@ dq_str:
     je pb_str
 
 # The value rsi as repr() writes it.  (Numbers stay as sent.)  The body has at most 64 levels (js_valid).
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r15.
 dq_repr:
     mov al, [rsi]
     cmp al, '"'

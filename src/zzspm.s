@@ -407,8 +407,9 @@ sp_enter:
 
 # ---- the tokens of a text ----
 
-# From prompt_tokens (chat.s), for the text up to the next special token, with the registers of tok_encode.
+# From prompt_tokens (chat.s), for the text up to the next special token, with the registers of tok_encode -> rax.
 # With the scheme "first" a blank stands before that at the begin of the prompt only.
+# Clobbers all caller-saved registers.
 tok_run:
     cmp qword ptr [rip+sp_first], 0
     je tok_encode
@@ -423,12 +424,13 @@ tok_run:
     je tok_encode
 
 # For a text that goes behind the tokens before rdi, which are those of a prompt: the marks among them have what
-# comes next begin as every text does.
+# comes next begin as every text does.  Registers as tok_encode -> rax.  Clobbers all caller-saved registers.
 tok_behind:
     call sp_marked
     je tok_encode
 
-# As tok_encode, for a text that goes on behind another one or behind a token: no blank is put before it.
+# As tok_encode, for a text that goes on behind another one or behind a token: no blank is put before it -> rax.
+# Clobbers all caller-saved registers.
 tok_on:
     cmp qword ptr [rip+tk_kind], TK_SPM
     jne tok_bpe
@@ -797,7 +799,7 @@ sp_pair:
     or rdx, rcx
     ret
 
-# The entry rdx into the queue, unless eax = -1.  Clobbers rax, rcx, rsi, r13 + 1.
+# The entry rdx into the queue, unless eax = -1 -> r13 = their number.  Clobbers rax, rcx, rsi.
 sp_push:
     cmp eax, -1
     je 3f

@@ -320,7 +320,7 @@ jj_outb:
     POP x30
     ret
 
-# The output from rdi on becomes a text of its own -> rax, rdx.
+# The output from rdi on becomes a text of its own -> rax, rdx.  Clobbers rcx, rsi, rdi.
 jj_take:
     PUSH x30
 .Ljj_take_in:
@@ -397,7 +397,7 @@ jj_outi:
     POP x30
     ret
 
-# Python's str() of rax, rdx into the output.
+# Python's str() of rax, rdx into the output.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 jj_outv:
     PUSH x30
 .Ljj_outv_in:
@@ -2020,7 +2020,7 @@ jj_etab:
     ldr rdi, [rdi, #N_A]
     bl jj_ev
 
-# rax, rdx has to be a whole number (or true, false) -> V_INT, with V_CLI as it was, rdx.  Keeps the other registers.
+# rax, rdx has to be a whole number (or true, false) -> rax = V_INT, with V_CLI as it was, rdx.  Keeps the other registers.
     POP x30
 jj_whole:
     uxtb t0w, eax
@@ -6618,7 +6618,7 @@ jd_esc:
     .byte '"', '"', '\\', '\\', 10, 'n', 13, 'r', 9, 't', 8, 'b', 12, 'f', 0
 
 # The JSON value at rsi (js_valid has passed it, so it is one and at most 64 levels deep) -> rax, rdx; rsi goes behind it.
-# Its texts are the client's.
+# Its texts are the client's.  Clobbers rcx, rsi, rdi, r8, r9.
 .balign 4
 jj_json:
     PUSH x30
@@ -7021,7 +7021,7 @@ jj_fnames:
 jj_run:
     LA rsi, jj_vars
 # The same with the routine rsi in the place of the reader: it gets rdi, sets the variables (jj_set) and may clobber every
-# register but rsp.
+# register but rsp.  -> eax, rsi, rdx as there.
 jj_with:
     PUSH x30
     PUSH rbx

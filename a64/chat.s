@@ -5,6 +5,9 @@
 # model (fixed in code, see chat_template in the model file), tokenizes, reuses the cached
 # prefix of the sequence, samples, and writes the answer as one JSON document or as
 # server-sent events.  Tool calls of the model are turned into tool_calls objects.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 # Sizes.  A request body is at most 16 MiB (REQ_MAX in http.s); rendering stops adding to
@@ -309,6 +312,7 @@ mem_find:
 4:  mov eax, #0
     ret
 
+# The response is empty again.  Clobbers rax.
 rb_reset:
     adrp t0, rbuf
     ldr rax, [t0, :lo12:rbuf]
@@ -316,7 +320,7 @@ rb_reset:
     str rax, [t0, :lo12:rb_p]
     ret
 
-# Append to the response: a zero-terminated string (rsi).  Clobbers rax, rsi, rdi.
+# Append to the response: a zero-terminated string (rsi) -> rsi = at its zero.  Clobbers rax, rdi.
 rb_cstr:
     adrp t0, rb_p
     ldr rdi, [t0, :lo12:rb_p]
@@ -354,6 +358,7 @@ rb_u64:
     ret
 
 # Append rdx bytes at rsi as the inside of a JSON string.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8.
 rb_esc:
     PUSH x30
     adrp t0, rb_p
@@ -378,6 +383,7 @@ rb_send:
     b rb_reset
 
 # Allocate the buffers and look up the special tokens.  Call once, after tok_init.
+# Clobbers all caller-saved registers.
 chat_init:
     PUSH x30
     PUSH rbx
@@ -484,7 +490,7 @@ chat_init:
     POP x30
     b die
 
-# rsi = zero-terminated string -> rdx = length.
+# rsi = zero-terminated string -> rdx = length.  Clobbers no other general register.
 cstr_len:
     mov edx, #0
 1:  ldrb t0w, [rsi, rdx]
@@ -621,6 +627,7 @@ pb_argval:
 1:  ret
 
 # Trim white space at both ends of the prompt text from rdi to r15 (r15 moves).
+# Clobbers rax, rcx, rsi, rdi, r15.
 pb_trim:
 1:  PUSH x30
 .Lpb_trim_in:
@@ -1154,7 +1161,7 @@ val_same:
 6:  POP x30
     ret
 
-# Tokenize pbuf (ending at r15) into ids.  Returns n_ids.  Clobbers all caller-saved.
+# Tokenize pbuf (ending at r15) into ids -> rax = n_ids.  Clobbers all caller-saved registers.
 prompt_tokens:
     PUSH x30
     PUSH rbx
@@ -1217,6 +1224,7 @@ prompt_tokens:
 # ---- answer ----
 
 # Start of a stream chunk, up to the opening of "delta".
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 sse_begin:
     PUSH x30
     LA rsi, lit21
@@ -1230,6 +1238,7 @@ sse_begin:
     ret
 
 # End of a stream chunk and send.  rsi = finish reason (zero-terminated) or 0.
+# Clobbers all caller-saved registers.
 sse_end:
     PUSH x30
     PUSH rsi
@@ -1281,6 +1290,7 @@ utf8_cut:
 3:  ret
 
 # Send the content that is complete UTF-8 and not sent yet (stream only).
+# Clobbers all caller-saved registers.
 flush_content:
     PUSH x30
 .Lflush_content_in:
@@ -1755,7 +1765,7 @@ tg_build:
 99: POP x30
     ret
 
-# Bit (see schema_type) of the type of the JSON value at rsi.  Clobbers nothing else.
+# The bit (see schema_type) of the type of the JSON value at rsi -> eax.  Clobbers nothing else.
 kind_bit:
     ldrb eax, [rsi]
     cmp eax, #'"'
@@ -1783,8 +1793,8 @@ kind_bit:
 6:  mov eax, #8
     ret
 
-# Bit of the type name in the JSON string at rsi (see schema_type), 0 for another value.
-# Clobbers rax, rcx, rdx, rdi.
+# The bit of the type name in the JSON string at rsi (see schema_type) -> eax, 0 for another value.
+# Clobbers rcx, rdx, rdi.
 type_bit:
     PUSH x30
     LA rdx, ty_names
@@ -1806,6 +1816,7 @@ type_bit:
 # The model closed a tool call: parse the captured text
 # <function=NAME> <parameter=KEY> VALUE </parameter> ... </function>
 # into a tool_calls object, send it (stream) and keep it for the final document.
+# Clobbers all caller-saved registers.
 tool_finish:
     PUSH x30
 .Ltool_finish_in:
@@ -2045,7 +2056,7 @@ tf_emit:
     POP x30
     ret
 
-# Copy a zero-terminated string from rsi to rdi (rdi advances).
+# Copy a zero-terminated string from rsi to rdi (rdi advances).  Clobbers rax, rsi.
 cpy_cstr:
 1:  ldrb t0w, [rsi]
     bfi rax, t0, #0, #8
@@ -2058,6 +2069,7 @@ cpy_cstr:
 2:  ret
 
 # One generated token (eax): content, tool-call text, or a tag that is left out.
+# Clobbers all caller-saved registers.
 take_token:
     PUSH x30
     bl tk_pre                       // cmp eax, [rip+id_tc], unless the token is reasoning (D83)
@@ -3530,6 +3542,7 @@ req_save:
 req_file:
 
 # One line per request on stderr: token counts and times.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r11.
 log_request:
     PUSH x30
     bl now_ms
@@ -4227,7 +4240,7 @@ tk_pre:
 81: ret
 
 # The reasoning ends: what is left of it goes out, the content begins here.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8.
+# Clobbers all caller-saved registers.
 th_end:
     PUSH x30
     bl fl_reason
@@ -4246,6 +4259,7 @@ th_end:
 # flush_content for the reasoning: no stop string is waited for (stop_hold holds bytes back
 # for one), and white space at its end waits for what follows it, so that a stream gives
 # the reasoning as the answer in one document does (rb_tail).
+# Clobbers all caller-saved registers.
 fl_reason:
     b fl_think                      // zzchat.s: an unfinished character first, as rb_tail (D128)
 

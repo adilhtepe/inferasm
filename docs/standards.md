@@ -21,7 +21,13 @@ rule, so the program still runs on a processor with AVX and F16C alone.
 
 <a id="r3"></a>**R3 - Documented contracts.** Every routine exported with `.globl` states in
 the comment above it its inputs, its outputs and the registers it clobbers. Routines that
-preserve callee-saved registers say so.
+preserve callee-saved registers say so. T-CLOBBER (`make check-clobber`,
+[D175](decisions.md#d175)) compares the statement with the machine code for the general registers;
+vector registers are stated by hand. A register that the caller may read afterwards is named as a
+result: behind `->` (after a semicolon with what it is: "rdx = the bytes"), or as one that
+"advances", "moves on", "grows" or "goes behind" something. A register that all routines
+of a file move on is named once, in its head: "In this file r15 = ...". A routine that never returns
+says so.
 
 <a id="r4"></a>**R4 - Fail loudly.** A failure ends the program through `die` with a message
 that starts with `inferasm: ` (`q4asm: ` until [D107](decisions.md#d107)). A routine must not return a wrong result silently: assumptions

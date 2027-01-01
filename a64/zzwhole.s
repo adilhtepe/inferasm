@@ -421,7 +421,7 @@ am_look:
 
 # The kept answer that begins with the r9 tokens at r10 (0 .. AM_TOK - 1 of them) and goes
 # on -> rsi, or 0 when there is none; where some of them were given behind the beginning that
-# this fiber's prompt has, only those count.  r8 = its order (the head of the file: bits 56 to 63
+# this fiber's prompt has, only those count.  -> r8 = its order (the head of the file: bits 56 to 63
 # how often it followed the two answers before, 48 to 55 the answer before, 32 to 47 its
 # count, below them its stamp), am_place = its place, and am_other = bits 48 to 63 of the
 # highest order among the others that fit.  Clobbers rax, rdx, rdi, r11.

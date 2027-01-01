@@ -427,7 +427,7 @@ tok_piece:
     mov rdx, [rdi+8]
     ret
 
-# Character at r8 of a text ending at r13: eax = code point, ecx = bytes, edx = class
+# Character at r8 of a text ending at r13 -> eax = code point, ecx = bytes, edx = class
 # (CL_END with ecx = 0 at the end).  A byte that begins no sequence, and the first byte
 # of a sequence that is cut short, count as one character of no class.  A sequence of
 # the right form is one character also where UTF-8 does not allow it (overlong forms,
@@ -645,8 +645,8 @@ pretok_len:
 # is taken whole; else byte-level BPE: merge the pair of lowest rank, leftmost first.
 # A piece of any length is merged as one: a piece longer than BPE_MAX bytes in another
 # way (tok_long in ztok.s and bpe_long in zzlong.s; one of about 2^32 bytes or more stops
-# the program).  Returns rax = the length of the piece.
-# Clobbers all caller-saved registers.
+# the program).  Returns rax = the length of the piece, and r14 and
+# r15 behind its ids.  Clobbers all caller-saved registers.
 bpe_piece:
     push rbx
     push rbp

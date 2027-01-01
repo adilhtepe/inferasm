@@ -700,7 +700,7 @@ dn_params:
     adrp t2, dn_fl
     str t0, [t2, :lo12:dn_fl]
 29: ret
-# ecx = a place of dn_v: stop, naming its key.
+# ecx = a place of dn_v: stop, naming its key.  Does not return.
 dn_blame:
     LA rsi, dn_keys
 dn_blame2:
@@ -2615,7 +2615,7 @@ dn_best:
 3:  ret
 
 # A text is read as many tokens at a time as there may be, unless the line has -b: then
-# batch_n stays, 1 too.
+# batch_n stays, 1 too.  Clobbers no general register.
 dn_whole:
     adrp t1, dn_opts
     ldr t0w, [t1, :lo12:dn_opts]
@@ -3350,6 +3350,7 @@ dn_aout:
 
 # dn_each: the heads of token r12, of the block rbx, and those of k and v into the caches,
 # where a head has all its cells one after the other, as half floats.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, r8, r9, r10, r11, r13, r14, r15.
 dn_qkv:
     PUSH x30
     // TOK rsi, dn_q
@@ -4326,7 +4327,7 @@ dn_dump:
     ret
 # One record of token r12, in the form of dump_vec (model.s): name[24], block, 0, position,
 # count, then the values.  rdi = name, rsi = values, rdx = count.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
 dn_record:
     PUSH x30
     adrp t1, dn_fd

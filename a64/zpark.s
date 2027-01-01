@@ -153,7 +153,7 @@ run_sum:
 
 # From park_switch, before the kept sequence in place rbx comes back (rbx = -1: none does,
 # a new one begins).  Keeps the current sequence.  When every place is taken, the one
-# coming back moves to place N_PARK first (rbx says so afterwards), which leaves its own
+# coming back moves to place N_PARK first (-> rbx says so), which leaves its own
 # to the current one: the two change places, and no third one gives way.  Clobbers all
 # caller-saved registers.
 park_leave:
@@ -569,7 +569,7 @@ run_idle:
 
 # From park_switch (gen.s), in the place of its call of park_load: room in the caches of this
 # fiber for the kept sequence in place rdi, which is not to give way for itself; then
-# park_load.
+# park_load.  Clobbers all caller-saved registers.
 park_back:
     PUSH x30
     PUSH rdi
@@ -585,6 +585,7 @@ park_back:
 # park_switch, and then room for the prompt and RUN_NEW tokens of its answer.  Where the
 # caches of the first fiber are still in use from an earlier, longer sequence, what lies behind
 # KEEP_FULL goes back (for the other fibers park_quit has done that).
+# -> rax as park_switch.  Clobbers all caller-saved registers.
 park_begin:
     PUSH x30
     PUSH rsi
@@ -823,12 +824,12 @@ park_head:
 # what was read into the place (r13 = its memory, r12 = the length): every id is one of the
 # vocabulary; a checkpoint in use lies at 1 .. length, no two at the same position, their
 # ages are numbers a clock of checkpoints reaches, and a later position has a later age, as
-# ck_take and gen_rewind leave them.  Where that does not hold the place stays empty: r12 = 0,
+# ck_take and gen_rewind leave them.  Where that does not hold the place stays empty -> r12 = 0,
 # no checkpoint (so that keep_read takes no age from them), and a line on stderr; the
 # sequences after it are read as always.  The states and the caches are not looked at: they
 # are gigabytes of floats, and the two ids at the end of a state only go into a hash whose
 # remainder is a row (ple_gather in model.s).  The form of the file is the same as before.
-# -> rax = 0 or -1, as keep_seq.  Clobbers all caller-saved registers and r14, as keep_seq.
+# -> rax = 0 or -1, as keep_seq.  Clobbers all caller-saved registers and r14.
 .equ CLOCK_BITS, 48
 park_seq:
     PUSH x30

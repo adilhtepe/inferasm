@@ -21,6 +21,9 @@
 #   mt_idhead, mt_idnum     tf_emit (chat.s)     the id of a call
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .equ MT_A, 0                        # form 9: the tools behind the system text
@@ -264,6 +267,7 @@ mt_begin:
 mt_here:
     cmp [rip+mt_at], rbx
     jne 1f
+# They go behind the prompt at r15, which grows.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
 mt_rest:
     cmp qword ptr [rip+mt_due], 0
     jne mt_list
@@ -669,6 +673,7 @@ mt_state:
     ret
 
 # The reader at r8 in the state rcx, one of those from JT_NAME on, takes the byte r11: as jt_one.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 mt_one:
     cmp rcx, JT_ARR
     jae 5f
@@ -787,6 +792,7 @@ mt_letter:
 
 # In dh_find, in tool_finish: the text cap .. cap_p behind [TOOL_CALLS].  What calls stand in it are made here, one after the
 # other; what is left of it is text -> rax = 0, and cap .. cap_p = that.  A call that is cut or broken is text with its mark.
+# Clobbers all caller-saved registers, rbx, r12, r13, r14 and r15.
 mt_find:
     cmp qword ptr [rip+dh_form], 10
     jae xc_find
@@ -993,6 +999,7 @@ mt_emit:
     jmp tf_emit
 
 # In tf_emit, in the place of its call of cpy_cstr for "id":"call_, whose arguments these are: here an id has nine characters.
+# -> rdi = where it goes, for mt_idnum.  Clobbers rax, rsi.
 mt_idhead:
     cmp qword ptr [rip+hy_on], 0
     jne cpy_cstr
@@ -1004,7 +1011,7 @@ mt_idhead:
     sub rdi, 5                      # (without call_)
     ret
 
-# And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax.  Clobbers rax, rcx, rdx, rsi.
+# And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax, to rdi, which moves on.  Clobbers rax, rcx, rdx, rsi.
 mt_idnum:
     cmp qword ptr [rip+hy_on], 0
     jne fmt_u64

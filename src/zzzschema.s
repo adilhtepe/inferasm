@@ -307,6 +307,7 @@ sb_begins:  .ascii "0123456789-\"{[tfn"     # bytes a value begins with
 # From sy_msgs, in the place of js_get for "messages" (rsi = the request, rdi = the key), with the
 # return address of its call on the stack: the schema of the answer first.  One that cannot be
 # kept to is status 400, and chat_complete, whose five registers are on the stack, ends.
+# -> rax as js_get.  Clobbers rcx, rdx, rsi, r8, r9, r10, r11.
 sb_msgs:
     push rsi
     push rdi
@@ -762,6 +763,7 @@ sa_spent:
 # be possible.
 
 # In chat.s, in the place of its call of tg_build: and the calls of the big model, which are XML.
+# Clobbers all caller-saved registers.
 sa_build:
     mov qword ptr [rip+sa_on], 0
     mov qword ptr [rip+sa_tops], 0
@@ -1417,6 +1419,7 @@ sa_late:
 9:  ret
 
 # The same for tg_byte (gen.s) -> carry set: no; rcx = TS_VPOS, rdx = what ends the text.  Keeps what sa_text keeps.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10.
 sa_gtext:
     lea rdx, [rip+tg_vend]
     call sa_text
@@ -1500,7 +1503,7 @@ sa_whole_n:
     pop r8
     ret
 
-# In tg_byte: a number ended before the byte r11.  When it does not fit, r11 is a byte that cannot come.  Keeps rbx, r8, r9, r12.
+# In tg_byte: a number ended before the byte r11 -> r11 as it is, or when the number does not fit a byte that cannot come.  Keeps rbx, r8, r9, r12.
 # Clobbers all other caller-saved registers.
 sa_gend:
     mov qword ptr [r8+TS_ST], TG_VTAIL
@@ -1513,7 +1516,7 @@ sa_gend:
 9:  ret
 
 # tg_tok, tg_take and tg_first for values that are held to a schema (as jt_tok, jt_take and jt_first have it).  They clobber
-# all caller-saved registers but xmm0 and xmm1.
+# all caller-saved registers but xmm0 and xmm1.  sg_tok: -> eax = 1: it may come.
 sg_tok:
     call sa_spent
     jnz 1f
@@ -1522,11 +1525,13 @@ sg_tok:
     ret
 1:  xor eax, eax
     ret
+# tg_take.  Clobbers all caller-saved registers.
 sg_take:
     push rdi
     call sa_fresh
     pop rdi
     jmp tg_take
+# tg_first.  Clobbers all caller-saved registers.
 sg_first:
     call tg_first
     cmp qword ptr [rip+tg_st+TS_NODE], 0
@@ -2664,7 +2669,7 @@ sb_all:
     pop rbx
     ret
 
-# Is each schema of the list rdi in the list rsi?  -> ZF set: yes.  rdx counts the steps.  Clobbers rax, rcx, rdi.
+# Is each schema of the list rdi in the list rsi?  -> ZF set: yes, and rdx = itself and the steps.  Clobbers rax, rcx, rdi.
 sb_within:
 1:  mov rax, [rdi+X_TEXT]
     mov rcx, rsi
@@ -3575,7 +3580,7 @@ sb_need:
 
 # ---- one byte ----
 
-# May the byte al come behind the state rdi?  -> eax = 1 and the state behind it at rsi, or 0.
+# May the byte al come behind the state rdi?  -> eax = 1, rsi = the state behind it, or eax = 0.
 # Clobbers all caller-saved registers but xmm0 and xmm1.
 sb_byte:
     push rbx
@@ -3847,7 +3852,7 @@ sb_half:
     jmp 1b
 9:  ret
 
-# The byte rbx behind the reading r12: none, one or more in the state r15.  Clobbers all caller-saved registers
+# The byte rbx behind the reading r12: none, one or more in the state r15.  Clobbers r14 and all caller-saved registers
 # but xmm0 and xmm1.
 sb_read:
     call sb_slot

@@ -123,8 +123,8 @@ few_none:
     jmp die
 
 # From the loops of ffn over the experts of a token, in the place of "inc r13; cmp r13, 8" and
-# "inc ecx; cmp ecx, 8": -> the flags of the comparison with the number of experts the block
-# computes, for the jb behind the call.  Clobber nothing else.
+# "inc ecx; cmp ecx, 8": -> r13 one more, and the flags of the comparison with the number of
+# experts the block computes, for the jb behind the call.  Clobbers nothing else.
 few_next:
     inc r13
     cmp qword ptr [rip+cur_il], N_TRUNK
@@ -133,6 +133,7 @@ few_next:
     ret
 1:  cmp r13, N_TOP
     ret
+# The same -> rcx one more.  Clobbers nothing else.
 few_nextc:
     inc ecx
     cmp qword ptr [rip+cur_il], N_TRUNK

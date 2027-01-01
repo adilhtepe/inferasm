@@ -136,7 +136,7 @@ r_nopin:    .asciz "threads are not pinned"
 .globl env_find_tensor, env_tab_local, env_eq, env_after
 .globl env_tstr                     # _start knows the -t that env_start put in front by this address
 
-# The entry point.  rsp = argc, argv, 0, the environment, 0.
+# The entry point.  rsp = argc, argv, 0, the environment, 0.  Does not return.
 env_start:
     mov r15, rsp
     mov eax, 1                      # the level every kernel needs: AVX and F16C, and a
@@ -676,9 +676,9 @@ env_l3:
 
 # One memory node, but two third-level caches with as many cpus and cores each (a Ryzen of two
 # chiplets): each chiplet has its own way to the memory, so half the threads go to each, as
-# they do with two nodes.  Then the caches stand in the records in place of the nodes, r8d
-# is the lower one and the dword at 40 of env_topo's frame is 1.  Other shapes stay as
-# they are.  r8d = the lowest node, r13 = records.  Clobbers rax, rcx, rdx, rsi, rdi, r9, r10.
+# they do with two nodes.  Then the caches stand in the records in place of the nodes, and the
+# dword at 40 of env_topo's frame is 1.  Other shapes stay as they are.  r8d = the lowest node,
+# r13 = records -> r8d = the lower cache, or the node as it was.  Clobbers rax, rcx, rdx, rsi, rdi, r9, r10.
 env_ccd:
     mov dword ptr [rsp+48], 0       # (48: behind the return address)
     lea rsi, [rip+env_rec]
@@ -1079,7 +1079,7 @@ env_mv_fix:
 
 # From mv_act (blas.s), in the place of its jump to act_q8kp: the activation in the order
 # the kernel of the product reads.  rax = mv_kern; the registers of act_q8 are set.
-# Clobbers r9 and what the routine it goes to clobbers.
+# Clobbers r9, and as act_q8kp.
 env_act:
     mov r9, [rip+env_kf]
     test r9, r9
@@ -1115,6 +1115,7 @@ env_find_tensor:
     mov qword ptr [rip+env_tl], 0
     mov rsi, [rbp+16]
     jmp find_tensor
+# tab_local, and what -w asks for.  Clobbers all caller-saved registers.
 env_tab_local:
     cmp qword ptr [rip+env_tl], 0
     jne 1f

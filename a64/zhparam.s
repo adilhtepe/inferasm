@@ -232,7 +232,8 @@ hp_check:
     b model_init_go
 
 # From tok_init (tok.s), in the place of its first call of find_kv, whose input rsi is:
-# compares the metadata with hp_ttab, then goes on as find_kv.
+# compares the metadata with hp_ttab, then goes on as find_kv -> rax.
+# Clobbers rax, rcx, rdx, rdi, r8, r9.
 hp_tok:
     PUSH x30
     PUSH rsi
@@ -273,8 +274,8 @@ hp_tok:
     POP x30
     b find_kv
 
-# Where the file says of what kind its tokens are, for tk_whole (ztok.s).  Clobbers what
-# find_kv does.
+# Where the file says of what kind its tokens are, for tk_whole (ztok.s) -> rax.
+# Clobbers rsi, and as find_kv.
 tk_marks:
     PUSH x30
     LA rsi, hp_ktypes
@@ -564,6 +565,7 @@ hp_say:
     LA rsi, hp_head
     add rsi, rsi, rax
 .globl hp_cat                       // nm_hphead (zzname.s)
+# The same with rsi given -> rdi, rsi.  Clobbers rax.
 hp_cat:
     ldrb t0w, [rsi], #1
     bfi rax, t0, #0, #8

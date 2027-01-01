@@ -52,7 +52,7 @@ ver_word:
     LA rsi, v_build
     b 1f
 
-# The end of env_report (zenv.s), in the place of its jump to exit_ok.
+# The end of env_report (zenv.s), in the place of its jump to exit_ok.  Does not return.
 ver_env:
     LA rsi, v_env
     bl out_cstr

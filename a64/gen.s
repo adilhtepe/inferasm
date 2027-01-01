@@ -278,7 +278,7 @@ pending_pair:
 
 # Allocate the checkpoint memory.  Call once, after model_init.
 # In-memory prompt logits per parking slot, never serialized (their positions: parked_pos
-# in zpark.s; one slot more than N_PARK for park_leave).
+# in zpark.s; one slot more than N_PARK for park_leave).  Clobbers all caller-saved registers.
 .lcomm park_was4, 4*8
 .lcomm parked_logits, 8
 gen_init:
@@ -332,6 +332,7 @@ gen_init:
     POP rbx
 # fall through
 # The same for a fiber but the first (fiber.s), with its statics in place: its checkpoints.
+# Clobbers all caller-saved registers.
     b .Lgen_init2_in
 gen_init2:
     PUSH x30
@@ -1009,6 +1010,7 @@ keep_io:
     ret
 
 # The 64 bytes at rdi: what a file must say to be read by this program on this model.
+# Clobbers rax.
 keep_head:
     LA t0, keep_magic
     ldr rax, [t0]
@@ -1738,6 +1740,7 @@ cp_fill:
 # -s gain no copy is counted on from the request before (the doubt gn_d stays).  The answer
 # the fiber wrote before is kept, if it was short (am_begin, zzwhole.s), and the tokens of this
 # one that were verified with its prompt are the first to be handed out (pf_begin, zzwith.s).
+# Clobbers rcx, rsi, rdi.
 # Opt-in only. Other sampling modes keep the original gain thresholds.
 .pushsection .bss
 .globl gn_code
@@ -2873,7 +2876,7 @@ jc_step:
     str t0, [r8]
     b .Lj_good
 
-# The reader before the first token of an answer.
+# The reader before the first token of an answer.  Clobbers rax, rcx, rdi.
 jc_reset:
     LA rdi, jc_st
     mov eax, #0
@@ -2966,7 +2969,7 @@ jc_ok:
     POP x30
     ret
 
-# Token edi was chosen: the reader takes its bytes.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
+# Token edi was chosen: the reader takes its bytes.  Clobbers all caller-saved registers.
 jc_take:
     PUSH x30
     adrp t1, tg_on
@@ -3571,8 +3574,8 @@ tg_tool_ent:
     ret
 
 # The first tool whose name matches the name so far (TS_NBUF) -> rax, or -1: r11 = -1,
-# a name equal to it; else a name that goes on with the byte r11.  rsi = that name.
-# Clobbers rcx, rdx, rsi, rdi, r10.
+# a name equal to it; else a name that goes on with the byte r11.  -> rsi = that name, too.
+# Clobbers rcx, rdx, rdi, r10.
 tg_tool_scan:
     PUSH x30
     PUSH rbx

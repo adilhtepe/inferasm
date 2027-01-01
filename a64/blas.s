@@ -281,6 +281,7 @@ act_q8r:
     POP rcx
     POP rdi
 .globl transpose_q8r
+# The rcx values at rdi, in the order of act_q8, into that one.  Of the general registers it clobbers rcx, rdi.
     POP x30
 transpose_q8r:
     lsr rcx, rcx, #7                // 128 values: the halves of the four blocks are the rows of
@@ -301,7 +302,7 @@ transpose_q8r:
 
 # Prepare an activation for the kernel of the current product.
 # rsi = x (f32, mv_nin elements), rdi = slot (0 .. 319).
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, ymm0-ymm6.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, ymm0-ymm6.
 mv_act:
     PUSH x30
     LA rax, slot_x

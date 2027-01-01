@@ -21,7 +21,7 @@
 # Write the buffer to stdout, all of it: a short write is continued, and a write that
 # fails ends the program with a message and exit status 1 (out_write, zzio.s; the
 # command serve goes on without the bytes).
-# Preserves all registers except rax, rcx, r11.
+# Clobbers rax, rcx, r11 and nothing else.
 out_flush:
     push rdi
     push rsi

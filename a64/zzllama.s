@@ -22,6 +22,9 @@
 # of other JSON is held up until its first key is another.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .section zcode,"ax",@progbits

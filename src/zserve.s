@@ -472,7 +472,7 @@ sv_known2:
 #   of its name each have a backslash before them there, as \" or as \u0022;
 # - 3 bytes for an escape inside such a string, "\\u" without digits, which becomes \u0000.
 # So bodies of about 200 KB of prose pass, and fewer KB of program text, which has more
-# escaped quotes.  -> eax = 1 it fits, 0 not known.  Clobbers rcx, rdx, rsi, rdi, r8.
+# escaped quotes.  -> eax = 1 it fits, 0 not known; rdx = what was counted.  Clobbers rcx, rsi, rdi, r8.
 sv_fits:
     mov r8, [rip+sv_most]
     test r8, r8
@@ -669,8 +669,9 @@ sv_side:
     sub r15, rax
     ret
 
-# The fiber rcx: r15 for it, -> r9 = the tokens its sequence has, r10 = how many of them the
-# prompt (r12 = its ids, r13 = their number) begins with.  Clobbers rax, rcx, rdx, rsi, rdi.
+# The fiber rcx -> r15 for it, r9 = the tokens its sequence has, r10 = how many of them the
+# prompt (r12 = its ids, r13 = their number) begins with, and rsi = r12
+# (sv_switch goes on with it).  Clobbers rax, rcx, rdx, rdi.
 sv_there:
     call sv_side
     OTHER rax, seq_n
@@ -699,7 +700,7 @@ sv_common:
 
 # In chat_complete, in the place of its call of park_switch, with the same arguments (rsi =
 # the ids of the prompt, rdx = their number, rcx = what it shares with the current
-# sequence) and results (rax = 1: the current sequence is another one, match again).
+# sequence) and results (-> rax = 1: the current sequence is another one, match again).
 #
 # park_switch sees the current sequence of its own fiber and the kept ones.  Here the
 # sequences of the other fibers are looked at too.  In this order:

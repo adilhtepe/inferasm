@@ -338,7 +338,7 @@ jt_once:
 # May the function rbp get other keys than the parameters it names?  -> rax = the types their values
 # may have (as ty_of_schema gives them), 0: no.  As llama.cpp:
 # when "additionalProperties" says so, or when there are "parameters", not {}, without it and "properties".  (In XML none, as in gen.s.)
-# Clobbers r15, too.
+# Clobbers all caller-saved registers and r15.
 jt_more:
     PUSH x30
     adrp t1, dh_form
@@ -636,7 +636,9 @@ jt_feed:
     ldr t0, [t1, :lo12:jc_spec]
     cmp rax, t0
     b.hs 8f
-23: bl tok_piece
+23: PUSH rdi
+    bl tok_piece
+    POP rdi                         // (8 asks for the token once more)
     cbz rdx, 8f
     PUSH r12
     mov r12, rax

@@ -535,7 +535,7 @@ dn_params:
     WANT V_SF, nz
     bts qword ptr [rip+dn_fl], DB_EXPERTS
 29: ret
-# ecx = a place of dn_v: stop, naming its key.
+# ecx = a place of dn_v: stop, naming its key.  Does not return.
 dn_blame:
     lea rsi, [rip+dn_keys]
 dn_blame2:                          # the same, rsi = the table with the key; neither returns
@@ -2033,7 +2033,7 @@ dn_best:
 3:  ret
 
 # A text is read as many tokens at a time as there may be, unless the line has -b: then
-# batch_n stays, 1 too.
+# batch_n stays, 1 too.  Clobbers no general register.
 dn_whole:
     test dword ptr [rip+dn_opts], 1 << O_B
     jnz 1f
@@ -2543,6 +2543,7 @@ dn_aout:
 
 # dn_each: the heads of token r12, of the block rbx, and those of k and v into the caches,
 # where a head has all its cells one after the other, as half floats.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, r8, r9, r10, r11, r13, r14, r15.
 dn_qkv:
     TOK rsi, dn_q
     mov rdx, [rbx+L_QB*8]
@@ -3139,7 +3140,7 @@ dn_dump:
 9:  ret
 # One record of token r12, in the form of dump_vec (model.s): name[24], block, 0, position,
 # count, then the values.  rdi = name, rsi = values, rdx = count.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
 dn_record:
     cmp qword ptr [rip+dn_fd], 0
     jl 9f

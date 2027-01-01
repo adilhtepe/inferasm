@@ -580,7 +580,7 @@ dump_write:
 # Append one record to the dump file, when one is open: a 40-byte header (name[24], block
 # i32, half i32, position i32, count i32) and count 4-byte values.
 # rdi = name, rsi = values, rdx = count, rcx = index of the token in the batch.
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
+# Of the general registers it clobbers rax, rcx, rdx, rsi, rdi, r8, r9, r11.
 dump_vec:
     PUSH x30
     adrp t1, dump_fd
@@ -628,7 +628,7 @@ dump_vec:
     ret
 
 # rsi = adapter target name (NUL-terminated).
-# eax = 1 matmul, 2 embedding lookup, 3 convolution, 0 unsupported.
+# -> eax = 1 matmul, 2 embedding lookup, 3 convolution, 0 unsupported.
 # Clobbers caller-saved registers.
 .globl model_lora_kind
 model_lora_kind:
@@ -5616,7 +5616,7 @@ score_job:
 #
 # Job 1: q . K.  Row = token * ATT_NCH + chunk of ATT_CH cells.  The K of a cell is
 # converted to f32 once and multiplied with the q of the 8 heads, four at a time.
-# rdi = group, rsi = first row, rdx = end row.
+# rdi = group, rsi = first row, rdx = end row.  Clobbers all caller-saved registers.
 attn_score_job:
     PUSH rbx
     PUSH rbp
@@ -7662,6 +7662,7 @@ lay_solo:
     bfi rax, t0, #0, #8
     adrp t0, bt_big
     str rax, [t0, :lo12:bt_big]
+# The tokens r8 .. r8 + rdx of the sequence r9.  Clobbers rax, rcx, r10, r11.
 lay_seg:
     mov ecx, #0
 1:  cmp rcx, rdx
@@ -7797,7 +7798,7 @@ state_restore:
 # to rdi, ctx_load back from rsi; there they lie packed, block after block.  With
 # state_save / state_restore this is all a sequence of rdx tokens has in the model.
 # ctx_size: bytes of the copy for MAX_CTX positions.
-# Clobber rax, rcx, rdx, rsi, rdi, r8, r9, r10.
+# Clobber rax, rcx, rsi, rdi, r8, r9, r10, r11.
 .equ CTX_BLK, 2*MAX_CTX*1024 + (MAX_CTX/4)*512
 .section .rodata
 ctx_size:
@@ -7808,6 +7809,7 @@ ctx_save:
     mov r10d, #0
     mov r9, rdi
     b 1f
+# The other way.  Clobbers rax, rcx, rsi, rdi, r8, r9, r10, r11.
 ctx_load:
     PUSH x30
     mov r10d, #1

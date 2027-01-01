@@ -33,6 +33,7 @@ js_ws:
 3:  ret
 
 # End of the string that starts at rsi ('"') -> rax = after the closing quote.
+# Clobbers rcx.
 str_end:
     add rax, rsi, #1
 1:  ldrb t0w, [rax]
@@ -200,6 +201,7 @@ js_get:
     ret
 
 # First element of the array at rsi ('['; anything else gives 0) -> rax, or 0.
+# Clobbers rsi.
 js_first:
     PUSH x30
     mov eax, #0

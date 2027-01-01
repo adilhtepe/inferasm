@@ -242,7 +242,7 @@ pf_begin:
 9:  ret
 
 # From chat_complete, in the place of its call of gen_feed for the rest of the prompt:
-# rsi = ids, rdx = count (1 or more), result as gen_feed (0; 1: the client left, the
+# rsi = ids, rdx = count (1 or more), -> rax as gen_feed (0; 1: the client left, the
 # sequence holds the batches done so far; -1: the context cannot hold them).  The prompt
 # is read as gen_feed reads it; where the head of the file allows it, the last batch
 # brings the answer along, see there.  Afterwards cur_logits are the logits of the

@@ -223,6 +223,7 @@ act_q8r:
     pop rcx
     pop rdi
 .globl transpose_q8r
+# The rcx values at rdi, in the order of act_q8, into that one.  Of the general registers it clobbers rcx, rdi.
 transpose_q8r:
     shr rcx, 7
 1:  vmovdqu xmm0, [rdi]             # the first halves of the four blocks, transposed
@@ -265,7 +266,7 @@ transpose_q8r:
 
 # Prepare an activation for the kernel of the current product.
 # rsi = x (f32, mv_nin elements), rdi = slot (0 .. 319).
-# Clobbers rax, rcx, rdx, rsi, rdi, r8, ymm0-ymm6.
+# Clobbers rax, rcx, rdx, rsi, rdi, r8, r9, ymm0-ymm6.
 mv_act:
     lea rax, [rip+slot_x]
     mov [rax+rdi*8], rsi
@@ -417,6 +418,7 @@ mv_pair:
 warm_begin:
     mov qword ptr [rip+warm_new], 0
     ret
+# The registers: see above.  Clobbers rax, rcx, rsi, r8, r9.
 warm_add:
     mov r8, [rip+warm_new]
     cmp r8, 16
@@ -449,6 +451,7 @@ warm_add:
     mov [r8+8], rsi
     mov [r8+24], r9
 1:  ret
+# The list is complete.  Clobbers rax.
 warm_publish:
     mov rax, [rip+warm_new]
     test rax, rax

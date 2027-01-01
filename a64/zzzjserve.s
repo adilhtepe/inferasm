@@ -20,6 +20,9 @@
 # The areas of the walker are one for all requests: from jj_with to the end of jv_marks nothing here gives way.
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 .equ DN_NUMBERS, 1
 .include "dense.inc"
@@ -342,7 +345,7 @@ jv_known:
     POP x30
     b pl_first
 
-# From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers.
+# From dc_sysmarks, behind dc_kinds.  Clobbers all caller-saved registers, r13 and r14.
 jv_tokens:
     PUSH x30
     PUSH rbx
@@ -822,7 +825,7 @@ jv_has:
     cmp xzr, xzr
     POP x30
     ret
-# The same of the rdx bytes at rdi.  Clobbers rcx, rdi, rsi.
+# The same of the rdx bytes at rdi -> the flag Z, rax and rdx.  Clobbers rcx, rdi, rsi.
 jv_in:
     PUSH rbx
     mov rbx, rsi
@@ -853,14 +856,15 @@ jv_in:
 
 # ---- the variables ----
 
-# The request rdi (a decision: 0) with jv_what = eax -> as jj_with.  Clobbers all caller-saved registers.
+# The request rdi (a decision: 0) with jv_what = eax -> eax, rsi and rdx as jj_with.  Clobbers all caller-saved registers.
 jv_render:
     adrp t0, jv_what
     str rax, [t0, :lo12:jv_what]
     LA rsi, jv_vars
     b jj_with
 
-# The same into jv_buf, jv_bufn bytes (-1: refused), as far as it holds it.  Clobbers all caller-saved registers.
+# The same into jv_buf, jv_bufn bytes (-1: refused), as far as it holds it.  -> eax = 1: refused, and rsi, rdx as jj_with.
+# Clobbers all caller-saved registers.
 jv_other:
     PUSH x30
     bl jv_render
@@ -2960,6 +2964,7 @@ hy_whom:
 # ---- the grammar of such a call (zzcall.s) ----
 
 # May token edi come next?  -> eax = 1 yes, 0 no.  As jt_tok.
+# Clobbers rcx, rdx, rsi, rdi, r8, r10, r11.
 hy_tok:
     PUSH x30
     PUSH rdi
@@ -3192,6 +3197,7 @@ hy_whole:
     ret
 
 # From jt_one: the reader at r8 in the state rcx, one of HC_*, takes the byte r11.  As jt_one.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 hy_byte:
     PUSH x30
     cmp rcx, #31

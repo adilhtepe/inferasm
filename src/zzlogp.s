@@ -158,7 +158,8 @@ lp_begin:
     jmp 9b
 
 # In the place of sample where it gives a token of the answer.  sample writes over the logit of the forbidden token (ban_id).  It is
-# put back: the logits behind a prompt are kept for the next request with this prompt, which may allow it.
+# put back: the logits behind a prompt are kept for the next request with this prompt, which may allow it -> rax.
+# Clobbers all caller-saved registers.
 lp_sample:
     push rbx
     push r12
@@ -294,6 +295,7 @@ lp_of:
     ret
 
 # In chat_complete, in the place of its call of take_token (eax = the token).
+# Clobbers all caller-saved registers.
 lp_take:
     cmp qword ptr [rip+lp_on], 1
     jne take_token
@@ -628,6 +630,7 @@ lp_same:
     ret
 
 # In flush_content, in the place of rb_cstr for what ends the text (rsi).
+# Clobbers all caller-saved registers.
 lp_delta:
     call rb_cstr
     cmp qword ptr [rip+lp_on], 0
@@ -641,6 +644,7 @@ lp_delta:
 9:  ret
 
 # At the end of rb_tail (chat.s), in the place of rb_cstr for what follows the message (rsi).
+# Clobbers all caller-saved registers.
 lp_tail:
     cmp qword ptr [rip+lp_on], 0
     je rb_cstr

@@ -173,7 +173,7 @@ r_nopin:
 .globl env_find_tensor, env_tab_local, env_eq, env_after
 .globl env_tstr                     // _start knows the -t that env_start put in front by this address
 
-# The entry point.  rsp = argc, argv, 0, the environment, 0.
+# The entry point.  rsp = argc, argv, 0, the environment, 0.  Does not return.
 .equ HW_NEED, 1<<8|1<<10|1<<20      // atomics, half floats in vectors, the dot product
 .balign 4
 env_start:
@@ -928,7 +928,7 @@ env_mv_fix:
 
 # From mv_act (blas.s), in the place of its jump to act_q8kp: the activation in the order
 # the kernel of the product reads.  rax = mv_kern; the registers of act_q8 are set.
-# Clobbers r9 and what the routine it goes to clobbers.
+# Clobbers r9, and as act_q8kp.
 env_act:
     adrp t0, env_kf
     ldr r9, [t0, :lo12:env_kf]
@@ -965,6 +965,7 @@ env_find_tensor:
     ldr rsi, [rbp, #16]
     POP x30
     b find_tensor
+# tab_local, and what -w asks for.  Clobbers all caller-saved registers.
 env_tab_local:
     PUSH x30
     adrp t1, env_tl

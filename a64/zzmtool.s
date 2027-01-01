@@ -24,6 +24,9 @@
 # mt_idhead, mt_idnum     tf_emit (chat.s)     the id of a call
 #
 # Linked in the section zcode (docs/agent-engineering.md, Code placement): nothing moves.
+#
+# In this file r15 = the end of the prompt that is being written: it moves on with that, and the
+# comments do not say it again.
 .include "defs.inc"
 
 .equ MT_A, 0                        // form 9: the tools behind the system text
@@ -337,6 +340,7 @@ mt_here:
     ldr t0, [t1, :lo12:mt_at]
     cmp t0, rbx
     b.ne 1f
+# They go behind the prompt at r15, which grows.  Clobbers rax, rcx, rdx, rsi, rdi, r8, r9.
     b .Lmt_rest_in
 mt_rest:
     PUSH x30
@@ -833,6 +837,7 @@ mt_state:
     ret
 
 # The reader at r8 in the state rcx, one of those from JT_NAME on, takes the byte r11: as jt_one.
+# Clobbers rax, rcx, rdx, rsi, rdi, r10, r11.
 mt_one:
     PUSH x30
     cmp rcx, #18
@@ -984,6 +989,7 @@ mt_letter:
 
 # In dh_find, in tool_finish: the text cap .. cap_p behind [TOOL_CALLS].  What calls stand in it are made here, one after the
 # other; what is left of it is text -> rax = 0, and cap .. cap_p = that.  A call that is cut or broken is text with its mark.
+# Clobbers all caller-saved registers, rbx, r12, r13, r14 and r15.
 mt_find:
     PUSH x30
     adrp t1, dh_form
@@ -1244,6 +1250,7 @@ mt_emit:
     b tf_emit
 
 # In tf_emit, in the place of its call of cpy_cstr for "id":"call_, whose arguments these are: here an id has nine characters.
+# -> rdi = where it goes, for mt_idnum.  Clobbers rax, rsi.
 mt_idhead:
     PUSH x30
     adrp t1, hy_on
@@ -1271,7 +1278,7 @@ mt_idhead:
     POP x30
     ret
 
-# And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax.  Clobbers rax, rcx, rdx, rsi.
+# And in the place of its call of fmt_u64 behind it: the model's own, or the last nine digits of rax, to rdi, which moves on.  Clobbers rax, rcx, rdx, rsi.
 mt_idnum:
     adrp t1, hy_on
     ldr t0, [t1, :lo12:hy_on]

@@ -165,6 +165,7 @@ opt_tab:
 .globl req_dir
 .lcomm req_dir, 8                 # -L: directory each chat request is saved to, or 0
 .text
+# Where the program begins, after env_start (zenv.s).  Does not return.
 .globl _start
 _start:
     mov rbx, [rsp]                  # argc
@@ -460,6 +461,7 @@ opt_num:
     call serve
 
 # The file rdi as zero-terminated text -> rax = address, rdx = length.
+# Clobbers all caller-saved registers.
 read_text:
     push rbx
     push r12
@@ -1273,7 +1275,7 @@ read_text:
     lea rdx, [rbp*4]
     call tm_out
     jmp exit_ok
-# r15 = a function of xmm0: its value for every x, written.  Clobbers what it clobbers, rbx.
+# r15 = a function of xmm0: its value for every x, written.  Clobbers all caller-saved registers and rbx.
 tm_scalar:
     xor ebx, ebx
 1:  vmovss xmm0, [r12+rbx*4]
@@ -1334,7 +1336,7 @@ tm_eps:     .float 1.0e-6
     lea rsi, [rip+e_notensor]
     jmp die
 
-# Load argv[r12 .. argc-1] as model files.
+# Load argv[r12 .. argc-1] as model files.  Clobbers all caller-saved registers and r12.
 load_files:
 1:  cmp r12, rbx
     jae 2f

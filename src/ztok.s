@@ -48,7 +48,8 @@ tk_ntypes:  .skip 8                 # and their number; 0 with "qwen4" and where
 # "seed-coder" is "qwen2", but a line feed behind other characters is no part of their piece.
 # "falcon3" is "llama-bpe", but a tab is a piece by itself: the file has it as an added token.
 #
-# In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output.
+# In pretok_len (tok.s), in the place of its calls of cls_at, with its input and output -> eax, ecx, edx.
+# Clobbers r10, r11.
 tk_cls:
     call cls_at
     cmp qword ptr [rip+tk_kind], TK_QWEN4
@@ -62,6 +63,7 @@ tk_cls:
 # token?), with its input and output: -> rax = -1 where such a piece is merged too.  A mark
 # (a control token, or one that the makers of the file added) is none: MiniCPM5's "<function"
 # is one piece, and in a text it stands for its letters.
+# Clobbers rcx, rdi, r8, r9, r10, r11.
 tk_whole:
     test qword ptr [rip+tk_kind], ~TK_LLAMA     # ("qwen4" is 0)
     jz 1f
@@ -86,6 +88,7 @@ tk_whole:
 # In tok_encode (tok.s), in the place of its call of pretok_len, with its input and output:
 # with "llama-bpe", "smaug-bpe", "minicpm5" and "falcon3" a piece that begins with a digit gets up to two more.
 # (No other piece has a digit in it, so only the first character has to be looked at.)
+# -> rax.  Clobbers rcx, rdx, rsi, r8, r9, r10, r11.
 tk_len:
     cmp qword ptr [rip+tk_kind], TK_REFACT
     je tk_gpt2
@@ -337,7 +340,7 @@ tk_tek:
 tok_none:
     lea rsi, [rip+e_tokn0]
     jmp die
-mrg_none:
+mrg_none:                           # (neither returns)
     lea rsi, [rip+e_mrgn0]
     jmp die
 

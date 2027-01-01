@@ -18,7 +18,7 @@ q5_high:    .fill 16, 1, 0xf0
 .globl dq_more, q5_pick, q5_bit, q5_low, q5_high      # (the latter: zzdnmul.s)
 
 # The end of dequant, with its registers, for a type it has no code for; r8 = the message
-# for one that is not here either.
+# for one that is not here either.  Of the general registers it clobbers rax, rcx, rdx, rsi.
 dq_more:
     cmp edi, GT_Q5_0
     je dq_q5_0
