@@ -609,6 +609,10 @@ class World:
                 words = open(f"/proc/{pid}/cmdline").read().split("\0")[:-1]
                 if words[:1] == ["/usr/bin/env"]:
                     words = []
+                if not words:
+                    if open(f"/proc/{pid}/stat").read().rsplit(")", 1)[1].split()[0] == "Z":
+                        break                   # (it has ended)
+                    time.sleep(0.01)
         except OSError:
             return []
         return words[2:] if words[1:2] == ["-IS"] else words    # (the stand-in for the engine is a script)

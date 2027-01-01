@@ -520,7 +520,7 @@ xc_one:
     ldrb t0w, [rdx, rax]
     cbnz t0w, 21f                   // (whether it is text is not known yet)
     mov t0, #-1                     // (null there is a text)
-    str t0, [r8, #168]
+    str t0, [r8, #TS_NUL]
     LA rax, xc_cend
     str rax, [r8, #TS_NBUF]
     str xzr, [r8, #TS_VPOS]

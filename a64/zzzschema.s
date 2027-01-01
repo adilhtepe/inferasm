@@ -478,7 +478,7 @@ sb_open:
 .Lsb_open_in:
     PUSH rbx
     PUSH rsi
-    mov eax, #32
+    mov eax, #JC_DEPTH
     bl sb_clean
     ldr rsi, [sp]
     bl sb_schema
@@ -643,7 +643,7 @@ sa_begin:
     ldr t0, [t1, :lo12:sb_on]
     cbnz t0, 9f
     PUSH rdi
-    mov eax, #31                    // an object stands around them (jt_one)
+    mov eax, #(JC_DEPTH-1)          // an object stands around them (jt_one)
     bl sb_clean
     POP rdi
     lsl rdi, rdi, #3
@@ -828,11 +828,11 @@ sa_byte:
     cbz rdx, 1f
     mov edi, #0
     bl sa_place
-    str rsi, [r8, #152]
+    str rsi, [r8, #TS_SB]
     mov rdi, rsi
     mov rax, rdx
     bl sa_start
-1:  ldr rdi, [r8, #152]
+1:  ldr rdi, [r8, #TS_SB]
     LA rcx, tg_tmp                  // the first byte of a token that is asked about?
     cmp r8, rcx
     b.ne 3f
@@ -854,7 +854,7 @@ sa_byte:
     adrp t1, sb_slots
     ldr t0, [t1, :lo12:sb_slots]
     add rsi, rsi, t0
-    str rsi, [r8, #152]
+    str rsi, [r8, #TS_SB]
     ldr rax, [sp]
     bl sa_put
     cbz eax, 4f
@@ -873,10 +873,10 @@ sa_byte:
     adrp t1, sb_slots
     ldr t0, [t1, :lo12:sb_slots]
     add rcx, rcx, t0
-    str rcx, [r8, #152]
+    str rcx, [r8, #TS_SB]
     b 4f
 3:  bl sa_place
-    str rsi, [r8, #152]
+    str rsi, [r8, #TS_SB]
     ldr rax, [sp]
     bl sa_put
 4:  add sp, sp, #16
@@ -1010,7 +1010,7 @@ sa_params:
     PUSH r13
     PUSH r14
     PUSH r15
-    mov eax, #31                    // (xc_one has an object around the value)
+    mov eax, #(JC_DEPTH-1)          // (xc_one has an object around the value)
     bl sb_clean
     adrp t0, tg_np
     ldr rdi, [t0, :lo12:tg_np]
@@ -1448,13 +1448,13 @@ sa_endw:
 sa_par:
     PUSH x30
     PUSH rax
-    str xzr, [r8, #160]
+    str xzr, [r8, #TS_NODE]
     adrp t0, sa_pars
     ldr rcx, [t0, :lo12:sa_pars]
     cbz rcx, 9f
     ldr rdx, [rcx, rax, lsl #3]
     cbz rdx, 9f
-    str rdx, [r8, #160]
+    str rdx, [r8, #TS_NODE]
     lsl rax, rax, #4
     adrp t1, tg_tab
     ldr t0, [t1, :lo12:tg_tab]
@@ -1465,7 +1465,7 @@ sa_par:
     mov esi, #0
     tst ecx, #32
     csel rax, rsi, rax, ne
-    str rax, [r8, #168]
+    str rax, [r8, #TS_NUL]
     mov t0w, #'"'
     bfi rax, t0, #0, #8
     bl sa_byte
@@ -1539,10 +1539,10 @@ sa_put:
 sa_ends:
     PUSH x30
     mov eax, #1
-    ldr t0, [r8, #168]
+    ldr t0, [r8, #TS_NUL]
     cmp t0, #4
     b.eq 9f
-    ldr rdi, [r8, #152]
+    ldr rdi, [r8, #TS_SB]
     mov eax, #0
     cbz rdi, 9f
     PUSH r8
@@ -1563,7 +1563,7 @@ sa_ends:
 # The reader r8 gets the byte al of a text.  Keeps rbx, r8, r9, r11, r12.  Clobbers all other caller-saved registers.
 sa_char:
     PUSH x30
-    ldr rcx, [r8, #168]
+    ldr rcx, [r8, #TS_NUL]
     tbnz rcx, #63, 2f
     cmp ecx, #4                     // one more than "null"
     b.hs 3f
@@ -1578,13 +1578,13 @@ sa_char:
     cmp t0w, t1w
     b.eq 1f
 3:  mov rcx, #-1
-1:  str rcx, [r8, #168]
-2:  ldr t0, [r8, #152]
+1:  str rcx, [r8, #TS_NUL]
+2:  ldr t0, [r8, #TS_SB]
     cbz t0, 9f
     mov edx, #0
     bl sa_byte
     cbnz eax, 9f
-    str xzr, [r8, #152]             // only "null" is left, or nothing
+    str xzr, [r8, #TS_SB]           // only "null" is left, or nothing
 9:  POP x30
     ret
 
@@ -1593,7 +1593,7 @@ sa_char:
 sa_text:
     PUSH x30
     mov eax, #1
-    ldr t0, [r8, #160]
+    ldr t0, [r8, #TS_NODE]
     cbnz t0, 1f
     POP x30
     ret
@@ -1644,9 +1644,9 @@ sa_text:
     bfi rax, r11, #0, #8
     bl sa_char
     mov eax, #0                     // a text that can go on can come to its end
-    ldr t0, [r8, #168]
+    ldr t0, [r8, #TS_NUL]
     tbz t0, #63, 45f
-    ldr t0, [r8, #152]
+    ldr t0, [r8, #TS_SB]
     cbz t0, 8f
 45: mov eax, #1
     b 8f
@@ -1666,7 +1666,7 @@ sa_text:
     add ecx, ecx, #1                // (a line feed in front)
 51: cmp r13, rcx
     b.hs 8f
-    ldr rdi, [r8, #152]             // or they may be text
+    ldr rdi, [r8, #TS_SB]           // or they may be text
     cbz rdi, 8f
     PUSH r8
     PUSH r9
@@ -1716,7 +1716,7 @@ sa_text:
 # caller-saved registers.
 sa_late:
     PUSH x30
-    ldr t0, [r8, #160]
+    ldr t0, [r8, #TS_NODE]
     cbz t0, 9f
     PUSH rbx
     PUSH r12
@@ -1766,7 +1766,7 @@ sa_step:
     b.lo 9f
     mov eax, #1
     sub r8, r8, #88
-    ldr rdx, [r8, #160]
+    ldr rdx, [r8, #TS_NODE]
     cbz rdx, 8f
     mov ecx, #0                     // rcx = how deep the value itself is
     ldr t0, [r8]
@@ -1825,7 +1825,7 @@ sa_whole_n:
     PUSH r8
     PUSH r9
     PUSH r11
-    ldr rsi, [r8, #152]
+    ldr rsi, [r8, #TS_SB]
     bl sb_fullat
     POP r11
     POP r9
@@ -1839,7 +1839,7 @@ sa_gend:
     PUSH x30
     mov t0, #8
     str t0, [r8]
-    ldr t0, [r8, #160]
+    ldr t0, [r8, #TS_NODE]
     cbz t0, 9f
     bl sa_whole_n
     cbnz eax, 9f
@@ -4158,7 +4158,7 @@ sb_need:
     sub r10d, r10d, #1
     b 3b
 32: mov eax, #SB_NEVER
-    cmp r8d, #32                    // (none: -1)
+    cmp r8d, #JC_DEPTH              // (none: -1)
     csel eax, r8d, eax, ls
     POP x30
     ret
@@ -4185,7 +4185,7 @@ sb_need:
     b 5b
 52: add r10d, r10d, #1
     mov ecx, #SB_NEVER
-    cmp r10d, #32
+    cmp r10d, #JC_DEPTH
     csel r10d, ecx, r10d, hi
 6:  str r10d, [rbx, #N_NEEDO]
     mov r11d, #SB_NEVER             // an array: its first items
@@ -4211,7 +4211,7 @@ sb_need:
     b.ls 7b
 72: add r11d, r11d, #1
     mov ecx, #SB_NEVER
-    cmp r11d, #32
+    cmp r11d, #JC_DEPTH
     csel r11d, ecx, r11d, hi
 8:  str r11d, [rbx, #N_NEEDA]
     mov eax, #0

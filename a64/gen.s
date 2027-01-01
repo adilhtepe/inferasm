@@ -2593,7 +2593,7 @@ jc_step:
     mov t0, #2
     str t0, [r8]
 1:  ldr t0, [r8, #16]
-    cmp t0, #32
+    cmp t0, #JC_DEPTH
     b.hs .Lj_bad
     ldr t0, [r8, #16]
     add t0, t0, #1

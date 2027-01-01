@@ -490,8 +490,14 @@ t7w .req w17
 .equ TS_NLEN, 80                    // the name being written: its length,
 .equ TS_JS, 88                      // a reader of JSON for the value (56 bytes, see jc_step),
 .equ TS_NBUF, 144                   // and the address of a name of the table that begins so
+.equ TS_SB, 152                      // and the state of the schema the arguments are held to (zzzschema.s)
+.equ TS_NODE, 160                    // the node of the value of a parameter in XML, 0: it is held to its types,
+.equ TS_NUL, 168                     // and how much of "null" that value is so far (-1: it is another text)
 .equ TS_SIZE, 400                   // (256 bytes from TS_NBUF on: the name itself lay there)
                                     // (256 bytes from TS_NBUF on: the name itself lay there)
+
+# The reader of JSON (jc_step of gen.s).
+.equ JC_DEPTH, 32                   // containers that may be open inside each other
 
 # Section timer: ticks of the system's counter per category in `prof` (8 bytes each).
 .equ P_HC, 0

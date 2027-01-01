@@ -545,10 +545,10 @@ jt_take:
     cbz t0, 199f
     POP x30
     b hy_feed
-    b .Ljt_feed_in
 199:
 
 # The reader at r8 takes token edi -> carry set when it cannot come here.  Clobbers as tg_feed.
+    b .Ljt_feed_in
 jt_feed:
     PUSH x30
 .Ljt_feed_in:

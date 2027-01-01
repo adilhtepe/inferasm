@@ -57,7 +57,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ## How the port is written
 
 - **Same files, same routines, same order.** `a64/io.s` is `src/io.s`, `gguf_load` is
-  `gguf_load`. Twenty-seven files are made from those of `src/` by `tools/a64/port.py`
+  `gguf_load`. Forty-nine files are made from those of `src/` by `tools/a64/port.py`
   ([below](#the-files-made-by-toolsa64portpy)): a change to `src/` reaches them by running it.
   The others are written by hand, and a change to `src/` is carried over where it was made:
   `io`, `util`, `gguf`, `math`, `math2`, `vec`, `dequant`, `tok`, `lora`, `qdot`, `qdotf`,
@@ -150,7 +150,7 @@ What fits a machine like this one are the models of A9: one of a billion weights
 ### The files made by tools/a64/port.py
 
 `blas model gen fiber chat http json main zzchat zzdense zzdnlin zzdnmul zreq znum zserve zzwhole zzwith zpark
-zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
+zhparam zenv zzsys zver zzname zzhook zzwake zzpart zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzlong zzlogp zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn` and the two files they include, `zztpl.inc` and `zzzjinja.inc`.
 
     python3 tools/a64/port.py            write them
     python3 tools/a64/port.py --check    are they what it would write? (T-PORT, make check-port)
@@ -177,7 +177,9 @@ already is entered behind its `PUSH x30` (the label `.L<name>_in`), by a table o
 So a change to `src/` is: change it, run `port.py`, look at what it says and at the difference in
 `a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done. A file whose
 counterpart is written by hand (`tests/port_check.py` names them) is carried over by hand; there T-PORT
-sees only a constant of `src/defs.inc` that the counterpart has not.
+sees only a constant of `src/defs.inc` that the counterpart has not. `a64/defs.inc` is written by hand too: a constant
+that stays a name in a made file (in data, in another constant, in an address) and is not there stops `port.py`
+([D179](decisions.md#d179)).
 
 ## Building and running
 

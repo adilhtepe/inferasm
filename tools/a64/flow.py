@@ -374,6 +374,9 @@ class Program:
             if op == 'call':
                 if n.target is not None:
                     s.entry(n.target).calls.append(n)
+                elif n.ops[0].kind == 'r':      # through a table of distances: each of its targets is a routine
+                    for x in s.table(n, None):
+                        s.entry(x).open = True
         for f in s.files.values():
             for it in f.items:
                 if it[0] == 'dir' and it[1].split()[0] in ('.quad', '.long') or it[0] == 'dir' and it[1].split()[0] in f.macros:
@@ -449,22 +452,33 @@ class Program:
                 if n.op == 'ret' or n.op != 'call' and n.ops and n.ops[0].kind == 'l' and n.target is None:
                     s.returns.setdefault(k, set()).add(e.i.n)
 
-    def table(s, n):
-        """The targets of a jump through a table of distances, `.long label - table`."""
+    def table(s, n, unknown='where does it jump'):
+        """The targets of a jump or a call through a table of distances, `.long label - table`."""
         k = n
         while k is not None and k.n > n.n - 8:
             for o in k.ops:
-                if o.kind == 'm' and o.sym and k.op == 'lea':
+                if o.kind == 'm' and o.sym and k.op == 'lea' and (n.op == 'jmp' or s.leads(k, n)):
                     t, r = o.sym.strip(), []
                     for it in n.fsrc.items:
                         if it[0] == 'dir' and it[1].startswith('.long') and re.search(r'- *' + re.escape(t) + r'\b', it[1]):
                             r += [s.ins_at(n, x.split('-')[0].strip()) for x in split_args(it[1][5:])]
                     if r:
-                        s.tables.setdefault((n.fsrc.name, t), []).append(n)
+                        if n.op == 'jmp':       # (a routine that is called is entered at its name)
+                            s.tables.setdefault((n.fsrc.name, t), []).append(n)
                         return r
             k = k.prev
-        s.note(n, 'where does it jump')
+        if unknown:
+            s.note(n, unknown)
         return []
+
+    def leads(s, k, n):
+        """Is the address that k loads added to the register that n calls through?"""
+        m = k.next
+        while m is not None and m.n < n.n:
+            if m.op == 'add' and [o.kind for o in m.ops] == ['r', 'r'] and m.ops[0].i == n.ops[0].i and m.ops[1].i == k.ops[0].i:
+                return True
+            m = m.next
+        return False
 
     def callsof(s, e):
         """The routines (so far) that hold a call of e."""
@@ -910,6 +924,8 @@ class Program:
             e.saved = need.get(find(k), False) and e.i.st != ('K',)
         for n in s.ins:
             n.saved = False
+            if n.op == 'call' and n.n not in owner:
+                s.note(n, 'a call in no routine: nothing keeps the return address')
         for q, k in owner.items():
             s.ins[q].saved = s.entries[k].saved
 

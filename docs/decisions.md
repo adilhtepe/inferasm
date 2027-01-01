@@ -7288,3 +7288,16 @@ T-LORA multiplied with adapters on matrices of F32 alone. Files that people use 
 *No defect was found.* The tolerance for sums that nearly cancel is relative to the largest value of the result.
 
 *Not run.* On an ARM processor.
+
+<a id="d179"></a>**D179 - What kept the AArch64 port from assembling, and two faults of its translator (2027-01-01, on request: go on with the open topics).**
+
+`a64/zzzschema.s` has not assembled since [D161](#d161). It names three constants, `JC_DEPTH`, `TS_SB` and `TS_NODE`, which `src/defs.inc` has and `a64/defs.inc`, written by hand, had not. No check said so: T-PORT compares text and needs no assembler, and the checks that do assemble the port run on an ARM machine alone, where none had run since [D160](#d160).
+
+- `a64/defs.inc` has them, and `TS_NUL`, which stood there as a number.
+- `tools/a64/port.py` refused a constant that only `src/defs.inc` has where it stands in data. In another constant (`.equ`) or in an address (`tg_st+TS_SB`) it stays a name too. Now everything that `port.py` writes is searched for such names, wherever they stand, and T-PORT tries these places and an include file.
+- *Routines called through a table.* T-JSON hung on the ARM processor at its first record. Its driver calls the routines it tests through a table of distances (`call rax`). `port.py` took a routine for one only if it is called by name or its address is taken, so these did not save the return address, and the first `ret` after a call inside them went back to itself. Now each target of such a table is a routine, and a call that belongs to none ends the run. The files of `a64/` did not change by it: the engine has no such call.
+- *Tool calls in JSON.* An independent review of this step followed the return address through all of `a64/` and found one place where it is lost, in `a64/zzcall.s`, since [D160](#d160): `jt_take` either jumps to `hy_feed` or runs on into `jt_feed`. The jump to enter `jt_feed` behind its `PUSH x30` was written in front of the label that the other way leads to, so this way saved a second return address and came back into the middle of `jt_take`. With a model whose tool calls are JSON, the first token that is checked against the tools would have ended the server of the port. `port.py` puts that jump behind the label now. It is the only line of `a64/` that changed, and the x86 engine has nothing of it.
+
+*Checks.* T-PORT has a small driver for the two faults and fails with each of them put back. Once, and as no check, a script looked up all names in the operands of `a64/`, and the review went through immediates, offsets, the reach of branches and the return address in every file: nothing else was found.
+
+*Not run.* The port itself: this was written without an assembler for AArch64, and what stands behind that line in the build has not been assembled either. Until it has been, the results of ARM runs in these records are those of builds before D161.

@@ -275,9 +275,10 @@ class Port(Program):
             out.append(t.rstrip())
 
         def labels_before():
-            """Takes the labels at the end of `out` off it, with the comments among and behind them."""
+            """Takes the labels at the end of `out` off it, with the comments among and behind them.  The label
+            199 belongs to the instruction before (Emitter.jcc): what comes now stands behind it."""
             j = k1 = len(out)
-            while j and (re.match(r'[\w.$]+:$', out[j - 1]) or re.match(r'\s*(#|//|$)', out[j - 1])):
+            while j and out[j - 1] != '199:' and (re.match(r'[\w.$]+:$', out[j - 1]) or re.match(r'\s*(#|//|$)', out[j - 1])):
                 j -= 1
                 if out[j].endswith(':') and out[j][0] not in '# ':
                     k1 = j
@@ -419,13 +420,6 @@ class Port(Program):
                 v = eval(m.group(2), {'__builtins__': {}}, dict(s.consts))
                 if v != s.consts[m.group(1)]:
                     raise PortError(f'a64/defs.inc: {m.group(1)} is {v}, in src/defs.inc {s.consts[m.group(1)]}')
-        for name, f in s.files.items():         # a constant in data stays a name: as an unknown one it would be a symbol
-            dirs = [it[1] for it in f.items if it[0] == 'dir']
-            own = {m.group(1) for t in dirs if (m := re.match(r'\.(?:equ|set)\s+(\w+)', t))}
-            for t in dirs:
-                if t.split()[0] in DATA and not t.startswith(('.asci', '.string')):
-                    for w in sorted((set(re.findall(r'[A-Za-z_]\w*', t)) & set(s.consts)) - known - own):
-                        raise PortError(f'{name}: {t.split()[0]} has {w} of src/defs.inc, which a64/defs.inc has not')
         if s.driver:
             words |= list(s.files.values())[-1].globals
         s.labels()
@@ -459,6 +453,15 @@ class Port(Program):
             s.write(f, em)                      # (first to know which routines are entered behind their PUSH)
         for f in s.files.values():
             res[f.name] = s.write(f, em)
+        shared = set(re.findall(r'^\.equ\s+(\w+)', open(f'{ROOT}/src/defs.inc').read(), re.M)) - known
+        # a constant that stays a name and that nobody defines would be a symbol
+        for name, t in [*res.items(), *((f, included(f)) for f in INCLUDED)]:
+            lost = shared - set(re.findall(r'^\s*\.(?:equ|set)\s+(\w+)', t, re.M))
+            for l in t.split('\n'):
+                l = '' if l.lstrip().startswith('#') else re.sub(r"'(?:\\.|[^\\])'" + r'|"(?:\\.|[^"\\])*"', '', l).split('//')[0]
+                for w in re.findall(r'(?<![\w.$])[A-Za-z_]\w*', l):
+                    if w in lost:
+                        raise PortError(f'{name}: {w} of src/defs.inc, which a64/defs.inc has not: {l.strip()}')
         s.em = em
         return res
 
@@ -480,6 +483,8 @@ def driver(source, output, names):
     for t in p.notes:
         if t.startswith(f + ':') and ('BY HAND' in t or 'runs out' in t):
             print(t)
+    if lost := [t for t in p.notes if t.startswith(f + ':') and 'in no routine' in t]:
+        sys.exit('\n'.join(lost))
     t = res[f].replace(f'src/{f}.s', f'tests/{f}.s', 1)
     if '.include "defs.inc"' not in t:
         t = '.include "defs.inc"\n' + t
