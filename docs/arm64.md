@@ -293,8 +293,8 @@ with `fminnm` / `fmaxnm` and gave another number than x86 for a signaling NaN. W
 comparison and selection they have now, both builds were given 92,312 arguments (every
 kind of NaN, infinities, subnormals, random bit patterns, the neighbours of every
 rounding tie, values between -100 and 100) through a driver outside the repository: no
-value differs. T-MATH has a file with such arguments since 2027-01-01 ([D173](decisions.md#d173)), which
-has not run on an ARM processor yet.
+value differs. T-MATH has a file with such arguments since 2027-01-01 ([D173](decisions.md#d173)); on the
+ARM processor it gives the recorded bits ([the run of 2027-01-01](#the-checks-without-a-model-on-2027-01-01)).
 
 After a review of A3 (a) (2026-12-24): T-MATH had only its first file, in which no
 result depends on the eps of the norm or on the bounds of `vexp8`; the port passed
@@ -447,9 +447,9 @@ Milestone A4 (a), the same day and place:
     limit and the size of the kernels' frame are one constant now (`KM_PAIRS`).
 - **Not in a saved check:** a Q8_0 product for a block quantized to -128, where the builds differ. The paths of
   `act_q8` and `act_q8k` for a block of zeros, a NaN and an infinity, saturation and the order of
-  the maximum are in T-ACT since 2027-01-01 ([D170](decisions.md#d170)), which has not run on an ARM processor yet.
-  Rows of up to 8,192 elements are in T-LINEAR and T-KFILE since the same day ([D173](decisions.md#d173)); the port has to
-  give their recorded bits there.
+  the maximum are in T-ACT since 2027-01-01 ([D170](decisions.md#d170)), which passes on the ARM processor ([the run of 2027-01-01](#the-checks-without-a-model-on-2027-01-01)).
+  Rows of up to 8,192 elements are in T-LINEAR and T-KFILE since the same day ([D173](decisions.md#d173)); the port
+  gives their recorded bits there.
 
 Milestone A5, the same day and place (the check as it stands after the reviews below):
 
@@ -596,7 +596,7 @@ Milestone A5, the same day and place (the check as it stands after the reviews b
     of 524,288 tokens and of as many merges taken one too low, and the bound of the
     byte pool for merges left out. See "Not checked".
 - **Not checked then** (since [D180](decisions.md#d180) T-TOKFILE has the limits, the single bytes of a key and the
-  three narrower faults, but the port has not been run with it since; the texts that end without a zero byte are still open; one that fills the ids of
+  three narrower faults, and the port passes it on the ARM machine ([the run of 2027-01-01](#the-checks-without-a-model-on-2027-01-01)); the texts that end without a zero byte are still open; one that fills the ids of
   `tokenize` cannot be given to it where pages have 4 KB, as on the machine at hand: Linux takes no argument of more than 32 pages, 131,071 bytes there
   (with pages of 64 KB it could be, and that is not checked); and the server's own bound of 262,152 ids is passed by the longest
   prompts of T-DNCHAT and T-JSERVE): T-TOK, the
@@ -924,6 +924,27 @@ again with it.
 Later that day, with the plain chat templates ([D143](decisions.md#d143)), the port built there again: T-DNCHAT 9,753, T-DNDECIDE 6,052 and
 T-DNTOOL 21,341, all passed, under the same limits. T-STUB failed there by its limits of time, in the version before too: a unit held to one processor
 is too slow for them.
+
+<a id="the-checks-without-a-model-on-2027-01-01"></a>**2027-01-01, the checks without a model with [D160](decisions.md#d160) to [D190](decisions.md#d190).** No check of the port had run since D160, and it did not
+build from D161 to [D179](decisions.md#d179). Now all 64 files assemble there without an error. The checks ran beside the service, with one processor at the
+lowest priority and 1.2 GB of memory at most, and the service was not restarted. Passed:
+
+| What | Checks |
+|---|---|
+| the bits of the x86 engine as recorded | T-EXP, T-MATH, T-LINEAR, T-LORA, T-KFILE, T-LOSSY, T-TOKFILE, T-DENSE (51 models, 427 runs) |
+| against NumPy, Python or a definition | T-DEQUANT, T-ACT, T-HC, T-FEW, T-QSA, T-SAMPLE, T-SPM (2,838 comparisons), T-LONG, T-JSON, T-SCHEMA (235,652), T-PROMPT, T-DNGEN (365), T-DAY |
+| files, threads, memory | T-GGUF (275 files), T-LIST, T-IO (21 cases, without the interrupted write), T-POOL, T-WHOLE, T-KEEP (12,334), T-WAKE |
+| servers | T-EMBED (273), T-LOGP (35,303), T-JSERVE (23,285), T-DNTOOL (43,253), T-DNCHAT (11,847), T-DNDECIDE (6,597) |
+
+- *T-INIT* did not run at first: it waited for a process with the name of `build/a64/run`, which is a script there. Since that is corrected it passes, without
+  the cases in a PID namespace, which the machine does not let a user open.
+- *T-STUB* as a whole failed in each of four runs, by one fault in three of them and five in the other, mostly in other places each time and all counts or limits of time.
+  Its groups run side by side, which is too much for a unit held to one processor, as on 2026-12-30. Alone, the two that failed first
+  (`queue_signs`, `gives_way_again`) passed six times of six, and the group of [D190](decisions.md#d190), `silent`, two of two. The other groups are
+  being run one by one; four more had passed when this was written.
+- *With [D191](decisions.md#d191)*, built there the same day: its group `sends_on` and T-EMBED (277) pass.
+- *Not run there:* T-LOCK ends by saying that there is no memory to spare for it under this limit; T-ARGS, T-VERSION, T-JINJA, T-Q8CONVERT and the part of T-ISA
+  that needs no model were not part of this run; nothing was run with the model of 36 GB.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B

@@ -3437,9 +3437,9 @@ def sends_on(program):
         t.join()
     # More than there are places: the oldest goes, all had their answers.
     s.wait(lambda: files(s) == settled_files, "refused: all are closed")
-    some = [start(s, large) for _ in range(20)]
-    check(all(got == whole["413"] for _, got in some), "refused: twenty at a time have their answers")
-    s.wait(lambda: files(s) == settled_files + 16, "refused: sixteen of twenty are kept")
+    some = [start(s, large) for _ in range(21)]          # (an odd number beyond: one that is not kept itself shows in the count)
+    check(all(got == whole["413"] for _, got in some), "refused: 21 at a time have their answers")
+    s.wait(lambda: files(s) == settled_files + 16, "refused: sixteen of 21 are kept")
     for c, _ in some:
         c.close()
     s.wait(lambda: files(s) == settled_files, "refused: and closed")
