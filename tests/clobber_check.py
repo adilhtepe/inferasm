@@ -105,7 +105,6 @@ UNUSED = {(reader, called, r): why for reader, routines, registers, why in (
     ("dc_ready", "now_ms", "rcx", "the same"),
     ("jv_known_by", "jv_quoted jv_word", "rdx", "what goes with the value V_UNDEF, at which nothing looks"),
 ) for called in routines.split() for r in registers.split()}
-LATER = {"roam_env"}                    # says nothing yet: another change is at work in its file
 
 READS_FIRST = set("""add sub and or xor adc sbb inc dec neg not shl shr sar rol ror bt bts btr btc xchg cmp test mul div idiv
     imul bswap shld shrd cmpxchg xadd""".split())
@@ -683,7 +682,7 @@ def judge(where, sources, show=()):
         if name in show:
             print(f"{c.where} {name}: changes " + (spoken(changed) if changed is not None else
                   "-, it leaves its caller" if place in routines.parts else "-, it never returns"))
-        if c.exported and not (c.never or place in routines.parts if changed is None else c.says) and name not in LATER:
+        if c.exported and not (c.never or place in routines.parts if changed is None else c.says):
             faults["says nothing of what it clobbers"].append(
                 f"{c.where}: {name}: " + ("does not return" if changed is None else f"changes {spoken(changed)}"))
         if changed is None:
@@ -763,8 +762,7 @@ def judge(where, sources, show=()):
         else:
             faults["calls the system with a number that is not known here"].append(f"{spell(a)}: {number}")
     idle |= {n for n in LEAVES if places[n]} | {n for n in BY_HAND if SYMBOLS.get(n) in routines.changed} | ({*HOLDS, *MORE_THAN} & USED)
-    idle |= {n for n in LATER if any(m == n and not c.says for (_, m), c in said.items())}
-    for one in sorted(map(str, {*UNUSED, *THROUGH, *OTHER_STACK, *LEAVES, *NUMBERS, *BY_HAND, *HOLDS, *MORE_THAN, *DIGITS, *LATER} - idle)):
+    for one in sorted(map(str, {*UNUSED, *THROUGH, *OTHER_STACK, *LEAVES, *NUMBERS, *BY_HAND, *HOLDS, *MORE_THAN, *DIGITS} - idle)):
         faults[NEEDLESS].append(one)
     return faults, len(routines.heads), sum(c.says for c in said.values())
 

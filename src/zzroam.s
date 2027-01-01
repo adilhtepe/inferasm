@@ -90,7 +90,7 @@ ro_file:    .asciz "/schedstat"
 
 # From the loop of env_start over the environment, in the place of its last call of env_var:
 # rsi = an entry of the environment, and what env_var takes.  Reads INFERASM_CPUS; every
-# other entry goes on to env_var.  -> rax and what is kept: as env_var.
+# other entry goes on to env_var.  -> rax: as env_var.  Clobbers rax, rcx, rdx.
 roam_env:
     push rdi
     lea rdi, [rip+ro_name]

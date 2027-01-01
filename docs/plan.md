@@ -943,7 +943,7 @@ Checks:
 Documents:
 
 - R3: T-CLOBBER does not look at vector registers, and says nothing of a routine that is not exported
-  and has no statement ([D175](decisions.md#d175)). `roam_env` of `src/zzroam.s` has none yet.
+  and has no statement ([D175](decisions.md#d175)).
 
 ### The AArch64 port
 
