@@ -423,7 +423,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen 52 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+model gerektirmeyen 54 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
 rutinleri, tokenizer, örnekleyici, JSON okuyucusu ve şemaya bağlı yanıtlar, ikinci ileri geçiş ve
 metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, kalabalık
 makinede de iş parçacığı havuzu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS

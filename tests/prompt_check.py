@@ -2,7 +2,7 @@
 """T-PROMPT: the prompt of the large model and its reader of tool calls (src/chat.s), without the model.
 
 A request goes through render_prompt before anything else is done with it, and what the model writes as a call through
-tool_finish.  T-CHAT holds both against the chat template in the model file, for some fifty requests.  Here a program of its
+tool_finish.  T-CHAT holds both against the chat template in the model file, for 38 requests.  Here a program of its
 own (tests/prompt_driver.s with the engine's objects and the stand-in of tests/serve_stub.s for model and tokenizer) gets the
 same requests and some ten thousand made at random: messages of every role and kind of content, tools, calls and their results
 in any order, the settings of the reasoning, each written with other white space and escapes.  And texts of calls, whole and

@@ -422,7 +422,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the 52 checks that need no model: command lines, damaged and hostile model files, kernels,
+runs the 54 checks that need no model: command lines, damaged and hostile model files, kernels,
 tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
 its text, chat templates and tools against jinja2, the server with a stub in the place of the
 model, the thread pool, also on a crowded machine, the installer, the macOS build through a

@@ -99,7 +99,8 @@ def whole_table():
     known = [c for c in range(0x110000) if (cls(c) if mine > its else unicodedata.category(chr(c)) != "Cn")]
     wrong = [c for c in known if cls(c) != gen_unitab.char_class(c)]
     assert not wrong, f"{len(wrong)} characters have another class in src/unitab.inc than in Unicode {unicodedata.unidata_version}, the first is U+{wrong[0]:04X}"
-    return f"the classes of {len(known):,} characters are those of Unicode {unicodedata.unidata_version}"
+    return (f"the classes of {len(known):,} characters are those of Unicode {unicodedata.unidata_version}"
+            + (" (those the table has; whether it lacks one only 16.0.0 or an older one shows)" if mine > its else ""))
 
 
 def cls(cp):

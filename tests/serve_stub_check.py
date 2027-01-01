@@ -2981,7 +2981,8 @@ def left_unread(program):
         s.stop("clients that leave")
         # One that leaves inside its answer: what it got is not kept as an answer, so the next answer, the first whole
         # one, begins with the draft of the MTP block at most, and the one behind it with the whole of that.
-        s = Server(program, 120, script=scripted(tmp, "say", say))
+        # (half a second a pass: some three seconds to leave in, more on a slow machine)
+        s = Server(program, int(500 * SLOW), script=scripted(tmp, "say", say))
 
         def first_round(text):
             """The tokens of the first batch behind the prompt."""
