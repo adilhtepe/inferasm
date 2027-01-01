@@ -36,6 +36,8 @@ import sys
 import time
 import urllib.request
 
+if not 3 <= len(sys.argv) <= 6 or sys.argv[1] not in ("prep", "run", "sample", "prompt"):
+    sys.exit(__doc__)
 mode, port = sys.argv[1], sys.argv[2]
 # The directory of -L: the installer's default, or, where that is not there, the one of an
 # installation of before D107, which keeps saving there until it is moved.
@@ -48,9 +50,13 @@ ids = [struct.unpack("<%dI" % (os.path.getsize(f) // 4), open(f, "rb").read()) f
 ends = [i for i, p in enumerate(ids)
         if not any(len(q) > len(p) and q[:len(p) - 8] == p[:len(p) - 8] for q in ids[i + 1:])]
 chosen = sorted(ends, key=lambda i: len(ids[i]))[:count]
+if not files:
+    sys.exit("no saved requests (*.ids) in " + where)
 listed = sys.argv[5] if len(sys.argv) > 5 else None
 if listed and mode != "prep":
     names = open(listed).read().split()
+    if gone := [name for name in names if os.path.join(where, name) not in files]:
+        sys.exit("%s names requests that are not in %s: %s" % (listed, where, " ".join(gone)))
     chosen = [files.index(os.path.join(where, name)) for name in names]
 elif listed:
     with open(listed, "w") as f:
@@ -59,6 +65,8 @@ text = ""
 if mode == "prompt":
     here = os.path.dirname(os.path.abspath(__file__))
     text = open(os.path.join(here, "..", "docs", "architecture.md")).read()
+# The requests are private and the server is on this machine: no proxy of the environment gets them.
+direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 for seed in ((1, 2, 3, 4) if mode == "sample" else (None,)):
     for n, i in enumerate(chosen):
         req = json.load(open(files[i][:-4] + ".json"))
@@ -76,7 +84,7 @@ for seed in ((1, 2, 3, 4) if mode == "sample" else (None,)):
             req["messages"].append({"role": "user", "content":
                                     "Read this and say OK.\n\n" + text[3000 * n:3000 * n + 5000]})
         t0 = time.time()
-        r = urllib.request.urlopen(urllib.request.Request(
+        r = direct.open(urllib.request.Request(
             "http://127.0.0.1:%s/v1/chat/completions" % port, json.dumps(req).encode(),
             {"Content-Type": "application/json"}), timeout=7200)
         doc = json.loads(r.read())

@@ -422,7 +422,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the 56 checks that need no model: command lines, damaged and hostile model files, kernels,
+runs the 57 checks that need no model: command lines, damaged and hostile model files, kernels,
 tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
 its text, chat templates and tools against jinja2, the server with a stub in the place of the
 model, the thread pool, also on a crowded machine, the installer, the macOS build through a
@@ -521,7 +521,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D182) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D183) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

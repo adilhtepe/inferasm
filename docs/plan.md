@@ -929,9 +929,8 @@ Checks:
   the cpus and the nodes are right it asks only on an AMD processor with two equal
   third-level caches. Which costs `-s gain` counts with (`gn_tau` or `env_tau`) no check sees ([`tests/isa_check.py`](../tests/isa_check.py),
   [`tests/macenv_check.py`](../tests/macenv_check.py)).
-- The scripts `draft_ids.py`, `ids_text.py`, `replay.py` and `figures.py` of `tools/`
-  have no checks ([agent-engineering.md](agent-engineering.md#code-map) says what each
-  does).
+- `webpage.py`, `logo.py`, `keep_sim.py`, `decide_eval.py`, `membw.c` and `snap.sh` of `tools/` have no checks. What
+  `webpage.py` writes names the size of the program, which is that of one version of `as` and `ld`.
 - T-INSTALL sends a signal to the installer alone. A signal to its whole process group, as a
   terminal sends it, is not tried: that the programs the installer starts are out of its
   reach since D107 (a session of their own) is by reading, and so are a `disable` that fails

@@ -360,6 +360,11 @@ check-port:
 .PHONY: check-a64read
 check-a64read:
 	python3 tests/a64_read_check.py
+# T-TOOLS: ids_text.py, draft_ids.py, replay.py and figures.py of tools/, with small vocabularies and a
+# server of the check.  No model needed.
+.PHONY: check-tools
+check-tools: $(Q)
+	python3 tests/tools_check.py $(Q)
 # T-GPUFILE: the files the program for the GPU reads and writes (gpu/files.h), without a GPU, OpenCL
 # or a model.  Needs a C compiler; without one it says that it asked nothing.
 .PHONY: check-gpufile
@@ -637,7 +642,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT and T-JINJA jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-clobber check-port check-a64read check-gpufile check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-prompt check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-clobber check-port check-a64read check-gpufile check-tools check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-prompt check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

@@ -63,6 +63,7 @@ NOT_MACEMU = {
     "check-make": "about the Makefile, not the engine",
     "check-macenv": "starts inferasm-macemu itself, beside the Linux build",
     "check-install": "the installer is for Linux with systemd",
+    "check-tools": "about four tools, not the engine",
 }
 NOT_A64 = {
     "place_check.py": "the places of the x86-64 code in the caches of the server",
@@ -75,6 +76,7 @@ NOT_A64 = {
     "macenv_check.py": "the macOS build",
     "install_check.py": "the installer reads the x86-64 program",
     "gpufile_check.py": "gpu/files.h, a part of the program for the GPU, not of the engine",
+    "tools_check.py": "about four tools, not the engine",
     "make_check.py": "about the Makefile, not the engine",
     "roam_check.py": "src/zzroam.s, which the port does not have: the threads of a64/thread.s stay on their cpus",
     "thread_check.py": "src/thread.s; a64/thread.s is another pool, with T-POOL for it",

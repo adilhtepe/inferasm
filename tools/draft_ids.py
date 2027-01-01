@@ -12,34 +12,39 @@ import collections
 import subprocess
 import sys
 
-CHUNK = 60000                       # characters per call: one argument may hold 128 KiB
+CHUNK = 120000                      # bytes per call: Linux takes no argument of 128 KiB
 
 
 def chunks(text):
-    while text:
-        if len(text) <= CHUNK:
-            yield text
-            return
-        cut = text.rfind("\n", 0, CHUNK)
+    """The bytes of a text in parts that fit, cut before a line feed, a blank or at least a character."""
+    while len(text) > CHUNK:
+        cut = text.rfind(b"\n", 0, CHUNK)
         if cut < CHUNK // 2:
-            cut = text.rfind(" ", 0, CHUNK)
+            cut = text.rfind(b" ", 0, CHUNK)
         if cut <= 0:
             cut = CHUNK
+            while cut > CHUNK - 4 and text[cut] & 0xC0 == 0x80:
+                cut -= 1
         yield text[:cut]
         text = text[cut:]
+    if text:
+        yield text
 
 
 def main():
-    if "--" not in sys.argv[2:]:
+    if "--" not in sys.argv[2:] or sys.argv[-1] == "--":
         sys.exit(__doc__)
     k = sys.argv.index("--")
     inferasm, model, texts = sys.argv[1], sys.argv[2:k], sys.argv[k + 1:]
     count = collections.Counter()
     for path in texts:
-        for part in chunks(open(path, encoding="utf-8").read()):
-            out = subprocess.run([inferasm, "-t", "1", "tokenize", part] + model,
-                                 capture_output=True, text=True, check=True).stdout
-            count.update(int(x) for x in out.split())
+        with open(path, "rb") as f:
+            text = f.read().replace(b"\r\n", b"\n").replace(b"\0", b" ")       # (an argument ends at a byte 0)
+        for part in chunks(text):
+            r = subprocess.run([inferasm, "-t", "1", "tokenize", part] + model, capture_output=True)
+            if r.returncode:
+                sys.exit(f"{path}: {inferasm} tokenize ended with {r.returncode}: {r.stderr.decode('utf-8', 'replace').strip()}")
+            count.update(int(x) for x in r.stdout.split())
     ids = sorted(count, key=lambda i: (-count[i], i))
     for i in range(0, len(ids), 16):
         print(" ".join(str(x) for x in ids[i:i + 16]))

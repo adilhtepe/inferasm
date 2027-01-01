@@ -7376,3 +7376,20 @@ What it does not know it refuses, also where it is valid: a new instruction in a
 *Reviewed* by an agent that had not written it. No file it made, 300,000 random ones among them, got past the reader. It found that the check failed where the sanitizer is not installed, that two development switches (`Q4G_TRUE`, `Q4G_CHECK`) took the format of the experts for granted and the first read the expert behind the last one where one is left out, that a dump with `-r 0` was not asked for errors, and that wrong numbers in the table of shapes were not seen. All are corrected, and standard output is asked for errors too. The four that need a pass were tried before and after with a library in the place of OpenCL that computes nothing, and files whose tensors are empty.
 
 *Not run.* A pass on the GPU with this build: the weights are not loaded on the laptop for a trial. `write_keep` still writes the header of an older build ([plan.md](plan.md), defects).
+
+<a id="d183"></a>**D183 - Four small tools get a check, and three of them are corrected (2027-01-01, on request: go on with the open topics).**
+
+`ids_text.py`, `draft_ids.py`, `replay.py` and `figures.py` of `tools/` had none. The first two read and write tokens, and came before the engine could read other vocabularies than that of the big model.
+
+*Found and corrected.*
+
+- `draft_ids.py` gave the program up to 60,000 characters at once. An argument of Linux has to be shorter than 131,072 bytes where pages have 4 KB, so a Chinese text (three bytes a character) of more than some 43,000 characters could not be counted. The parts are 120,000 bytes now, and no character is torn. When the program fails, its own sentence is shown.
+- `ids_text.py` wrote `?` for every blank and letter it did not know in a vocabulary of SentencePiece's kind ([D140](#d140)), and for letters such as those in `<｜end▁of｜>`. It reads both kinds now, and says when the ids are of another model.
+- `replay.py` took every unknown mode for `run`, and ended without a word when there was nothing to send. And it went through the proxy that `http_proxy` names: the saved requests of a server, which are private, would have gone there. It asks no proxy now.
+- `figures.py`: nothing. The committed figures are what it draws.
+
+*The check.* T-TOOLS (new, no model, three seconds). `ids_text.py` has to give back the text that the program itself made the tokens of. On the tools of before it fails for each of the faults above. 41 more were put into the new ones, one at a time, and each is seen. Of the first version of the check three were not: its texts could be cut anywhere, and its conversations never changed their last eight tokens.
+
+*Reviewed* by an agent that had not written it, which found the proxy. It also found that the kind of a vocabulary was not seen where it stands behind the tokens, and ten more faults that the check let pass, most of them in what `sample` asks and in what its hash covers. The check compares whole requests now.
+
+*What is not checked:* `webpage.py` (the page names the size of the program, which depends on the versions of `as` and `ld`), `logo.py`, `keep_sim.py`, `decide_eval.py`, `membw.c` and `snap.sh`.

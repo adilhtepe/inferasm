@@ -8,12 +8,15 @@
 
 Reads only the token list of the GGUF file (its first split file).
 """
+import re
 import struct
 import sys
 
 
 def gguf_tokens(path):
+    """The list of tokens, and whether they are written as SentencePiece does (U+2581 for a blank)."""
     f = open(path, "rb")
+    tokens = kind = None
     if f.read(4) != b"GGUF":
         raise SystemExit("not a GGUF file: " + path)
     ver, = struct.unpack("<I", f.read(4))
@@ -41,9 +44,16 @@ def gguf_tokens(path):
         t, = struct.unpack("<I", f.read(4))
         if key == b"tokenizer.ggml.tokens":
             et, n = struct.unpack("<IQ", f.read(12))
-            return [rstr() for _ in range(n)]
-        skip(t)
-    raise SystemExit("no token list in " + path)
+            tokens = [rstr() for _ in range(n)]
+        elif key == b"tokenizer.ggml.model" and t == 8:
+            kind = rstr()
+        else:
+            skip(t)
+        if tokens is not None and kind is not None:         # (either may stand first)
+            break
+    if tokens is None:
+        raise SystemExit("no token list in " + path)
+    return tokens, kind == b"llama"
 
 
 def byte_decoder():
@@ -58,14 +68,19 @@ def byte_decoder():
     return {chr(c): b for b, c in zip(bs, cs)}
 
 
-def text(vocab, dec, ids):
+def text(vocab, sentence, dec, ids):
     out = bytearray()
     for i in ids:
+        if i >= len(vocab):
+            raise SystemExit("token %d is not among the %d of the model file: the ids are of another one" % (i, len(vocab)))
         piece = vocab[i].decode("utf-8", "replace")
-        if piece.startswith("<|") and piece.endswith("|>"):
+        if sentence:
+            byte = re.fullmatch("<0x([0-9A-F]{2})>", piece)
+            out += bytes([int(byte[1], 16)]) if byte else piece.replace("\u2581", " ").encode()
+        elif all(ch in dec for ch in piece) and not (piece.startswith("<|") and piece.endswith("|>")):
+            out += bytes(dec[ch] for ch in piece)
+        else:                                               # (a special token with other letters: it stands for itself)
             out += piece.encode()
-        else:
-            out += bytes(dec.get(ch, ord("?")) for ch in piece)
     return out.decode("utf-8", "replace")
 
 
@@ -74,19 +89,26 @@ def load_ids(path):
     return list(struct.unpack("<%dI" % (len(data) // 4), data))
 
 
-vocab = gguf_tokens(sys.argv[1])
-dec = byte_decoder()
-a = load_ids(sys.argv[2])
-if len(sys.argv) > 3 and sys.argv[3].endswith(".ids"):
-    b = load_ids(sys.argv[3])
-    n = 0
-    while n < min(len(a), len(b)) and a[n] == b[n]:
-        n += 1
-    print("%d and %d tokens, %d shared" % (len(a), len(b), n))
-    print("--- shared, last 40 tokens:\n" + text(vocab, dec, a[max(0, n - 40):n]))
-    print("--- first, next 40:\n" + text(vocab, dec, a[n:n + 40]))
-    print("--- second, next 40:\n" + text(vocab, dec, b[n:n + 40]))
-else:
-    lo = int(sys.argv[3]) if len(sys.argv) > 3 else 0
-    hi = int(sys.argv[4]) if len(sys.argv) > 4 else len(a)
-    sys.stdout.write(text(vocab, dec, a[lo:hi]) + "\n")
+def main():
+    if not 3 <= len(sys.argv) <= 5:
+        raise SystemExit(__doc__)
+    vocab, sentence = gguf_tokens(sys.argv[1])
+    dec = byte_decoder()
+    a = load_ids(sys.argv[2])
+    if len(sys.argv) > 3 and sys.argv[3].endswith(".ids"):
+        b = load_ids(sys.argv[3])
+        n = 0
+        while n < min(len(a), len(b)) and a[n] == b[n]:
+            n += 1
+        print("%d and %d tokens, %d shared" % (len(a), len(b), n))
+        print("--- shared, last 40 tokens:\n" + text(vocab, sentence, dec, a[max(0, n - 40):n]))
+        print("--- first, next 40:\n" + text(vocab, sentence, dec, a[n:n + 40]))
+        print("--- second, next 40:\n" + text(vocab, sentence, dec, b[n:n + 40]))
+    else:
+        lo = int(sys.argv[3]) if len(sys.argv) > 3 else 0
+        hi = int(sys.argv[4]) if len(sys.argv) > 4 else len(a)
+        sys.stdout.write(text(vocab, sentence, dec, a[lo:hi]) + "\n")
+
+
+if __name__ == "__main__":
+    main()
