@@ -249,7 +249,7 @@ T = {
         "two_h": "Two forward passes",
         "two_p": "Qwen4-35B-A3B has a pass written for it alone. Every other model runs in a second one that reads its sizes from the "
                  "file, so the two do not offer the same.",
-        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Every other model"),
+        "two": ("", "<span class=\"name\">Qwen4-<span class=\"nb\">35B-A3B</span></span>", "Every other model"),
         "twos": [("Context", "262,144 tokens", "That of the file, at most 32,768 tokens"),
                  ("Chat requests", "Four at a time, more in a queue", "One at a time, more in a queue"),
                  ("Speculative decoding, LoRA adapters", "Yes", "No"),
@@ -289,6 +289,7 @@ T = {
         "meter": "%s of the %s passes a second that the memory allows" % (MADE, BOUND),
         "c_p2": "Every token beyond one a pass is a draft that was right. <a href=\"%sdocs/performance.md\">Where the time goes, "
                 "what made it faster and what did not</a>." % BLOB,
+        "r_h": "Several requests at a time",
         "c_p4": "Up to four requests share the passes, and each gets the text it gets alone. On the Ryzen 9 7950X eight answers of 200 "
                 "tokens came at 35 tokens a second one after the other, at 46 with two at a time and at 57 with four; each of the four "
                 "then has half the speed it has alone. <a href=\"%sdocs/decisions.md#d165\">How they share a pass</a>." % BLOB,
@@ -415,7 +416,7 @@ T = {
         "two_h": "İki ileri geçiş",
         "two_p": "Qwen4-35B-A3B'nin yalnız onun için yazılmış bir geçişi vardır. Öteki bütün modeller, boyutlarını dosyadan okuyan "
                  "ikinci bir geçişte çalışır; bu yüzden ikisi aynı şeyleri sunmaz.",
-        "two": ("", "<span class=\"name\">Qwen4-35B-A3B</span>", "Öteki bütün modeller"),
+        "two": ("", "<span class=\"name\">Qwen4-<span class=\"nb\">35B-A3B</span></span>", "Öteki bütün modeller"),
         "twos": [("Bağlam", "262.144 token", "Dosyanınki, en çok 32.768 token"),
                  ("Sohbet istekleri", "Aynı anda dört, fazlası kuyrukta", "Aynı anda bir, fazlası kuyrukta"),
                  ("Spekülatif üretim, LoRA uyarlayıcıları", "Var", "Yok"),
@@ -456,6 +457,7 @@ T = {
         "meter": "Belleğin izin verdiği saniyede %s geçişten motorun yaptığı: %s" % (BOUND, MADE),
         "c_p2": "Geçiş başına birden fazla olan her token, tutmuş bir taslaktır. <a href=\"%sdocs/performance.md\">Zamanın nereye "
                 "gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</a>." % BLOB,
+        "r_h": "Aynı anda birkaç istek",
         "c_p4": "En çok dört istek aynı geçişleri paylaşır ve her biri tek başına alacağı metni alır. Ryzen 9 7950X'te 200 token'lık "
                 "sekiz yanıt art arda saniyede 35, ikişer ikişer 46, dörder dörder 57 token hızla geldi; dörtlüde her isteğin hızı tek "
                 "başınayken olanın yarısıdır. <a href=\"%sdocs/decisions.md#d165\" hreflang=\"en\">Bir geçişi nasıl paylaşırlar</a>." % BLOB,
@@ -580,10 +582,10 @@ def chart(t):
     return "\n".join(out + ["</div>"])
 
 
-def grid(head, rows):
-    """A table: the words over its columns, and its rows as HTML."""
-    return ('<div class="scroll" tabindex="0"><table class="table"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>'
-            % ("".join('<th scope="col">%s</th>' % h if h else "<td></td>" for h in head),
+def grid(head, rows, kind=""):
+    """A table: the words over its columns, its rows as HTML, and a class of its own."""
+    return ('<div class="scroll" tabindex="0"><table class="table%s"><thead><tr>%s</tr></thead><tbody>%s</tbody></table></div>'
+            % (kind and " " + kind, "".join('<th scope="col">%s</th>' % h if h else "<td></td>" for h in head),
                "".join("<tr>%s</tr>" % "".join("<td>%s</td>" % c for c in row) for row in rows)))
 
 
@@ -674,7 +676,7 @@ def page(t):
 <p class="note">{t['mod_note']}</p>
 <h3 style="margin-top:2.5rem">{t['two_h']}</h3>
 <p>{t['two_p']}</p>
-{grid(t['two'], t['twos'])}
+{grid(t['two'], t['twos'], 'sides')}
 </div>
 </section>
 <section id="results" style="padding-top:0">
@@ -691,11 +693,11 @@ def page(t):
 <p class="note">{t['res_note1']}</p>
 <p class="note">{t['res_note2']}</p>
 <div class="two">
-<div><h3>{t['q_h']}</h3><p>{t['q_p']}</p></div>
+<div><h3>{t['q_h']}</h3><p>{t['q_p']}</p>
+<h3 style="margin-top:2rem">{t['r_h']}</h3><p>{t['c_p4']}</p></div>
 <div><h3>{t['c_h']}</h3><p>{t['c_p']}</p>
 <div class="meter" role="img" aria-label="{html.escape(t['meter'], quote=True)}">{meter}</div>
 <p>{t['c_p2']}</p>
-<p>{t['c_p4']}</p>
 <p>{t['c_p3']}</p></div>
 </div>
 </div>

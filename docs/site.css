@@ -127,6 +127,7 @@ section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
 .js .code .copy { display: block; }
 .code .copy:hover, .code .copy.done { background: var(--yellow); color: var(--ink); }
 .code :focus-visible { outline-color: var(--yellow); outline-offset: -3px; }
+.code + p { margin-top: 0.9rem; }
 .on-white .code, .on-white .code .copy { background: var(--ink); }
 .more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2.25rem; margin-top: 3rem; }
 .more .code { margin-top: 0.25rem; }
@@ -148,6 +149,8 @@ section { padding: clamp(3rem, 7vw, 5.5rem) 0; }
 .table thead td { border-bottom: var(--px) solid var(--ink); }
 .table thead th { font: 500 1.05rem var(--display); border-bottom: var(--px) solid var(--ink); }
 .table td:first-child { width: 42%; }
+.table.sides td:first-child { width: 27%; }        /* two passes side by side: the room is for what they say */
+.table.sides td:nth-child(2) { width: 31%; }
 .scroll { overflow-x: auto; }
 .plain-list { margin: 0; padding-left: 1.2rem; max-width: 70ch; }
 .plain-list li { margin-bottom: 0.55rem; }
@@ -187,7 +190,12 @@ footer :focus-visible { outline-color: var(--yellow); }
   .chart .row { grid-template-columns: minmax(0, 1fr); }
   .chart .bars { padding-right: 9.5rem; }
   .top nav { order: 3; width: 100%; gap: 0.35rem 1.1rem; }
-  .table td:first-child { width: auto; }
+  .table td:first-child, .table.sides td:first-child, .table.sides td:nth-child(2) { width: auto; }
+}
+@media (max-width: 380px) {               /* three columns on a narrow phone */
+  .table { font-size: 0.88rem; }
+  .table thead th { font-size: 0.92rem; }
+  .table th, .table td { padding-right: 0.6rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
