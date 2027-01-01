@@ -35,7 +35,9 @@ stop, which then goes on when the one who asked for it is gone.  Asked is:
   while the old service stops, and before and after the new start is asked for; a service
   that could not be brought back (its unit elsewhere, gone, a link without an end, masked),
   two units of which none is in use, and the lock of the installer of before D107, all
-  refused before anything is stopped; two units before in `previous`; a new service that
+  refused before anything is stopped; a signal to the whole process group of the installer,
+  as a terminal sends it, and again on the way back; a command that fails on the way back,
+  which has to be named; two units before in `previous`; a new service that
   cannot be stopped; lines that are carried (quotes, %%, -s, -L, -k without -K, the
   variables in systemd's order) and that are not (a program that starts the engine, other
   variables, a file of them, a % or $ in a unit that does not run, a path without its
@@ -164,6 +166,7 @@ elif a[0] == "serve":
     import socket
     if MODE == "crash": end("inferasm: cannot listen on that port")
     if MODE == "late": time.sleep(1.2)
+    if MODE == "later": time.sleep(8)
     if MODE == "dies": time.sleep(1); end("inferasm: out of memory")
     if MODE == "hang": time.sleep(600)
     s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -245,12 +248,15 @@ for name in list(units):
     s = unit(name)
     if s["pid"] and not alive(s["pid"]):    # it ended by itself: Restart=on-failure
         kill(s); s["result"] = "exit-code"
-        if spawn(s): s["restarts"] += 1
+        if os.path.exists(W + "/restart-sec"): s["active"] = "activating"   # (it waits for its next start)
+        elif spawn(s): s["restarts"] += 1
         save()
-if os.path.exists(W + "/fail"):             # "<command> <times>" or "<command>:<unit> <times>"
-    what, times = open(W + "/fail").read().split()
-    if what in (a[0], ":".join(a[:2])) and int(times) > 0:
-        open(W + "/fail", "w").write("%s %d" % (what, int(times) - 1)); sys.exit("Failed: Connection timed out")
+if os.path.exists(W + "/fail"):             # lines "<command> <times>" or "<command>:<unit> <times>"
+    fails = [line.split() for line in open(W + "/fail")]
+    for f in fails:
+        if f[0] in (a[0], ":".join(a[:2])) and int(f[1]) > 0:
+            f[1] = str(int(f[1]) - 1)
+            open(W + "/fail", "w").write("\n".join(" ".join(f) for f in fails)); sys.exit("Failed: Connection timed out")
 if os.path.exists(W + "/slow"):             # "<command> <seconds>": once, and the file slowing tells that it has begun
     what, seconds = open(W + "/slow").read().split()
     if a[0] == what:
@@ -261,7 +267,7 @@ if a[0] == "show":
     first = a[1] == "@NAME@"                # the files masked and dropins are about the unit of the name of now
     beside = W + ("/dropins" if first else "/dropins-" + a[1])
     masked = first and os.path.exists(W + "/masked") or os.path.exists(W + "/masked-" + a[1])
-    for k, v in dict(LoadState="masked" if masked else "loaded" if there else "not-found", ActiveState=s["active"], SubState="running" if s["pid"] else "dead",
+    for k, v in dict(LoadState="masked" if masked else "loaded" if there else "not-found", ActiveState=s["active"], SubState="running" if s["pid"] else "auto-restart" if s["active"] == "activating" else "dead",
                      UnitFileState="enabled" if s["enabled"] else "disabled" if there else "", MainPID=s["pid"], NRestarts=s["restarts"],
                      Result=s["result"], FragmentPath=s["path"] if there else "",
                      DropInPaths=open(beside).read() if os.path.exists(beside) else "",
@@ -304,7 +310,11 @@ elif a[0] == "stop" and os.path.exists(W + "/slow-stop") and unit(a[1])["pid"]:
         finally: os._exit(0)
     os.waitpid(job, 0)
     sys.exit()
-elif a[0] == "stop": s = unit(a[1]); kill(s); s["active"] = "inactive"
+elif a[0] == "stop":
+    s = unit(a[1])
+    # (one that has a file is loaded for it, without a daemon-reload: tried with systemd 262)
+    if s["loaded"] is None and not file_of(a[1]): print("Failed to stop %s: Unit %s not loaded." % (a[1], a[1]), file=sys.stderr); sys.exit(5)
+    kill(s); s["active"] = "inactive"
 elif a[0] == "restart":
     s = unit(a[1])
     if s["loaded"] is None: sys.exit("Unit not found")
@@ -501,6 +511,7 @@ class World:
         got = subprocess.run(line, capture_output=True, text=True, env=env, cwd=self.d, timeout=300)
         self.out = got.stdout + got.stderr
         self.did = [line for line in self.read("log").splitlines() if line != "show"]
+        self.no_alarm()
         return got.returncode
 
     def words(self):
@@ -582,22 +593,33 @@ class World:
         self.put("dropins-" + OLD, " ".join(paths))
         self.systemctl("daemon-reload")
 
-    def start(self, command, *words, marker, **more):
+    def start(self, command, *words, marker, group=False, **more):
         """The installer, started and left alone until the stand-in for systemctl has
-        written the file `marker`: it is in a command that takes its time then."""
+        written the file `marker`: it is in a command that takes its time then.  group: in a
+        process group of its own, as a shell starts it, for a signal as a terminal sends it."""
         line, env = self.line(command, *words, **more)
         self.put("log", "")
-        p = subprocess.Popen(line, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=self.d)
+        p = subprocess.Popen(line, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env, cwd=self.d, start_new_session=group)
+        self.reached(p, marker)
+        return p
+
+    def reached(self, p, marker):
         end = time.monotonic() + 120
         while not os.path.exists(f"{self.d}/{marker}") and p.poll() is None and time.monotonic() < end:
             time.sleep(0.02)
-        return p
+        return os.path.exists(f"{self.d}/{marker}")
 
     def end(self, p):
         """Waits for an installer of start(); -> its status."""
         self.out = p.communicate(timeout=300)[0]
+        self.no_alarm()
         self.did = [line for line in self.read("log").splitlines() if line != "show"]
         return p.returncode
+
+    def no_alarm(self):
+        """Where no command was made to fail, none is said to have failed on the way back."""
+        if not os.path.exists(self.d + "/fail") and not os.path.exists(self.d + "/no-manager"):
+            expect("a failed command of the way back is named where none failed", "A command of the way back failed" not in self.out, self.out)
 
     def process(self, name=NOW):
         """The words of the process that runs for a unit, or [].  While a program takes the place of another (env, and
@@ -1833,6 +1855,194 @@ def interrupts():
         expect("an interrupt after the start was asked for: the way back that it names", got == 0 and w.bytes() == first, f"{got}: {w.out}")
 
 
+def groups():
+    """Ctrl-C and a terminal that is closed: the signal goes to every process of the group,
+    and may come again while the installer is on its way back.  The programs it has started
+    must not get it: the way back waits for one of them."""
+    for sig in (signal.SIGINT, signal.SIGHUP):
+        with World() as w:
+            what = f"a change that {sig.name} to the whole group interrupts, and again on the way back"
+            expect("installed, for the signals to the group", w.run("apply") == 0, w.out)
+            first, pid = w.bytes(), w.service()["pid"]
+            w.put("ids.txt", "3\n")
+            w.put("slow", "daemon-reload 3")
+            p = w.start("apply", "--restart", marker="slowing", group=True)
+            os.remove(w.d + "/slowing")
+            w.put("slow", "daemon-reload 3")        # (the one of the way back)
+            os.killpg(p.pid, sig)
+            reached = w.reached(p, "slowing")
+            expect(f"{what}: the way back was reached", reached)
+            for _ in range(3 * reached):
+                os.killpg(p.pid, sig)
+                time.sleep(0.2)
+            got = w.end(p)
+            expect(f"{what}: status 1, the unit before byte for byte, and the service runs on with its process", got == 1 and
+                   w.bytes() == first and w.service()["pid"] == pid and w.service()["enabled"] and
+                   "its service runs on as it did" in w.out and w.bytes(previous=True) is None, f"{got}: {w.out}")
+            expect(f"{what}: systemd has loaded the unit before", w.service()["loaded"] == first.decode(), w.service())
+        with World() as w:
+            what = f"a move that {sig.name} to the whole group interrupts, and again while the service of before is started"
+            old = w.before()
+            unit0, pid0 = w.bytes(name=OLD), w.service(OLD)["pid"]
+            text = open(old[0]).read()              # (started again it takes its time to answer)
+            with open(old[0], "w") as f:
+                f.write(text.replace('"serves"', '"later"'))
+            w.put("slow-stop", "2")
+            w.put("slow", "restart 3")
+            p = w.start("apply", "--restart", marker="stopping", group=True, **NO_MODEL)
+            os.killpg(p.pid, sig)
+            reached = w.reached(p, "slowing")
+            expect(f"{what}: the way back was reached", reached)
+            if reached:
+                os.killpg(p.pid, sig)
+            got = w.end(p)
+            expect(f"{what}: status 1, and the unit of before is in place", got == 1 and w.bytes(name=OLD) == unit0 and w.bytes() is None and
+                   f"{OLD} is back in its place, byte for byte, and its service was started again" in w.out, f"{got}: {w.out}")
+            expect(f"{what}: its service runs again, enabled", w.service(OLD)["pid"] not in (0, pid0) and w.service(OLD)["enabled"] and
+                   w.process(OLD) == old and not in_use(w.service()), w.service(OLD))
+            expect(f"{what}: the signal ends the wait for its answer, and that is said",
+                   ", when a signal ended the wait, and process " in w.out, w.out)
+        with World() as w:
+            what = f"a change whose server fails, and {sig.name} to the whole group on the way back"
+            expect("installed, for the signals on the way back", w.run("apply") == 0, w.out)
+            first, pid = w.bytes(), w.service()["pid"]
+            w.engine("crash")
+            w.put("slow", "restart 4")
+            p = w.start("apply", "--restart", marker="slowing", group=True)
+            os.remove(w.d + "/slowing")
+            w.put("slow", "restart 3")              # (the one of the way back)
+            reached = w.reached(p, "slowing")
+            expect(f"{what}: the way back was reached", reached)
+            if reached:
+                os.killpg(p.pid, sig)
+            got = w.end(p)
+            expect(f"{what}: status 1, and the unit before runs", got == 1 and w.bytes() == first and w.service()["pid"] not in (0, pid) and
+                   w.service()["enabled"] and "The unit before is back, byte for byte, and its service was started again" in w.out, f"{got}: {w.out}")
+
+
+def back_fails():
+    """A command of the way back that fails does not end it, and is named at its end."""
+    told = "A command of the way back failed: systemctl --user {}: Failed: Connection timed out\n"
+    for running, enabled, command in ((True, True, f"disable {NOW}"), (True, False, f"disable {OLD}"), (False, True, f"enable {OLD}")):
+        with World() as w:
+            what = f"a move that fails, and then {command} (ran: {running}, enabled: {enabled})"
+            old = w.before(running=running, enabled=enabled)
+            unit0 = w.bytes(name=OLD)
+            w.engine("crash")
+            w.put("slow", "restart 4")              # (a command of that name on the way there is past by then)
+            p = w.start("apply", "--restart", marker="slowing", **NO_MODEL)
+            w.put("fail", f"{command.replace(' ', ':')} 1")
+            got, left = w.end(p), w.read("fail")
+            expect(f"{what}: it is named, and the rest of the way was gone", left.endswith(" 0") and got == 1 and told.format(command) in w.out and
+                   w.bytes(name=OLD) == unit0 and w.bytes() is None and w.process(OLD) == (old if running else []), f"{got}: {left}: {w.out}")
+    for enabled in (True, False):
+        with World() as w:
+            what = f"a change that fails where the unit was {'enabled' if enabled else 'disabled'}, and a disable that fails"
+            expect("installed, for a disable that fails", w.run("apply") == 0, w.out)
+            first = w.bytes()
+            if not enabled:
+                w.systemctl("disable", NOW)
+            w.engine("crash")
+            w.put("fail", f"disable:{NOW} 1")
+            got = w.run("apply", "--restart")
+            expect(f"{what}: {'not asked for' if enabled else 'named'}", got == 1 and w.bytes() == first and
+                   (told.format(f"disable {NOW}") in w.out) == (not enabled), f"{got}: {w.out}")
+    # Two things at once: the way back ends with status 6, and the command that failed is named too.
+    for moved, running, enabled, exe, fails, said in (
+            (True, True, False, True, ("disable {cur}",), "is in place again and did not start either"),
+            (False, True, False, True, ("disable {cur}",), "is in place again and did not start either"),
+            (True, False, True, False, ("daemon-reload", "enable {cur}"), "is in place again; systemctl --user daemon-reload: "),
+            (False, False, False, False, ("daemon-reload", "disable {cur}"), "is in place again; systemctl --user daemon-reload: "),
+            (True, True, True, False, (f"disable {NOW}", f"stop {NOW}"), f"is not started beside it. {NOW} is in place; ")):
+        with World() as w:
+            cur = OLD if moved else NOW
+            fails = [f.format(cur=cur) for f in fails]
+            what = f"a {'move' if moved else 'change'} that fails, and then {' and '.join(fails)} ({'another program, ' if exe else ''}ran: {running})"
+            if moved:
+                w.before(running=running, enabled=enabled)
+            else:
+                expect("installed, for two failures at once", w.run("apply") == 0, w.out)
+                for command in ("disable",) * (not enabled) + ("stop",) * (not running):
+                    w.systemctl(command, NOW)
+            w.engine("serves" if exe else "other", "anew")
+            if exe:
+                w.put("exe", "/usr/bin/other")
+            w.put("slow", "restart 4")
+            p = w.start("apply", "--restart", marker="slowing", **(NO_MODEL if moved else {}))
+            w.put("fail", "\n".join(f"{f.replace(' ', ':')} 1" for f in fails))
+            got = w.end(p)
+            expect(f"{what}: status 6, and both are said", got == 6 and said in w.out and
+                   told.format(next(f for f in fails if f[:3] in ("dis", "ena"))) in w.out, f"{got}: {w.out}")
+    reached = 0
+    for n in range(1, 12):                          # a first installation whose unit cannot be written: there is nothing to stop or to disable
+        with World() as w:
+            w.put("rename", f"fail {n}")
+            got = w.run("apply")                    # (no_alarm asks that no command is said to have failed)
+            reached += got == 1 and "There was no unit before: the new one is removed" in w.out and "start" not in w.did and w.bytes() is None
+    expect("a first installation whose unit cannot be written was tried", reached > 0)
+    with World() as w:                              # neither server is the program of its unit, and the unit before is enabled
+        expect("installed, for two services that do not start", w.run("apply") == 0, w.out)
+        w.engine("serves", "anew")
+        w.put("exe", "/usr/bin/other")
+        got = w.run("apply", "--restart")
+        expect("a change that fails, and a unit before that does not start but is enabled: nothing is said of that", got == 6 and "was enabled" not in w.out, f"{got}: {w.out}")
+    with World() as w:
+        w.before()
+        w.put("exe", "/usr/bin/other")
+        got = w.run("apply", "--restart", **NO_MODEL)
+        expect("a move that fails, and a service of before that does not start but is enabled: nothing is said of that", got == 6 and "was enabled" not in w.out, f"{got}: {w.out}")
+    found = 0
+    for n in range(1, 12):                          # a first installation whose unit cannot be taken away either
+        with World() as w:
+            what = f"a first installation that fails, a disable that fails and a file that cannot be removed (step {n})"
+            w.engine("crash")
+            w.put("fail", f"disable:{NOW} 1")
+            w.put("rename", f"fail {n}")
+            got = w.run("apply")
+            if "the way back failed" in w.out:
+                found += 1
+                expect(f"{what}: both are said", got == 6 and told.format(f"disable {NOW}") in w.out, f"{got}: {w.out}")
+        if found:
+            break
+    expect("a first installation whose unit cannot be taken away was tried", found == 1)
+    # The new service waits for its next start, without a process, and cannot be stopped: it does not rest.
+    with World() as w:
+        w.before()
+        w.engine("crash")
+        w.put("restart-sec", "")
+        w.put("fail", f"stop:{NOW} 1")
+        got = w.run("apply", "--restart", **NO_MODEL)
+        expect("a new service between two starts that cannot be stopped: status 6, and the service of before is not started beside it", got == 6 and
+               f"the new service could not be stopped (Failed: Connection timed out), so {OLD} is not started beside it. {NOW} is in place and disabled; " in w.out
+               and not in_use(w.service(OLD)), f"{got}: {w.out}")
+    with World() as w:
+        expect("installed, for a service between two starts", w.run("apply") == 0, w.out)
+        w.systemctl("stop", NOW)
+        w.engine("crash")
+        w.put("restart-sec", "")
+        w.put("fail", f"stop:{NOW} 1")
+        got = w.run("apply", "--restart")
+        expect("a new service between two starts whose stop fails, where none ran before: named", got == 1 and told.format(f"stop {NOW}") in w.out, f"{got}: {w.out}")
+    with World() as w:                              # systemd cannot be reached any more: the service of before stays disabled
+        w.before()
+        w.put("slow", "restart 4")
+        p = w.start("apply", "--restart", marker="slowing", **NO_MODEL)
+        w.put("fail", f"restart 9\ndaemon-reload 9\nenable:{OLD} 9\nstop 0")
+        w.engine("crash")
+        for folder in os.listdir(w.lib + "/releases"):
+            w.script(os.path.relpath(f"{w.lib}/releases/{folder}", w.d) + "/inferasm", ENGINE, MODE="crash", KEPT=w.kept, MANY=w.many, NOTE="crash")
+        got = w.end(p)
+        expect("a move that fails, and systemd that loads nothing any more: it says that the service of before is not enabled", got == 6 and
+               f"{OLD} was enabled, and systemd does not say that it is: `systemctl --user enable {OLD}`\n" in w.out, f"{got}: {w.out}")
+    for command in ("disable", "stop"):
+        with World() as w:
+            what = f"a first installation that fails, and then the {command}"
+            w.engine("other")                       # (its process lives)
+            w.put("fail", f"{command}:{NOW} 1")
+            got = w.run("apply")
+            expect(f"{what}: named, and the unit is gone", got == 1 and told.format(f"{command} {NOW}") in w.out and w.bytes() is None, f"{got}: {w.out}")
+
+
 def unplaced():
     """A service that the installer could not bring back is not stopped: its unit lies
     elsewhere, is gone, is a link without an end, or masked."""
@@ -2166,7 +2376,7 @@ def main():
     with ThreadPoolExecutor(4) as pool:         # each has machines of its own
         parts = (life, builds, older, cut_off, refusals, plans, first, cut_off_back,
                  before_plans, moves, move_fails, cut_off_move, cut_off_return, carrying, beside,
-                 interrupts, unplaced, two_before, stops, lines, conversations)
+                 interrupts, groups, back_fails, unplaced, two_before, stops, lines, conversations)
         for part in [pool.submit(f) for f in parts] + [pool.submit(real, sys.argv[1])]:
             part.result()
     got = subprocess.run([INSTALLER, "--help"], capture_output=True, text=True)

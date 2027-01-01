@@ -272,7 +272,8 @@ service that runs is stopped only with `--restart`; without it `apply` writes th
 and prints the command to give. An installer that is interrupted (Ctrl-C, SIGTERM, a
 terminal that is closed) before it has asked for the start of the new service goes back
 the same way and hears no signal until that is done; after that start it leaves the new
-unit in place and says so. A signal that was turned off when it was started (`nohup`)
+unit in place and says so. An `enable`, `disable` or `stop` that fails on the way back is
+named at its end. A signal that was turned off when it was started (`nohup`)
 stays off. `rollback` puts the unit before back, byte for byte; a
 second one returns. Every unit that is replaced also stays as
 `~/.local/lib/inferasm/previous/<hash>.service`, so one written by hand is not lost after

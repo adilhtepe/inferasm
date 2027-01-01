@@ -7393,3 +7393,20 @@ What it does not know it refuses, also where it is valid: a new instruction in a
 *Reviewed* by an agent that had not written it, which found the proxy. It also found that the kind of a vocabulary was not seen where it stands behind the tokens, and ten more faults that the check let pass, most of them in what `sample` asks and in what its hash covers. The check compares whole requests now.
 
 *What is not checked:* `webpage.py` (the page names the size of the program, which depends on the versions of `as` and `ld`), `logo.py`, `keep_sim.py`, `decide_eval.py`, `membw.c` and `snap.sh`.
+
+<a id="d184"></a>**D184 - The installer names what fails on its way back, and a signal to its whole group is tried (2027-01-01, on request: go on with the open topics).**
+
+Since [D107](#d107) `deploy/install` starts every program in a session of its own, so that Ctrl-C, which a terminal sends to the whole process group, reaches the installer alone. That was so by reading only: T-INSTALL sent its signals to the installer and to nothing else. By reading, too, was what happens when a command of the way back fails.
+
+*Found and corrected.*
+
+- The way back passed over an `enable`, a `disable` or a `stop` that failed, all but the `stop` of the new service of a move and the `enable` before a start. Where the service of before had been enabled and not running, and its `enable` failed, the installer said that the unit is back in its place, and the service would not have started with the next boot. Each such command is named at the end now: `A command of the way back failed: systemctl --user enable ...`, with what systemd said. The way back goes on as before, and the exit status is the same. Where the service of before does not start again and is not enabled any more, that is said too.
+- Older than this step, and worse: between two starts of a service that fails systemd names no process, and the installer took that for a service that is stopped. Where the `stop` of the new service failed in those seconds, the service of before was started and the new one could have come back beside it, two times the memory of the model. Only a state of `inactive` or `failed` counts as stopped now.
+
+*The signals.* No fault. T-INSTALL starts the installer in a group of its own now and sends SIGINT and SIGHUP to all of it: while the old service stops or systemd reads the units, and up to three times more while the way back waits for a `systemctl`; and on the way back after a server that failed by itself. The unit of before is in place and its service runs each time. A signal there ends only the wait for the server's answer.
+
+*The check.* 28 faults were put into the installer, one at a time, and 27 are seen. With the programs in the group of the installer, as they would be by default, ten comparisons fail. The one not seen is the first of two places that turn the signals off: the second follows it after a few statements. No test reaches the message for a unit before that has no file in place. Every run of T-INSTALL in which no command was made to fail is also asked that none is said to have.
+
+*Reviewed* by an agent that had not written it. It found the service between two starts, a message that was lost when a file could not be written on the way back, six faults that the first version of the check let pass, and two waits that were too short for a loaded machine.
+
+*On a real systemd* (262, a user manager, with a unit made for it and taken away again): `stop` of a unit without a file fails with "not loaded" (status 5); one whose file lies there is loaded for the command, without a `daemon-reload`, and its `stop` succeeds; `disable` of a unit whose file is gone takes its link away as long as systemd still has the unit, and fails where there is no link. The stand-in of T-INSTALL answers the first two the same way now. A service between two starts was not tried there.

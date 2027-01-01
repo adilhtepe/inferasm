@@ -931,10 +931,6 @@ Checks:
   [`tests/macenv_check.py`](../tests/macenv_check.py)).
 - `webpage.py`, `logo.py`, `keep_sim.py`, `decide_eval.py`, `membw.c` and `snap.sh` of `tools/` have no checks. What
   `webpage.py` writes names the size of the program, which is that of one version of `as` and `ld`.
-- T-INSTALL sends a signal to the installer alone. A signal to its whole process group, as a
-  terminal sends it, is not tried: that the programs the installer starts are out of its
-  reach since D107 (a session of their own) is by reading, and so are a `disable` that fails
-  on the way back and a signal that ends the wait there ([D107](decisions.md#d107)).
 
 Documents:
 

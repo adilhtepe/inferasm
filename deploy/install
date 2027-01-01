@@ -1506,6 +1506,12 @@ def stop_seconds(*units):
     return min(longest, 3600)
 
 
+def rests(u):
+    """Neither runs nor comes back by itself.  Between two starts of a service that fails there
+    is no process either, and its state is `activating`."""
+    return bool(u) and not u.running and u.active in ("inactive", "failed")
+
+
 def start_unit(o, name, data, limit, stop_limit):
     """Loads the unit `name` that lies in place, starts it anew and follows it."""
     for words in (("daemon-reload",), ("enable", name)):
@@ -1633,19 +1639,28 @@ def switch(o, name, new, limit, stop_limit, new_mode=0o644):
 
     # Back.
     stopped = down or o.started == name         # the service that ran does not run as it did
+    undone = []                                 # commands of the way back that failed, and leave something behind
+
+    def undo(*words, timeout=60):
+        """A command of the way back.  One that fails does not end it, and is named at its end."""
+        got = systemctl(*words, timeout=timeout)
+        if got.returncode != 0 and not (words[0] == "stop" and rests(unit_state(None, name))):
+            undone.append(f"A command of the way back failed: systemctl --user {' '.join(words)}: {said(got)}")
+
     ending = (", and its service was started again" if ran and stopped else ", and its service runs on as it did" if ran
               else "; the service did not run before")
     try:
         if moved:
             # The unit of the other name returns to its place before the new one leaves it.
             # Its service is not started beside a process of the new one.
-            systemctl("disable", name)
+            if os.path.lexists(path):           # (else it was never enabled)
+                undo("disable", name)
             got = systemctl("stop", name, timeout=stop_limit + 60)
             u = unit_state(None, name)
-            if o.started == name and (u.running if u else got.returncode != 0):
-                raise Stop(BROKEN, f"the new service could not be stopped ({said(got) or 'its process still runs'}), "
-                                   f"so {cur} is not started beside it. {name} is in place and disabled; `deploy/install "
-                                   "status` shows it" + (f", `deploy/install rollback --restart` goes back to {cur}" if kept else ""))
+            if o.started == name and (not rests(u) if u else got.returncode != 0):
+                raise Stop(BROKEN, f"the new service could not be stopped ({said(got) or 'it is not at rest'}), "
+                                   f"so {cur} is not started beside it. {name} is in place{'' if undone else ' and disabled'}; `deploy/install "
+                                   "status` shows it" + (f", `deploy/install rollback --restart` goes back to {cur}" if kept else ""), *undone)
             if old is not None and read_bytes(cur_path) != old:
                 put(cur_path, old, mode)
             if leftover is not None:
@@ -1659,32 +1674,35 @@ def switch(o, name, new, limit, stop_limit, new_mode=0o644):
                 systemctl("daemon-reload")
                 systemctl("reset-failed", name)
                 raise Stop(FAILED, f"{cur} had no file in place, and its service is stopped and disabled now: the new "
-                                   "unit is removed, its release stays for a look")
+                                   "unit is removed, its release stays for a look", *undone)
             if ran and stopped:
                 say(f"Back to {cur}")
                 state, text = start_unit(o, cur, old, limit, stop_limit)
                 if not was.enabled:
-                    systemctl("disable", cur)
+                    undo("disable", cur)
                 say("  " + text)
                 if state == "failed":
+                    if was.enabled and not getattr(unit_state(None, cur), "enabled", False):
+                        undone.append(f"{cur} was enabled, and systemd does not say that it is: `systemctl --user enable {cur}`")
                     raise Stop(BROKEN, f"{cur} is in place again and did not start either: "
-                                       f"`journalctl --user -u {cur}`")
+                                       f"`journalctl --user -u {cur}`", *undone)
             else:
                 reload = systemctl("daemon-reload")
                 systemctl("reset-failed", name)
                 if was and was.enabled:
-                    systemctl("enable", cur)
+                    undo("enable", cur)
                 if reload.returncode != 0:
-                    raise Stop(BROKEN, f"{cur} is in place again; systemctl --user daemon-reload: {said(reload)}")
-            raise Stop(FAILED, f"{cur} is back in its place, byte for byte" + ending)
+                    raise Stop(BROKEN, f"{cur} is in place again; systemctl --user daemon-reload: {said(reload)}", *undone)
+            raise Stop(FAILED, f"{cur} is back in its place, byte for byte" + ending, *undone)
         if old is None:
-            systemctl("disable", name)
-            systemctl("stop", name, timeout=stop_limit + 60)
+            if os.path.lexists(path):
+                undo("disable", name)
+            undo("stop", name, timeout=stop_limit + 60)
             if os.path.exists(path):
                 os.remove(path)
             systemctl("daemon-reload")
             systemctl("reset-failed", name)
-            raise Stop(FAILED, "There was no unit before: the new one is removed, its release stays for a look")
+            raise Stop(FAILED, "There was no unit before: the new one is removed, its release stays for a look", *undone)
         if read_bytes(path) != old:
             put(path, old, mode)
         restore_previous(o, back, earlier, earlier_mode)
@@ -1692,24 +1710,24 @@ def switch(o, name, new, limit, stop_limit, new_mode=0o644):
             say("Back to the unit before")
             state, text = start_unit(o, name, old, limit, stop_limit)
             if not was.enabled:
-                systemctl("disable", name)
+                undo("disable", name)
             say("  " + text)
             if state == "failed":
                 raise Stop(BROKEN, "the unit before is in place again and did not start either: "
-                                   f"`journalctl --user -u {name}`")
+                                   f"`journalctl --user -u {name}`", *undone)
         else:
             if not ran:
-                systemctl("stop", name, timeout=stop_limit + 60)
+                undo("stop", name, timeout=stop_limit + 60)
             reload = systemctl("daemon-reload")
             systemctl("reset-failed", name)
             if was and not was.enabled:
-                systemctl("disable", name)
+                undo("disable", name)
             if reload.returncode != 0:
-                raise Stop(BROKEN, f"the unit before is in place again; systemctl --user daemon-reload: {said(reload)}")
+                raise Stop(BROKEN, f"the unit before is in place again; systemctl --user daemon-reload: {said(reload)}", *undone)
     except OSError as e:
         raise Stop(BROKEN, f"the way back failed: {e}. The unit before is in {previous(o, cur)}, and a copy of it "
-                           f"beside that")
-    raise Stop(FAILED, "The unit before is back, byte for byte" + ending)
+                           f"beside that", *undone)
+    raise Stop(FAILED, "The unit before is back, byte for byte" + ending, *undone)
 
 
 def apply(o):
