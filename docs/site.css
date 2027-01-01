@@ -195,7 +195,7 @@ footer :focus-visible { outline-color: var(--yellow); }
   .top nav { order: 3; width: 100%; gap: 0.35rem 1.1rem; }
   .table td:first-child, .table.sides td:first-child, .table.sides td:nth-child(2) { width: auto; }
 }
-@media (max-width: 380px) {               /* three columns on a narrow phone */
+@media (max-width: 389px) {               /* three columns on a narrow phone */
   .table { font-size: 0.88rem; }
   .table thead th { font-size: 0.92rem; }
   .table th, .table td { padding-right: 0.6rem; }
