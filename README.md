@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 1034 KB.**
+libc, one static binary of 1053 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -390,14 +390,23 @@ memory it changes no speed; what it gives when others do has not been measured.
 **Beside other programs.** A thread that waits for its cpu holds up all the others. So the threads
 leave their cpus while other programs crowd them ([D144](docs/decisions.md#d144),
 [D171](docs/decisions.md#d171)): unasked on a machine with two memory nodes, with
-`INFERASM_CPUS=follow` on one that has a single node. In a container or service with the
-time of fewer cpus than it would take threads (`docker run --cpus=4`) there are no more threads than
-that, on the server 1.1 to 3.7 times as fast as with one for every core, and they leave their cpus
-unasked ([D187](docs/decisions.md#d187)). Where it may have too little memory for a
-copy of all weights (`docker run --memory=16g`), most of them stay in the file, as on a machine with that much ([D188](docs/decisions.md#d188)). On the Ryzen 9 7950X the same requests to
+`INFERASM_CPUS=follow` on one that has a single node. On the Ryzen 9 7950X the same requests to
 Qwen4-35B-A3B then took 10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread,
 and 66.5 in place of 126.5 beside 32 busy loops; with nothing beside it they take as long as before.
-The text does not change. On the server with two nodes it has not been measured with that model.
+The text does not change. On the server with two nodes, kept full by other work, the build with the
+later of the two rules read prompts of that model 4% faster than the one before it, and wrote answers
+as fast ([the numbers](docs/machines/dl360p.md#the-served-model-before-and-after-d171)).
+
+**In a container, or a service with limits,** the program goes by what it may have and not by what the
+machine has. With the time of four cpus (`docker run --cpus=4`) it starts four threads, and they leave
+crowded cpus unasked. With a small model on the first server that was 1.1 to 3.7 times as fast as a
+thread for every core, most where the time was shortest ([D187](docs/decisions.md#d187)). Where the
+memory it may have (`docker run --memory=16g`) is too little for a copy of all weights, most of them
+stay in the file; before, the system could end the program while it copied
+([D188](docs/decisions.md#d188)). As the first process of a container it ends when it is told to
+([D189](docs/decisions.md#d189)). All this was tried with the limits and namespaces of Linux, not with
+Docker itself, and only version 2 of the control groups is read
+([docs/usage.md](docs/usage.md#the-machine)).
 
 With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA;
 the exceptions, which that model does not meet, and what was not compared are in
@@ -414,15 +423,17 @@ the exceptions, which that model does not meet, and what was not compared are in
 **AArch64.** `make inferasm-a64` builds the engine for 64-bit ARM processors (ARMv8.2 with the
 dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
 The kernels are written by hand; a program makes the rest from `src/`
-([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a model pass, but for the
-newest, of 2027-01-01, which have not run there yet. There
+([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a model pass, the newest
+of 2027-01-01 among them; one that locks memory found none to spare there, and the groups of the
+server's check pass one at a time, not side by side. There
 Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a
 second. The smaller one reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of
 the speed of llama.cpp there. Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those
 bytes too, read from the disk at up to half a token a second. Of the checks with it only
 T-SRV has not passed on ARM: it needs an ARM machine that holds the model in memory. With the two
 smaller models the server was asked all of T-SRV that they have: 116 and 117 of 119 cases pass, and
-in the others the x86 engine gives the same wrong answers.
+in the others the x86 engine gives the same wrong answers. Of what only the server of the large model
+has, the conversations that outlive a restart passed there, with short texts.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests
@@ -439,7 +450,8 @@ make check-nomodel
 runs the 59 checks that need no model: command lines, damaged and hostile model files, kernels,
 tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
 its text, chat templates and tools against jinja2, the server with a stub in the place of the
-model, the thread pool, also on a crowded machine, the installer, the macOS build through a
+model, clients that send nothing or go on sending, the thread pool, also on a crowded machine, what
+the program chooses on machines that are not there, its end as the first process of a container, the installer, the macOS build through a
 stand-in for its kernel, which registers each routine changes, and the text of the AArch64 port, which
 needs no ARM machine for that.
 
@@ -468,7 +480,7 @@ check that loads those has passed, though not in one run of `make check`
 ([D121](docs/decisions.md#d121)). The service has the same version in 4 bits since 2026-12-30
 ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)), and the build it
-runs since 2027-01-01 passed seven checks with that model before it went in. On the
+runs since 2027-01-01 passed seven checks with that model before it went in, and two more after. On the
 second server eight checks with the model passed on 2027-01-01, with four requests at a time and
 the schemas in the build; the three against llama.cpp did not run there. The build its
 service has now is a later one, with which three of the eight have passed
@@ -489,6 +501,8 @@ What to know before using it:
   ([usage.md](docs/usage.md#limits)).
 - A file with an architecture the program does not know, or a chat template it cannot read, is
   refused when it starts, with a message that says so.
+- A client that sends nothing, or only a part of its request, holds nobody up
+  ([D190](docs/decisions.md#d190)). One that does not read its answer can, for up to 30 s.
 - Embeddings: one request at a time. For 25 texts the vectors were those of llama.cpp to a cosine
   of 0.9999997 at least with float weights and 0.99898 with Q8_0.
 
@@ -514,7 +528,7 @@ model's own path through the code stayed as it was measured.
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 67 assembly files and what they include |
+| `src/` | The engine: 70 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |

@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 1034 KB'lık tek bir statik program.**
+libc yok, 1053 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -396,14 +396,23 @@ değiştirmez; isteyen varken ne kazandırdığı ölçülmedi.
 **Başka programların yanında.** İşlemcisini bekleyen bir iş parçacığı bütün ötekileri bekletir. Bu
 yüzden iş parçacıkları, başka programlar işlemcilerini doldurduğu sürece oradan ayrılır
 ([D144](docs/decisions.md#d144), [D171](docs/decisions.md#d171)): iki bellek düğümlü makinede
-kendiliğinden, tek düğümlüde `INFERASM_CPUS=follow` ile. İşlemci süresi kotası açılacak iş
-parçacıklarından az olan bir kapta ya da serviste (`docker run --cpus=4`) kotadan fazlası açılmaz; bu, sunucuda her çekirdeğe bir
-tane açmaktan 1,1 ile 3,7 kat hızlıydı ve orada işlemcilerinden kendiliğinden ayrılırlar
-([D187](docs/decisions.md#d187)). Belleği bütün ağırlıkların kopyasına yetmiyorsa
-(`docker run --memory=16g`) ağırlıkların çoğu, o kadar belleği olan bir makinedeki gibi dosyada kalır ([D188](docs/decisions.md#d188)). Ryzen 9 7950X'te Qwen4-35B-A3B'ye giden aynı
+kendiliğinden, tek düğümlüde `INFERASM_CPUS=follow` ile. Ryzen 9 7950X'te Qwen4-35B-A3B'ye giden aynı
 istekler böylece, bir iş parçacığının işlemcisine bağlı bir programın yanında 35,9 yerine 10,9 saniye,
 32 meşgul döngünün yanında 126,5 yerine 66,5 saniye sürdü; yanında bir şey yokken süre aynı. Metin
-değişmez. İki düğümlü sunucuda o modelle ölçülmedi.
+değişmez. Başka işlerle dolu tutulan iki düğümlü sunucuda, iki kuraldan sonrakini içeren derleme o
+modelin istemlerini bir öncekinden %4 hızlı okudu, yanıtları aynı hızda yazdı
+([sayılar](docs/machines/dl360p.md#the-served-model-before-and-after-d171)).
+
+**Kapsayıcıda ya da sınırları olan bir serviste** program, makinede olana değil kendisine verilene
+bakar. Dört işlemcilik süre verilmişse (`docker run --cpus=4`) dört iş parçacığı açar; bunlar kalabalık
+işlemcilerden kendiliğinden ayrılır. İlk sunucuda küçük bir modelle bu, her çekirdeğe bir iş parçacığı
+açmaktan 1,1 ile 3,7 kat hızlıydı; kazanç en çok, süre en kısayken oldu
+([D187](docs/decisions.md#d187)). Verilen bellek (`docker run --memory=16g`) bütün ağırlıkların
+kopyasına yetmiyorsa ağırlıkların çoğu dosyada kalır; eskiden sistem, programı kopyalarken
+sonlandırabiliyordu ([D188](docs/decisions.md#d188)). Kapsayıcının ilk süreci olduğunda da, istenince
+kapanır ([D189](docs/decisions.md#d189)). Bunlar Linux'un sınırları ve ad alanlarıyla denendi,
+Docker'ın kendisiyle değil; control group'ların yalnız 2. sürümü okunur
+([docs/usage.md](docs/usage.md#the-machine)).
 
 Qwen4-35B-A3B'de hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; o modelin
 karşılaşmadığı istisnalar ve karşılaştırılmayanlar [docs/usage.md](docs/usage.md#the-machine)
@@ -420,11 +429,13 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 çarpımlı ARMv8.2): Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. Hesap
 rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
 ([D117](docs/decisions.md#d117)). İki Neoverse-N1 çekirdeğinde modelsiz
-testleri geçiyor; yalnız en yenileri, 2027-01-01 tarihli olanlar, orada henüz koşmadı. 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
+testleri, 2027-01-01 tarihli en yenileriyle birlikte geçiyor; bellek kilitleyen biri orada boş bellek
+bulamadı, sunucu testinin grupları da yan yana değil, teker teker geçiyor. 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
 Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
 Bu modelle yapılan testlerden ARM'da yalnız T-SRV geçmedi: modeli bellekte tutabilen bir ARM makinesi istiyor.
 İki küçük modelle sunucuya T-SRV'nin onlarda bulunan bütün bölümü soruldu: 119 testin 116'sı ve 117'si geçiyor, geri kalanlarda x86 motoru da aynı yanlış yanıtı veriyor.
+Yalnız büyük modelin sunucusunda olanlardan, yeniden başlatmadan sonra da süren konuşmalar orada kısa metinlerle geçti.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler
@@ -439,8 +450,9 @@ make check-nomodel
 
 model gerektirmeyen 59 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
 rutinleri, tokenizer, örnekleyici, JSON okuyucusu ve şemaya bağlı yanıtlar, ikinci ileri geçiş ve
-metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, kalabalık
-makinede de iş parçacığı havuzu, kurulum betiği, çekirdeğinin yerine geçen bir programla macOS
+metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, hiçbir
+şey göndermeyen ya da göndermeyi sürdüren istemciler, kalabalık makinede de iş parçacığı havuzu, programın
+elde olmayan makinelerde ne seçtiği, bir kapsayıcının ilk süreciyken kapanması, kurulum betiği, çekirdeğinin yerine geçen bir programla macOS
 derlemesi, her rutinin hangi yazmaçları değiştirdiği ve bunun için ARM makinesi istemeyen AArch64
 taşımasının metni.
 
@@ -468,7 +480,7 @@ sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor; bu dos
 testler geçti, ama tek bir `make check` koşusunda değil ([D121](docs/decisions.md#d121)). Servis
 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)); 2027-01-01'den
-beri çalışan derlemesi, kurulmadan önce o modelle yedi testten geçti. İkinci
+beri çalışan derlemesi, kurulmadan önce o modelle yedi testten, sonra iki testten daha geçti. İkinci
 sunucuda modelle yapılan sekiz test 2027-01-01'de, aynı anda dört isteği ve şemaları içeren
 derlemeyle geçti; llama.cpp'ye karşı olan üçü orada koşmadı. Servisindeki
 derleme daha yenidir; sekizin üçü onunla da geçti
@@ -489,6 +501,8 @@ Kullanmadan önce bilinmesi gerekenler:
   uygulanmaz ([usage.md](docs/usage.md#limits)).
 - Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta, nedenini söyleyen bir
   iletiyle reddedilir.
+- Hiçbir şey göndermeyen ya da isteğinin yalnız bir parçasını gönderen istemci kimseyi bekletmez
+  ([D190](docs/decisions.md#d190)). Yanıtını okumayan ise ötekileri 30 saniyeye kadar bekletebilir.
 - Embedding'ler: aynı anda bir istek. 25 metinde vektörler
   llama.cpp'ninkilerle, float ağırlıklarda en az 0,9999997, Q8_0'da en az 0,99898 kosinüsle
   aynıydı.
@@ -514,7 +528,7 @@ kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 67 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 70 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
