@@ -42,6 +42,7 @@ import time
 
 if len(sys.argv) != 2:
     sys.exit(__doc__)
+BATCH = 128 if "a64" in sys.argv[1] else int(os.environ.get("BATCH") or 128)      # tokens a batch of this build has at most (Makefile; the port: 128)
 BINARY = sys.argv[1]
 NM_BINARY = BINARY                                                        # the file nm reads symbol addresses from
 if _run := re.match(rb'#!/bin/sh\nexec +"([^"]+)"', open(BINARY, "rb").read(4096)):
@@ -122,7 +123,7 @@ usage += [SCALED[:1], SCALED[:2], SCALED, [o for option in VALUED[:13] for o in 
 # A value that is not what the option takes.  (The last ones of -t, -b, -K and of NO_NUMBER are numbers
 # that a multiplication or an addition without a look at its carry would take for a small one.)
 for option, values in [("-t", ["x", "2x", "", "-1", "4294967296", "18446744073709551620", "184467440737095516180"]),
-                       ("-b", ["0", "129", "x", "2x", "", "18446744073709551617", "18446744073709551620"]),
+                       ("-b", ["0", str(BATCH + 1), "x", "2x", "", "18446744073709551617", "18446744073709551620"]),
                        ("-s", ["x", "1x", "", "autox", "gains", "codex", "cod", "hermesx", "herme"]),
                        ("-q", ["7", "3", "x", "6x", ""]),
                        ("-e", ["0", "9", "x", "4x", "", "-1"]), ("-E", ["0", "65", "x", "8x", ""]), ("-R", ["0", "5", "x", "4x", "", "-1"]),
@@ -135,7 +136,7 @@ usage += [option + option + EXP for option in VALUED[:13]]
 usage += [["-t", "2", "-b", "2", "-t", "2"] + EXP, ["-b", "2", "-t", "2", "-t", "2"] + EXP,
           ["-l", "-b", "2", "-G", "-l"] + EXP, ["-s", "auto", "-P", "-s", "gain"] + EXP]
 # The limits of a value hold wherever the option stands; a word that begins like an option.
-usage += [["-G", "-b", "129"] + EXP, ["-P", "-q", "7"] + EXP, ["-l", "-t", "2x"] + EXP,
+usage += [["-G", "-b", str(BATCH + 1)] + EXP, ["-P", "-q", "7"] + EXP, ["-l", "-t", "2x"] + EXP,
           ["-tx", "2"] + EXP, ["-lP"] + EXP, ["--lorax", "f"] + EXP, ["-"] + EXP, ["--"] + EXP]
 # Every command alone and with one word too few.
 for command, words in COMMANDS.items():
@@ -202,7 +203,7 @@ complete += [[flag] + EXP for flag in FLAGS]
 complete += [option + EXP for option in VALUED] + [SCALED + EXP]
 # The ends of the limits, and the kinds of -s.
 complete += [[option, value] + EXP for option, value in
-             [("-t", "1"), ("-t", "48"), ("-b", "1"), ("-b", "128"), ("-b", "0128"), ("-q", "4"),
+             [("-t", "1"), ("-t", "48"), ("-b", "1"), ("-b", str(BATCH)), ("-b", f"0{BATCH}"), ("-q", "4"),
               ("-q", "6"), ("-e", "1"), ("-e", "8"), ("-E", "1"), ("-E", "64"), ("-R", "1"), ("-R", "4"), ("-K", "0"), ("-K", "2147483"), ("-c", "1"), ("-c", "16"), ("-s", "1"), ("-s", "4"), ("-s", "9"),
               ("-s", "auto"), ("-s", "gain"), ("-s", "code"), ("-s", "hermes")]]
 # Other orders: all options from the last to the first, every option before the one that
@@ -286,7 +287,7 @@ else:
         sys.exit(f"T-ARGS: no variable with the name {', '.join(sorted(missing))}")
     eight, four = (lambda v: struct.pack("<Q", v)), (lambda v: struct.pack("<I", v))
     asked = [([o, v], {NUMBERS[o]: eight(int(v))}) for o, v in (
-        ("-b", "1"), ("-b", "128"), ("-b", "0077"), ("-q", "4"), ("-q", "5"), ("-e", "3"), ("-e", "8"), ("-E", "1"), ("-E", "64"),
+        ("-b", "1"), ("-b", str(BATCH)), ("-b", "0077"), ("-q", "4"), ("-q", "5"), ("-e", "3"), ("-e", "8"), ("-E", "1"), ("-E", "64"),
         ("-R", "1"), ("-R", "3"), ("-K", "0"), ("-K", "2147483"), ("-c", "1"), ("-c", "16"))]
     asked += [(["-t", v], {"pool_n": eight(int(v))}) for v in ("1", "3", "48")]
     asked += [([o, "some path " + o], {v: ["some path " + o]}) for o, v in WORDS.items()] + [([o], {v: eight(1)}) for o, v in SET.items()]

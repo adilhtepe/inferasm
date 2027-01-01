@@ -37,6 +37,8 @@ def tools(objects):
 
     def sh(*command, **more):
         command = [str(c) for c in command]
+        if command[0] == "as" and not port and os.environ.get("BATCH") == "256":     # as the Makefile assembles the objects
+            command[1:1] = ["--defsym", "BATCH_256=1"]
         if port and command[0] == "as":
             out, source = Path(command[command.index("-o") + 1]), command[-1]
             names = [command[i + 1] for i, c in enumerate(command) if c == "--defsym"]

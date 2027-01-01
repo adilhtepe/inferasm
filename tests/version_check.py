@@ -68,7 +68,8 @@ def identity(root, program):
         with open(f"{root}/src/{n}", "rb") as f:
             text += f"{hashlib.sha256(f.read()).hexdigest()}  src/{n}\n"
     with open(root + "/Makefile") as f:
-        text += re.search(r"^LDFLAGS := (.*)$", f.read(), re.M)[1] + "\n"
+        text += re.search(r"^LDFLAGS := (.*)$", f.read(), re.M)[1]
+    text += " --defsym BATCH_256=1\n" if os.environ.get("BATCH") == "256" else "\n"      # (make BATCH=256)
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 

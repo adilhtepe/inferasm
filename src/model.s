@@ -190,7 +190,11 @@ d_logits:   .asciz "logits"
     NAMED e_tok, "inferasm: token id is outside the vocabulary\n"
     NAMED e_route, "inferasm: the expert file is too short or names an expert above 255\n"
     NAMED e_exptype, "inferasm: the expert gate and up tensors differ in type\n"
+.if TMAX == 128
     NAMED e_batch, "inferasm: batches hold 1 to 128 tokens\n"
+.else
+    NAMED e_batch, "inferasm: batches hold 1 to 256 tokens\n"
+.endif
     NAMED e_commit, "inferasm: internal error: a long batch must be committed whole\n"
     NAMED e_dump, "inferasm: cannot write the dump file\n"
 s_blk:      .ascii "blk."
@@ -957,7 +961,7 @@ loc_skip:
 2:  inc r12
     jmp 1b
 3:  mov rdi, r13
-    call alloc
+    call loc_alloc                  # alloc, by the machine in large pages (zzpage.s)
     lea rcx, [rip+loc_new]
     xor r12d, r12d
 4:  cmp r12, [rip+n_tensors]

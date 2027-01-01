@@ -54,7 +54,9 @@ corrected with [D141](decisions.md#d141): the same order with invented texts giv
 and with `-c 8` a short request takes 1.3 s in the middle where it took 5.1. The service runs that build with `-c 8` since
 2026-12-30, 21:17. Longer answers are what they were with it, and no option makes them faster by more than 2% without loss; the draft block
 of [D85](decisions.md#d85) does, by 9% on fourteen Turkish requests with the same text, and is in the service since 23:30 that day
-([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)).
+([machines/ryzen7950x.md](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). Since 2027-01-02 prompts there go in batches of 256
+([D192](decisions.md#d192)), 324 tokens a second where they were at 289, and the copy of the weights lies in pages of 2 MB
+([D193](decisions.md#d193)), which writes 1.8 to 2.4% more; the service has this build since 02:30 that day, and no longer `-w`.
 
 The development server is rarely quiet since the end of December: at loads of 66 to 131 the engine gave 1.0 to 1.4
 tokens a second with a small model, because its main thread waited for one cpu. Since
@@ -602,8 +604,9 @@ To be measured:
 - The service of that machine loses far more to the memory than any of these options gives: while other programs use the memory, the system drops the
   weights that are read from the mapped file, and reads them from the disk again ([the record](machines/ryzen7950x.md#where-the-service-loses-its-time)).
   Option `-w` ([D159](decisions.md#d159)), off, keeps them there. With the whole model it works there and gives nothing in a quiet hour
-  ([the record](machines/ryzen7950x.md#option--w-with-the-whole-model-2027-01-01)). Open: the busy hours. The service does not
-  have it: its container may lock 8 MiB, so it would need another limit too, and the experts, 20.4 GiB, are taken from the other programs of that machine. Its limit of 32 GiB
+  ([the record](machines/ryzen7950x.md#option--w-with-the-whole-model-2027-01-01)). Open: the busy hours. The service had it
+  as a trial from 10:24 on 2027-01-01 to 00:20 that night; what was sampled then is on that machine and not evaluated yet. The service does not
+  have it now: its container may lock 8 MiB, so it would need another limit too, and the experts, 20.4 GiB, are taken from the other programs of that machine. Its limit of 32 GiB
   does not hold them beside the 15.7 GB that 8 conversations took, so it would need a higher one or a smaller `-c`.
   To be measured then: the slow requests of the busy hours, and how those programs do. The other way, not tried either: `INFERASM_MEM=copy`,
   a copy of all matrices in a container without swap; the same sum holds for it.

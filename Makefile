@@ -10,12 +10,18 @@ INC := $(wildcard src/*.inc)
 # after them under C.  The two orders give programs that differ in where the code of
 # those four files lies and, by 16 bytes, where 110 constants lie; no other code moves.
 LDFLAGS := -static -e env_start
+# Tokens of a prompt that go through the model at a time: 128, or 256 for a machine on which
+# the memory and not the arithmetic bounds the reading of a prompt (docs/decisions.md, D192).
+# On the command line or in local.mk; the checks take it from the environment.
+BATCH ?= 128
+BATCH_DEF = $(if $(filter-out 128,$(BATCH)),$(if $(filter 256,$(BATCH)), --defsym BATCH_256=1,$(error BATCH is 128 or 256, not $(BATCH))))
+export BATCH
 # Which build it is (src/zver.s): the beginning of a SHA-256 over the contents and names of
-# the sources in the order in which they are linked and over LDFLAGS.  Nothing of git, of
+# the sources in the order in which they are linked, over LDFLAGS and over a BATCH that is not 128.  Nothing of git, of
 # the time or of the path is in it, so a copy of the tree without .git gives the same.
 # `make build-id` prints it for the tree as it is, under the locale of the shell (see
 # above), and builds nothing.
-BUILD_ID = { sha256sum $(SRC) $(sort $(INC)); echo "$(LDFLAGS)"; } | sha256sum | cut -c1-16
+BUILD_ID = { sha256sum $(SRC) $(sort $(INC)); echo "$(LDFLAGS)$(BATCH_DEF)"; } | sha256sum | cut -c1-16
 # src/main.s lies in the middle of the link: its code and its constants are padded so
 # that each grew by a whole page, and what lies behind it keeps its place within a page (D89).  A change
 # of their size stops the build here; the two .skip of src/main.s are what to change.
@@ -31,7 +37,7 @@ inferasm: $(OBJ)
 	ld $(LDFLAGS) -o $@ $(OBJ)
 build/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build
-	as --64 -I src -o $@ $<
+	as --64 -I src$(BATCH_DEF) -o $@ $<
 # Looked at in every run of make and written only when it says something else.  Every object
 # depends on it, not that of src/zver.s alone: make goes by times, and a source replaced by
 # an older copy (tar, cp -p) would leave its old code in a program that names the new ones.
@@ -63,7 +69,7 @@ build/mac/inferasm.elf: $(SRC:src/%.s=build/mac/%.o)
 	ld $(LDFLAGS) -o $@ $^
 build/mac/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/mac
-	as --64 -I src $(MACDEF) -o $@ $<
+	as --64 -I src$(BATCH_DEF) $(MACDEF) -o $@ $<
 # The same build with tests/darwin_emu.s in the place of the macOS kernel: a Linux program
 # that runs the macOS layer.  `make check-... Q=./inferasm-macemu` runs a check through it.
 inferasm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
@@ -71,7 +77,7 @@ inferasm-macemu: $(SRC:src/%.s=build/macemu/%.o) build/macemu/darwin_emu.o
 	ld $(LDFLAGS) -o $@ $^
 build/macemu/%.o: src/%.s $(INC) build/build-id.inc
 	@mkdir -p build/macemu
-	as --64 -I src $(MACDEF) --defsym DARWIN_EMU=1 -o $@ $<
+	as --64 -I src$(BATCH_DEF) $(MACDEF) --defsym DARWIN_EMU=1 -o $@ $<
 build/macemu/darwin_emu.o: tests/darwin_emu.s
 	@mkdir -p build/macemu
 	as --64 -o $@ $<
@@ -264,6 +270,7 @@ check-chat: $(Q) build/venv/ok need-model
 # T-BATCH: a batch computes every position exactly as a single pass does.
 IDS48 := 760,6511,314,9338,369,11751,13,561,6511,314,9564,369,19241,13,561,6511,314,14898,369,21047,13,561,6511,314,17163,369,23327,13,561,220,21,20956,9197,30183,1110,1850,37705,17972,79084,81099,12102,11495,10589,36346,7613,291,2176,198
 IDS100 := $(IDS48),$(IDS48),760,6511,314,9338
+IDS256 := $(IDS100),$(IDS100),$(IDS48),760,6511,314,9338,369,11751,13,561
 check-batch: $(Q) need-model
 	$(Q) -b 1 -l fwd build/batch1.bin $(IDS48) $(GGUF) > /dev/null
 	$(Q) -b 5 -l fwd build/batch5.bin $(IDS48) $(GGUF) > /dev/null
@@ -277,9 +284,12 @@ check-batch: $(Q) need-model
 	cmp build/batch1x.bin build/batch100.bin
 	$(Q) -b 128 -l fwd build/batch100w.bin $(IDS100) $(GGUF) > /dev/null
 	cmp build/batch1x.bin build/batch100w.bin
+	$(if $(filter 256,$(BATCH)),$(Q) -b 64 -l fwd build/batch256n.bin $(IDS256) $(GGUF) > /dev/null)
+	$(if $(filter 256,$(BATCH)),$(Q) -b 256 -l fwd build/batch256w.bin $(IDS256) $(GGUF) > /dev/null)
+	$(if $(filter 256,$(BATCH)),cmp build/batch256n.bin build/batch256w.bin)
 	$(Q) -b 16 -l -P fwd build/batch16p.bin $(IDS48) $(GGUF) > /dev/null
 	cmp build/batch1.bin build/batch16p.bin
-	@echo "T-BATCH: logits of batches of 1, 5, 16, 48, 64 + 36 and 100 are identical, and with the lookup tables copied (-P)"
+	@echo "T-BATCH: logits of batches of 1, 5, 16, 48, 64 + 36 and 100 are identical$(if $(filter 256,$(BATCH)),; 256 in batches of 64 and in one too), and with the lookup tables copied (-P)"
 # T-SPEC: speculative decoding leaves tokens and state as plain decoding does (about 15 minutes).
 check-spec: $(Q) need-model
 	python3 tests/spec_check.py $(Q) $(GGUF) $(if $(MTP),-M $(MTP)) -F data/draft-ids.txt
@@ -302,7 +312,7 @@ check-two: $(Q) need-model
 # engine's build: the sources are the same).
 build/part/zzwith.o: src/zzwith.s $(INC) build/build-id.inc
 	@mkdir -p build/part
-	as --64 -I src --defsym PT_CHECK=1 -o $@ $<
+	as --64 -I src$(BATCH_DEF) --defsym PT_CHECK=1 -o $@ $<
 build/part/inferasm: $(OBJ) build/part/zzwith.o
 	@$(ID_SAME)
 	ld $(LDFLAGS) -o $@ $(filter-out build/zzwith.o,$(OBJ)) build/part/zzwith.o
@@ -437,6 +447,11 @@ check-roam: inferasm
 .PHONY: check-rows
 check-rows: inferasm
 	python3 tests/rows_check.py build
+# T-PAGE: on which machine the copy of the weights is asked for in large pages (src/zzpage.s), in a
+# program of its own.  No model needed.
+.PHONY: check-page
+check-page: inferasm
+	python3 tests/page_check.py build
 # T-QSA: the block-sparse selection of the full-attention blocks and the angles of the
 # positions, up to the last position of the context, against NumPy, in a program of its own
 # that calls the engine's full_attn on one written block; about ten seconds, below 1 GB; no
@@ -654,7 +669,7 @@ check-make: $(Q)
 # NumPy and gguf-py (GGUF_PY or an installed gguf package), for T-DNCHAT, T-JINJA and T-INIT jinja2 and for T-MACHO
 # llvm-objdump.
 .PHONY: check-nomodel
-check-nomodel: check-place check-clobber check-port check-a64read check-gpufile check-tools check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-prompt check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-init check-topo check-roam check-rows check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
+check-nomodel: check-place check-clobber check-port check-a64read check-gpufile check-tools check-version check-live check-args check-gguf check-hparam check-list check-dequant check-exp check-math check-linear check-lora check-kfile check-tokfile check-long check-sample check-act check-json check-prompt check-thread check-spm check-dense check-dngen check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file check-lossy check-hc check-few check-wake check-lock check-init check-topo check-roam check-rows check-page check-day check-qsa check-serve-stub check-keep check-schema check-whole check-io check-abs check-macho check-macemu check-macenv check-install check-make
 # All checks but T-CTX above and check-a64: those without the model first, then
 # need-model, need-refs and build/ref (which asks for W), so that a tree without the
 # model, the dumps of `make refs` or the llama.cpp tree is told so before the first check

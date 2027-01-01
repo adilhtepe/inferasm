@@ -383,7 +383,8 @@ t7w .req w17
 .equ MAX_TENSORS, 4096
 .equ MAX_CTX, 262144     // tokens of context
 .equ NG_BITS, 19         // the table of the copy drafts has 1 << NG_BITS places (gen.s), twice MAX_CTX
-.equ TMAX, 128           // tokens per batch
+.equ TMAX_L, 7
+.equ TMAX, 1 << TMAX_L   // tokens per batch (src/defs.inc; the port is built for 128 only)
 .equ N_PARK, 16          // the most kept conversations -c allows (zpark.s)
 .equ FB_N, 4             // the most requests the server computes at a time (fiber.s), option -R
 .equ RQ_N, 13            // request buffers of the server: PQ_N of http.s + FB_N + 1

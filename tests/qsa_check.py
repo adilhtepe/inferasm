@@ -14,7 +14,7 @@ routines:
   around the first, the middle and the last position every single call must write the key
   of the pool it completes, and no other of all pools;
 - full_attn, which calls qsa_pool, qsa_prep, score_job through the thread pool and qsa_sel,
-  for single tokens and for batches of 3, 17 and 128 tokens, all pools up to the end of the
+  for single tokens and for batches of 3, 17 and 128 tokens (256 with make BATCH=256), all pools up to the end of the
   context being filled, also those behind the token. For every token: the cos and sin of
   its angles, its indexer query, the scores of the pools it sees and of no other, and the
   list of its cells: the 512 pools with the best scores, of equal ones those with the
@@ -216,8 +216,9 @@ def main():
                250000, limit - 3, limit - 2, limit - 1, limit]
     singles = [p for p in dict.fromkeys(singles) if p <= limit]
     # batches: the first position, tokens, every how many-th of them is also run alone
-    batches = [(1990, 128, 1), (MAX_CTX // 2 - 7, 17, 1), (MAX_CTX // 2 - 60, 128, 7), (limit - 2, 3, 1),
-               (limit - 127, 128, 7)]
+    full = 128 if "a64" in sys.argv[1] else int(os.environ.get("BATCH") or 128)     # (Makefile; the port: 128)
+    batches = [(1990, full, 1), (MAX_CTX // 2 - 7, 17, 1), (MAX_CTX // 2 - 60, full, 7), (limit - 2, 3, 1),
+               (limit - full + 1, full, 7)]
     plan, alone = [], []                            # (position, kinds of the tokens); (batch, token, its own pass)
     for p in singles:
         plan += [(p, [k]) for k in KINDS]

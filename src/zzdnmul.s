@@ -49,7 +49,7 @@ dn_sl:      .skip 8                 # the slots a vector of the product takes, 8
 fj_y:       .skip 8                 # dn_fjob: the results of the first token
 fj_ys:      .skip 8                 # and the bytes to those of the next
 dn_ef:      .skip 8                 # dn_each: the routine
-    .skip 281*4096-(.-dnl_off)       # whole pages (zzio.s says why)
+    .skip (25+2*TMAX)*4096-(.-dnl_off)  # whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
 .balign 32

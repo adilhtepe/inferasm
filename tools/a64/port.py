@@ -25,7 +25,7 @@ from emit import *
 
 ROOT = os.path.dirname(os.path.dirname(HERE))
 GEN = ('zzpart zzdnlin zzdnmul blas model gen fiber chat http json main zzchat zzdense zreq znum zserve zzlong zzwhole zzwith zpark '
-       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzfew zzlock zzquota zzinit zzdoor zzlogp zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn').split()
+       'zhparam zenv zzsys zver zzname zzhook zzwake zzdnmoe zztool zzcall zzcoder zzllama zzmist zzmtool zzspm zzplain zzxcall zzrows zzpage zzfew zzlock zzquota zzinit zzdoor zzlogp zzzjread zzzjwalk zzzjserve zzzschema zzzseq zzzturn').split()
 HAND = 'io util gguf math math2 vec dequant tok thread lora qdot qdotf page hand'.split()
 CODE = ('.text', 'zcode')
 DATA = ('.ascii', '.asciz', '.string', '.byte', '.short', '.word', '.hword', '.long', '.int', '.quad', '.float',

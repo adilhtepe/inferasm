@@ -79,6 +79,7 @@ OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio",
            "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema", "zzzturn", "zzdoor")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
+BATCH = 128 if "a64" in " ".join(sys.argv[1:2]) else int(os.environ.get("BATCH") or 128)     # tokens a batch of this build has at most (Makefile; the port: 128)
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
 HEAD = (b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
         b"Connection: close\r\n\r\n")
@@ -698,7 +699,7 @@ def twice(program):
         check(total(s) < 6400 + 700, "twice: the common part is read once", total(s))
         check(len(s.log(r"went on from \d+ tokens that were read for another request")) == 1, "twice: the log line", s.err)
         batches = [p[2] for p in s.passes()]
-        check(batches.count(128) > 40, "twice: the first reads in whole batches while the second waits", batches)
+        check(batches.count(BATCH) > 40 * 128 // BATCH, "twice: the first reads in whole batches while the second waits", batches)
         s.stop("twice")
     # Equal prompts, and one whose prompt ends inside the other's.
     s = Server(program, 20)
@@ -769,7 +770,7 @@ def waiting(program, common, what, room=0):
     first = Client(s, talk, 60)
     n = len(s.text)
     s.wait(lambda: len(s.text) > n + 3, f"{what}: the first fiber generates")
-    reader = Client(s, user(common + "reader"), 6, pad=PAD)
+    reader = Client(s, user(common + "reader" + "r" * (BATCH - 128)), 6, pad=PAD)      # (as many batches left in both builds)
     s.wait(lambda: any(p[0] == 1 for p in s.passes()), f"{what}: the second fiber reads")
     first.right(f"{what}: the conversation on the first fiber", lambda c: c > 500)
     kept = s.passes()[-1][3:]
@@ -779,7 +780,7 @@ def waiting(program, common, what, room=0):
     n = len(s.text)
     s.wait(lambda: len(s.text) > n + 8, f"{what}: the reader goes on")
     seen = s.passes(n)
-    check(all(p[0] == 1 and p[2] == 128 for p in seen if p[2] > 16), f"{what}: only the reader runs", seen)
+    check(all(p[0] == 1 and p[2] == BATCH for p in seen if p[2] > 16), f"{what}: only the reader runs", seen)
     check(all(p[3:] == kept for p in seen), f"{what}: the kept sequences stay as they are", (kept, seen[-1]))
     return s, reader, waiter, talk + [{"role": "assistant", "content": answer(tokens(talk), 60)}]
 
@@ -1581,11 +1582,11 @@ def with_prompt(program):
 
         # a batch of up to 16 tokens has the state behind every token: the three drafts that were right stay too
         usual_again(1000)
-        made = wrong("the other answer behind 3 tokens of prompt", sized(971, 131, "\u0001"), other, [(3, len(say) - 3)])
-        check(len(made) == 2 and made[0] == (128, 3 + len(say)), "with the prompt: the other answer behind 3 tokens of prompt: two batches in all", made)
+        made = wrong("the other answer behind 3 tokens of prompt", sized(971, BATCH + 3, "\u0001"), other, [(3, len(say) - 3)])
+        check(len(made) == 2 and made[0] == (BATCH, 3 + len(say)), "with the prompt: the other answer behind 3 tokens of prompt: two batches in all", made)
         usual_again(1010)
-        made = wrong("the other answer behind 7 tokens of prompt", sized(972, 135, "\u0001"), other, [(0, len(say))])
-        check(len(made) == 2 and made[0] == (128, 7 + len(say)), "with the prompt: the other answer behind 7 tokens of prompt: two batches in all", made)
+        made = wrong("the other answer behind 7 tokens of prompt", sized(972, BATCH + 7, "\u0001"), other, [(0, len(say))])
+        check(len(made) == 2 and made[0] == (BATCH, 7 + len(say)), "with the prompt: the other answer behind 7 tokens of prompt: two batches in all", made)
         # an answer that ends where the expected one goes on: the drafts before the end are known, and nothing else is read
         short = say_text[:5]
         usual_again(1020)
@@ -1624,16 +1625,16 @@ def with_prompt(program):
               "with the prompt: the conversation goes on from behind the prompt, the answer is read with what follows it", (body[:200], ids, made))
         usual_again(1030)
         usual_again(1040)
-        text = sized(974, 131, "\u0002")
+        text = sized(974, BATCH + 3, "\u0002")
         made, with_it = one("an answer that ends early behind 3 tokens of prompt", text, short)
-        check(with_it and made[-1] == (128, 3 + len(say)),
+        check(with_it and made[-1] == (BATCH, 3 + len(say)),
               "with the prompt: an answer that ends early behind 3 tokens of prompt: its batch is the last, the sequence holds the five tokens", made)
         n = len(s.text)
         body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(975, 20))],
                                                 "max_tokens": 40, "temperature": 0})).end(60).partition(b"\r\n\r\n")[2]
         time.sleep(0.1)
         made = [(p[1], p[2]) for p in s.passes(n)]
-        check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == 131 + 5,
+        check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == BATCH + 3 + 5,
               "with the prompt: and the same conversation goes on from behind that answer", (body[:200], made))
         usual = [one(f"and the usual one, {i}", words(980 + i, 30), say_text) for i in range(9)]
         check(all(u[1] for u in usual[4:]), "with the prompt: the usual answers come with their prompts again", [u[1] for u in usual])
@@ -1669,7 +1670,7 @@ def with_prompt(program):
             # tokens, is the part of the prompt that src/zzwith.s reads; its last batch has 60 of them)
             def long(more):
                 return [*user(words(1200 + i, 300)), {"role": "assistant", "content": "ok"}, *user(words(1250 + i, 3000 + 131 * i + more))]
-            asked = long((60 - len(tokens(long(0)))) % 128)
+            asked = long((60 - len(tokens(long(0)))) % BATCH)
             ids, last = len(tokens(asked)), len(tokens(asked)) - 60
             short = user(words(1300 + i, 30))
             a = Client(s, None, body=json.dumps({"messages": asked, "max_tokens": 40, "temperature": 0}))
@@ -1795,9 +1796,9 @@ def json_answers(program, tmp, guided={"response_format": {"type": "json_object"
     for i in range(5):
         one(f"the shorter one in a row, {i}", short)
     text = mark[short] + words(next(seed), 30)
-    text += "x" * (128 + 121 - len(tokens(user(text))))
+    text += "x" * (249 - len(tokens(user(text))))
     _, ids, made = one("room for the shorter one only", short, text)
-    check(ids == 249 and made[-1] == (128, 128), "JSON answers: room for the shorter one only: it comes with its prompt", (ids, made))
+    check(ids == 249 and made[-1] == (256 - BATCH, BATCH), "JSON answers: room for the shorter one only: it comes with its prompt", (ids, made))
     # not as a JSON answer: a token that closes an object says nothing of what follows, so the model is asked.
     # (first another text, so that logits with the end behind eight tokens were kept; then the text above again)
     one("any text allowed, the longer one", long, **free)
@@ -1814,15 +1815,15 @@ def json_answers(program, tmp, guided={"response_format": {"type": "json_object"
     for i in range(4):
         one(f"again, {i}", long)
     text = mark[short] + words(next(seed), 30)
-    text += "x" * (131 - len(tokens(user(text))))
+    text += "x" * (BATCH + 3 - len(tokens(user(text))))
     _, ids, made = one("behind 3 tokens of prompt", short, text)
-    check(made[-1] == (128, 3 + len(long) - 1), "JSON answers: behind 3 tokens of prompt: one batch", (ids, made))
+    check(made[-1] == (BATCH, 3 + len(long) - 1), "JSON answers: behind 3 tokens of prompt: one batch", (ids, made))
     n = len(s.text)
     body = Client(s, None, body=json.dumps({"messages": [*user(text), {"role": "assistant", "content": short}, *user(words(next(seed), 20))],
                                             "max_tokens": 40, "temperature": 0, **guided})).end(60).partition(b"\r\n\r\n")[2]
     time.sleep(0.1)
     made = [(p[1], p[2]) for p in s.passes(n)]
-    check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == 131 + 7,
+    check(json.loads(body)["choices"][0]["message"].get("content") == short and made and made[0][0] == BATCH + 3 + 7,
           "JSON answers: and the conversation goes on behind the seven tokens the sequence holds", (body[:200], made))
     s.stop("JSON answers")
     # a kept text that begins with the whole of the expected answer is no guess for a JSON answer
@@ -2045,7 +2046,7 @@ def tool_values(program):
 
 def prompt_cuts(program, tmp):
     """Where the batches of a prompt end when an answer is to come with the last one (pf_fit of src/zzwith.s):
-    at the multiples of 256 as gen_feed's, unless batches of 128 from where the sequence stands save a pass.
+    at the multiples of 256 as gen_feed's, unless batches of BATCH from where the sequence stands save a pass.
     The requests share a system message, behind which the sequence is kept, as those of a service do."""
     long, more = '{"ab":12}', len('{"ab":12}') - 1          # (the token that closes the object is no draft)
     s = Server(program, 0, script=scripted(tmp, "cuts", list(long.encode())))
@@ -2069,12 +2070,12 @@ def prompt_cuts(program, tmp):
         """The two ways to read the prompt from there on -> the batches of each, the answer's own round
         included (None), and whether the answer comes with the last batch."""
         out = []
-        for step in (lambda pos: min(128, 256 - pos % 256), lambda pos: 128):
+        for step in (lambda pos: min(BATCH, 256 - pos % 256), lambda pos: BATCH):
             pos, made = at, []
             while ids - pos > step(pos):
                 made.append((pos, step(pos)))
                 pos += step(pos)
-            fits = ids - pos + more <= 128
+            fits = ids - pos + more <= BATCH
             out.append((made + ([(pos, ids - pos + more)] if fits else [(pos, ids - pos), None]), fits))
         return out
 
@@ -2095,11 +2096,11 @@ def prompt_cuts(program, tmp):
     steps = collections.Counter((a[0] - b[0], a[1] - b[1]) for b, a in zip(drafts[30:], drafts[31:]))
     check(steps.most_common(1)[0][0] == (len(long), len(long)), "cuts: the token that closes the object counts as a guess that was right", steps)
     # a long prompt cut here has its checkpoints as well: one that shares most of it goes back to one in there
-    size = at + 9 * 128 + 128 - more                    # nine batches of 128 and one with room for the drafts; a pass more as gen_feed cuts
+    size = at + 9 * BATCH + BATCH - more                # nine whole batches and one with room for the drafts; a pass more as gen_feed cuts
     base = words(2900, size - empty)
     ids, made = one("a long prompt", base)
-    check(ids == size and made == [(at + 128 * k, 128) for k in range(10)], "cuts: a long prompt: batches of 128 from where it stands", (at, made))
-    points = [at + 128 * k for k in range(1, 10) if (at + 128 * k) // 256 > (at + 128 * (k - 1)) // 256]
+    check(ids == size and made == [(at + BATCH * k, BATCH) for k in range(10)], "cuts: a long prompt: whole batches from where it stands", (at, made))
+    points = [at + BATCH * k for k in range(1, 10) if (at + BATCH * k) // 256 > (at + BATCH * (k - 1)) // 256]
     for share in (1100, 800):
         text = base[:share] + "\u007f" + words(2950 + share, 40)
         same = next(i for i, (x, y) in enumerate(zip(tokens(asked(base)), tokens(asked(text)))) if x != y)
@@ -2113,8 +2114,8 @@ def prompt_cuts(program, tmp):
         s = Server(program, 60, script=scripted(tmp, "cuts1", list(long.encode())))
         for i in range(9):
             one(f"{how}, before, {i}", words(1910 + i, 30))
-        # 394 + 128, then 115; and where the client leaves another 128 between them
-        n, text = len(s.text), words(7000, 637 + 128 * (how == "the client leaves") - empty)
+        # 394 + 128, then 115; and where the client leaves another 128 between them (in batches of 256: 394 + 256, then 115)
+        n, text = len(s.text), words(7000, 394 + BATCH * (1 + (how == "the client leaves")) + 115 - empty)
         a = Client(s, None, body=json.dumps({"messages": asked(text), **guided}))
         s.wait(lambda: any(p[1] == at for p in s.passes(n)), f"cuts: {how}: the first batch")
         if how == "another request":
@@ -2125,9 +2126,9 @@ def prompt_cuts(program, tmp):
             a.leave()
         time.sleep(0.4)
         made = [(p[1], p[2]) for p in s.passes(n)]
-        check((at, 128) in made and (how == "another request" or made == [(at, 128)]), f"cuts: {how}: the batches", made)
-        ids, made = one(f"{how}, then one that shares most of it", text[:200] + "\u007f" + words(7002, 40))
-        check(made[0][0] == at + 128, f"cuts: {how}: one that shares most of it goes on from behind the batch that passed 512", made)
+        check((at, BATCH) in made and (how == "another request" or made == [(at, BATCH)]), f"cuts: {how}: the batches", made)
+        ids, made = one(f"{how}, then one that shares most of it", text[:72 + BATCH] + "\u007f" + words(7002, 40))
+        check(made[0][0] == at + BATCH, f"cuts: {how}: one that shares most of it goes on from behind the batch that passed 512", made)
         s.stop(f"cuts, {how}")
     def asked(text):
         return user(text)

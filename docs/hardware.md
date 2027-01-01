@@ -121,7 +121,9 @@ pass over the weights. The design rules that follow from it:
   [architecture.md](architecture.md#speculative-decoding). In a prompt, batches of 128
   tokens read a third fewer bytes than batches of 64, but take about as long: there the
   kernels are bound by the processor's integer units, not by the bus
-  ([D48](decisions.md#d48)).
+  ([D48](decisions.md#d48)). On the Ryzen 9 7950X, with AVX-512 and two memory
+  channels, the bus is the limit of a prompt too: batches of 256 read a fifth to a third fewer
+  bytes than batches of 128 and take 8% fewer cycles ([D192](decisions.md#d192)).
 - **Do not read what will only be overwritten.** The 2 MB state of a linear-attention
   block is written new with every token. Written the usual way, the processor first reads
   every line it is about to replace; it is written past the caches (`vmovntps`) instead.
@@ -280,7 +282,7 @@ former branches for the laptop and the MacBook: they have the methods the engine
 2026-12-10 and not the later ones for a round of drafts and for prompt batches
 ([D68](decisions.md#d68) to [D76](decisions.md#d76)), which were worked out on the
 server's processor and are not carried over. Limits are the server's too: 128 tokens a
-batch, 16 checkpoints of the state and 4 kept conversations (`-c`), which is more memory than a
+batch (256 with `make BATCH=256`, [D192](decisions.md#d192)), 16 checkpoints of the state and 4 kept conversations (`-c`), which is more memory than a
 machine with 8 GB has to give.
 
 | Machine | What it would still gain |

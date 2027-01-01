@@ -84,11 +84,13 @@ NOT_A64 = {
     "roam_check.py": "src/zzroam.s, which the port does not have: the threads of a64/thread.s stay on their cpus",
     "thread_check.py": "src/thread.s; a64/thread.s is another pool, with T-POOL for it",
     "rows_check.py": "a rule for the AVX-512 kernels, which the port does not have",
+    "page_check.py": "a rule for the AVX-512 kernels, which the port does not have",
 }
 NOT_RUN = {
     "nll_check.py": "T-PPL, by hand: it writes a dump of 2.6 GB",
     "dequant_check.py": "T-DEQUANT on the model's files, by hand",
     "serve_check.py": "serve_run.py of check-srv starts it",
+    "serve_large_check.py": "a part of T-SRV by hand, for a machine that reads the model from its disk",
 }
 SHARED = {"isa_check.py": {"check-isa", "check-isa-file"}}
 NEEDS = {"need-model", "need-w", "need-refs", "refs", "build/ref"}

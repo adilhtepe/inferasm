@@ -3,7 +3,7 @@
 # fiber.o, zserve.o, zreq.o and the small files they need.  Not a part of the engine.
 #
 #   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room> <at once> <door>
-#       delay   microseconds every pass takes
+#       delay   microseconds every pass takes (of more than 128 tokens: twice as many)
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   the server sees a clock that runs so many times as fast (its time slices, ka, its log)
 #       directory, file, seconds   as the options -L, -k and -K; - = without -L, without -k
@@ -420,7 +420,12 @@ fwd_batch:
     mov rax, [rip+fb_cur]
     mov [rip+who], rax
     mov dl, 'P'
+    push rsi
     call pass
+    pop rsi
+    cmp rsi, 128                    # a batch of more (make BATCH=256) takes twice as long
+    jbe nap
+    call nap
     jmp nap
 fwd_join:                           # as in zzzseq.s: the running sequence, then the fj_n others
     lea rax, [rsi-1]                # each 1 to 16 tokens, or model.s ends the program

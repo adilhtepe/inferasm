@@ -31,6 +31,8 @@ src/ beside it), `nm` of each, and the one place in the program where all its sy
 So two files may use one name, and an object left behind by a file that is gone is not
 looked at.
 
+With BATCH=256 in the environment (make BATCH=256, D192) the sizes of .bss are not compared.
+
 What the check does not see: data that moves inside one file or by whole pages; the code
 of src/main.s and of the other z*.s files; bytes in front of the first symbol of a file; in the files that are not in HOT, code that moves between two symbols of the
 file; in those of HOT, an instruction replaced by others that begin at the same places,
@@ -172,6 +174,8 @@ def data_of(program, objdir):
 def data_difference(old, new):
     """Lines for the constants and variables that are not as recorded."""
     (sizes, pages), (sizes_now, pages_now), lines = old, new, []
+    if os.environ.get("BATCH") == "256":        # more room for a batch: the list is of the other build
+        sizes, sizes_now = ({k: v for k, v in s.items() if k[0] != ".bss"} for s in (sizes, sizes_now))
     for section, source in sorted(set(sizes) | set(sizes_now)):
         was, is_ = sizes.get((section, source), (0, 1)), sizes_now.get((section, source), (0, 1))
         if was != is_:

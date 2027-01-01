@@ -416,7 +416,7 @@ the exceptions, which that model does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was begun, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55. Since 2026-12-30 the service keeps eight conversations (`-c 8`), with which such a lone short request took 1.3 s in place of 5.1, and drafts with the block of [D85](docs/decisions.md#d85). Since 2027-01-01 it takes four requests at a time, and its threads leave crowded cpus |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. Its memory is the limit, so a build with larger batches (`make BATCH=256`, [D192](docs/decisions.md#d192)) reads prompts 12% faster, and large pages for the copied weights write 2% more ([D193](docs/decisions.md#d193)). The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55. Since 2026-12-30 the service keeps eight conversations (`-c 8`), with which such a lone short request took 1.3 s in place of 5.1, and drafts with the block of [D85](docs/decisions.md#d85). Since 2027-01-01 it takes four requests at a time, and its threads leave crowded cpus |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
@@ -447,7 +447,7 @@ the logits.
 make check-nomodel
 ```
 
-runs the 59 checks that need no model: command lines, damaged and hostile model files, kernels,
+runs the 60 checks that need no model: command lines, damaged and hostile model files, kernels,
 tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
 its text, chat templates and tools against jinja2, the server with a stub in the place of the
 model, clients that send nothing or go on sending, the thread pool, also on a crowded machine, what
@@ -481,10 +481,9 @@ check that loads those has passed, though not in one run of `make check`
 ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)), and the build it
 runs since 2027-01-01 passed seven checks with that model before it went in, and two more after. On the
-second server eight checks with the model passed on 2027-01-01, with four requests at a time and
-the schemas in the build; the three against llama.cpp did not run there. The build its
-service has now is a later one, with which three of the eight have passed
-([the record](docs/machines/ryzen7950x.md)). The other
+second server the build its service runs since 2027-01-02, with prompt batches of 256, passed eight
+checks with the model before it went in ([D192](docs/decisions.md#d192)); the three against llama.cpp
+did not run there ([the record](docs/machines/ryzen7950x.md)). The other
 models came between 2026-12-27 and 2026-12-31; [Models](#models) says what each was compared
 with. The speeds of the large model on the first server under [Results](#results) are of builds up
 to 2026-12-20.

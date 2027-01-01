@@ -70,7 +70,7 @@ fj_ys:
     .skip 8                         // and the bytes to those of the next
 dn_ef:
     .skip 8                         // dn_each: the routine
-    .skip 281*4096-(.-dnl_off)      // whole pages (zzio.s says why)
+    .skip (25+2*TMAX)*4096-(.-dnl_off) // whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
 .globl dnl_fb                       // zzlock.s

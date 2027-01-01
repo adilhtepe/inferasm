@@ -104,7 +104,13 @@ s_usage_2:  .ascii "       inferasm env (without options)\n"
             .ascii "       inferasm bench-mv <tensor> <rounds> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm test-linear-at <tensor> <first row> <rows> <model.gguf> [<second split file>]\n"
             .ascii "       inferasm test-lookup <tensor> <row> <model.gguf> [<second split file>]\n"
-            .ascii "       inferasm [-b <tokens per batch, 1 to 128>] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-e <experts a token, 1 to 8>] [-E <1 to 64>] [-l] <command>\n"
+            .ascii "       inferasm [-b <tokens per batch, 1 to "
+.if TMAX == 128
+            .ascii "128"
+.else
+            .ascii "256"
+.endif
+            .ascii ">] [-s <drafts per round, auto, gain, code or hermes>] [-q <6, 5 or 4>] [-e <experts a token, 1 to 8>] [-E <1 to 64>] [-l] <command>\n"
             .ascii "       inferasm [-k <file>] [-c <kept conversations, 1 to 16>] [-K <seconds>] [-M <draft block.gguf>] [-F <file of token ids>] [-L <directory>] [-R <requests at a time, 1 to 4>] <command>\n"
             .asciz "       inferasm [-P] [-w] [-G] <command>; the options in any order, each once (--lora, --lora-scaled: eight in all)\n"
     MSG_OUT 16

@@ -1393,7 +1393,7 @@ gen_feed:
     blr rax
     cbnz rax, 7f
 11: mov rbx, r13
-    bl fb_feed_max                  // 128 tokens a batch, 32 while another request runs
+    bl fb_feed_max                  // TMAX tokens a batch, 32 while another request runs
     cmp rbx, rax
     b.ls 2f
     mov rbx, rax

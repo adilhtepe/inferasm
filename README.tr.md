@@ -421,7 +421,7 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 | Makine | Durum |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, iki düğümde 128 GB | Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor |
-| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 62 ([D141](docs/decisions.md#d141)), uzun metin 34 ile 55. Servis 2026-12-30'dan beri sekiz konuşma saklıyor (`-c 8`); bununla öyle tek gelen kısa bir istek 5,1 yerine 1,3 saniye sürdü. Taslakları da [D85](docs/decisions.md#d85)'in bloğuyla üretiyor. 2027-01-01'den beri aynı anda dört istek alıyor ve iş parçacıkları kalabalık işlemcilerden ayrılıyor |
+| [Paylaşılan bir sunucu](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | AVX-512 rutinleri burada yazıldı ve bir kez daha hızlandırıldı ([D111](docs/decisions.md#d111)): istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Burada sınır bellek olduğundan, daha büyük yığınlı derleme (`make BATCH=256`, [D192](docs/decisions.md#d192)) istemleri %12 hızlı okur; kopyalanan ağırlıkların büyük sayfalarda durması da yazmayı %2 hızlandırır ([D193](docs/decisions.md#d193)). Servisinin yinelenen kısa JSON yanıtları istemle birlikte tek geçişte gelir ([D112](docs/decisions.md#d112)) ve 2026-12-28 tarihli isteklerinin sırasında saniyede 235 token hızla yazılır ([D125](docs/decisions.md#d125)); uzun yanıtların arasında tek başına gelen 62 ([D141](docs/decisions.md#d141)), uzun metin 34 ile 55. Servis 2026-12-30'dan beri sekiz konuşma saklıyor (`-c 8`); bununla öyle tek gelen kısa bir istek 5,1 yerine 1,3 saniye sürdü. Taslakları da [D85](docs/decisions.md#d85)'in bloğuyla üretiyor. 2027-01-01'den beri aynı anda dört istek alıyor ve iş parçacıkları kalabalık işlemcilerden ayrılıyor |
 | [Bir dizüstü](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | AVX-VNNI ile çalışıyor; ayrıca tümleşik ekran kartında istem yığınları için ayrı bir program olan `gpu/q4g` var |
 | [MacBook Pro 13 inç 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos`, Linux'ta statik bir Mach-O programı derler. MacBook'ta henüz çalıştırılmadı. [`deploy/mbp2019/`](deploy/mbp2019/README.md), orada llama.cpp üzerinde küçük bir modelle sohbet için bir kurulum paketi hazırlar |
 
@@ -448,7 +448,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen 59 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+model gerektirmeyen 60 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
 rutinleri, tokenizer, örnekleyici, JSON okuyucusu ve şemaya bağlı yanıtlar, ikinci ileri geçiş ve
 metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, hiçbir
 şey göndermeyen ya da göndermeyi sürdüren istemciler, kalabalık makinede de iş parçacığı havuzu, programın
@@ -481,10 +481,9 @@ testler geçti, ama tek bir `make check` koşusunda değil ([D121](docs/decision
 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145),
 [docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)); 2027-01-01'den
 beri çalışan derlemesi, kurulmadan önce o modelle yedi testten, sonra iki testten daha geçti. İkinci
-sunucuda modelle yapılan sekiz test 2027-01-01'de, aynı anda dört isteği ve şemaları içeren
-derlemeyle geçti; llama.cpp'ye karşı olan üçü orada koşmadı. Servisindeki
-derleme daha yenidir; sekizin üçü onunla da geçti
-([kaydı](docs/machines/ryzen7950x.md)). Öteki
+sunucuda servisin 2027-01-02'den beri çalıştırdığı, istemleri 256'lık yığınlarla okuyan derleme,
+kurulmadan önce modelle sekiz testten geçti ([D192](docs/decisions.md#d192)); llama.cpp'ye karşı
+olan üçü orada koşmadı ([kaydı](docs/machines/ryzen7950x.md)). Öteki
 modeller 2026-12-27 ile 2026-12-31 arasında geldi; her birinin neyle karşılaştırıldığı
 [Modeller](#modeller) bölümündedir. [Sonuçlar](#sonuçlar) bölümünde büyük modelin ilk sunucudaki
 hızları 2026-12-20'ye kadarki derlemelerindir.

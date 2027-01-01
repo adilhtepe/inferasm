@@ -7557,3 +7557,54 @@ Three refusals are written before all of the request has come: 413 for a body be
 *Left out.* Bytes behind a request that was whole, as of a client that sends a second one without waiting for the answer to the first, still reset the connection when they come late: every answer says `Connection: close`. Requests refused for what stands in them, or for another route, have been read to their end.
 
 *Verified.* The new group `sends_on` of T-STUB: each refusal to a client that sends on, silent and flooding ones beside other requests, more of them than there are places, the 5 and the 30 s, and that everything else is closed at once. T-EMBED has a case with a body of 40 MB. On the laptop the whole of T-STUB passed with the final sources (in the run before it, `four_mixed` missed one of its counts once; alone it passed three times), and so did T-EMBED, T-CLOBBER, T-PORT, T-A64READ and T-PLACE. An independent review, two rounds, found that a POST with `Content-Length: 0` was taken for one without a length and kept for 5 s, and that the mark of such a one could pass to the next connection with the same number; both are corrected and have cases, which fail with the faults put back. It also measured what sixteen connections that send without a pause cost an answer: 3 ms a pass of 5 ms at first, 0.6 ms since they share what is read in one look. When this was written, the other checks without a model on the two Xeon E5-2697 v2 and the scan that takes each new instruction out had not ended. On an ARM machine `sends_on` and T-EMBED passed the same day ([arm64.md](arm64.md#the-checks-without-a-model-on-2027-01-01)).
+
+<a id="d192"></a>**D192 - Prompt batches of 256 as a choice of the build (2027-01-02, on request: the fastest combination for the Ryzen's service).**
+
+[D48](#d48) settled on batches of 128 tokens on the first server, where a larger one reads fewer bytes in the same time: its processor is the limit of a prompt. The Ryzen 9 7950X ([D101](#d101)) is the other kind of machine. Its AVX-512 kernels are fast and its memory has two channels, so a prompt waits for the memory there, and what a batch does not read is time won.
+
+*Seen* there with Qwen4-35B-A3B, `gen` on one long prompt, the same state at the end each time:
+
+| Tokens a batch | Million cycles | of it the feed-forward half | Q4_K read | Q5_K | Q8_0 |
+|---|---|---|---|---|---|
+| 128 | 26,370 | 12,890 | 42.0 GB | 50.0 GB | 53.2 GB |
+| 256 | 24,330 | 10,670 | 27.9 GB | 33.0 GB | 42.6 GB |
+| 512 | 23,580 | 9,650 | 19.3 GB | 22.9 GB | 37.3 GB |
+
+Through the server with the options of its service, eight requests of 6,364 prompt tokens together: 289 tokens a second with 128, 324 with 256 (12% more, twice), 346 with 512. What is written comes at the same speed, and the texts are the same.
+
+*Why 256 and not 512.* A checkpoint of the state is taken every 256 tokens of a prompt and behind a batch. With 256 they stay where they are. With 512 they would be twice as far apart, and a request that goes on from an earlier one would read 128 tokens more on average. The requests of that service have some 270 new tokens, so it would lose more than the 7% that 512 gives.
+
+*Why not for every machine, and not chosen at the start.* The activation slots and everything behind them grow with the batch, and where they lie moves a pass by several percent on the first server ([D48](#d48)). So `make` builds what it built: without the option the program differs from the one before by [D193](#d193) alone. `make BATCH=256` (or `BATCH := 256` in `local.mk`) gives the other. The choice is part of the identity a program names, and the usage text says 256. `TMAX` in `src/defs.inc` is the one place where it is made; what had 128 written out follows it now. The AArch64 port keeps 128.
+
+*What it costs.* Some 300 MB of memory: the workspaces and the scores of a batch (286 MB) and 12 MB of activation slots. The installer counts them; it reads the size of a batch from the program. A prompt that waits beside an answer is still read in batches of 32. Nothing is handed out between the tokens of a batch, so a request that comes while a long prompt is read alone waits for a batch of 256 to end: 0.8 s at the speeds above, where one of 128 takes 0.44.
+
+*Verified.* On the Ryzen with the served model and its trained draft block the build `3b528f4efc18a262` (`BATCH=256`, with [D193](#d193)) passes T-BATCH, T-AGAIN (16), T-PART (18), T-TWO (5), T-DECIDE (35), T-ISA, T-SPEC (95) and T-SRV (128). In its first run T-PART missed two of its items, both of them the check's own. The longest of its prompts went on from a checkpoint the one before had left, so a batch it wanted to see did not come; each of these prompts has a filler of its own now. And for that prompt the program with the comparison had drafts of its own, 6 of 9 accepted where the engine has 7 of 10: reading the tokens again leaves one more checkpoint, at another place. The build with 128 does the same with the same requests, and the engine alone had the same drafts twice. T-PART passes with both builds now. The checks without a model ran on the laptop with both builds, 60 each. T-DENSE gives the same bits with 256 as with 128 for every model both have. It fails there in 14 runs on models with infinite weights with the AVX-VNNI kernels, and T-MACEMU, which runs it again, with it; the sources before this change fail in the same 14, and the run with a full batch that the build with 256 has in addition makes them 16. T-DNCHAT missed a count that depends on time once with 256, beside other checks, and passed three times alone. T-VERSION, T-QSA, T-DENSE, T-PLACE and T-INSTALL know the choice. An independent review found no fault in the engine; what it found in the installer's count of the memory and in the checks is corrected. Not run: T-TOK, T-FWD, T-CHAT and T-CTX with the model, and the option on any other machine. Not measured: the first server with 256 since [D48](#d48).
+
+<a id="d193"></a>**D193 - The copy of the weights in pages of 2 MB, with AVX-512 and one memory node (2027-01-02, on request: the fastest combination for the Ryzen's service).**
+
+Every pass reads most of the 2.4 GB that `model_localize` copies out of the file. In pages of 4 KB that is 600,000 entries of the page table, far more than the processor keeps. On the first server large pages were 20% slower ([D36](#d36)), because the kernel put them on the wrong one of two memory nodes. On the Ryzen, which has one node, the question had stayed open: on 2026-12-31 the kernel had 76 MB of such pages to give ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). In the night to 2027-01-02, with memory free, it gave all of it.
+
+*Which memory gains.* The server with batches of 256, `alloc` replaced so that it asks for one kind of area at a time; the eight requests above, the same text in every run:
+
+| Pages of 2 MB for | Held | Written, tokens a second | Prompt, tokens a second |
+|---|---|---|---|
+| nothing | 0 | 39.20 | 324.8 |
+| the copy of the weights | 2,434 MB | **40.08** | 324.1 |
+| areas of 2 to 128 MB | 1,466 MB | 39.19 | 323.9 |
+| areas of 200 to 2,200 MB | 1,266 MB | 39.23 | 325.1 |
+| areas above 2,700 MB | 4,000 MB | 38.93 | 311.3 |
+
+One run each. Only the copy gains. Then this program and the one that differs from it in nothing but these pages, in turn, the order changed from round to round:
+
+| | Small pages | 2 MB pages |
+|---|---|---|
+| The eight requests, written, tokens a second | 39.03, 39.10, 39.18 | 39.93, 39.91, 39.88 |
+| Fourteen longer ones, 3,920 tokens written | 37.12, 37.19 | 38.02, 38.05 |
+
+The prompts take the same time with both. On a machine with one more program at work the gain is hard to see between two runs ([the record](machines/ryzen7950x.md#the-ninth-time-2027-01-02-d192-d193)): it is smaller than what such a program takes. The largest areas hold the states of sequences, of which a server touches a few pages here and there; each of them is then filled with zeros in pieces of 2 MB, and prompts are 4% slower.
+
+*What was built* (`src/zzpage.s`). `loc_alloc`, in the place of the one call of `alloc` in `model_localize` and of the same length, asks the kernel for large pages for an area of 4 MB or more (`madvise`, `MADV_HUGEPAGE`), with the AVX-512 kernels and one memory node that is known to be the only one, as [D148](#d148) does. Everywhere else the call is `alloc`. Where the kernel has no such pages it gives small ones, and where an administrator has turned them off it gives none; nothing fails. So a server that starts when the memory is in pieces is as fast as before, and one that starts with memory free is about 2% faster for as long as it runs.
+
+*Left out.* Joining the pages later (`MADV_COLLAPSE`), which could not find memory either when it was short ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). A copy of the experts too (`INFERASM_MEM=copy`), which would put all weights into such pages: the one run was ended after a minute, before it had a result, by the rule that gives the machine back to its other programs, and it is not for this server anyway, where it takes 22 GB more from them for good. A laptop with AVX2 and one node was not measured, so nothing changes there.
+
+*Verified.* T-PAGE (new): 96 combinations of kernels, cpus, nodes and sizes, by the kernel's own account of each area; a changed length of the area or of what is advised fails it. The checks named under [D192](#d192) ran with both changes together. In the service, 2,434 MB of its memory lay in such pages after it was started.

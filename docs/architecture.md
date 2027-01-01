@@ -353,7 +353,7 @@ activations per segment:
   cache ([D69](decisions.md#d69), [D72](decisions.md#d72), [D75](decisions.md#d75)); the rows of a float tensor are unpacked once, a group at a
   time, and each activation is multiplied with the whole group
   ([D55](decisions.md#d55), [D59](decisions.md#d59)). A prompt goes in batches of 128 tokens
-  ([D48](decisions.md#d48)): in a batch of 128, about a third of a block's 256 experts
+  ([D48](decisions.md#d48)), or of 256 in a program built with `make BATCH=256` ([D192](decisions.md#d192)): in a batch of 128, about a third of a block's 256 experts
   are chosen, by about 11 tokens each.
 
 Rows are handed out in two ways. A large product is cut into chunks that the threads of a
@@ -365,7 +365,8 @@ the usual chunk and not less than a quarter of it, so that the threads end close
 ([D60](decisions.md#d60)); and a product below 4 MB goes out as one chunk a thread
 instead of shares in parts ([D59](decisions.md#d59), [D61](decisions.md#d61)). With the
 AVX-512 kernels and one memory node every chunked product is guided and fixed shares end
-at 1 MB (`zzrows.s`, [D148](decisions.md#d148)).
+at 1 MB (`zzrows.s`, [D148](decisions.md#d148)), and the copy of the weights is asked for in pages of
+2 MB (`zzpage.s`, [D193](decisions.md#d193)).
 
 Between two products a batch has short work for each of its tokens: norms, gates,
 activations to quantize (`tok_par`). With four or more tokens it is a row job on all

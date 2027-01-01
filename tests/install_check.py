@@ -797,6 +797,10 @@ def choices(m):
     for available, asked, refused in ((26, 2, True), (27, 2, False), (30, 4, True), (31, 4, False), (24, 1, True), (26, 1, False)):
         c = m.choose_memory(64 * GIB, available * GIB, w, options(requests=asked), Avx, True, True)
         expect(f"memory: refused with {available} GiB and {asked} requests at a time", bool(c.refuse) == refused, c.refuse)
+    # A build with batches of 256 (make BATCH=256) takes 0.278 GiB more: 26.94 with two requests.
+    for available, batch, refused in ((26.8, 128, False), (26.8, 256, True), (27, 256, False)):
+        c = m.choose_memory(64 * GIB, int(available * GIB), w, options(requests=2), Avx, True, True, batch=batch)
+        expect(f"memory: refused with {available} GiB and batches of {batch}", bool(c.refuse) == refused, c.refuse)
     # Reckoned with 110,000 tokens four kept ones and the tables need 64.08 GiB, at the limit 73.21.
     for available, warned in ((73.1, True), (73.3, False)):
         c = m.choose_memory(128 * GIB, int(available * GIB), w, options(conversations=4), Avx, True, False)
@@ -2376,6 +2380,7 @@ def real(binary):
                    re.search(r"^\s*build +([0-9a-f]{16}); none is installed$", w.out, re.M) and
                    subprocess.run([binary, "version"], capture_output=True, text=True).stdout ==
                    "inferasm build " + re.search(r"^\s*build +(\w+)", w.out, re.M)[1] + "\n", w.out)
+            expect("the installer reads the tokens of a batch", load(INSTALLER).batch_of(binary) == int(os.environ.get("BATCH") or 128))
             expect("inferasm list gives the weights", "20.0 GiB of them experts; lookup tables 11.0 GiB" in w.out, w.out)
         # The engine's variables in the installer's own environment, under either name, do not reach the engine.
         for name in ("INFERASM_ISA", "Q4ASM_ISA"):

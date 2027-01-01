@@ -515,6 +515,11 @@ BOUND = 2e-5                            # relative error of a vector (Euclidean 
 RUNS = ((1, 1, ""), (1, 4, ""), (3, 2, ""), (16, 1, ""), (128, 4, ""), (1, 2, "file"), (16, 3, "file"), (7, 2, "copy"), (5, 3, "node"))
 
 
+if os.environ.get("BATCH") == "256" and not any("a64" in a for a in sys.argv[1:]):      # make BATCH=256: a full batch,
+    RUNS += ((256, 4, ""),)                                                             # and one with rows that take two slots each
+    MODELS["wide-256"] = Model("llama", D=96, FF=9408, H=3, KV=1, KL=32, blocks=1, tokens=256, kinds={"": "q8", "up": "q51", "gate": "q50"})
+
+
 def placed(memory, env):
     """The arguments of subprocess.run for the third field of RUNS."""
     if memory != "node":
@@ -896,7 +901,8 @@ def main():
                         if r.stdout.decode() != lines:
                             print(f"  FAIL {what}: the output is not the largest logit of every token")
                             bad += 1
-                        total.update(logits.tobytes())
+                        if name != "wide-256":           # (the checksum is the one of the models every build has)
+                            total.update(logits.tobytes())
                         halves = [folder / f"{name}-{i}.gguf" for i in (1, 2)]
                         model.write_split(*halves)
                         for order in (halves, halves[::-1]):

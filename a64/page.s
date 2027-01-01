@@ -19,7 +19,8 @@ page_size:  .quad 4096              // env_start (zenv.s) writes that of the sys
 .globl page_madvise, page_mincore
 
 # madvise(rdi, rsi, rdx) -> rax.  What is read ahead (MADV_WILLNEED) grows to whole pages; any
-# other advice gives memory back, and that holds for the pages that lie in the range as a whole.
+# other advice holds for the pages that lie in the range as a whole: what gives memory back must not
+# reach beyond it.
 # Clobbers rcx, r11, x8, t6; the flags stay.
 page_madvise:
     LA x8, page_size

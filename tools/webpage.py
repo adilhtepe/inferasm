@@ -350,7 +350,7 @@ T = {
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, 128 GB on two nodes", "docs/machines/dl360p.md",
                    "The engine was begun, tuned and measured here, and runs as a service"),
                   ("A shared server: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
-                   "The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2. Runs as a service; a draft block "
+                   "The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2, and 12% faster again with batches of 256. Runs as a service; a draft block "
                    "trained for Turkish and code made fourteen Turkish requests 9% faster"),
                   ("A laptop: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "Runs with AVX-VNNI"),
                   ("MacBook Pro 13-inch 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
@@ -527,7 +527,7 @@ T = {
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, iki düğümde 128 GB", "docs/machines/dl360p.md",
                    "Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor"),
                   ("Paylaşılan bir sunucu: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
-                   "AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı. Servis olarak çalışıyor; Türkçe ve kod "
+                   "AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat, 256'lık yığınlarla %12 daha hızlı. Servis olarak çalışıyor; Türkçe ve kod "
                    "için eğitilmiş bir taslak bloğu on dört Türkçe isteği %9 hızlandırdı"),
                   ("Bir dizüstü: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "AVX-VNNI ile çalışıyor"),
                   ("MacBook Pro 13 inç 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",

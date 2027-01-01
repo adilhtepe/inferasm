@@ -1113,7 +1113,7 @@ loc_skip:
 2:  add r12, r12, #1
     b 1b
 3:  mov rdi, r13
-    bl alloc
+    bl loc_alloc                    // alloc, by the machine in large pages (zzpage.s)
     LA rcx, loc_new
     mov r12d, #0
 4:  LA t1, n_tensors

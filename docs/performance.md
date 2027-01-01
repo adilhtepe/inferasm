@@ -3,7 +3,7 @@
 Where the time of a token goes, what made the engine faster, what did not, and where the
 limit is. This page tells the story; the measurements with their dates and conditions are
 recorded in [plan.md](plan.md) and in [decisions.md](decisions.md) (D12 to D84), and those
-files own the numbers. All of it is about the first server; what was gained on a Ryzen 9
+files own the numbers. All of it is about the first server where nothing else is said; what was gained on a Ryzen 9
 7950X is in [machines/ryzen7950x.md](machines/ryzen7950x.md).
 
 ## Where it stands
@@ -515,6 +515,11 @@ In the order they were made, each kept only after the same checks passed:
     the time of 1.5 cpus, 4.5 and 1.45 with 4, 2.1 and 0.95 with 8, 1.15 and 1.0 with 20. Under such a quota
     the threads may leave their cpus on one memory node too, unasked: two engines side by side, 4 cpus each, take 3.7 s where
     bound threads take 5.7, one alone 2.22 where they take 2.15. Nothing changes without a quota.
+60. **Prompt batches of 256 where the memory is the limit** ([D192](decisions.md#d192)). Step 17 found little in larger batches, because the
+    processor of the first server is the limit of a prompt. The Ryzen 9 7950X waits for its memory: a batch of 256 reads a fifth to a third fewer
+    bytes than one of 128, and prompts are read at 324 tokens a second where they were at 289. A choice of the build, `make BATCH=256`.
+61. **The copy of the weights in pages of 2 MB** ([D193](decisions.md#d193)), with the AVX-512 kernels and one memory node. What was 20% slower on two
+    nodes ([D36](decisions.md#d36)) writes 1.8 to 2.4% faster there, as long as the kernel has such pages to give when the program starts.
 
 ## What did not help
 
@@ -524,7 +529,8 @@ They are listed because the reasons are more useful than the attempts.
 | Tried | Result | Why |
 |---|---|---|
 | 2 MB pages for the weights | 70% slower | the kernel placed them all on one socket |
-| 2 MB pages for the private copy on the Ryzen 9 7950X, with its one memory node ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)) | not answered: the kernel gave 76 of 2,436 MB | the memory of a machine that runs for days beside other work has few free blocks of 2 MB |
+| 2 MB pages for everything from 2 MB on, on the Ryzen 9 7950X ([D193](decisions.md#d193)) | prompts 12% slower; for the copy of the weights alone they help (step 61) | the states of sequences are large areas of which a few pages are touched, and each is filled with zeros first |
+| Fewer threads than cores on the same machine (14, 12; [the record](machines/ryzen7950x.md#the-ninth-time-2027-01-02-d192-d193)) | writing 1 and 1.5% faster, prompts 5 and 12% slower | fewer threads wait for the same memory, but the prompts need the arithmetic |
 | Short scheduler slices (0.1 and 0.5 ms) for the threads on a crowded machine | nothing that stands out of the noise ([D144](decisions.md#d144)) | a bound main thread still shares its cpu with the same others |
 | Fewer threads than cores beside checks in their own slice (20, 16, 12) | 8, 16 and 32% slower ([D171](decisions.md#d171)) | what is beside the engine gives its cpus back |
 | A core scheduling cookie on the checks, so that they never share a core with the service | 1% beside another engine, 10% beside busy loops ([D171](decisions.md#d171)) | the checks lose half of their processors for it |

@@ -256,9 +256,6 @@ pf_begin:
 .equ PF_X, 40                       # that token; before the last batch, 1: the batch before it passed
                                     # a multiple of CK_STEP and no checkpoint is taken yet
 .equ PF_FRAME, 48
-.if TMAX != 128
-.error "the shifts by 7 in pf_feed"
-.endif
 pf_feed:
     push rbx
     push rbp
@@ -931,9 +928,9 @@ pf_take:
 # r11 as they were.  Clobbers rax, rdx, rsi, rdi, r8.
 pf_fit:
     lea rsi, [r13-1]
-    shr rsi, 7                      # batches of TMAX tokens before the last one
+    shr rsi, TMAX_L                 # batches of TMAX tokens before the last one
     mov rdi, rsi
-    shl rdi, 7
+    shl rdi, TMAX_L
     neg rdi
     add rdi, r13                    # and its tokens
     mov rax, [rip+pf_m]

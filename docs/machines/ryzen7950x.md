@@ -657,7 +657,7 @@ apart: no request for large pages, one for that area (`madvise`, `MADV_HUGEPAGE`
 
 So the question is not answered: the kernel gave 3% of what was asked for, and the runs are the same within their spread. Joining the area block by block after it is filled (`MADV_COLLAPSE`) gave 76 MB too; the same code joins all of
 256 MB on the laptop. The memory of this machine is in pieces after five days beside its other work: 17 to 27 free blocks of 2 MB with 6 to 8 GB free, and 647,414 of 730,402 attempts of the kernel to make larger ones had failed since
-it was started. More would need the administrator (memory put together on request, or 2 MB pages set aside at the start), and it is not known that it would help: `tools/membw.c` reads as fast without them. The texts and the drafts are the same in all runs.
+it was started. More would need the administrator (memory put together on request, or 2 MB pages set aside at the start), and it was not known that it would help: `tools/membw.c` reads as fast without them. The texts and the drafts are the same in all runs. (Two nights later the kernel gave all of it, and it helps: [the ninth time](#the-ninth-time-2027-01-02-d192-d193).)
 
 *Requests of the service's own.* The first since D85's block is in it: nine between 01:59 and 02:00 on 2026-12-31, prompts of about 1,860 tokens, 169 to 202 tokens each. 1,627 tokens in 28.4 s, 57.2 tokens a
 second, 48 to 70 for single ones; 1,309 of 1,906 drafts were accepted. The first prompt took 8.6 s, the others, of which 1,280 to 1,365 tokens were kept, 1.9 to 2.2 s.
@@ -809,7 +809,55 @@ apart in one. D171 with `follow` meets that against bound threads. Against the r
 earlier call ([D174](../decisions.md#d174)) were answered. Since 05:03 the same day the service has had four requests at a time, with the build of [D173](../decisions.md#d173) first and that of D174 from 05:08. What `follow` gives in the service's own use is not measured, and the checks with the
 model were last run with the build of [D170](../decisions.md#d170); since then three of them with this one and `-w` ([above](#option--w-with-the-whole-model-2027-01-01)).
 
+## The ninth time, 2027-01-02 (D192, D193)
+
+The owner asked for the fastest combination for the service here, and let it be stopped for the measurements. They ran from 00:20:16 to 02:30:18, one server at a time with the
+service's options (`-t 16 -s gain -c 8`, the trained draft block as the file of `-M`, `-F`, `INFERASM_CPUS=follow`) and one thing changed, outside of a container. Each server answers two requests to warm it and then a set of requests at temperature 0, one behind the other. Eight requests
+(6,364 prompt tokens, 2,240 written) where nothing else is said. All runs of a set wrote the same text, so each row is the same work done faster or slower.
+
+| | Written, tokens/s | Prompts, tokens/s |
+|---|---|---|
+| As the service (batches of 128) | 39.13, 39.15, 39.22 | 289.0, 290.3, 289.4 |
+| `make BATCH=256` ([D192](../decisions.md#d192)) | 39.11, 38.98, 39.20, 39.03, 39.10, 39.18 | **324.0, 324.0, 324.8, 323.9, 324.5, 323.9** |
+| Batches of 512, a changed copy of the sources | 39.12 | 346.1 |
+| 256, and pages of 2 MB for the copy of the weights ([D193](../decisions.md#d193)) | **40.08, 39.92, 39.93, 39.91, 39.88** | 324.1, 324.5, 323.8, 322.9, 323.1 |
+| 128, and pages of 2 MB for every area from 2 MB on | 40.23 | 254.4 |
+| `-t 14` | 39.41, 39.57 | 274.5, 274.8 |
+| `-t 12` | 39.75 | 254.7 |
+| `-t 24` | 38.14 | 288.6 |
+| `-t 32`, two threads a core | 34.50 | 272.3 |
+| The draft block in Q4_K | 39.02 | 288.3 |
+| `-s hermes` | 39.16 | 291.3 |
+| At most 2, 4 and 8 drafts a round, always as many | 34.95, 35.27, 29.84 | 289.9, 288.8, 289.0 |
+| No drafts | 19.78 | 289.5 |
+
+So nothing among the options beats what the service has. Twelve threads write 1.5% faster, since fewer of them wait for the same memory, and read prompts 12% slower. What was left to gain lay in what a pass reads, and how it finds it.
+
+**Before and after.** The program the service ran (the build of [D171](../decisions.md#d171), `fab3e984c8b338ee`) and the one of this night (`3b528f4efc18a262`: `BATCH=256`, pages of 2 MB), in turn and then in reverse. Three sets of requests: the fourteen long Turkish ones of [the draft block's measurement](#later-that-evening-the-trained-draft-block-and-what-idle-threads-fetch), twelve that no choice of this
+night was made with, and thirty in the order of the service with invented texts of the same lengths:
+
+| Requests | | The service until now | New | |
+|---|---|---|---|---|
+| Fourteen long ones | prompts, 11,556 tokens | 40.8, 46.8 s | 37.2, 37.3 s | |
+| | written, 3,920 | 106.4, 110.7 s | 107.4, 107.7 s | |
+| Twelve others | prompts, 1,238 | 4.7, 4.9 s | 4.4, 4.4 s | |
+| | written, 3,300 | 81.6, 85.0 s | 82.7, 82.9 s | |
+| Thirty in the order of the service | prompts, 5,732 | 19.6, 19.7 s | 18.1, 18.4 s | |
+| | written, 255 | 1.44, 1.47 s | 1.28, 1.31 s | |
+| All, both runs | | 523.1 s | 503.2 s | 4% less |
+
+The prompts are read 10% faster in the first round of the first set (25% in the second, in which something slowed the old program) and 8% in both of the last. What was written shows nothing in these runs: a conversion of another program took a cpu and its share of the memory while they ran, and the program of the service itself wrote 4% less in its second run than in its first. The large pages alone, in turn with the same program without them,
+give 1.8 to 2.4% in every pair ([D193](../decisions.md#d193)).
+
+**What did not get an answer.** `INFERASM_MEM=copy`, with all weights in large pages, was begun and ended after a minute, when another program of the machine began to compute: the rule of the window gives the machine back then. It would take 22 GB more from the other programs for good.
+
+*Installed in the service* at 02:30:18 the same night, as the owner had decided for a build that changes no text and passes its checks. The start script is the one of before, so its weights are no longer locked in memory: the trial of `-w` in the service, which had begun at 10:24 on 2027-01-01 and was to last until
+2027-01-04, ended with it. It was healthy at 02:30:49, two requests were answered, and the kernel gave 2,434 MB in large pages. The program and the script of before are kept beside the measurements. What the new build gives in the service's own use is not measured.
+
 ## Checks
+
+On 2027-01-02, with the service stopped, the build of [D192](../decisions.md#d192) and [D193](../decisions.md#d193) with `BATCH=256` (`3b528f4efc18a262`) and the trained draft block: T-BATCH, T-AGAIN (16), T-TWO (5), T-DECIDE (35), T-ISA, T-SPEC (95) and T-SRV (128, with `CHECK_SLOW=5`) pass,
+and T-PART (18) after a correction of the check; T-PART passes with the build of 128 as well. Not run: T-TOK, T-FWD, T-CHAT, T-CTX, and here none of the checks without a model.
 
 On this machine, 2026-12-27, on the build that went into `main` (D103, build
 `86526bc119f0eb8c`): everything in `make check-nomodel` but T-MACHO passes, T-MACEMU as a whole

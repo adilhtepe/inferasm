@@ -56,7 +56,12 @@
 .equ MAX_TENSORS, 4096
 .equ MAX_CTX, 262144     # tokens of context
 .equ NG_BITS, 19         # the table of the copy drafts has 1 << NG_BITS places (gen.s), twice MAX_CTX
-.equ TMAX, 128           # tokens per batch
+.ifdef BATCH_256          # (make BATCH=256, D192; more than CK_STEP of gen.s it cannot be)
+.equ TMAX_L, 8
+.else
+.equ TMAX_L, 7
+.endif
+.equ TMAX, 1 << TMAX_L   # tokens per batch
 .equ N_PARK, 16          # the most kept conversations -c allows (zpark.s)
 .equ FB_N, 4             # the most requests the server computes at a time (fiber.s), option -R
 .equ RQ_N, 13            # request buffers of the server: PQ_N of http.s + FB_N + 1
@@ -87,8 +92,8 @@
 .equ RQB_SYS, 12         # it is a decision (POST /v1/systemone, zzsys.s), not a chat request
 .equ RQB_TYPES, 13       # the line about tools held to their types only was written
 .equ N_SLOT, 8*TMAX+64   # activation slots of a product: the experts take token * 8 + rank
-.equ MAX_SEG, 1280       # segments of a product: {first row ptr, rows, pairs, first pair ptr}
-.equ MAX_PAIR, 2560      # activation / result pairs of a product: {y, q, d, bs}
+.equ MAX_SEG, 10*TMAX    # segments of a product: {first row ptr, rows, pairs, first pair ptr}
+.equ MAX_PAIR, 20*TMAX   # activation / result pairs of a product: {y, q, d, bs}
 .equ SEL_MAX, 2056       # cache cells one token attends to: 512 pools of 4, and the tail
 .equ ATT_CH, 128         # cells per row of the attention score job
 .equ ATT_NCH, 17         # such rows per token: SEL_MAX / ATT_CH, rounded up

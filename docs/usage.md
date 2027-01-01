@@ -3,6 +3,12 @@
 Build: `make` in the directory of the Makefile (needs GNU `as` and `ld` only). The checks
 need two paths, see [testing.md](testing.md#what-the-suite-needs).
 
+`make BATCH=256` builds a program that reads prompts in batches of 256 tokens, not 128 ([D192](decisions.md#d192)). That is for a machine
+whose memory holds its processor back, as the Ryzen 9 7950X: there a long prompt takes 11% less time with Qwen4-35B-A3B. On the
+first server, where the processor is the limit, larger batches gave 1 to 2% the last time, so the default stays. The texts are the same. It
+takes some 300 MB more, and where this page names 128 tokens as the most of a batch, it is 256 with that program. `BATCH := 256` in `local.mk` keeps the
+choice, for the checks too. The AArch64 build has 128 only.
+
 Until 2026-12-28 the program was named q4asm ([D107](decisions.md#d107)). What a user or a
 file gave it under that name it still takes: the variables of the environment
 ([below](#which-build-it-is)), the key of a draft block's table ([`-M`](#options-before-the-command-in-this-order)), an
@@ -672,7 +678,7 @@ command and every option of this page.
 | Option | Meaning | Default |
 |---|---|---|
 | `-t <n>` | threads, 1 to 48; 0 or a count from 49 to 4,294,967,295 ends with `inferasm: thread count must be 1 to 48`, a larger number with the usage text | one per core that is not a low-power core, and no more than the control group has time for: 24 on the development server ([The machine](#the-machine)) |
-| `-b <n>` | tokens per batch for `fwd` and `bench-mv`, 1 to 128; activations of `test-linear` and `test-linear-at` (several: the product with all of them, then one product for each) | 1 |
+| `-b <n>` | tokens per batch for `fwd` and `bench-mv`, 1 to 128 (256 in a program built with `make BATCH=256`); activations of `test-linear` and `test-linear-at` (several: the product with all of them, then one product for each) | 1 |
 | `-s <n>` | most MTP drafts per round (up to 3; the third only while first drafts are mostly right, [D42](decisions.md#d42)); 0 turns speculative decoding off. `-s 4`: up to four, with thresholds of their own, and a new copy of two drafts. `-s auto`: the thresholds and the depth (up to 8) follow the share of rounds whose first draft was right, and the draft head follows the answer's tokens too ([D81](decisions.md#d81)). `-s gain`: on top of that, a draft joins a round while the share of such drafts that are right, read from a table by depth and probability, is worth what its position adds to the pass (up to 8 a round, 15 while the text follows an earlier place), and a copy is checked by the draft head until it has held for 16 tokens ([D84](decisions.md#d84)). The values of both were measured with `-M` and `-F` on the server the engine was written for; with AVX-512 and one memory node, `-s gain` counts with the costs of a Ryzen 9 7950X ([D102](decisions.md#d102)). The text is the same with every value | 3 |
 | `-s code` | LoRA coding variant of `-s gain`. With an active adapter and temperature 0, multiply the draft admission cost threshold by 1.15 and the next-step threshold by 0.78. This profile uses a built-in confidence table fitted to the rejection-ep1 adapter. For chat, a Rust, Go/Golang or JavaScript hint in the latest user message primes the existing dynamic draft rows when available. The verifier still uses the complete vocabulary. Other temperatures and runs without an adapter use the original gain thresholds. | off |
 | `-s hermes` | Same drafting policy as `-s code`. For a chat request with explicit top-level `reasoning_effort` set to `"none"` and thinking disabled, an omitted numeric temperature defaults to 0. Explicit numeric temperatures and requests with other efforts retain normal sampling. | off |

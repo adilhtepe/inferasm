@@ -6,3 +6,6 @@ MODEL := /path/to/Qwen4-35B-A3B-Uncensored-Heretic-UD-Q4_K_XL
 # Optional: a GGUF file whose draft block (blk.40) replaces the model's (-M); T-SPEC then
 # also checks generation with it.
 # MTP := /path/to/mtp-Qwen4-35B-A3B-Q5_K.gguf
+# Tokens a batch of a prompt has at most, 128 or 256 (docs/usage.md): 256 where the memory holds
+# the processor back.
+# BATCH := 256

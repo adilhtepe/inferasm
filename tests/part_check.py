@@ -25,7 +25,7 @@ columns of before the batch; K of 9, of 10, of two and three groups of the delta
 job (18, 27, 28), 64, 100, and the most the batch has room for.  A second part asks with
 longer values (answers of 11 to 16 tokens), so that more drafts stand behind fewer tokens
 of the prompt; a third with a longer system message, so that the prompts go on from a
-place that is no multiple of 128 and pf_feed cuts their batches itself.  The check needs: no difference; the server alive at the end; commits of
+place that is no multiple of a batch and pf_feed cuts their batches itself.  The check needs: no difference; the server alive at the end; commits of
 each kind above among the lines.
 
 The program with the comparison goes on from the state the second reading left, so its
@@ -43,6 +43,7 @@ import sys
 import time
 import urllib.request
 
+BATCH = int(os.environ.get("BATCH") or 128)      # tokens a batch of this build has at most (Makefile)
 SLOW = float(os.environ.get("CHECK_SLOW", "1"))  # the limits of time, for an emulated engine
 port, exe, engine, files, head = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:6], sys.argv[6:]
 here = os.path.dirname(os.path.abspath(__file__))
@@ -53,6 +54,7 @@ NOT = "Herkese iyi haftalar dilerim."
 BEFORE = ("Geçen haftaki dağıtımdan sonra izleme panolarına baktım, yanıt süreleri önceki sürüme göre biraz daha düşük görünüyor. "
           "Raporun ikinci bölümündeki grafiklerde eksen adları Türkçeleştirildi. Depodaki eski dallar temizlendi. ")
 UNIT = " ve"
+UNITS = [" da", " ile", " bu"]     # one token each, as UNIT: another one for each of the longest prompts, so that none goes on from a checkpoint of the one before
 VALUES = {"short": '["evet", "hayır"]',
           "long": '["evet, bir iş isteniyor", "hayır, bir iş istenmiyor"]',
           "cut": '["evet", "hayır"]'}
@@ -100,14 +102,14 @@ def drafts_of(text):
 
 def batches(n, cached, drafts):
     """-> the tokens of a prompt of n tokens in its last batch, and how many batches pf_feed runs before it itself, with room for the drafts behind them: gen_feed
-    reads at most 128 at a time and not past a multiple of 256 (src/gen.s); batches of 128 wherever they end
+    reads at most BATCH at a time and not past a multiple of 256 (src/gen.s); batches of BATCH wherever they end
     are read when that saves a pass (pf_fit in src/zzwith.s)."""
     pos, before = cached, 0
-    while n - pos > min(128, 256 - pos % 256):
-        pos += min(128, 256 - pos % 256)
+    while n - pos > min(BATCH, 256 - pos % 256):
+        pos += min(BATCH, 256 - pos % 256)
         before += 1
-    fed, cut, whole = n - pos, (n - cached - 1) % 128 + 1, (n - cached - 1) // 128
-    return (cut, whole) if cut + drafts <= 128 and (fed + drafts > 128 or whole < before) else (fed, 0)
+    fed, cut, whole = n - pos, (n - cached - 1) % BATCH + 1, (n - cached - 1) // BATCH
+    return (cut, whole) if cut + drafts <= BATCH and (fed + drafts > BATCH or whole < before) else (fed, 0)
 
 
 def last_batch(n, cached, drafts):
@@ -153,8 +155,8 @@ def guided():
         """Three texts that get the usual answer -> the tokens of that answer."""
         return [one(kind, BEFORE + ASK[(k + i) % len(ASK)])[1] for i in range(3)][-1]
 
-    def fill(j):
-        return BEFORE + UNIT * j + " " + NOT
+    def fill(j, unit=UNIT):
+        return BEFORE + unit * j + " " + NOT
 
     for kind in ("short", "long", "cut"):
         usual_tokens[kind] = usual(kind, 0)
@@ -167,23 +169,26 @@ def guided():
         if kind == "cut":
             # the system message ends behind 256 tokens and at no multiple of it, and the sequence is kept there, as for the
             # requests of a service: one batch and two that pf_feed runs itself, over a multiple of 256, before the last one
-            if cached < 256 or cached % 128 == 0:
+            if cached < 256 or cached % BATCH == 0:
                 raise SystemExit("T-PART: the prompts with the longer system message go on from %d tokens: choose another text" % cached)
             for k, whole in enumerate((1, 1, 2)):
-                fits = [j for j in range(1, 400) if batches(n0 + j, cached, drafts)[1] == whole]
+                fits = [j for j in range(1, 400 * BATCH // 128) if batches(n0 + j, cached, drafts)[1] == whole]
                 if not fits:
                     raise SystemExit("T-PART: no prompt from %d tokens on has %d batches of its own cut: choose another text" % (cached, whole))
                 usual(kind, k)
-                one(kind, fill(fits[-1 if k == 1 else 0]))
+                j = fits[-1 if k == 1 else 0]
+                _, _, (n, went) = one(kind, fill(j, UNITS[k]))
+                if (n, went) != (n0 + j, cached):
+                    raise SystemExit("T-PART: a prompt of %d tokens from %d on where %d from %d were expected" % (n, went, n0 + j, cached))
             continue
         if kind == "short":
-            want = [16 - drafts, 3, 17 - drafts, 9, 10, 18, 27, 28, 64, 100, 128 - drafts]
+            want = [16 - drafts, 3, 17 - drafts, 9, 10, 18, 27, 28, 64, 100, BATCH - drafts]
         else:
             if not 11 <= drafts + 1 <= 16:
                 raise SystemExit("T-PART: the longer answer has %d tokens, not 11 to 16: choose other values" % (drafts + 1))
             want = [17 - drafts, 18 - drafts, 8, 9]
         for k, target in enumerate(want):
-            if not 1 <= target <= 128:
+            if not 1 <= target <= BATCH:
                 continue
             # (where the last batch begins depends on the checkpoint the prompt starts from, which the
             # requests before it left: that of the request before is assumed, and one that was another is tried again)
@@ -226,9 +231,9 @@ need(len(few) >= 3 and min(few) <= 6, "larger batches with fewer than 9 tokens o
 need([p for p in parts if p[1] > 16 and p[0] == 9] and [p for p in parts if p[1] > 16 and p[0] == 10], "with 9 and with 10 tokens of prompt")
 for k in (18, 27, 28, 64, 100):
     need([p for p in parts if p[1] > 16 and p[0] == k], "with %d tokens of prompt" % k)
-own = [p for p in parts if p[2] % 128 and p[2] > 384]
+own = [p for p in parts if p[2] % BATCH and p[2] > 256 + BATCH]
 need(len(own) >= 3, "behind batches that pf_feed cut itself, three or more", own)
-need([p for p in parts if p[1] == 128], "and a batch of 128 tokens", [p for p in parts if p[1] >= 120])
+need([p for p in parts if p[1] == BATCH], "and a batch of %d tokens" % BATCH, [p for p in parts if p[1] >= BATCH - 8])
 answers, drafted = {}, {"check": drafts_of(text)}
 for option in ("3", "0"):
     s = Server(engine, option)

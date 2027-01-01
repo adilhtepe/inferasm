@@ -29,7 +29,7 @@
 .globl fb_switch, fb_swap, fwd_run, fb_feed_max
 fb_text:
 
-# Tokens a batch of a prompt may have -> rax: TMAX (128), or 32 while another fiber has a
+# Tokens a batch of a prompt may have -> rax: TMAX, or 32 while another fiber has a
 # request, which then waits for a quarter as long for its next pass.  Clobbers rcx, rdx.
 fb_feed_max:
     mov eax, #TMAX

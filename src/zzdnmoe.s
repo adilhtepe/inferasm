@@ -21,7 +21,7 @@ dn_iat:     .skip DN_MAXE*4         # where they go
 dn_sg:      .skip TMAX*4            # per token: the gate of the shared expert
 dn_xd:      .skip 8                 # where the sums of the experts go
 dn_xw:      .skip 8                 # the width of dn_mix
-    .skip 5*4096-(.-dn_ex)          # whole pages (zzio.s says why)
+    .skip 5*4096*(TMAX/128)-(.-dn_ex)  # whole pages (zzio.s says why)
 
 .section zcode,"ax",@progbits
 .balign 32

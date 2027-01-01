@@ -100,6 +100,7 @@ HEAD_ROWS = 32768               # rows of the output layer the draft head has a 
 STATE = 66_371_600
 RUN = (17 + 16) * STATE
 WORK = 2 * RUN + 128 * 1_700_000    # with two requests, which every build runs at a time
+BATCH, TOKEN = 128, 2_330_000       # tokens of a batch in that, and what each more takes (make BATCH=256, D192)
 RUNNING = 4                         # the most a build with -R does, and what it does without it (FB_N)
 CACHE = 11 * (2048 + 128)
 KEPT = 17 * STATE               # a kept conversation: its state, its checkpoints,
@@ -226,12 +227,12 @@ def weigh(tensors, draft=()):
     return w
 
 
-def work(tokens, kept, running=2):
+def work(tokens, kept, running=2, batch=BATCH):
     """Memory beside the weights: the running conversations of so many tokens, the kept
     ones, and the engine's spare place, which holds the copy made for the file of -k and is
     used without -k too: when a kept conversation comes back while every place is taken
     (park_leave), and for a copy between two requests (sv_switch)."""
-    return WORK + (running - 2) * RUN + running * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL))
+    return WORK + (batch - BATCH) * TOKEN + (running - 2) * RUN + running * CACHE * tokens + (kept + 1) * (KEPT + KEPT_TOKEN * min(tokens, KEPT_FULL))
 
 
 def kept_bytes(tokens, kept):
@@ -267,9 +268,9 @@ def kept_header(ident):
     return b"q4kept01" + struct.pack("<6Q", 1, old, 16, STATE, 11 * (2 * old * 1024 + old // 4 * 512), ident)
 
 
-def choose_memory(ram, available, w, options, levels, has_c, has_r, allowed=None):
+def choose_memory(ram, available, w, options, levels, has_c, has_r, allowed=None, batch=BATCH):
     """Copy or file, -P, the requests at a time and the number of kept conversations.  ram = the memory of the
-    machine, allowed = what the control groups let the service have, if they say.  -> the choice, with its
+    machine, allowed = what the control groups let the service have, if they say, batch = the tokens of a batch.  -> the choice, with its
     reasons, warnings and the reason to refuse, if there is one."""
     c = SimpleNamespace(warnings=[], refuse=None)
     # The engine's rule (env_policy, src/zenv.s), by what it may have of the memory (env_limit, src/zzquota.s).
@@ -281,7 +282,7 @@ def choose_memory(ram, available, w, options, levels, has_c, has_r, allowed=None
     def need(kept, tables, tokens=n, running=None):
         # The experts count in either form: where they stay in the file, every pass reads
         # them, and the page cache has to hold them.
-        return w.all + w.adapters + (w.tables if tables else 0) + work(tokens, kept, running or c.running) + options.reserve
+        return w.all + w.adapters + (w.tables if tables else 0) + work(tokens, kept, running or c.running, batch) + options.reserve
     kept, c.running = options.conversations or KEPT_DEFAULT, has_r and options.requests or 2
     c.tables = options.tables == "copy" or options.tables == "auto" and need(kept, True) <= available
     total = f"{gib(need(kept, True))} with them for {kept} kept conversations, {gib(available)} to be had"
@@ -324,7 +325,7 @@ def choose_memory(ram, available, w, options, levels, has_c, has_r, allowed=None
     c.kept, c.need = kept, need(kept, c.tables)
     c.full = need(kept, c.tables, MAX_CONTEXT)
     c.private = private + (w.tables if c.tables else 0)
-    least = WORK + (c.running - 2) * RUN
+    least = WORK + (batch - BATCH) * TOKEN + (c.running - 2) * RUN
     if c.private + least > available:
         c.refuse = (f"not enough memory: {gib(c.private)} of weights in private memory and {gib(least)} of work "
                     f"memory, {gib(available)} to be had (--force-memory goes on all the same)")
@@ -448,6 +449,16 @@ def longest(path):
     except OSError:
         return None
     return int(found.group(1)) if found else None
+
+
+def batch_of(path):
+    """The most tokens a batch of a program has, read from its message about it (e_batch in src/model.s)."""
+    try:
+        with open(path, "rb") as f:
+            found = re.search(rb"batches hold 1 to (\d+) tokens", f.read())
+    except OSError:
+        return BATCH
+    return int(found.group(1)) if found else BATCH
 
 
 def drops(program, kept):
@@ -865,6 +876,7 @@ def make_plan(o):
     usage = run([o.binary]).stderr.decode(errors="replace")
     has_c = re.search(r"(?<![\w-])-c(?![\w-])", usage) is not None
     has_r = re.search(r"(?<![\w-])-R(?![\w-])", usage) is not None
+    batch = batch_of(o.binary)
     p.binary = read_bytes(o.binary)
     ids = read_bytes(o.draft_ids) if o.draft_ids else None
     if o.draft_ids and ids is None:
@@ -1022,7 +1034,7 @@ def make_plan(o):
         p.refusals.append("--conversations: this binary has no option -c, it keeps up to 4")
     if o.requests and not has_r and o.requests != 2:
         p.refusals.append("--requests: this binary has no option -R, it computes two at a time")
-    c = p.memory = choose_memory(ram, available, w, o, env, has_c, has_r, limit)
+    c = p.memory = choose_memory(ram, available, w, o, env, has_c, has_r, limit, batch)
     if c.refuse:
         (p.warnings if o.force_memory else p.refusals).append(c.refuse)
     p.warnings += c.warnings
@@ -1037,7 +1049,7 @@ def make_plan(o):
          " (computed by the engine's rule: memory of 1.5 times the weights and a use for the copy)")
     fact("memory need", f"{gib(c.need)}: weights {gib(w.all)}" + (f", tables {gib(w.tables)}" if c.tables else "") +
          (f", adapters {gib(w.adapters)}" if adapters else "") +
-         f", conversations {gib(work(o.context, c.kept, c.running))} ({c.running} that run and {c.kept} kept, "
+         f", conversations {gib(work(o.context, c.kept, c.running, batch))} ({c.running} that run and {c.kept} kept, "
          f"{lengths(o.context)}), reserve {gib(o.reserve)}")
 
     # The options, in one order.

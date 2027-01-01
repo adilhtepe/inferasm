@@ -1285,9 +1285,9 @@ pf_take:
 # r11 as they were.  Clobbers rax, rdx, rsi, rdi, r8.
 pf_fit:
     sub rsi, r13, #1
-    lsr rsi, rsi, #7                // batches of TMAX tokens before the last one
+    lsr rsi, rsi, #TMAX_L           // batches of TMAX tokens before the last one
     mov rdi, rsi
-    lsl rdi, rdi, #7
+    lsl rdi, rdi, #TMAX_L
     neg rdi, rdi
     add rdi, rdi, r13               // and its tokens
     adrp t0, pf_m
