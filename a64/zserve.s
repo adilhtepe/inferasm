@@ -105,8 +105,8 @@ rq_find:
 3:  ret
 
 # In handle (http.s), in the place of the load of rsi before the read of a new request's
-# bytes: -> rsi = req, and nothing is known of the request.  Keeps all registers but rcx
-# (the system call that follows clobbers it): rax and rdi are arguments of that call.
+# bytes: -> rsi = req, and nothing is known of the request.  Keeps all registers but rcx: rdi is
+# an argument of the door_read that follows (zzdoor.s).
 rq_new:
     PUSH x30
     PUSH rax

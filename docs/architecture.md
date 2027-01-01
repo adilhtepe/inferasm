@@ -13,7 +13,7 @@ in [decisions.md](decisions.md).
 ```mermaid
 flowchart TB
     subgraph front [Server]
-        http["http.s<br/>socket, request, routes"]
+        http["http.s, zzdoor.s<br/>connections, request, routes"]
         fib["fiber.s, zserve.s, zreq.s<br/>four requests at a time,<br/>requests that wait"]
         json["json.s<br/>read and write JSON"]
         chat["chat.s<br/>chat template, tools,<br/>prefix reuse, streaming"]
@@ -132,6 +132,8 @@ sequenceDiagram
 
 Points worth knowing:
 
+- **Nobody waits for a slow client.** A connection is read as its bytes arrive, beside up to fifteen
+  others, and only a request that is there as a whole is taken ([D190](decisions.md#d190)).
 - **The chat template is written out in assembly** and compared with the template stored
   in the model file by the test T-CHAT. Tool definitions go into the prompt as the
   template writes them; the model's tool calls are parsed back into OpenAI `tool_calls`

@@ -2,7 +2,7 @@
 # own): a model and a tokenizer that are none, under the real chat.o, http.o, gen.o,
 # fiber.o, zserve.o, zreq.o and the small files they need.  Not a part of the engine.
 #
-#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room> <at once>
+#   serve_stub <port> <delay> <ka> <speed> <directory> <file> <seconds> <script> <most> <room> <at once> <door>
 #       delay   microseconds every pass takes
 #       ka      ka_ms of zserve.s: a stream hears of its request every so many ms, 0 = as built
 #       speed   the server sees a clock that runs so many times as fast (its time slices, ka, its log)
@@ -11,6 +11,7 @@
 #       most    sv_most of zserve.s: tokens up to which a prompt surely fits, 0 = as built
 #       room    park_most of zpark.s: tokens the kept sequences have memory for, 0 = as built
 #       at once the option -R: requests that are computed at a time, 0 = not given
+#       door    the same as speed for zzdoor.s alone: its 30 s are those of a client, which has no fast clock
 #
 # Tokenizer: a byte is the token of its number; the seven control tokens are 256 to 262.
 # Model: the state of a sequence is a hash h of its ids, h' = (rol(h, 7) ^ id) * MUL, and
@@ -91,6 +92,7 @@ fj_cnt:     .fill FB_N-1, 8, 0
 .lcomm delay, 8
 .lcomm who, 8                       # the fiber whose sequence a pass is for
 .lcomm speed, 8
+.lcomm door, 8
 .lcomm t0, 8
 .lcomm line, 512
 .lcomm bytes, 256
@@ -172,6 +174,9 @@ _start:
 21: mov rsi, [rbp+88]
     call parse_u64
     mov [rip+fb_most], rax
+    mov rsi, [rbp+96]
+    call parse_u64
+    mov [rip+door], rax
     call real_ms
     mov [rip+t0], rax
     xor ecx, ecx
@@ -227,6 +232,16 @@ now_ms:
     mov rcx, [rip+t0]
     sub rax, rcx
     imul rax, [rip+speed]
+    add rax, rcx
+    ret
+
+# That of zzdoor.s (build of serve_stub_check.py gives its now_ms this name).
+.globl door_ms
+door_ms:
+    call real_ms
+    mov rcx, [rip+t0]
+    sub rax, rcx
+    imul rax, [rip+door]
     add rax, rcx
     ret
 

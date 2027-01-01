@@ -626,11 +626,9 @@ Defects:
 
 Robustness:
 
-- A slow client holds its connection for up to 30 s per read (second review, L7;
-  [D15](decisions.md#d15)).
-- By reading: a header is searched for its end from the start after every read, so the
-  work for a long one that comes in small pieces grows with the square of its length
-  (`handle` in [`src/http.s`](../src/http.s)).
+- The answer to a client that reads slowly: a send that makes no progress waits up to 30 s, and
+  the answers of the others wait with it ([D15](decisions.md#d15); what clients send
+  is read without waiting since [D190](decisions.md#d190)).
 - A client that sends a body beyond the limit whole often sees the status 413 without its
   document: the server closes with bytes unread, and the connection is reset. Sending head
   and document at once, or reading on for a moment, would help ([`src/http.s`](../src/http.s)).
@@ -991,7 +989,7 @@ makes each step useful by itself. Every step is made in both builds.
 
 - Speed. The pass is faster since [D115](decisions.md#d115) (step 4 above); an embedding model was not timed again, so the
   figures in [usage.md](usage.md#embeddings) are from before it, and llama.cpp was not timed beside it.
-- One request at a time, and a connection that sends nothing holds the server for up to 30 s. The
+- One request at a time. The
   queue and the fibers of the main server are built on the state of its one model.
 - The language model and an embedding model in one process, behind one port: not asked for, and not
   built. Now they are two processes on two ports, each with its own memory.
@@ -1089,7 +1087,7 @@ list above and only named here.
     with the client's escapes instead of llama.cpp's spelling; tool results were not put
     into the order of their calls.
   - Left open then: a slow client holds the one connection for up to 30 s per read (L7,
-    [Open](#needs-the-model)); pieces of more than 65536 bytes, which are
+    closed by [D190](decisions.md#d190)); pieces of more than 65536 bytes, which are
     merged as one since [D90](decisions.md#d90).
 - Review of these changes (2026-12-07, a second reviewer): fixed, a token handed out
   without being processed when the client left during a plain step, with stale logits

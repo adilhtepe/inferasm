@@ -44,6 +44,7 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 - arguments of an earlier call that are no JSON: the members in front of the fault, and the server goes on;
 - five stop strings, and the longest one that is used;
 - a client that sends its request in pieces, to an idle server and to a busy one;
+- clients that send nothing, or a part, or a byte now and then: nobody waits for them (src/zzdoor.s);
 - standard output closed, full, or a pipe nobody reads; SIGINT; no file descriptor left.
 
 usage: serve_stub_check.py <directory of the objects> [<group> ...]
@@ -74,7 +75,7 @@ HERE = Path(__file__).parent
 SLOW = float(os.environ.get("CHECK_SLOW", 1))     # limits of time, times this: a slow machine or an emulator
 OBJECTS = ("chat", "http", "gen", "fiber", "json", "util", "io", "math", "zzio", "zzhook", "zserve", "zreq", "zpark",
            "zver", "zzchat", "zzsys", "zztool", "zzcall", "zzcoder", "zzllama", "zzmist", "zzmtool", "zzplain", "zzxcall", "zzlogp", "zzwhole", "zzwith",
-           "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema", "zzzturn")
+           "zzzjread", "zzzjwalk", "zzzjserve", "zzzschema", "zzzturn", "zzdoor")
 MAX_CTX = int(re.search(r"^\.equ MAX_CTX, (\d+)", (HERE.parent / "src" / "defs.inc").read_text(), re.M).group(1))
 MASK = (1 << 64) - 1
 IM_START, IM_END, EOT, THINK, ETHINK, TC, ETC = 256, 257, 258, 259, 260, 261, 262
@@ -101,6 +102,7 @@ def build(objects, tmp, driver=None):
         if name == "zzio" and not source.exists():          # the port has it in its io.s
             continue
         change = {"chat": ["--weaken-symbol=now_ms"],           # the driver has the clock, for all of them
+                  "zzdoor": ["--redefine-sym", "now_ms=door_ms"],         # and a second one, for the door alone
                   "zpark": ["--globalize-symbol=park_age"]}.get(name, [])
         sh("objcopy", *change, source, tmp / f"{name}.o")
         parts.append(tmp / f"{name}.o")
@@ -195,18 +197,19 @@ class Server:
     started = []                                # their processes: none outlives this program
 
     def __init__(self, program, delay_ms, ka_ms=0, speed=1, save=None, kept=None, seconds=0, script=None, before=(),
-                 most=0, out=None, room=0, at_once=2):
+                 most=0, out=None, room=0, at_once=2, door=1):
         """out: a shell redirection of standard output, which is then not read (no passes).
         room: park_most of zpark.s, the tokens all kept conversations have memory for, 0 = as built.
         at_once: the option -R, requests computed at a time; 0 = not given, which is 4.  The cases that are about
-        two fibers, one of them the first, ask for two; those of four are in `four` and what follows it."""
+        two fibers, one of them the first, ask for two; those of four are in `four` and what follows it.
+        door: the speed of the clock by which the door lets silent connections go."""
         self.text, self.err = [], []
         for _ in range(20):
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0))
                 self.port = s.getsockname()[1]
             words = [program, self.port, int(delay_ms * 1000), ka_ms * speed, speed, save or "-", kept or "-", seconds,
-                     script or "-", most, room, at_once]
+                     script or "-", most, room, at_once, door]
             if out:
                 words = ["sh", "-c", 'exec "$0" "$@" ' + out] + words
             self.p = subprocess.Popen([*before, *(str(w) for w in words)], stderr=subprocess.PIPE,
@@ -3124,6 +3127,225 @@ def pieces(program):
     s.stop("pieces")
 
 
+def silent(program):
+    """Clients that say nothing, or stop, or send a byte now and then, hold nobody up (src/zzdoor.s)."""
+    begun = b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 500\r\n\r\n{"
+
+    def other(s, data=b""):
+        c = socket.create_connection(("127.0.0.1", s.port), 30)
+        c.sendall(data)
+        return c
+
+    def rest(c):
+        """All that the server sends until it closes the connection, in however many pieces."""
+        got = b""
+        try:
+            while piece := c.recv(1 << 16):
+                got += piece
+        except OSError as e:
+            got += f" ... {type(e).__name__}".encode()
+        return got
+
+    def over(c, limit):
+        """Seconds until the server closes the connection; None = it does not."""
+        c.settimeout(limit)
+        since = time.time()
+        try:
+            while c.recv(1000):
+                pass
+        except TimeoutError:
+            return None
+        except OSError:
+            pass
+        return time.time() - since
+
+    def used(s):
+        """Seconds of cpu time, and MB of memory, of the server."""
+        v = open(f"/proc/{s.p.pid}/stat").read().rsplit(")", 1)[1].split()
+        return (int(v[11]) + int(v[12])) / os.sysconf("SC_CLK_TCK"), int(v[21]) * os.sysconf("SC_PAGE_SIZE") / 1e6
+
+    def within(seconds, began, what):
+        check(time.time() - began < seconds * SLOW, f"silent: {what}", f"{time.time() - began:.2f} s")
+
+    # 30 seconds without a byte end a connection, beside all that follows: one that sent nothing since, and one that sent a byte.
+    idle = Server(program, 5)
+
+    def half_a_minute():
+        try:
+            quiet, speaks, since = other(idle, begun), other(idle, begun), time.time()
+            time.sleep(15)
+            speaks.sendall(b" ")
+            check(over(quiet, since + 28 - time.time()) is None, "silent: not let go before 30 s")
+            check(over(quiet, 2 + 3 * SLOW) is not None, "silent: let go after 30 s without a byte")
+            check(over(speaks, 5) is None, "silent: one that sent a byte in between stays")
+            for c in quiet, speaks:
+                c.close()
+        except Exception as e:
+            check(False, f"silent: 30 s ended with {type(e).__name__}", e)
+    half = threading.Thread(target=half_a_minute, daemon=True)
+    half.start()
+    s = Server(program, 5)
+    for n, (what, data) in enumerate((("nothing", b""), ("half a line", b"GET /hea"), ("a header without its end", begun[:-3]), ("the header alone", begun[:-1]), ("a part of the body", begun))):
+        c, began = other(s, data), time.time()
+        check(raw(s, b"GET /health HTTP/1.1\r\n\r\n") == HEALTH, f"silent: /health beside {what}")
+        Client(s, user(f"beside {n}"), 4).right(f"silent: beside {what}", lambda x: x < 60)
+        within(1, began, f"idle, another client sent {what}")
+        c.close()
+    # One that sends a byte now and then, for longer than any request here takes.
+    c, done = other(s, begun), threading.Event()
+
+    def drips():
+        while not done.wait(0.1):
+            c.sendall(b" ")
+    t = threading.Thread(target=drips, daemon=True)
+    t.start()
+    began = time.time()
+    Client(s, user("beside a drip"), 4).right("silent: beside a byte now and then", lambda x: x < 60)
+    within(1, began, "idle, another client sends a byte now and then")
+    # An answer that runs: 100 passes of 5 ms.  Each of six silent connections held it for a second.
+    began = time.time()
+    first = Client(s, user("runs"), 100)
+    s.wait(lambda: s.passes()[-1][2] < 16, "silent: a request generates")
+    others = [other(s, begun[:20 * i]) for i in range(6)]
+    first.right("silent: the running request", lambda x: x < 60)
+    within(3, began, "an answer beside six silent connections and a byte now and then")
+    done.set()
+    t.join()
+    c.close()
+    # They may still send the rest, in any pieces, and get their answers.
+    body = json.dumps({"messages": user("late"), "max_tokens": 6, "temperature": 0}).encode()
+    late = b"POST /v1/chat/completions HTTP/1.1\r\nCONTENT-length: \t%d\r\n\r\n" % len(body) + body + b"behind it"
+    for c in others:
+        c.close()
+    for cut in [*range(1, 75, 3), *range(66, 76), len(late) - 10, len(late) - 9]:
+        c = other(s, late[:cut])
+        check(raw(s, b"GET /health HTTP/1.1\r\n\r\n") == HEALTH, "silent: /health between the two parts")
+        c.sendall(late[cut:])
+        got = rest(c)                           # (what lay behind the body was not read: the end is a reset)
+        c.close()
+        check(b'"content":"%s"' % answer(tokens(user("late")), 6).encode() in got, f"silent: a request in two parts, the first of {cut} bytes", got[:200])
+    # The fast clock of other groups is not that of the door (at 200 times it let a client go after 0.15 s).
+    fast = Server(program, 5, 200, 200)
+    c = Client(fast, user("runs"), 100000)
+    fast.wait(lambda: fast.text, "silent: a request runs with a fast clock")
+    c2 = other(fast)
+    time.sleep(0.4)
+    c2.sendall(b"GET /health HTTP/1.1\r\n\r\n")
+    got = rest(c2)
+    check(got == HEALTH, "silent: a request 0.4 s behind its connection, with a fast clock", got[:200])
+    c2.close()
+    c.leave()
+    fast.stop("silent, a fast clock")
+    # A client that ends its side behind a whole request has the answer of a route that computes nothing, and
+    # counts as one that left where tokens are computed; one that ends it before is let go.
+    # (Many tokens: the end must come before the answer is complete, however late this program sends it.)
+    long = json.dumps({"messages": user("leaves"), "max_tokens": 4000, "temperature": 0}).encode()
+    long = b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: %d\r\n\r\n" % len(long) + long
+    for data, want in (b"GET /health HTTP/1.1\r\n\r\n", HEALTH), (long, b""):
+        c = other(s, data)
+        c.shutdown(socket.SHUT_WR)
+        got = rest(c)
+        check(got == want, "silent: a client that ends its side behind a whole request", got[:200])
+        c.close()
+    c2 = other(s, late[:-20])
+    c2.shutdown(socket.SHUT_WR)
+    took = over(c2, 5)
+    check(took is not None and took < 1 * SLOW, "silent: a client that leaves in the middle is let go", took)
+    c2.close()
+    # Two whose requests become whole at the same moment: both have their answers, with nothing that comes behind them.
+    two = [other(s, late[:-20]), other(s, late[:-20])]
+    time.sleep(0.2)
+    s.p.send_signal(signal.SIGSTOP)
+    for c in two:
+        c.sendall(late[-20:-9])
+    s.p.send_signal(signal.SIGCONT)
+    for c in two:
+        c.settimeout(5 * SLOW)
+        try:
+            got = c.recv(1 << 16)
+        except OSError as e:
+            got = repr(e).encode()
+        check(got.startswith(b"HTTP/1.1 200 OK"), "silent: one of two requests that became whole at the same moment", got[:200])
+        c.close()
+    # The server sleeps beside silent ones, and does not ask for them again and again.
+    some = [other(s, begun) for _ in range(5)]
+    time.sleep(0.2)
+    began = used(s)[0]
+    time.sleep(1)
+    check(used(s)[0] - began < 0.2, "silent: the server sleeps beside silent connections", used(s)[0] - began)
+    for c in some:
+        c.close()
+    # More silent ones than there are places: the one that has been there longest goes, after a second.
+    began = time.time()
+    many = [other(s) for _ in range(16)]
+    gone = threading.Thread(target=lambda: many.append(over(many[0], 10)))
+    gone.start()
+    more = other(s)
+    gone.join()
+    took = many.pop() and time.time() - began
+    check(took is not None and 0.95 < took < 2 + 2 * SLOW, "silent: the oldest of sixteen goes for another one, after a second", took)
+    for c in [more, *many]:
+        c.close()
+    many, began = [other(s) for _ in range(40)], time.time()
+    check(raw(s, b"GET /health HTTP/1.1\r\n\r\n") == HEALTH, "silent: /health behind 40 silent connections")
+    within(5, began, "a request behind 40 silent connections")
+    check(over(many[0], 5) is not None and over(many[-1], 0.5) is None, "silent: the oldest of 40 was let go, the newest not")
+    for c in many:
+        c.close()
+    s.stop("silent")
+    # While the queue is full nobody looks at the door.  What came in that time was not silence, even where it was
+    # longer than 30 s: here 3 s, by a clock that runs ten times as fast (longer where CHECK_SLOW says so).
+    s = Server(program, 10, door=max(1, int(10 / SLOW)))
+    c, sent = other(s, late[:-20]), time.time()
+    both = busy(s, "silent")
+    waiting = [Client(s, user(f"waits {i}"), 4) for i in range(9)]
+    time.sleep(0.5)
+    c.sendall(late[-20:-9])
+    time.sleep(max(0, sent + 1 + 30 / max(1, int(10 / SLOW)) - time.time()))
+    leave(both)
+    for w in waiting:
+        check(b'"finish_reason":"length"' in w.end(), "silent: a request of a full queue", w.got()[:200])
+    got = rest(c)
+    check(b'"content":"%s"' % answer(tokens(user("late")), 6).encode() in got, "silent: a request that became whole while nobody looked", got[:200])
+    c.close()
+    s.stop("silent, a full queue")
+    # The largest request, beside one that is silent in the middle of its own, and one that is a byte too large.
+    s = Server(program, 0)
+    c = other(s, begun)
+    for size, want in ((16 << 20) - 1, b"200 OK"), (16 << 20, b"413"):
+        head, document = b"POST /v1/chat/completions HTTP/1.1\r\nContent-Length: %08d\r\n\r\n", b'{"messages":[{"role":"user","content":"big"}],"max_tokens":4,"pad":"%s"}'
+        room = size - len(head % 0) - len(document % b"")
+        whole = head % (size - len(head % 0)) + document % (b"x" * room)
+        got = raw(s, whole)
+        check(got.startswith(b"HTTP/1.1 " + want), f"silent: a request of {size} bytes", got[:200])
+    c.close()
+    # What the buffers of the door held of large requests is given back.
+    before = used(s)[1]
+    large = [other(s, b"POST / HTTP/1.1\r\nContent-Length: 16000000\r\n\r\n" + bytes(15 << 20)) for _ in range(6)]
+    s.wait(lambda: used(s)[1] > before + 80, "silent: six parts of large requests are there", 10)
+    for c in large:
+        c.close()
+    s.wait(lambda: used(s)[1] < before + 20, "silent: the memory of large requests is given back", 10)
+    s.stop("silent, large")
+    # A silent connection does not keep the server from writing the file of -k, nor ends the writing.
+    with tempfile.TemporaryDirectory() as tmp:
+        s = Server(program, 0, kept=Path(tmp) / "kept.bin", seconds=1)
+        check(used(s)[1] < 40, "silent: the memory of a server that has had no large request", used(s)[1])
+        since = time.time()
+        Client(s, user(words(175, 700)), 6).right("silent: a request to keep", 0)
+        check(used(s)[1] < 40, "silent: the memory behind a small request", used(s)[1])
+        c = other(s, begun)
+        while not (written := any("inferasm: kept 1 conversations" in line for line in s.text)) and time.time() < since + 6 * SLOW:
+            time.sleep(0.1)
+            c.sendall(b" ")
+        check(written and time.time() - since > 0.95, "silent: the file of -k is written beside a client that sends a byte now and then, after the idle second",
+              (written, time.time() - since))
+        c.close()
+        s.stop("silent, the file")
+    half.join()
+    idle.stop("silent, 30 s")
+
+
 def no_output(program):
     """What the server writes to standard output is dropped when it cannot be written, and what
     it sends to its clients is not touched (the stub writes a line there for every pass)."""
@@ -3162,8 +3384,8 @@ def no_descriptor(program):
     """accept fails for want of a file descriptor (EMFILE) as long as the limit is 4."""
     s = Server(program, 0)
     limit = resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE)
+    Client(s, user("before"), 6).right("no descriptor: a request before it", 0)
     resource.prlimit(s.p.pid, resource.RLIMIT_NOFILE, (4, limit[1]))
-    Client(s, user("before"), 6).right("no descriptor: the accept that waited had its own", 0)
     c = Client(s, user("patience"), 6)
 
     def used():
@@ -3190,7 +3412,7 @@ def main():
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values, logprobs,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
-              left_unread, pins, no_end, bad_arguments, stops, pieces, no_output, interrupted, no_descriptor]
+              left_unread, pins, no_end, bad_arguments, stops, pieces, silent, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
         if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:
             sys.exit(f"T-STUB: no group {', '.join(unknown)}")

@@ -172,7 +172,7 @@ rendered prompt, is dropped from all request text, so text cannot forge a token.
 that closes its connection ends its request at the next batch of the prompt or the next
 token; a send that makes no progress for 30 s does the same. The server listens on
 127.0.0.1 only and is not hardened beyond this: one slow client still occupies it
-(30 s per read).
+(30 s per read; no longer since [D190](#d190)).
 
 <a id="d16"></a>**D16 - Raw indexer keys in a ring of 32 (2026-12-07).** The raw keys of
 the pool that is still open were kept in 4 slots by position. A draft that is verified
@@ -7511,3 +7511,29 @@ Linux gives the first process of a PID namespace no signal that it has no handle
 *Left out.* A signal in the moment before the first instruction of the program is lost; nothing in the program can change that. The review found that the call stood behind the questions for the processor, the memory and the control groups at first: of 40 signals sent as soon as the process had its name 38 and, in a second run, 40 were lost, with the call in front 12 to 19 in four runs. With a handler a long call to the system is finished before the program ends, where without one it would be broken off: one matrix with `-w`, at most 1 GiB of the file of `-k`. A first process also inherits the processes whose parents have ended; the program starts none, so there are none to wait for unless somebody runs others in the container. That `docker stop` waits ten seconds is too short for the file of `-k` with long conversations: [usage.md](usage.md#the-machine) says how to give it more.
 
 *Verified.* T-INIT: 39 ends of four programs by three signals. Each instruction of the routine taken out and eight values or conditions changed: 37 of 40 changes are seen, and the other three change nothing (a register that holds the value already, an address where nothing is asked for, a last `ret` behind which the signal has its handler or the number is none). With Docker itself it was not run.
+
+<a id="d190"></a>**D190 - Nobody waits for a client that says nothing (2027-01-01, on request: go on with the open topics).**
+
+Both servers have one thread that takes connections, and it read a request as it came. Each read waited up to 30 s ([D15](#d15)), so a connection that sent nothing held the server for that long. Browsers open such connections in advance, and a client that hangs leaves one. One that sent a byte every few seconds held it for ever. While answers were generated, a new connection had a second for each read, and for that second every answer stood still.
+
+*Seen* on the laptop with small models, before and after. One other client is there; a request comes behind it:
+
+| The other client | waiting time before | now |
+|---|---|---|
+| sends nothing, or stops in its body | 29.95 s | up to 0.02 s |
+| sends a byte every 5 s | no answer in 45 s | up to 0.01 s |
+| six silent ones and one that sends a byte now and then, beside an answer of 100 passes of 5 ms (T-STUB, a stub in the place of the model) | 18.97 s for the group | below the 3 s the check allows |
+
+It was so with the server of a language model and with that of an embedding model.
+
+*What was built* (`src/zzdoor.s`). Up to 16 connections have a place at the door, each with a buffer of 16 MiB, which is used as far as its request reaches. The server reads what has arrived without waiting, whenever it looks for the next request: when it is idle, between two batches of a prompt and behind every token. Only a request that is there as a whole goes on to the code that was there before, which finds all of it with its first read. Whole is also what that code refuses by the header alone: a body that is too large, a POST without its length, a header that fills the buffer. So every answer and every refusal is the one it was.
+
+*When a connection is closed without an answer.* After 30 s without a byte, as before. While the queue is full nobody looks at the door; what came in that time is read before the silence is judged. (The first version judged first, and closed a connection whose request had just become whole.) When the client ends it before its request is whole, as before; a client that ends only its own side behind a whole request still gets the answer of `/health`, of `/v1/models` and of a request that is refused before it waits for its turn, and still counts as one that left where tokens are computed. And, which is new, when all 16 places are taken and another connection comes: then the one that has been there longest goes, if that is a second at least. So behind sixteen silent connections that have just come a request can wait a second, behind 32 two.
+
+*What changes besides.* Requests are taken in the order in which their connections came, among those that are whole. A silent connection no longer keeps the server from writing the file of `-k` after the idle time of `-K`, nor ends the writing, nor does one that sends a byte now and then: the time runs until a request is whole. A header that comes in small pieces is no longer searched from its start at each of them. In the worst case the places hold 256 MiB, where sixteen clients stop just before the end of the largest request; a buffer that held more than 1 MiB gives its memory back when its request is taken (on Linux; the macOS build does not translate that call).
+
+*Left out.* A client that reads its answer slowly still holds the others up, for up to 30 s without progress. The server still listens on 127.0.0.1 only.
+
+*Verified.* The new group `silent` of T-STUB, which shows the fault on the program before; a case in T-EMBED with 20 silent clients; the same group by hand with the objects of the macOS build, where only the memory is not given back. The 59 checks that need no model passed on two Xeon E5-2697 v2. The review found that bytes now and then put the file of `-k` off for ever, which the group asks for now. Taking each instruction of the door out showed what the group did not see at first: a server that answers but never sleeps, buffers touched to their end, two requests that become whole at the same moment. It has cases for these now; the scan with them had not ended when this was written. T-STUB runs some groups by a clock up to 200 times as fast, by which the door let clients go after 0.15 s; the door has a clock of its own there. On a machine under heavy load some groups of T-STUB miss their limits of time, as often with the program before as with this one (ten runs each, in turn).
+
+The port has the door from the same source, and the one passage of `http.s` that was written for it by hand is gone; it was not run on an ARM machine yet.

@@ -2,8 +2,9 @@
 # in tools/a64/hand/ (docs/arm64.md).  The registers have the names of a64/defs.inc.
 #
 # HTTP server: one request per connection.  Up to FB_N chat requests are computed at a time, one
-# by each fiber (fiber.s, D35, D165); others wait in a queue, and a connection that comes while
-# a request runs is read at once (side_door).
+# by each fiber (fiber.s, D35, D165); others wait in a queue, and a request that comes while
+# another runs is taken at once (side_door).  Connections wait at the door until all of their
+# request is there (zzdoor.s).
 # GET  /health                 {"status":"ok"}
 # GET  /v1/models              the one model
 # POST /v1/chat/completions    chat.s
@@ -60,6 +61,7 @@ yielded:
 .globl yielded, pq_n, cur_y, t_run
 .globl req, h_mode, h_len, quit     // zserve.s
 .globl pq_fd, pq_buf, bf_n, hbuf, side_door // zserve.s
+.globl lfd                          // zzdoor.s
 .lcomm hbuf, 512
 
 .section .rodata
@@ -347,7 +349,7 @@ serve:
     LA rax, conn_waits
     adrp t0, keep_poll
     str rax, [t0, :lo12:keep_poll]
-    LA rsi, s_listen
+    bl door_serve                   // lea rsi, [rip+s_listen]; and places for connections (zzdoor.s)
     bl out_cstr
     mov rax, r12
     bl out_u64
@@ -440,21 +442,9 @@ serve:
     adrp t1, keep_dirty
     ldr t0, [t1, :lo12:keep_dirty]
     cbz t0, 30f
-    sub sp, sp, #16                 // -K: when nothing comes for that long, the conversations
-    adrp t0, lfd                    // go to the file of -k, so that a server that is killed
-    ldr rax, [t0, :lo12:lfd]
-    str eax, [sp]                   // or crashes loses what came after, not everything
-    mov t0w, #1                     // POLLIN
-    str t0w, [sp, #4]
-    mov rdi, sp
-    mov esi, #1
-    adrp t1, keep_secs
-    ldr t0, [t1, :lo12:keep_secs]
-    mov t2, #1000
-    mul rdx, t0, t2
-    SYS_POLL
-    add sp, sp, #16
-    cbnz rax, 30f                   // a connection, or a signal
+    bl door_idle                    // -K: when no request comes for that long, the conversations
+    b 29f                           // go to the file of -k, so that a server that is killed
+29: cbnz rax, 30f                   // a request, or a signal
     mov t0, #1
     adrp t1, keep_idle
     str t0, [t1, :lo12:keep_idle]
@@ -466,12 +456,7 @@ serve:
     cbz t0, 30f                     // it gave way to a connection: again after the next request
     adrp t0, keep_dirty
     str xzr, [t0, :lo12:keep_dirty]
-30: mov eax, #43                    // accept
-    adrp t0, lfd
-    ldr rdi, [t0, :lo12:lfd]
-    mov esi, #0
-    mov edx, #0
-    SYSCALL SYS_accept
+30: bl door_next                    // a connection whose request is there as a whole (zzdoor.s)
     tbz rax, #63, 31f
     bl sv_noconn                    // mov rax, [rip+bf_n]; an error that lasts: a pause (zserve.s)
     LA rcx, bf
@@ -574,21 +559,10 @@ serve:
     POP x30
     b die
 
-# -> rax != 0 when a connection waits at the listening socket (or the socket was shut
+# -> rax != 0 when a request waits that is there as a whole (or the listening socket was shut
 # down, or a signal came).  Clobbers rcx, rdx, rsi, rdi, r11.
 conn_waits:
-    sub sp, sp, #16
-    adrp t0, lfd
-    ldr rax, [t0, :lo12:lfd]
-    str eax, [sp]
-    mov t0w, #1                     // POLLIN
-    str t0w, [sp, #4]
-    mov rdi, sp
-    mov esi, #1
-    mov edx, #0
-    SYS_POLL
-    add sp, sp, #16
-    ret
+    b door_ready                    // (zzdoor.s)
 
 # The other fibers (fiber.s): whenever one is woken it takes the requests that wait, one
 # after the other, and gives way when there is none.  A conversation it has served goes
@@ -727,10 +701,9 @@ handle:
     b.eq sv_431                     // a header without an end: refused (zserve.s), then as 9f
     adrp t0, cfd
     ldr rdi, [t0, :lo12:cfd]
-    bl rq_new                       // rsi = [rip+req]; nothing is known of the request (zserve.s)
+    bl rq_new                       // mov rsi, [rip+req]; nothing is known of the request (zserve.s)
     add rsi, rsi, rbx
-    mov eax, #0                     // read
-    SYSCALL SYS_read
+    bl door_read                    // its bytes, from the door (zzdoor.s)
     cmp rax, #0
     b.le 9f
     add rbx, rbx, rax
@@ -897,8 +870,8 @@ sock_timeouts:
     add sp, sp, #16
     ret
 
-# While a request runs: is another connection waiting at the listening socket?  Then its
-# request is read now (it has a second to arrive).  A GET and a request that is refused
+# While a request runs: has another one come, as a whole?  (What has arrived of others is
+# read, and nobody waits for the rest: zzdoor.s.)  A GET and a request that is refused
 # are answered at once; a chat request goes to the queue.  With a full queue connections
 # stay with the system.  Keeps the running request's connection, buffer and state.
 # Clobbers all caller-saved registers.
@@ -908,28 +881,9 @@ side_door:
     ldr t0, [t1, :lo12:pq_n]
     cmp t0, #PQ_N
     b.hs 9f
-    sub sp, sp, #16
-    adrp t0, lfd
-    ldr rax, [t0, :lo12:lfd]
-    str eax, [sp]
-    mov t0w, #1                     // POLLIN
-    str t0w, [sp, #4]
-    mov rdi, sp
-    mov esi, #1
-    mov edx, #0
-    SYS_POLL
-    ldr ecx, [sp, #4]
-    add sp, sp, #16
-    cmp rax, #1
-    b.ne 9f
-                                    // revents: POLLIN
-    tbz ecx, #16, 9f
-    adrp t0, lfd
-    ldr rdi, [t0, :lo12:lfd]
-    mov esi, #0
-    mov edx, #0
-    SYSCALL SYS_accept
-    tbnz rax, #63, 9f
+    bl door_look                    // a connection whose request is there as a whole (zzdoor.s)
+    b 3f
+3:  tbnz rax, #63, 9f
     PUSH rbx
     PUSH r12
     PUSH r13

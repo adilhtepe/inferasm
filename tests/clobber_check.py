@@ -85,7 +85,7 @@ LEAVES = {name: what for names, *what in (
     ("hp_dec", "pop rax"),              # (as above: the loop that takes the digits back)
 ) for name in names.split()}
 # System calls whose number comes from elsewhere, with what it is.
-NUMBERS = {"keep_io": "pread64 or pwrite64, from its caller", "handle": "HANDLE"}
+NUMBERS = {"keep_io": "pread64 or pwrite64, from its caller"}
 # Calls through a variable that always holds the same routine.
 HOLDS = {"keep_poll": "conn_waits"}     # set once, by serve (http.s)
 # Variables whose routines change more than the caller-saved registers.

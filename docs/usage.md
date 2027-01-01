@@ -605,7 +605,8 @@ that are no whole number from 1 to the width of the model, a text of more than
 more vectors than fit an answer of 64 MiB. A request is at most 16 MiB.
 
 The server answers one request at a time and has no queue: a second client waits until
-the first is answered, and a connection that sends nothing holds it for up to 30 s. When
+the first is answered. Nobody waits for a connection that sends nothing or only a part
+([D190](decisions.md#d190)). When
 the client of a list has left, the texts that are left are not computed; a client that
 closes its side of the connection before the answer counts as one that left, as with the
 main server. The tokens a text has in common with the beginning of the one before it, in the same
@@ -680,7 +681,7 @@ command and every option of this page.
 | `-E <n>` | with how many of the router's largest probabilities the weights of these experts are divided by, 1 to 64, not below `-e`. The model was trained with 8, and 8 is what to give: 16, which the paper the option comes from found best and which is still taken when only `-e` is given, cost 15 of 201 right answers with four experts and 5 with six ([D158](decisions.md#d158)). That paper found the number of `-e` itself clearly worst ([D155](decisions.md#d155)) | 16 with `-e` below 8, else 8 |
 | `-l` | dump files hold the logits only | off |
 | `-k <file>` | `serve`: when the server is told to end (SIGTERM, SIGINT) it writes the conversations it keeps to this file, and reads them at the next start. When no chat request ran since the start, or since `-K` wrote the file, it is not written again and the log says so | off |
-| `-K <seconds>` | `serve`, with `-k`: also write the file when no connection came for that long after a request, so that a server that is killed or crashes loses only what came after. At most 2,147,483 (the server waits in milliseconds, in 31 bits) | off |
+| `-K <seconds>` | `serve`, with `-k`: also write the file when no request came for that long after a chat request, so that a server that is killed or crashes loses only what came after. At most 2,147,483 (the server waits in milliseconds, in 31 bits) | off |
 | `-R <n>` | `serve`: how many chat requests are computed at a time, 1 to 4; further ones wait in the queue ([D165](decisions.md#d165)). A request that runs beside others takes up to 2.2 GB for its states and checkpoints and 23.9 KB for each token of its context; the memory is taken when so many requests run at once for the first time, and most of it is kept for the next. The models of other architectures compute one at a time whatever is given | 4 |
 | `-c <n>` | `serve`: how many conversations are kept besides the current one, 1 to 16. Memory is taken as they are used, about 2.2 GB for one of 48,000 tokens, and the file of `-k` grows with them ([D93](decisions.md#d93)) | 4 |
 | `-M <file>` | take the draft block (the tensors `blk.40.*`) from this GGUF file instead of from the model; the text is the same, only the drafts change ([D39](decisions.md#d39)); when the file has the key `inferasm.gain.cal` (or `q4asm.gain.cal`, its name before D107), its 52 numbers are the table of `-s gain` for that block ([D85](decisions.md#d85)) | the model's own |
@@ -1072,6 +1073,9 @@ disk or a journal that restarts does not end it.
   without `Content-Length`), 413 (too large), 431 (a header that does not end within
   16 MiB), 404 (another route). Each has a JSON body with `error.message`; a client that goes on
   sending a body that is too long may see the status of a 413 alone.
+- A request is taken when all of it has arrived; until then it holds nobody up. Sixteen connections
+  can wait for that at a time. One is closed after 30 s without a byte, and when a seventeenth comes
+  the oldest goes, if it is a second old ([D190](decisions.md#d190)).
 - When the server cannot take a connection (no file descriptor or no memory is left) it
   says so once on stderr, `inferasm: cannot take a connection (error N of accept); trying
   again until it can`, and tries again every 100 ms. While a request runs it tries too, but

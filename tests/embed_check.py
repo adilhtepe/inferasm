@@ -257,6 +257,16 @@ def main():
                     while piece := c.recv(65536):
                         got += piece
                 check(got.startswith(b"HTTP/1.1 " + status) if status else got == b"", f"{data[:50]!r}: {status.decode() or 'no answer'}", got[:120])
+            # clients that send nothing, or stop, hold nobody up (src/zzdoor.s), also where there are more than places
+            others, began = [socket.create_connection(("127.0.0.1", port), 10) for _ in range(20)], time.monotonic()
+            others[-1].sendall(b"POST /v1/embeddings HTTP/1.1\r\nContent-Length: 19\r\n\r\n{\"input\"")
+            status, got = post(port, "/v1/embeddings", {"input": TEXTS[0]})
+            check(status == 200 and got["data"][0]["embedding"] == mine(0) and time.monotonic() - began < 5 * SLOW,
+                  "a request beside 20 clients that say nothing", (time.monotonic() - began, str(got)[:100]))
+            others[-1].sendall(b": \"again\"} ")
+            check(others[-1].recv(65536).startswith(b"HTTP/1.1 200 OK"), "and the rest of a request that came in two parts")
+            for c in others:
+                c.close()
             status, many = post(port, "/v1/embeddings", {"input": TEXTS, "dimensions": MODELS["f16"].D})
             check(status == 200 and [d["index"] for d in many["data"]] == list(range(len(TEXTS)))
                   and all(d["embedding"] == mine(n) for n, d in enumerate(many["data"])),

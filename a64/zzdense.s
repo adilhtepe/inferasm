@@ -1998,6 +1998,9 @@ em_serve:
     mov esi, #16
     SYSCALL SYS_listen
     tbnz rax, #63, .Lem_sock
+    adrp t0, em_lfd
+    ldr rdi, [t0, :lo12:em_lfd]
+    bl door_open                    // places for connections (zzdoor.s)
     LA rsi, s_listen
     bl out_cstr
     mov rax, r12
@@ -2006,12 +2009,7 @@ em_serve:
     bfi rax, t0, #0, #8
     bl out_char
     bl ver_serve                    // the build on a line of its own, then out_flush (zver.s)
-3:  mov eax, #43                    // accept
-    adrp t0, em_lfd
-    ldr rdi, [t0, :lo12:em_lfd]
-    mov esi, #0
-    mov edx, #0
-    SYSCALL SYS_accept
+3:  bl door_next                    // a connection whose request is there as a whole (zzdoor.s)
     tbz rax, #63, 31f
     cmn rax, #4                     // a signal: again; anything else can last: a pause first
     b.eq 3b
@@ -2048,13 +2046,12 @@ em_handle:
 1:  mov edx, #(EM_REQ-1)
     subs rdx, rdx, rbx
     b.eq .Lem_large
-    mov eax, #0                     // read
     adrp t0, cfd
     ldr rdi, [t0, :lo12:cfd]
     adrp t0, em_req
     ldr rsi, [t0, :lo12:em_req]
     add rsi, rsi, rbx
-    SYSCALL SYS_read
+    bl door_read
     cmp rax, #0
     b.le 9f                         // the client left, or sent nothing in time
     add rbx, rbx, rax

@@ -1,6 +1,7 @@
 # HTTP server: one request per connection.  Up to FB_N chat requests are computed at a time, one
-# by each fiber (fiber.s, D35, D165); others wait in a queue, and a connection that comes while
-# a request runs is read at once (side_door).
+# by each fiber (fiber.s, D35, D165); others wait in a queue, and a request that comes while
+# another runs is taken at once (side_door).  Connections wait at the door until all of their
+# request is there (zzdoor.s).
 #   GET  /health                 {"status":"ok"}
 #   GET  /v1/models              the one model
 #   POST /v1/chat/completions    chat.s
@@ -50,6 +51,7 @@ yielded: .space 8                   # not 0: the request stopped to let another 
 .globl yielded, pq_n, cur_y, t_run
 .globl req, h_mode, h_len, quit      # zserve.s
 .globl pq_fd, pq_buf, bf_n, hbuf, side_door     # zserve.s
+.globl lfd                          # zzdoor.s
 .if PQ_N+FB_N+1 - RQ_N
 .error "RQ_N of defs.inc must be the number of request buffers, PQ_N + FB_N + 1"
 .endif
@@ -294,7 +296,8 @@ serve:
     js .Lsock
     lea rax, [rip+conn_waits]
     mov [rip+keep_poll], rax
-    lea rsi, [rip+s_listen]
+    call door_serve                 # lea rsi, [rip+s_listen]; and places for connections (zzdoor.s)
+    .byte 0x66, 0x90
     call out_cstr
     mov rax, r12
     call out_u64
@@ -360,29 +363,19 @@ serve:
     je 30f
     cmp qword ptr [rip+keep_dirty], 0
     je 30f
-    sub rsp, 8                      # -K: when nothing comes for that long, the conversations
-    mov rax, [rip+lfd]              # go to the file of -k, so that a server that is killed
-    mov [rsp], eax                  # or crashes loses what came after, not everything
-    mov dword ptr [rsp+4], 1        # POLLIN
-    mov eax, 7                      # poll
-    mov rdi, rsp
-    mov esi, 1
-    imul rdx, [rip+keep_secs], 1000
-    syscall
-    add rsp, 8
-    test rax, rax
-    jnz 30f                         # a connection, or a signal
+    call door_idle                  # -K: when no request comes for that long, the conversations
+    jmp 29f                         # go to the file of -k, so that a server that is killed
+    .skip 45, 0xcc                  # or crashes loses what came after, not everything
+29: test rax, rax
+    jnz 30f                         # a request, or a signal
     mov qword ptr [rip+keep_idle], 1
     call park_write                 # (zpark.s) keep_write, after room was made for its copy
     mov qword ptr [rip+keep_idle], 0
     cmp qword ptr [rip+keep_ok], 0
     je 30f                          # it gave way to a connection: again after the next request
     mov qword ptr [rip+keep_dirty], 0
-30: mov eax, 43                     # accept
-    mov rdi, [rip+lfd]
-    xor esi, esi
-    xor edx, edx
-    syscall
+30: call door_next                  # a connection whose request is there as a whole (zzdoor.s)
+    .skip 13, 0x90                  # as long as the accept it replaced
     test rax, rax
     jns 31f
     call sv_noconn                  # mov rax, [rip+bf_n]; an error that lasts: a pause (zserve.s)
@@ -453,20 +446,11 @@ serve:
     lea rsi, [rip+e_sock]
     jmp die
 
-# -> rax != 0 when a connection waits at the listening socket (or the socket was shut
+# -> rax != 0 when a request waits that is there as a whole (or the listening socket was shut
 # down, or a signal came).  Clobbers rcx, rdx, rsi, rdi, r11.
 conn_waits:
-    sub rsp, 8
-    mov rax, [rip+lfd]
-    mov [rsp], eax
-    mov dword ptr [rsp+4], 1        # POLLIN
-    mov eax, 7                      # poll, no wait
-    mov rdi, rsp
-    mov esi, 1
-    xor edx, edx
-    syscall
-    add rsp, 8
-    ret
+    jmp door_ready                  # (zzdoor.s)
+    .skip 39, 0xcc                  # as long as the look at the socket it replaced
 
 # The other fibers (fiber.s): whenever one is woken it takes the requests that wait, one
 # after the other, and gives way when there is none.  A conversation it has served goes
@@ -571,12 +555,11 @@ handle:
 1:  mov rdx, REQ_MAX-1
     sub rdx, rbx
     jz sv_431                       # a header without an end: refused (zserve.s), then as 9f
-    xor eax, eax                    # read
     mov rdi, [rip+cfd]
     call rq_new                     # mov rsi, [rip+req]; nothing is known of the request (zserve.s)
-    .byte 0x66, 0x90
     add rsi, rbx
-    syscall
+    call door_read                  # its bytes, from the door (zzdoor.s)
+    .skip 1, 0x90
     test rax, rax
     jle 9f
     add rbx, rax
@@ -734,35 +717,18 @@ sock_timeouts:
     add rsp, 16
     ret
 
-# While a request runs: is another connection waiting at the listening socket?  Then its
-# request is read now (it has a second to arrive).  A GET and a request that is refused
+# While a request runs: has another one come, as a whole?  (What has arrived of others is
+# read, and nobody waits for the rest: zzdoor.s.)  A GET and a request that is refused
 # are answered at once; a chat request goes to the queue.  With a full queue connections
 # stay with the system.  Keeps the running request's connection, buffer and state.
 # Clobbers all caller-saved registers.
 side_door:
     cmp qword ptr [rip+pq_n], PQ_N
     jae 9f
-    sub rsp, 8
-    mov rax, [rip+lfd]
-    mov [rsp], eax
-    mov dword ptr [rsp+4], 1        # POLLIN
-    mov eax, 7                      # poll, no wait
-    mov rdi, rsp
-    mov esi, 1
-    xor edx, edx
-    syscall
-    mov ecx, [rsp+4]
-    add rsp, 8
-    cmp rax, 1
-    jne 9f
-    test ecx, 0x00010000            # revents: POLLIN
-    jz 9f
-    mov eax, 43                     # accept
-    mov rdi, [rip+lfd]
-    xor esi, esi
-    xor edx, edx
-    syscall
-    test rax, rax
+    call door_look                  # a connection whose request is there as a whole (zzdoor.s)
+    jmp 3f
+    .skip 80, 0xcc                  # as long as the look at the socket it replaced
+3:  test rax, rax
     js 9f
     push rbx
     push r12

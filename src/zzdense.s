@@ -1509,6 +1509,8 @@ em_serve:
     syscall
     test rax, rax
     js .Lem_sock
+    mov rdi, [rip+em_lfd]
+    call door_open                  # places for connections (zzdoor.s)
     lea rsi, [rip+s_listen]
     call out_cstr
     mov rax, r12
@@ -1516,11 +1518,7 @@ em_serve:
     mov al, 10
     call out_char
     call ver_serve                  # the build on a line of its own, then out_flush (zver.s)
-3:  mov eax, 43                     # accept
-    mov rdi, [rip+em_lfd]
-    xor esi, esi
-    xor edx, edx
-    syscall
+3:  call door_next                  # a connection whose request is there as a whole (zzdoor.s)
     test rax, rax
     jns 31f
     cmp rax, -4                     # a signal: again; anything else can last: a pause first
@@ -1555,11 +1553,10 @@ em_handle:
 1:  mov edx, EM_REQ-1
     sub rdx, rbx
     jz .Lem_large
-    xor eax, eax                    # read
     mov rdi, [rip+cfd]
     mov rsi, [rip+em_req]
     add rsi, rbx
-    syscall
+    call door_read
     test rax, rax
     jle 9f                          # the client left, or sent nothing in time
     add rbx, rax
