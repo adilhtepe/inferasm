@@ -7191,7 +7191,7 @@ So `follow` with this rule is in no case slower than bound threads there, by the
 in every run. What being free costs on this server it does not cost there. Whether the rule should run on machines with one node without being asked, and with which limit, is open.
 
 **Verified:** T-ROAM, whose rule is written anew with loads above and below 1/4 and with single threads: 741 cases, none failed, and eleven faults put in one at a time (both sides of the limit, one look, no worker, the last worker, what is kept between looks) are all seen. An independent review of this form found no fault in the code, one that the check could not see (what the first look keeps; it sees it now) and several points in these documents, which are corrected. `make check-nomodel` on the development server without a failure, before D167 to D174 were brought in; with them T-PLACE, T-ROAM, T-THREAD, T-LINEAR, T-ARGS, T-JSON and T-MAKE there.
-Where a thread runs changes no result. With the served model on the development server, and D167 to D174 in the build, T-PART, T-AGAIN, T-BATCH, T-SPEC, T-SRV, T-TOK, T-CHAT, T-TWO and T-DECIDE pass, and the logits of 300 tokens are those of the build before, byte for byte.
+Where a thread runs changes no result. With the served model on the development server, and D167 to D174 in the build, T-PART, T-AGAIN, T-BATCH, T-SPEC, T-SRV, T-TOK, T-CHAT, T-TWO and T-DECIDE pass, T-FWD has the two places of [D144](#d144) above its limits and no other, and the logits of 300 tokens are those of the build before, byte for byte.
 
 <a id="d173"></a>**D173 - The thread pool checked by itself, and a hang that it had (2027-01-01, on request: go on with the open topics).**
 
