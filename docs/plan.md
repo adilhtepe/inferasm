@@ -912,7 +912,6 @@ Checks:
   value; the evidence is that the lines of the two builds read the same
   ([arm64.md](arm64.md#what-has-been-checked)).
 - No check sees whether the pool of the tokenizer's bytes is as large as its bound ([D180](decisions.md#d180)).
-- No check has a text that fills the 1,048,576 ids of `tokenize` ([arm64.md](arm64.md#what-has-been-checked)).
 - A text that ends inside a sequence or a contraction with no zero byte after it:
   `tokenize` cannot make one ([arm64.md](arm64.md#what-has-been-checked)).
 - The six texts of T-TOKFILE that are no UTF-8 have no independent reference: they are

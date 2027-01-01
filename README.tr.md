@@ -424,7 +424,7 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen 54 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+model gerektirmeyen 55 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
 rutinleri, tokenizer, örnekleyici, JSON okuyucusu ve şemaya bağlı yanıtlar, ikinci ileri geçiş ve
 metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, kalabalık
 makinede de iş parçacığı havuzu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS
@@ -523,7 +523,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D178 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D181 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

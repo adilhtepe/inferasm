@@ -18,8 +18,8 @@ targets keep the promises made about them, which nothing else looks at:
   (T-MACEMU), with the same commands, but for those named in NOT_MACEMU; and
   check-macemu runs nothing else;
 - every script a check of check-nomodel runs is also run on the AArch64 port by check-a64, but for those
-  named in NOT_A64, which it does not run; each is given the port (build/a64...), but tests/port_check.py, which
-  runs nothing, and every checksum the Makefile records (A64_*_BITS) is asked for there;
+  named in NOT_A64, which it does not run; each is given the port (build/a64...), but tests/port_check.py and
+  tests/a64_read_check.py, which run nothing, and every checksum the Makefile records (A64_*_BITS) is asked for there;
 - a check can fail and tests the present program: no recipe of a check target ignores a
   failure (a leading `-`, `|| true`, .IGNORE), every one runs a script of tests/, `cmp`
   or make, and one that names $(Q) depends on it;
@@ -258,7 +258,7 @@ def main():
     run = make(makefile, "-n", "check-a64", "MODEL=", "W=", "Q=./inferasm")
     ported = scripts(run.stdout.splitlines())
     for line in run.stdout.splitlines():
-        if scripts([line]) - {"port_check.py"} and not re.search(r"\sbuild/a64(/run)?(\s|$)", line):
+        if scripts([line]) - {"port_check.py", "a64_read_check.py"} and not re.search(r"\sbuild/a64(/run)?(\s|$)", line):
             fault(f"check-a64 does not give the port to: {line}")
     with open(makefile) as f:
         recorded = re.findall(r"^(A64_\w+_BITS) := ([0-9a-f]{64})$", f.read(), re.M)

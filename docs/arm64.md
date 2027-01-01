@@ -175,7 +175,9 @@ already is entered behind its `PUSH x30` (the label `.L<name>_in`), by a table o
   assembler needs nothing but it, and the checks compare what it computes.
 
 So a change to `src/` is: change it, run `port.py`, look at what it says and at the difference in
-`a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done. A file whose
+`a64/`, `make check-a64`. T-PORT is in `make check` and fails until that is done. So is T-A64READ,
+which reads the result without an assembler ([D181](decisions.md#d181)): on a machine that is no ARM one it is all that is
+known of a changed port until `make check-a64` has run. A file whose
 counterpart is written by hand (`tests/port_check.py` names them) is carried over by hand; there T-PORT
 sees only a constant of `src/defs.inc` that the counterpart has not. `a64/defs.inc` is written by hand too: a constant
 that stays a name in a made file (in data, in another constant, in an address) and is not there stops `port.py`
@@ -589,7 +591,10 @@ Milestone A5, the same day and place (the check as it stands after the reviews b
     of 524,288 tokens and of as many merges taken one too low, and the bound of the
     byte pool for merges left out. See "Not checked".
 - **Not checked then** (since [D180](decisions.md#d180) T-TOKFILE has the limits, the single bytes of a key and the
-  three narrower faults, but the port has not been run with it since; the texts that fill the ids and that end without a zero byte are still open): T-TOK, the
+  three narrower faults, but the port has not been run with it since; the texts that end without a zero byte are still open; one that fills the ids of
+  `tokenize` cannot be given to it where pages have 4 KB, as on the machine at hand: Linux takes no argument of more than 32 pages, 131,071 bytes there
+  (with pages of 64 KB it could be, and that is not checked); and the server's own bound of 262,152 ids is passed by the longest
+  prompts of T-DNCHAT and T-JSERVE): T-TOK, the
   tokenizer against llama.cpp on the vocabulary of the model
   (it needs the model and a llama.cpp tree); a vocabulary of the model's size, or of
   exactly the 524,288 tokens and merges the tables hold (the first review ran that in

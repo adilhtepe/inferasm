@@ -7317,7 +7317,7 @@ T-LORA multiplied with adapters on matrices of F32 alone. Files that people use 
 
 *Checks.* T-PORT has a small driver for the two faults and fails with each of them put back. Once, and as no check, a script looked up all names in the operands of `a64/`, and the review went through immediates, offsets, the reach of branches and the return address in every file: nothing else was found.
 
-*Not run.* The port itself: this was written without an assembler for AArch64, and what stands behind that line in the build has not been assembled either. Until it has been, the results of ARM runs in these records are those of builds before D161.
+*Assembled.* This was written without an assembler for AArch64. The same day the program was built from it on the ARM machine: GNU as 2.46 and ld had no error and no warning. *Not run* there yet: the results of ARM runs in these records are those of builds before D161.
 
 <a id="d180"></a>**D180 - The limits of the tokenizer and each byte of its keys are checked; the size of the macOS layer is held by the assembler (2027-01-01, on request: go on with the open topics).**
 
@@ -7333,6 +7333,30 @@ T-LORA multiplied with adapters on matrices of F32 alone. Files that people use 
 
 *The layer for macOS.* `src/macos.s` lies in the middle of the macOS builds, and a change of size in its upper part moved all code behind it without a word. The assembler fills what it loses now and stops when it gains a byte. The code of both macOS programs is the same to the byte as before: `inferasm-macos` differs in the name of the build alone, `inferasm-macemu` also by two names in its symbol table.
 
-*What is not checked:* a text that fills the 1,048,576 ids of `tokenize`; one that ends inside a sequence or a contraction without a zero byte behind it; that the pool of the bytes is as large as the bound it is compared with (one that is 4,096 bytes smaller passes).
+*What is not checked:* a text that fills the 1,048,576 ids of `tokenize`, which cannot be given to it where pages have 4 KB (Linux takes no argument of more than 32 pages, 131,071 bytes, and no token is shorter than one), and could be with pages of 64 KB; a text that ends inside a sequence or a contraction without a zero byte behind it; that the pool of the bytes is as large as the bound it is compared with (one that is 4,096 bytes smaller passes).
 
 *Not run.* On an ARM processor, and on a Mac.
+
+<a id="d181"></a>**D181 - The AArch64 port is read without an assembler: T-A64READ (2027-01-01, on request: go on with the open topics).**
+
+Of [D179](#d179)'s three faults two stood in the repository for days, because an ARM machine is not always at hand and nothing else reads `a64/`. T-PORT says that the text is what the translator writes, not that it is right. An x86-64 machine need not have an assembler for AArch64 either.
+
+`tests/a64_read_check.py` reads the 61 files of the port as one program, and with it the translated drivers of 15 checks and the stub of T-STUB. It asks two things.
+
+- *Would it assemble and link?* Every name is defined, once, registers too; immediates, offsets, shifts and the fields of bits fit, in the order in which GNU as computes; branches reach; what is loaded through `:lo12:` lies at a multiple of its size; registers have the width that the instruction asks for, and sp stands only where it can.
+- *Does every routine return to where it was called from?* On x86 the processor keeps the return address on the stack; here each routine that calls another has to, and the translator decides where. From the start of the program and from every routine all ways are followed, and it is known of each register and each place on the stack whether it holds the routine's own return address, that of a caller, or a value sp had. That covers the two places where a parser leaves all its routines at once, and the switch between the two fibers of four requests. sp is a multiple of 16 at every step, and no routine writes above its own frame. Fourteen routines return in the place of their caller, as they do on x86. A missing `PUSH` looks the same, so these are named and no other may. 40 instructions are reached by no way: three routines that nobody calls, which are named too, and what stands behind a jump or behind the end of a thread.
+
+*How it was tried.* On the tree from before D179 it finds all three faults by itself. 96 small faults are tried at every run, and that the names of instructions that are written out in the lines and the tables of the translator are known here (not those that it puts together). Once, and as no check: in every instruction of the port each register was replaced by a name that does not exist and by one of x86, 105,952 times, and each was refused. Of 72 lines `PUSH` and `POP` that were deleted one at a time, three were not seen: two do no harm (a `POP x30` before the program ends), and the third is the limit below.
+
+Independent reviews found 16, 12 and 3 faults of the check, and they are corrected: ways past it, and valid lines that it refused. The widest: an `add` or `mov` whose first register does not exist was taken for an instruction of vectors, of which nothing more was read.
+
+*No defect was found* in the port as it is.
+
+*What it does not see:*
+
+- what the port computes, and whether a routine keeps the registers it says it keeps;
+- of vectors and floats, which kinds of registers and which numbers belong together;
+- a register that a command of `_start` saves and does not take back: that one never returns;
+- a store into the stack at an offset that is computed, and where a pointer that runs along the stack ends.
+
+What it does not know it refuses, also where it is valid: a new instruction in a file written by hand has to be added to the lists of the check. `make check-a64` on an ARM machine stays the check of the port.
