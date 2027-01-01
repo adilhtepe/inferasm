@@ -15,6 +15,11 @@
 # A connection is closed when 30 seconds pass without a byte, when the client ends it before its request
 # is whole, and, where all places are taken and another one comes, when it has been here the longest
 # and for a second at least.
+#
+# A refused request may still be on its way: too large, a POST without a length, a header without an end.
+# A socket closed with bytes unread resets the connection, and the client loses the answer that says why
+# (D191).  So door_close ends only the sending side of such a one and keeps it in a second table, where
+# what comes is read and dropped until the client ends it, for 30 seconds at most and 5 without a byte.
 .include "defs.inc"
 
 .equ DR_N, 16
@@ -29,7 +34,18 @@
 .equ DR_NEED, 24                    # and that make the request whole; 0: the end of its header is not there
 .equ DR_IN, 32                      # now_ms when it came
 .equ DR_LAST, 40                    # and when a byte did
-.equ DR_SIZE, 48
+.equ DR_MORE, 48                    # 1: more may come than handle is given
+.equ DR_SIZE, 56
+
+.equ DL_N, 16                       # refused connections that are read to their end
+.equ DL_SILENT, 5000                # ms without a byte
+.equ DL_MOST, 30000                 # ms in all
+.equ DL_PART, 1 << 16               # bytes of one read,
+.equ DL_READS, 16                    # and so many reads in one look; one of each connection at the least
+.equ DL_FD, 0
+.equ DL_IN, 8
+.equ DL_LAST, 16
+.equ DL_SIZE, 24
 
 .section zvars,"aw",@nobits
 .balign 8
@@ -37,11 +53,15 @@ dr_tab:     .skip DR_N*DR_SIZE      # the connections, the oldest first; behind 
 dr_n:       .skip 8
 dr_lfd:     .skip 8                 # the listening socket
 dr_cur:     .skip 8                 # the place whose request door_read hands over, and 1; 0: none
+dr_late:    .skip 8                 # the connection handed over last with DR_MORE, and 1; 0: none
+dl_tab:     .skip DL_N*DL_SIZE      # the refused ones, the oldest first
+dl_n:       .skip 8
             .skip 4096-(.-dr_tab)   # whole pages, as the other z files
+dl_buf:     .skip DL_PART           # what nobody reads
 
 .section zcode,"ax",@progbits
 .balign 16
-.globl door_open, door_serve, door_next, door_look, door_ready, door_idle, door_read
+.globl door_open, door_serve, door_next, door_look, door_ready, door_idle, door_read, door_close
 
 # In serve (http.s), in the place of the load of the line about the port, which it returns: rsi.
 # Clobbers the caller-saved registers.
@@ -137,9 +157,50 @@ door_read:
     mov rdi, rsi
     mov rsi, [rbp+DR_BUF]
     rep movsb
+    xor eax, eax
+    cmp qword ptr [rbp+DR_MORE], 0
+    je 2f
+    mov rax, [rbp+DR_FD]
+    inc rax
+2:  mov [rip+dr_late], rax          # for door_close: handle refuses it at once; no other is left from before
     call dr_free
     pop rax
     pop rbp
+    pop rbx
+    ret
+
+# In the place of a close in serve and the server of embeddings: the connection rdi is answered.
+# Clobbers the caller-saved registers.
+door_close:
+    push rbx
+    mov rbx, rdi
+    lea rax, [rdi+1]
+    cmp rax, [rip+dr_late]
+    jne 2f
+    mov qword ptr [rip+dr_late], 0
+    cmp qword ptr [rip+dl_n], DL_N
+    jb 1f
+    xor edi, edi                    # no place: the oldest goes
+    call dl_drop
+1:  mov eax, 48                     # shutdown, SHUT_WR: the client sees the end of the answer
+    mov rdi, rbx
+    mov esi, 1
+    syscall
+    test rax, rax
+    js 2f
+    call now_ms
+    imul rdx, [rip+dl_n], DL_SIZE
+    lea rcx, [rip+dl_tab]
+    add rdx, rcx
+    mov [rdx+DL_FD], rbx
+    mov [rdx+DL_IN], rax
+    mov [rdx+DL_LAST], rax
+    inc qword ptr [rip+dl_n]
+    pop rbx
+    ret
+2:  mov eax, 3                      # close
+    mov rdi, rbx
+    syscall
     pop rbx
     ret
 
@@ -153,14 +214,15 @@ door_round:
     push r12
     push r13
     push r14
-    sub rsp, (DR_N+1)*8
+    sub rsp, (DR_N+1+DL_N)*8
     movsxd r12, edi
     call dr_whole
     cmp rax, -11
     jne 9f
     xor ebx, ebx
-    cmp qword ptr [rip+dr_n], 0
-    je 4f
+    mov rax, [rip+dr_n]
+    or rax, [rip+dl_n]
+    jz 4f
     call now_ms
     mov r13, rax
 1:  cmp rbx, [rip+dr_n]
@@ -189,9 +251,23 @@ door_round:
 4:  mov rax, [rip+dr_lfd]
 5:  mov [rsp+rbx*8], eax
     mov dword ptr [rsp+rbx*8+4], 1
+    lea rdi, [rsp+rbx*8+8]          # behind it the refused ones
+    lea rdx, [rip+dl_tab]
+    xor esi, esi
+51: cmp rsi, [rip+dl_n]
+    jae 52f
+    mov eax, [rdx+DL_FD]
+    mov [rdi+rsi*8], eax
+    mov dword ptr [rdi+rsi*8+4], 1
+    mov rax, r13
+    call dl_left
+    call dr_least
+    add rdx, DL_SIZE
+    inc rsi
+    jmp 51b
+52: lea rsi, [rbx+rsi+1]
     mov eax, 7                      # poll
     mov rdi, rsp
-    lea rsi, [rbx+1]
     mov edx, r12d
     syscall
     test rax, rax
@@ -199,6 +275,7 @@ door_round:
     movzx r14d, word ptr [rsp+rbx*8+6]  # of the listening socket
     call now_ms
     mov r13, rax
+    call dl_read
 61: dec rbx                         # from the last on: one that goes moves only those behind it
     js 7f
     cmp word ptr [rsp+rbx*8+6], 0
@@ -239,12 +316,13 @@ door_round:
     mov [rbp+DR_FD], r14
     mov qword ptr [rbp+DR_LEN], 0
     mov qword ptr [rbp+DR_NEED], 0
+    mov qword ptr [rbp+DR_MORE], 0
     mov [rbp+DR_IN], r13
     mov [rbp+DR_LAST], r13
     inc qword ptr [rip+dr_n]
     call dr_fill                    # most send all they have at once
     call dr_whole
-9:  add rsp, (DR_N+1)*8
+9:  add rsp, (DR_N+1+DL_N)*8
     pop r14
     pop r13
     pop r12
@@ -260,6 +338,86 @@ dr_least:
     jge 2f
 1:  mov r12, rcx
 2:  ret
+
+# What is left at the time rax, in ms, of the refused connection whose entry is at rdx -> rcx, 0 or more.
+# Clobbers nothing else.
+dl_left:
+    push r8
+    mov rcx, [rdx+DL_LAST]
+    add rcx, DL_SILENT
+    mov r8, [rdx+DL_IN]
+    add r8, DL_MOST
+    cmp rcx, r8
+    cmovg rcx, r8
+    xor r8d, r8d
+    sub rcx, rax
+    cmovs rcx, r8
+    pop r8
+    ret
+
+# What has come from the refused connections is dropped, and those go that have ended or had their time;
+# r13 = now.  Clobbers the caller-saved registers.
+dl_read:
+    push rbx
+    push r12
+    push r14
+    mov rbx, [rip+dl_n]
+    mov r14d, DL_READS
+1:  dec rbx                         # from the last on, as in door_round
+    js 9f
+    imul r12, rbx, DL_SIZE
+    lea rax, [rip+dl_tab]
+    add r12, rax
+2:  mov eax, 45                     # recvfrom
+    mov rdi, [r12+DL_FD]
+    lea rsi, [rip+dl_buf]
+    mov edx, DL_PART
+    mov r10d, 0x40                  # MSG_DONTWAIT
+    xor r8d, r8d
+    xor r9d, r9d
+    syscall
+    test rax, rax
+    jg 3f
+    cmp rax, -11                    # EAGAIN
+    jne 4f
+    jmp 31f
+3:  mov [r12+DL_LAST], r13
+    dec r14d
+    jg 2b
+31: mov rdx, r12
+    mov rax, r13
+    call dl_left
+    test rcx, rcx
+    jnz 1b
+4:  mov rdi, rbx
+    call dl_drop
+    jmp 1b
+9:  pop r14
+    pop r12
+    pop rbx
+    ret
+
+# The refused connection at the place rdi is closed, those behind it move up.  Clobbers the
+# caller-saved registers.
+dl_drop:
+    push rbx
+    mov rbx, rdi
+    imul rdx, rdi, DL_SIZE
+    lea rax, [rip+dl_tab]
+    mov rdi, [rax+rdx+DL_FD]
+    mov eax, 3                      # close
+    syscall
+    dec qword ptr [rip+dl_n]
+    mov rcx, [rip+dl_n]
+    sub rcx, rbx
+    imul rcx, rcx, DL_SIZE
+    imul rdi, rbx, DL_SIZE
+    lea rax, [rip+dl_tab]
+    add rdi, rax
+    lea rsi, [rdi+DL_SIZE]
+    rep movsb
+    pop rbx
+    ret
 
 # The place rbx -> rbp.  Clobbers nothing else.
 dr_ent:
@@ -330,6 +488,7 @@ dr_fill:
     cmp qword ptr [rbp+DR_LEN], DR_MAX-1
     jb 1b
     mov qword ptr [rbp+DR_NEED], 1  # none in all of the buffer
+    mov qword ptr [rbp+DR_MORE], 1
     jmp 9f
 3:  lea r14, [rax+4]                # its length, as handle reads it
     mov rsi, [rbp+DR_BUF]
@@ -337,6 +496,7 @@ dr_fill:
     lea rdi, [rip+h_clen]
     call find_nocase
     xor ecx, ecx
+    xor r8d, r8d                    # 1: there is a number
     test rax, rax
     jz 6f
     lea rsi, [rax+16]
@@ -352,14 +512,23 @@ dr_fill:
     ja 6f
     imul rcx, rcx, 10
     add rcx, rax
+    mov r8d, 1
     inc rsi
     cmp rcx, DR_MAX
     jbe 5b
 6:  sub r14, [rbp+DR_BUF]
     add rcx, r14
+    test r8d, r8d
+    jz 61f
     cmp rcx, DR_MAX-1
-    cmova rcx, r14                  # too large: handle says so by the header
-    mov [rbp+DR_NEED], rcx
+    jbe 63f
+    mov rcx, r14                    # too large: handle says so by the header
+    jmp 62f
+61: mov rax, [rbp+DR_BUF]           # no length: a POST is refused, and its body may come
+    cmp dword ptr [rax], 0x54534f50 # "POST"
+    jne 63f
+62: mov qword ptr [rbp+DR_MORE], 1
+63: mov [rbp+DR_NEED], rcx
 7:  mov rax, [rbp+DR_NEED]
     cmp [rbp+DR_LEN], rax
     jb 1b

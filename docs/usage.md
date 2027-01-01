@@ -1071,8 +1071,9 @@ disk or a journal that restarts does not end it.
 - A request is at most 16 MiB, its prompt at most 4 MiB of text ([D15](decisions.md#d15)).
   Errors: 400 (not a valid JSON object, no `messages` array, prompt too long), 411 (POST
   without `Content-Length`), 413 (too large), 431 (a header that does not end within
-  16 MiB), 404 (another route). Each has a JSON body with `error.message`; a client that goes on
-  sending a body that is too long may see the status of a 413 alone.
+  16 MiB), 404 (another route). Each has a JSON body with `error.message`, which a client sees
+  also when it is still sending what was refused: the server reads on and drops it, for 30 s at most
+  and until 5 s pass without a byte ([D191](decisions.md#d191)).
 - A request is taken when all of it has arrived; until then it holds nobody up. Sixteen connections
   can wait for that at a time. One is closed after 30 s without a byte, and when a seventeenth comes
   the oldest goes, if it is a second old ([D190](decisions.md#d190)).

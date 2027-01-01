@@ -45,6 +45,7 @@ a settable delay per pass; it starts that program on free ports of 127.0.0.1 and
 - five stop strings, and the longest one that is used;
 - a client that sends its request in pieces, to an idle server and to a busy one;
 - clients that send nothing, or a part, or a byte now and then: nobody waits for them (src/zzdoor.s);
+- clients whose request is refused while they send it: they see the whole answer (src/zzdoor.s);
 - standard output closed, full, or a pipe nobody reads; SIGINT; no file descriptor left.
 
 usage: serve_stub_check.py <directory of the objects> [<group> ...]
@@ -3365,6 +3366,143 @@ def silent(program):
     idle.stop("silent, 30 s")
 
 
+def sends_on(program):
+    """A client whose request is refused while it still sends sees the whole answer, and holds nobody up (src/zzdoor.s)."""
+    post = b"POST /v1/chat/completions HTTP/1.1\r\n"
+    large, endless = post + b"Content-Length: 40000000\r\n\r\n", b"GET /health HTTP/1.1\r\nX: "
+    whole = {"413": refusal("413 Content Too Large", "the request is larger than 16 MiB")}
+
+    def files(s):
+        return len(os.listdir(f"/proc/{s.p.pid}/fd"))
+
+    def start(s, head):
+        """A connection with a refused request, its whole answer read, still open on this side."""
+        c = socket.create_connection(("127.0.0.1", s.port), 30)
+        c.sendall(head)
+        got = b""
+        while piece := c.recv(1 << 16):
+            got += piece
+        return c, got
+
+    def at_once(c, what, others=0):
+        """(By the clock of this machine, not times SLOW: a refused one would stay for 5 s.)"""
+        since = time.time()
+        while files(s) != settled_files + others and time.time() < since + 6:
+            time.sleep(0.01)
+        check(time.time() - since < 4, f"refused: {what} is closed at once", time.time() - since)
+        c.close()
+
+    s = Server(program, 5)
+    settled_files = files(s)
+    for what, head, size in (("413", large, 40000000), ("411", post + b"Transfer-Encoding: chunked\r\n\r\n", 20 << 20), ("431", endless, 30 << 20)):
+        for i in range(8):
+            c = socket.create_connection(("127.0.0.1", s.port), 30)
+            got, end = b"", "its end"
+            try:
+                c.sendall(head + b"x" * size)
+                while piece := c.recv(1 << 16):
+                    got += piece
+            except OSError as e:
+                end = type(e).__name__
+            c.close()
+            check(got.startswith(b"HTTP/1.1 " + what.encode()) and got.count(b"HTTP/1.1") == 1 and got.rstrip().endswith(b"}}")
+                  and got == whole.setdefault(what, got) and end == "its end", f"refused: {what} to a client that sends on, {i}", (got[-200:], end))
+    s.wait(lambda: files(s) == settled_files, "refused: each is closed when its client ends it")
+    # Nobody waits for them, whether they are silent or send on, and the server sleeps beside silent ones.
+    quiet = [start(s, large)[0] for _ in range(5)]
+    at = open(f"/proc/{s.p.pid}/stat").read().rsplit(")", 1)[1].split()[11:13]
+    time.sleep(1)
+    used = sum(map(int, open(f"/proc/{s.p.pid}/stat").read().rsplit(")", 1)[1].split()[11:13])) - sum(map(int, at))
+    check(used < 0.2 * os.sysconf("SC_CLK_TCK"), "refused: the server sleeps beside them", used)
+    done = threading.Event()
+
+    def floods(c):
+        try:
+            while not done.is_set():
+                c.sendall(b"x" * 65536)
+        except OSError:
+            pass
+    many = [start(s, large)[0] for _ in range(3)]
+    threads = [threading.Thread(target=floods, args=(c,), daemon=True) for c in many]
+    for t in threads:
+        t.start()
+    began = time.time()
+    for i in range(5):
+        Client(s, user(f"beside refused ones {i}"), 20).right(f"refused: a request beside them, {i}", lambda x: x < 60)
+    check(time.time() - began < 4 * SLOW, "refused: requests beside them take their time and no more", time.time() - began)
+    done.set()
+    for c in quiet + many:
+        c.close()
+    for t in threads:
+        t.join()
+    # More than there are places: the oldest goes, all had their answers.
+    s.wait(lambda: files(s) == settled_files, "refused: all are closed")
+    some = [start(s, large) for _ in range(20)]
+    check(all(got == whole["413"] for _, got in some), "refused: twenty at a time have their answers")
+    s.wait(lambda: files(s) == settled_files + 16, "refused: sixteen of twenty are kept")
+    for c, _ in some:
+        c.close()
+    s.wait(lambda: files(s) == settled_files, "refused: and closed")
+    # The same number for the next connection: it is closed as any other, also where its client does not end it.
+    c, got = start(s, b"GET /health HTTP/1.1\r\n\r\n")
+    check(got == HEALTH, "refused: /health behind them", got)
+    at_once(c, "a request that was answered")
+    # A length of 0 is a length: the whole request is there.  Also where it waits for its turn, and is not closed by door_close.
+    nothing = post + b"Content-Length: 0\r\n\r\n"
+    c, got = start(s, nothing)
+    check(got.startswith(b"HTTP/1.1 400"), "refused: a POST of length 0", got)
+    at_once(c, "a POST of length 0")
+    n = len(s.text)
+    runs = Client(s, user("runs"), 100000)                     # (to the end of this: its connection is counted)
+    s.wait(lambda: s.passes(n) and s.passes(n)[-1][2] < 16, "refused: a request generates")
+    c, got = start(s, nothing)
+    check(got.startswith(b"HTTP/1.1 400"), "refused: a POST of length 0 beside a running request", got)
+    at_once(c, "a POST of length 0 beside a running request", 1)
+    c, got = start(s, b"GET /health HTTP/1.1\r\n\r\n")       # (it has the number of the one before it)
+    check(got == HEALTH and runs.t.is_alive(), "refused: /health behind it", (got, runs.t.is_alive()))
+    at_once(c, "a request behind a POST of length 0", 1)
+    runs.leave()
+    s.wait(lambda: files(s) == settled_files, "refused: the running request is given up")
+    # While an answer runs the server reads on between its passes.
+    n = len(s.text)
+    runs = Client(s, user("another text runs"), 400)
+    s.wait(lambda: s.passes(n) and s.passes(n)[-1][2] < 16, "refused: a request generates again")
+    c = socket.create_connection(("127.0.0.1", s.port), 30)
+    got = b""
+    try:
+        c.sendall(large + b"x" * 40000000)
+        alive = runs.t.is_alive()
+        while piece := c.recv(1 << 16):
+            got += piece
+    except OSError as e:
+        got += type(e).__name__.encode()
+    check(got == whole["413"] and alive, "refused: 413 to a client that sends on beside a running request", (got[-200:], alive))
+    c.close()
+    runs.right("refused: the request that ran meanwhile", lambda x: x < 60)
+    # 5 s without a byte end one,
+    began = time.time()                         # (before the server's own: a late thread here makes the time longer, never shorter)
+    quiet, _ = start(s, large)
+    s.wait(lambda: files(s) == settled_files, "refused: a silent one is closed", 10)
+    check(4.9 < time.time() - began < 5 + 2 * SLOW, "refused: a silent one is closed after 5 s", time.time() - began)
+    quiet.close()
+    s.stop("refused")
+    # and 30 s in all, here by a clock that runs five times as fast (what poll waits is not made shorter by it: the bytes wake it).
+    fast = max(1, int(5 / SLOW))
+    s = Server(program, 5, door=fast)
+    settled_files = files(s)
+    began = time.time()
+    drip, _ = start(s, large)
+    while files(s) > settled_files and time.time() - began < 30 / fast + 5 * SLOW:
+        try:
+            drip.sendall(b"x")
+        except OSError:
+            break
+        time.sleep(0.05)
+    check(29 / fast < time.time() - began < 30 / fast + 2 * SLOW, "refused: one that sends on is closed after 30 s", time.time() - began)
+    drip.close()
+    s.stop("refused, their time")
+
+
 def no_output(program):
     """What the server writes to standard output is dropped when it cannot be written, and what
     it sends to its clients is not touched (the stub writes a line there for every pass)."""
@@ -3431,7 +3569,7 @@ def main():
               kept_has_more, mixed, kept_file, long_names, too_many, long_call, saving, chance, with_prompt, schemas, tool_values, logprobs,
               queue_signs, queue_too_long, queue_doubtful, queue_gave_way, queue_not_read, queue_full, routes,
               decisions, decisions_said, decisions_busy, decisions_full,
-              left_unread, pins, no_end, bad_arguments, stops, pieces, silent, no_output, interrupted, no_descriptor]
+              left_unread, pins, no_end, bad_arguments, stops, pieces, silent, sends_on, no_output, interrupted, no_descriptor]
     if sys.argv[2:]:
         if unknown := set(sys.argv[2:]) - {g.__name__ for g in groups}:
             sys.exit(f"T-STUB: no group {', '.join(unknown)}")

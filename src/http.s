@@ -428,9 +428,9 @@ serve:
     mov [rcx+rax*8], rdx
     inc qword ptr [rip+pq_n]
     jmp 1b
-5:  mov eax, 3                      # close
-    mov rdi, [rip+cfd]
-    syscall
+5:  mov rdi, [rip+cfd]
+    call door_close                 # close; one whose request was refused is read to its end (zzdoor.s)
+    .byte 0x66, 0x90
     mov rax, [rip+bf_n]
     lea rcx, [rip+bf]
     call rq_free                    # mov rdx, [rip+req]; the request is forgotten (zserve.s)
@@ -771,9 +771,9 @@ side_door:
     inc rax
     mov [rip+pq_n], rax
     jmp 2f
-1:  mov eax, 3                      # answered: close, the buffer is free again
-    mov rdi, rbx
-    syscall
+1:  mov rdi, rbx                    # answered: close (zzdoor.s), the buffer is free again
+    call door_close
+    .byte 0x66, 0x90
     mov rax, [rip+bf_n]
     lea rcx, [rip+bf]
     mov rsi, [rip+req]

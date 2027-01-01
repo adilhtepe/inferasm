@@ -537,10 +537,9 @@ serve:
     adrp t2, pq_n
     str t0, [t2, :lo12:pq_n]
     b 1b
-5:  mov eax, #3                     // close
-    adrp t0, cfd
+5:  adrp t0, cfd
     ldr rdi, [t0, :lo12:cfd]
-    SYSCALL SYS_close
+    bl door_close                   // close; one whose request was refused is read to its end (zzdoor.s)
     adrp t0, bf_n
     ldr rax, [t0, :lo12:bf_n]
     LA rcx, bf
@@ -948,9 +947,8 @@ side_door:
     adrp t0, pq_n
     str rax, [t0, :lo12:pq_n]
     b 2f
-1:  mov eax, #3                     // answered: close, the buffer is free again
-    mov rdi, rbx
-    SYSCALL SYS_close
+1:  mov rdi, rbx                    // answered: close (zzdoor.s), the buffer is free again
+    bl door_close
     adrp t0, bf_n
     ldr rax, [t0, :lo12:bf_n]
     LA rcx, bf

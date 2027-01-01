@@ -629,9 +629,6 @@ Robustness:
 - The answer to a client that reads slowly: a send that makes no progress waits up to 30 s, and
   the answers of the others wait with it ([D15](decisions.md#d15); what clients send
   is read without waiting since [D190](decisions.md#d190)).
-- A client that sends a body beyond the limit whole often sees the status 413 without its
-  document: the server closes with bytes unread, and the connection is reset. Sending head
-  and document at once, or reading on for a moment, would help ([`src/http.s`](../src/http.s)).
 - By reading: a server started with standard input, output and error closed gives their
   numbers to connections, and its log lines go to a client. Under systemd they are open.
 - A tool list that does not fit the table of the tool grammar switches the grammar off. A

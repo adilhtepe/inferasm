@@ -2028,7 +2028,7 @@ em_serve:
     bl em_handle
     adrp t0, cfd
     ldr rdi, [t0, :lo12:cfd]
-    SYSCALL SYS_close
+    bl door_close                   // (zzdoor.s)
     b 3b
 .Lem_sock:
     LA rsi, e_sock

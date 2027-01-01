@@ -1535,9 +1535,8 @@ em_serve:
     mov esi, 30
     call sock_timeouts
     call em_handle
-    mov eax, 3                      # close
     mov rdi, [rip+cfd]
-    syscall
+    call door_close                 # (zzdoor.s)
     jmp 3b
 .Lem_sock:
     lea rsi, [rip+e_sock]

@@ -257,6 +257,17 @@ def main():
                     while piece := c.recv(65536):
                         got += piece
                 check(got.startswith(b"HTTP/1.1 " + status) if status else got == b"", f"{data[:50]!r}: {status.decode() or 'no answer'}", got[:120])
+            # one that goes on sending what is refused sees the whole answer (src/zzdoor.s)
+            for i in range(4):
+                with socket.create_connection(("127.0.0.1", port), 30) as c:
+                    got = b""
+                    try:
+                        c.sendall(b"POST /v1/embeddings HTTP/1.1\r\nContent-Length: 40000000\r\n\r\n" + bytes(40000000))
+                        while piece := c.recv(65536):
+                            got += piece
+                    except OSError as e:
+                        got += type(e).__name__.encode()
+                check(got.startswith(b"HTTP/1.1 413") and got.endswith(b"}}"), f"413 to a client that sends on, {i}", got[-200:])
             # clients that send nothing, or stop, hold nobody up (src/zzdoor.s), also where there are more than places
             others, began = [socket.create_connection(("127.0.0.1", port), 10) for _ in range(20)], time.monotonic()
             others[-1].sendall(b"POST /v1/embeddings HTTP/1.1\r\nContent-Length: 19\r\n\r\n{\"input\"")
