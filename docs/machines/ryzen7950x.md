@@ -751,8 +751,8 @@ On 2026-12-31 alone the requests took 4,831 s where 1,518 would have been usual.
 
 The cause is the memory. The process holds 28.4 GB: 5.6 GB of its own, which its container keeps out of the swap, and 22.8 GB of pages of the mapped model file. Those the system may drop whenever another program asks for memory, and it reads them from the
 disk again: the group of the service has read 154 million such pages back, about 630 GB, since the machine was started five days before. Most of these pages are counted to the session that read the file first, a measurement, and not to the service, so a protection of the
-service's group (`memory.low`) would not cover them as they are. Two ways to keep them, neither tried here: option `-w` ([D159](../decisions.md#d159)), which locks the pages and needs a
-higher limit than the 8 MiB this container may lock, and `INFERASM_MEM=copy`: a private copy of all matrices is 24.4 GB, and a container without swap keeps it. Either takes the experts' 22 GB
+service's group (`memory.low`) would not cover them as they are. Two ways to keep them: option `-w` ([D159](../decisions.md#d159)), which locks the pages and needs a
+higher limit than the 8 MiB this container may lock ([tried since](#option--w-with-the-whole-model-2027-01-01), not in the service), and `INFERASM_MEM=copy`, not tried here: a private copy of all matrices is 24.4 GB, and a container without swap keeps it. Either takes the experts' 22 GB
 from the other programs of the machine for good. And with either the container's limit of 32 GiB (34.4 GB) is too low for the service as it runs: with `-c 8` the program had up to
 15.7 GB of its own ([above](#the-eighth-time-2026-12-30-d141)), 2.5 of them the copy it makes anyway, and the experts come on top: about 38 GB. With `-c 4` it had up to 11.6, which makes 33.5: hardly room.
 The system would end the program, perhaps hours after its start. So the limit or the number of conversations would have to change too.
@@ -760,6 +760,30 @@ The system would end the program, perhaps hours after its start. So the limit or
 36 GB for the copy and said that it does not fit. That is the size of the files; 11.8 GB of it are the two lookup tables, which are not copied.)
 
 Some of the slow requests of the night of 2026-12-30 ran beside checks of this project; those of 2026-12-31 did not all, the slowest among them came an hour after a measurement had ended.
+
+### Option `-w` with the whole model, 2027-01-01
+
+With the service stopped from 06:09:24 to 07:00:39, the service's own program (the build of [D171](../decisions.md#d171), `fab3e984c8b338ee`) with its options, with and without `-w` ([D159](../decisions.md#d159)). Each run is a new server in a container
+like the service's, but with 40 GiB of memory and the right to lock (`--ulimit memlock=-1`): two requests to warm it, the six longer answers of the earlier measurements (1,680 tokens), six short ones, a minute of rest, six short ones. Five runs each, in turn, the order changed from round to round; medians and range:
+
+| | Without | With `-w` |
+|---|---|---|
+| The longer answers, tokens/s | 39.75 (39.70 to 39.93) | 39.86 (39.69 to 39.95) |
+| The prompts of all 20 requests | 19.35 s (19.28 to 19.42) | 19.39 s (19.34 to 19.46) |
+| Six short answers after the minute of rest | 1.56 s | 1.58 s |
+| From the start of the program to its first answer on `/health` | 0.5 to 0.6 s | 2.6 to 2.7 s |
+| Locked | nothing | 23,651 MiB |
+| Left for other programs at the end (`MemAvailable`) | 30.3 GiB | 9.6 GiB |
+| Pages read from the disk again after the warming | none | none |
+
+The text was the same in all ten, and in a run with `-w` before them that is not in the table (39.30 tokens/s, the first after the stop, 73 pages read from the disk). So at a quiet hour the option gives nothing and costs nothing in speed: nobody asked for the memory, and the experts stayed there without it.
+**What it gives in busy hours, for which it was made, this does not show.** Nor what the other programs do with 21 GiB less. To make such an hour by hand would have pushed their memory into the swap, so it was not tried.
+
+The sum [above](#where-the-service-loses-its-time) holds: after these 20 requests the program had 8.6 GiB of its own, the copied weights among them, and the experts come on top, about 29 GiB of the 32 that the service's container may have. Conversations that are longer do not fit beside them. Without the right to lock the
+option would do nothing there but say so.
+
+With `-w`, in the same window: T-AGAIN (16), T-SPEC (95) and T-SRV (128) pass, with `CHECK_SLOW=5`. T-SRV took the machine to 5 GiB available, and from 06:50 to 07:00, while it ran, 1,561 pages a second went into the swap, against 2 or fewer in the ten-minute steps before. T-SRV without `-w` has done that here too (1,220 and 2,353, [below](#checks)).
+No process was ended for want of memory. The service was started again as it was; nothing was installed.
 
 ### Threads that leave their cpus, 2027-01-01
 
@@ -783,7 +807,7 @@ apart in one. D171 with `follow` meets that against bound threads. Against the r
 
 *Installed in the service* at 06:05:42 the same day, at the user's word: the build of D171 and `INFERASM_CPUS=follow` in its start script. It was away for some three seconds. Four requests at once all began before the first had ended and had the texts they have alone; damaged arguments of an
 earlier call ([D174](../decisions.md#d174)) were answered. Since 05:03 the same day the service has had four requests at a time, with the build of [D173](../decisions.md#d173) first and that of D174 from 05:08. What `follow` gives in the service's own use is not measured, and the checks with the
-model were last run with the build of [D170](../decisions.md#d170).
+model were last run with the build of [D170](../decisions.md#d170); since then three of them with this one and `-w` ([above](#option--w-with-the-whole-model-2027-01-01)).
 
 ## Checks
 
@@ -847,3 +871,4 @@ its last part when another program of the machine waited for memory; T-AGAIN did
 The same day, the service stopped from 20:46:54 to 21:21:33, the build with option `-w` as well (`8c8d2aa38d29dcef`): T-SRV, T-AGAIN, T-TWO, T-PART, T-DECIDE, T-BATCH, T-SPEC and T-ISA pass, 27 minutes together. A second run of T-SRV, with one case more, failed two others by a fault of the new lines (D165), and was ended before its last part when another program of the machine waited for memory.
 The same day, the service stopped from 23:09:55 to 23:39:33, `main` with [D160](../decisions.md#d160), [D161](../decisions.md#d161) and [D165](../decisions.md#d165) (`0cacf65f56faaf4c`): T-AGAIN (16), T-TWO (5), T-PART (18), T-DECIDE (35), T-SPEC (95), T-BATCH and T-ISA pass. T-SRV: 121 pass, and the two checks of the idle server fail (no file of `-K` after 120 s, so what follows a restart did not run). From 23:10 to 23:20 `sar -W` has 2,353 pages a second into the swap, against 1,220 from 20:50 to 21:00, when they passed; the disk the file goes to was at 4%. Four requests at a time with a JSON schema each: the texts they have alone.
 On 2027-01-01, the service stopped from 03:00:40 to 03:30:47, `main` with [D162](../decisions.md#d162) to [D170](../decisions.md#d170) (`194b42d6642f728c`): T-SRV (128), T-AGAIN (16), T-TWO (5), T-PART (18), T-DECIDE (35), T-SPEC (95), T-BATCH and T-ISA pass. T-SRV ran with `CHECK_SLOW=5`, which gives the idle server's file ten minutes and not two. It did not need them: 5.19 GB were written in some 89 s, 34 of these with next to nothing written at 1.7 GB. What follows a restart ran this time and passes. By two scripts outside the repository, four requests at a time with a JSON schema each, with a tool call held to its schema each, with `logprobs` each, and mixed: each gets what it has alone, the numbers of `logprobs` without a difference in the sixth decimal. Not run: T-TOK, T-FWD, T-CHAT (no llama.cpp there), T-CTX.
+The same day, the service stopped from 06:09:24 to 07:00:39, the build of [D171](../decisions.md#d171) (`fab3e984c8b338ee`) with `-w`: T-AGAIN (16), T-SPEC (95) and T-SRV (128) pass ([above](#option--w-with-the-whole-model-2027-01-01)). The other checks were not run with it.

@@ -598,7 +598,8 @@ To be measured:
   wrote 33 tokens/s at noon and 36.5 in the afternoon and in the nights before: at noon other work was running beside them.
 - The service of that machine loses far more to the memory than any of these options gives: while other programs use the memory, the system drops the
   weights that are read from the mapped file, and reads them from the disk again ([the record](machines/ryzen7950x.md#where-the-service-loses-its-time)).
-  Option `-w` ([D159](decisions.md#d159)), off, keeps them there. Open: no run of the whole model with it is on record, and the service does not
+  Option `-w` ([D159](decisions.md#d159)), off, keeps them there. With the whole model it works there and gives nothing in a quiet hour
+  ([the record](machines/ryzen7950x.md#option--w-with-the-whole-model-2027-01-01)). Open: the busy hours. The service does not
   have it: its container may lock 8 MiB, so it would need another limit too, and the experts, 20.4 GiB, are taken from the other programs of that machine. Its limit of 32 GiB
   does not hold them beside the 15.7 GB that 8 conversations took, so it would need a higher one or a smaller `-c`.
   To be measured then: the slow requests of the busy hours, and how those programs do. The other way, not tried either: `INFERASM_MEM=copy`,

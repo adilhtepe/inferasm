@@ -390,7 +390,8 @@ Tek dal vardır, `main`, ve tek derleme. Ne yapacağını, açılırken buldukla
 
 Eşlenmiş dosyada kalan ağırlıkları sistem, başka bir program bellek isteyince atabilir; o zaman
 diskten yeniden okunurlar. Başkalarıyla paylaşılan bir makine için `-w` onları bellekte tutar
-([D159](docs/decisions.md#d159)). İstenmedikçe kapalıdır ve ne kazandırdığı ölçülmedi.
+([D159](docs/decisions.md#d159)). İstenmedikçe kapalıdır. Belleği başka isteyen yokken hızı
+değiştirmez; isteyen varken ne kazandırdığı ölçülmedi.
 
 Qwen4-35B-A3B'de hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; o modelin
 karşılaşmadığı istisnalar ve karşılaştırılmayanlar [docs/usage.md](docs/usage.md#the-machine)

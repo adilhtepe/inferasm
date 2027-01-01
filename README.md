@@ -384,8 +384,8 @@ There is one branch, `main`, and one build. What it finds when it starts decides
 
 Weights that stay in the mapped file can be dropped by the system when another program asks for
 memory, and are then read from the disk again. For a machine shared with others `-w` keeps them in
-memory ([D159](docs/decisions.md#d159)). It is off unless asked for, and what it gives has not been
-measured.
+memory ([D159](docs/decisions.md#d159)). It is off unless asked for. While nobody else wants the
+memory it changes no speed; what it gives when others do has not been measured.
 
 With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA;
 the exceptions, which that model does not meet, and what was not compared are in
