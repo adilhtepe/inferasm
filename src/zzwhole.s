@@ -34,7 +34,7 @@
 # order are the server's: "the answer before" is the one kept last, whichever fiber wrote
 # it, and an answer is kept when its fiber begins the next one.  After an answer of more
 # than AM_TOK tokens nothing is known of the answer before.  One of a single token, or of none, is passed
-# over: most often its client left there (D167).
+# over, and so is one whose client left before its end (am_drop): it is no answer.
 # The beginnings are known by a number made of their tokens; that two give the same number would
 # cost a wrong guess.  A prompt shorter than AM_HEAD has none: all answers are looked at.
 .include "defs.inc"
@@ -84,6 +84,7 @@ am_said:    .skip 8                 # what am_last found: 0 = no answer, 1 = one
 
 .section zcode,"ax",@progbits
 .globl am_begin, am_look, am_add
+.globl am_drop                     # zzchat.s
 .globl am_early, am_begins, am_pre, am_find, am_wide, am_rest, am_other, am_place, am_said, AM_TOK     # zzwith.s
 
 # From gen_begin (gen.s), in the place of its store of -1 to pend_x: that store; then the
@@ -492,6 +493,14 @@ am_rest:
     lea rsi, [rsi+AM_IDS+rcx*4]
     mov rcx, rax
     rep movsd
+    ret
+
+# What the fiber wrote so far is no answer (its client left, fl_done in zzchat.s): nothing of it is kept.
+# Clobbers rax, rdx.
+am_drop:
+    mov rdx, [rip+fb_cur]
+    lea rax, [rip+am_cur_n]
+    mov qword ptr [rax+rdx*8], 0
     ret
 
 # From gen_next (gen.s), in the place of its two calls of corp_add, with its arguments

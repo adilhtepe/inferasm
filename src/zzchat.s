@@ -2932,8 +2932,13 @@ fl_think:
     ret
 
 # gen_done (chat.s) jumps here: an answer that ended in its reasoning has no content, and
-# what is left out of the reasoning is not sent either.  Clobbers all caller-saved registers.
+# what is left out of the reasoning is not sent either.  One whose client left is no answer to keep.
+# Clobbers all caller-saved registers.
 fl_done:
+    cmp qword ptr [rip+client_gone], 0
+    je 3f
+    call am_drop
+3:
     mov qword ptr [rip+stop_hold], 0
     cmp qword ptr [rip+stop_hit], 0 # (one in the text of a call that the end closed)
     je 2f

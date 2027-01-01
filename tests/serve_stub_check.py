@@ -2979,6 +2979,28 @@ def left_unread(program):
             made = in_one(two, words(1190 + i, 40), other)
             check(len(made) == 1 and made[0][1] < len(tokens(ruled(two, words(1190 + i, 40)))), f"clients that leave, two system texts: {i}: the answer behind the other one is expected", made)
         s.stop("clients that leave")
+        # One that leaves inside its answer: what it got is not kept as an answer, so the next answer, the first whole
+        # one, begins with the draft of the MTP block at most, and the one behind it with the whole of that.
+        s = Server(program, 120, script=scripted(tmp, "say", say))
+
+        def first_round(text):
+            """The tokens of the first batch behind the prompt."""
+            n, ids = len(s.text), len(tokens(user(text)))
+            _, choice, _ = ask(s, text, max_tokens=40, temperature=0)
+            check(choice["message"].get("content") == bytes(say).decode(), "a client that leaves inside its answer: the next answer", choice)
+            s.wait(lambda: any(p[1] >= ids for p in s.passes(n)), "a client that leaves inside its answer: the passes")
+            return [p[2] for p in s.passes(n) if p[1] >= ids][0]
+        text = words(1200, 40)
+        n, ids = len(s.text), len(tokens(user(text)))
+        c = Client(s, user(text), 40, temperature=0)
+        s.wait(lambda: len([p for p in s.passes(n) if p[1] >= ids]) >= 4, "a client that leaves inside its answer: it is being written")
+        c.leave()
+        s.wait(lambda: s.log("generated"), "a client that leaves inside its answer: the server saw it", 10)
+        got = [int(k) for k in s.log(r"generated (\d+) ")]
+        check(len(got) == 1 and 4 <= got[0] < len(say), "a client that leaves inside its answer: it got a part", got)
+        made = [first_round(words(1201 + i, 40)) for i in range(2)]
+        check(made[0] <= 2 < made[1], "a client that leaves inside its answer: no guess from what it got, one from a whole answer", made)
+        s.stop("a client that leaves inside its answer")
 
 
 def pins(program):

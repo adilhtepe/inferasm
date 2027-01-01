@@ -24,7 +24,9 @@ another way (src/zzlong.s; more of it in T-LONG), and the texts go up to the lon
 argument the system passes (131,071 bytes), with merges over that byte. The classes of characters
 are those of src/unitab.inc; for the characters of the texts their letter, mark and
 number bits must agree with the Unicode database of Python, and above ASCII their
-whitespace bit with `str.isspace`.
+whitespace bit with `str.isspace`.  The whole table is compared with that database too: with one of
+its own version, 16.0.0, it must be what tests/gen_unitab.py writes, to the byte; with an older one
+the class of each character that one knows must be the same.
 
 A symbol that is no token is written as its bytes, so a vocabulary without a token for
 one of the bytes would lose input: the same file without the tab, the line feed, the carriage return,
@@ -49,6 +51,8 @@ import sys
 import tempfile
 import unicodedata
 from pathlib import Path
+
+import gen_unitab
 
 HERE = Path(__file__).resolve().parent
 SLOW = 1500                 # bytes of the longest piece merged by the definition as it stands
@@ -82,6 +86,20 @@ def classes():
 
 
 ASCII_CLS, RANGES = classes()
+
+
+def whole_table():
+    """src/unitab.inc against the Unicode database of this Python -> what was compared."""
+    mine = tuple(map(int, unicodedata.unidata_version.split(".")))
+    its = tuple(map(int, gen_unitab.VERSION.split(".")))
+    if mine == its:
+        assert gen_unitab.table() == (HERE.parent / "src" / "unitab.inc").read_text(), "src/unitab.inc is not what tests/gen_unitab.py writes"
+        return "the table of the classes is that of Unicode 16.0.0"
+    # (a newer one has characters the table does not know; an older one does not have all that are in it)
+    known = [c for c in range(0x110000) if (cls(c) if mine > its else unicodedata.category(chr(c)) != "Cn")]
+    wrong = [c for c in known if cls(c) != gen_unitab.char_class(c)]
+    assert not wrong, f"{len(wrong)} characters have another class in src/unitab.inc than in Unicode {unicodedata.unidata_version}, the first is U+{wrong[0]:04X}"
+    return f"the classes of {len(known):,} characters are those of Unicode {unicodedata.unidata_version}"
 
 
 def cls(cp):
@@ -425,6 +443,7 @@ def main():
         bits, args = args[1], args[2:]
     if not args:
         sys.exit(__doc__)
+    print(f"T-TOKFILE: {whole_table()}", flush=True)
     merges = learn(CORPUS, 400)
     numbers = lcg(11)
     singles = [bytes([b]) for b in range(256)]

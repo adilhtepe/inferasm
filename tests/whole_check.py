@@ -21,14 +21,16 @@ compares what am_look hands to gen_next, call by call, with a model of the rules
 - the four fibers apart, answers of one token (passed over) and of more than 16, more than 32 different
   answers, counts that reach 255;
 - the answer before kept early, when the prompt of the next one is read (am_early, for
-  src/zzwith.s): the am_begin that follows then changes nothing.
+  src/zzwith.s): the am_begin that follows then changes nothing;
+- what was written of an answer whose client left (am_drop): nothing of it is kept, and the answer
+  before it stays the one before the next.
 
 The driver checks the registers each call has to keep and that am_add passes its arguments
 on to corp_add (its exit status names the first call that did not).
 
 The model follows the rules as the comments of src/zzwhole.s state them (the head of the
 file, and those above its routines and tables), not its code.  That the check tells a
-wrong rule from the right one, it shows itself: the same scripts go through nineteen models
+wrong rule from the right one, it shows itself: the same scripts go through twenty models
 with one rule changed each (FAULTS), and every one of them must differ from the program.
 """
 import random
@@ -62,6 +64,7 @@ FAULTS = {
     "old": "the beginning that was new last gives way, not the one used longest ago",
     "late": "an answer is noted behind the beginning of the prompt after it",
     "stale": "am_begin leaves the beginning am_early noted, also when that request never began an answer",
+    "left": "what a client that left got is an answer like any other",
 }
 FILL = [0xAAAA0000 + i for i in range(64)]
 
@@ -129,6 +132,10 @@ class Rules:
 
     def add(self, fiber, tokens):
         self.cur[0 if self.fault == "fibers" else fiber] += tokens
+
+    def drop(self, fiber):
+        if self.fault != "left":
+            self.cur[0 if self.fault == "fibers" else fiber] = []
 
     def count(self, row, place):
         row[place] += 1
@@ -199,7 +206,7 @@ class Rules:
 
 
 def scripts(seed):
-    """-> a list of calls: ("early", fiber, prompt), ("begin", fiber, prompt), ("add", fiber, tokens), ("look", fiber, token, expected)."""
+    """-> a list of calls: ("early", fiber, prompt), ("begin", fiber, prompt), ("add", fiber, tokens), ("look", fiber, token, expected), ("drop", fiber)."""
     rnd = random.Random(seed)
     calls = []
 
@@ -239,6 +246,9 @@ def scripts(seed):
             step = rnd.randrange(1, 17)
             calls.append(("add", fiber, list(answer[i:i + step])))
             i += step
+            if i < len(answer) and rnd.random() < 0.05:
+                calls.append(("drop", fiber))   # its client left
+                return
 
     # one answer again and again, two that alternate, each twice, at random
     for answers, order in ((pool(1), lambda k: 0), (pool(2), lambda k: k % 2), (pool(3), lambda k: (k // 2) % 3),
@@ -291,6 +301,8 @@ def encode(calls):
             words += [4, c[1], len(c[2])] + c[2]
         elif c[0] == "add":
             words += [2, c[1], len(c[2])] + c[2]
+        elif c[0] == "drop":
+            words += [5, c[1]]
         else:
             words += [3, c[1], c[2], len(c[3])] + c[3]
     return struct.pack("<%dI" % (len(words) + 1), *words, 0)
@@ -305,6 +317,8 @@ def model(calls, fault=None):
             rules.early(c[1], c[2])
         elif c[0] == "add":
             rules.add(c[1], c[2])
+        elif c[0] == "drop":
+            rules.drop(c[1])
         else:
             out.append(rules.look(c[1], c[2], c[3]))
     return out

@@ -7261,3 +7261,17 @@ T-CHAT compares the prompt with the template in the model file, for 33 requests,
 *What it does not see.* The stand-in of T-STUB takes a byte for a token, so how the prompt becomes tokens is left to T-TOK. Arguments of an earlier call that are no JSON are written in some way that is not laid down; only what stands around them is compared.
 
 *Not run.* T-CHAT with the model file, and on an ARM processor.
+
+<a id="d177"></a>**D177 - What a client got that left is no answer; the table of Unicode can be made again (2027-01-01, on request: go on with the open topics).**
+
+The server keeps its short answers, of 2 to 16 tokens, and guesses them as drafts ([D112](#d112)). An answer whose client left in the middle was kept as if it were whole. [D167](#d167) passed over those of one token only. The next answer that began like it was then guessed to end there, which made its first batch short and cost a pass more; the text was never wrong, as the model checks every draft.
+
+`fl_done` (`src/zzchat.s`), where every answer of the chat server ends, looks at `client_gone` now and calls `am_drop` (`src/zzwhole.s`): nothing of such an answer is kept, and the answer before it stays the one before the next. An answer whose client takes all of it and then leaves is kept as before.
+
+*The table of Unicode.* `src/unitab.inc` has the classes of all characters, by which a text is cut before it is merged. The script that had made it was a stub of two lines in the repository. `tests/gen_unitab.py` is written again, and with a Python whose database is Unicode 16.0.0 (3.14) it gives the file as it is, to the byte. With any other version it writes nothing, since another table gives other tokens. T-TOKFILE compared the classes of the characters in its own texts with Python's database; it compares the whole table now: with 16.0.0 to the byte, with an older version the class of every character that one knows (289,394 with 15.1.0, all the same).
+
+*Checks.* T-WHOLE has the call and a twentieth wrong model, in which such an answer is kept. T-STUB (`left_unread`): a client leaves after some five of eleven tokens; the next answer, the first whole one, begins with the draft of the MTP block alone, and the one behind it with all eleven. With the build before, the next one began with a batch of four, guessed from what the client had got.
+
+*Not measured*: how often this happens. It takes a client that leaves within a short answer.
+
+*Not run.* With the big model, and on an ARM processor: the port has the same change.

@@ -884,9 +884,6 @@ Robustness:
 
 Engine code:
 
-- A client that leaves inside an answer of 2 to 16 tokens leaves what it got as an answer of its own among the
-  kept ones ([`src/zzwhole.s`](../src/zzwhole.s)). It may be guessed later, which costs a short pass at most
-  ([D167](decisions.md#d167)).
 - The build a program names ([`src/zver.s`](../src/zver.s)) does not cover the versions of
   `as` and `ld`, and the AArch64 port names none.
 
@@ -945,8 +942,6 @@ Checks:
 - The scripts `draft_ids.py`, `ids_text.py`, `replay.py` and `figures.py` of `tools/`
   have no checks ([agent-engineering.md](agent-engineering.md#code-map) says what each
   does).
-- [`tests/gen_unitab.py`](../tests/gen_unitab.py) is a stub of two lines: the generator
-  of [`src/unitab.inc`](../src/unitab.inc) (Unicode 16.0.0) is not in the repository.
 - T-INSTALL sends a signal to the installer alone. A signal to its whole process group, as a
   terminal sends it, is not tried: that the programs the installer starts are out of its
   reach since D107 (a session of their own) is by reading, and so are a `disable` that fails
