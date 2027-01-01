@@ -590,7 +590,7 @@ env_topo:
     ret
 
 # The third-level cache of the cpu this runs on, into the record at rbp: the x2APIC id
-# without the bits of the cpus that share the cache (AMD: leaf 0x8000001D).  r15d = 1: leaf
+# with zeros for the bits of the cpus that share the cache (AMD: leaf 0x8000001D).  r15d = 1: leaf
 # 0xB is there.  Clobbers rax, rbx, rcx, rdx, r14.
 
 

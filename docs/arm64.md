@@ -146,6 +146,10 @@ What fits a machine like this one are the models of A9: one of a billion weights
 - **Not carried over:** the padding (`.skip`) that keeps code where it was measured on
   the server; the threads that leave a crowded cpu, and with them `INFERASM_CPUS`
   ([D144](decisions.md#d144)): it is for two memory nodes, and was measured on none of these processors.
+- **Cores of two kinds.** `a64/zenv.s` does not ask what kind of core a cpu is: each counts as a
+  full one and gets a thread, the slow ones too. On a processor that has both, `taskset` with
+  the fast cpus keeps the threads on them, and `-t` follows; `-t` alone takes the cpus of the
+  lowest numbers, which are the slow ones on many of these processors. Not measured.
 
 ### The files made by tools/a64/port.py
 

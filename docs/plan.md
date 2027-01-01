@@ -843,8 +843,9 @@ Engine code:
   them ([D101](decisions.md#d101)), these do not.
 - The GPU program: the engine neither starts `q4g` nor chooses it
   ([machines/laptop.md](machines/laptop.md#the-gpu-program), [D87](decisions.md#d87)).
-- The GPU program processes prompts only (one token a pass runs at 5 tokens/s) and has
-  no check ([machines/laptop.md](machines/laptop.md#the-gpu-program)).
+- The GPU program processes prompts only (one token a pass runs at 5 tokens/s). Its files have
+  checks (T-GPUFILE, T-KEEP), what it computes has none
+  ([machines/laptop.md](machines/laptop.md#the-gpu-program)).
 - `context_length` and `general.sampling.*` of the model file are neither read nor
   checked: the limit of the context and the sampling defaults are constants of the engine
   ([D90](decisions.md#d90)).
@@ -922,12 +923,12 @@ Checks:
   ([arm64.md](arm64.md#what-has-been-checked)).
 - That the rules T-PROMPT holds the prompt of the big model to are those of the template is asked with the model file only
   ([`tests/chat_check.py`](../tests/chat_check.py), [D176](decisions.md#d176)).
-- Of what `src/zenv.s` finds and chooses, the checks compare three lines of `inferasm env`:
-  `processor`, `kernels` and `memory`. T-ARGS asks that the lines of weights, nodes,
-  threads and cpus are there and that the count of threads is one from 1 to 48; whether
-  the cpus and the nodes are right it asks only on an AMD processor with two equal
-  third-level caches. Which costs `-s gain` counts with (`gn_tau` or `env_tau`) no check sees ([`tests/isa_check.py`](../tests/isa_check.py),
-  [`tests/macenv_check.py`](../tests/macenv_check.py)).
+- The answers T-TOPO gives in the place of the processor and the system are written from their manuals
+  ([D186](decisions.md#d186)): a machine that answers otherwise is not in it. The port's own `a64/zenv.s` has no
+  such check; it counts every cpu as a full core, so on a processor with cores of two kinds the
+  slow ones get threads too ([arm64.md](arm64.md)). On the machine at hand the nodes and the
+  order of the cpus are compared with what the system says only on an AMD processor with two equal
+  third-level caches (T-ARGS), the number of threads on none.
 - `webpage.py`, `logo.py`, `keep_sim.py`, `decide_eval.py`, `membw.c` and `snap.sh` of `tools/` have no checks. What
   `webpage.py` writes names the size of the program, which is that of one version of `as` and `ld`.
 
