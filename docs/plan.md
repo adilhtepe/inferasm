@@ -489,8 +489,12 @@ Measurements:
   reached 46.75 in the best round and 45.14 in the median of D86's night, Turkish 35.39
   and 34.93; no entry names the next step for Turkish ([D84](decisions.md#d84),
   [D85](decisions.md#d85), [D86](decisions.md#d86)).
-- Four requests at a time ([D165](decisions.md#d165)): four long contexts at once are not measured; T-SRV as it
-  stands now (one case more than in its last whole run) and T-TOK, T-FWD and T-CHAT with this build.
+- Four requests at a time ([D165](decisions.md#d165)): four long contexts at once are not measured; T-TOK,
+  T-FWD and T-CHAT with this build. The other checks with the model pass since 2027-01-01
+  ([ryzen7950x.md](machines/ryzen7950x.md)).
+- A text with a `minLength` in a call in XML ([D163](decisions.md#d163)): when the model wants to end it
+  sooner it may write something like the end as text and go on. Seen once with the language model;
+  nothing tried against it.
 - What `tests/bench_live.py` was written for: the server's requests at a time under
   arrivals, with and without a long prompt beside a generation
   ([D88](decisions.md#d88)).
