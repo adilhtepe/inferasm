@@ -59,6 +59,9 @@ which is the order that was fixed in the source before.
 | `cpus` | Thread i runs on the i-th cpu of this list; after a bar, the cpus of the second half of the threads (the second node, or the second chiplet of a Ryzen that has two). Only cpus the process may run on are used (`taskset`, control groups). On macOS threads are not pinned |
 | `build` | Which build the program is ([below](#which-build-it-is)) |
 
+**As the first process of a container** ([D189](decisions.md#d189)). `docker stop`, Ctrl-C and a closed terminal end the program with status 143, 130 or 129, also while it loads the model; `docker run --init` is not needed for it. A long call to the system is finished first: the locking of one matrix with `-w`, a part of the file of `-k`. The server
+of a language model ends by itself for the first two once it listens, with status 0, and with `-k` writes its conversations first: `docker stop` kills it after 10 seconds unless it is given more (`docker stop -t 600`, `stop_grace_period` of Compose). A closed terminal ends the server without its conversations being written.
+
 **Beside other work** ([D144](decisions.md#d144), [D171](decisions.md#d171)). On Linux and x86-64 with two memory nodes the threads leave the cpus of this list while
 other programs keep them waiting there: when one thread waited for a cpu for more than a
 quarter of the time, in two looks one behind the other (ten a second at the most, while the engine works), every thread may run on all cpus of its group, and when that was not seen of the main thread for 2 seconds of work (up to 64, when

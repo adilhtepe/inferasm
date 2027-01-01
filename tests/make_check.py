@@ -56,6 +56,7 @@ NOT_MACEMU = {
     "check-hc": "links the objects of the Linux build with a driver of its own",
     "check-few": "links the objects of the Linux build with a driver of its own",
     "check-lock": "links objects of the Linux build with a driver of its own",
+    "check-init": "links the objects of the Linux build anew; a Mac has no such first process",
     "check-topo": "links the objects of the Linux build with a driver of its own",
     "check-keep": "links the objects of the Linux build with a driver of its own",
     "check-whole": "links an object of the Linux build with a driver of its own",

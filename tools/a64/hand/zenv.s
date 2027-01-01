@@ -42,6 +42,7 @@ env_start:
 .equ HW_NEED, 1<<8|1<<10|1<<20      # atomics, half floats in vectors, the dot product
 env_start:
     mov r15, rsp
+    call init_signals               # (zzinit.s: a container can stop it) before anything that takes time
     mov rbx, [r15]                  # argc
     lea r12, [r15+rbx*8+16]         # the environment
     mov rsi, r12

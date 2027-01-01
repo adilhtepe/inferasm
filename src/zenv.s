@@ -140,6 +140,9 @@ r_nopin:    .asciz "threads are not pinned"
 # The entry point.  rsp = argc, argv, 0, the environment, 0.  Does not return.
 env_start:
     mov r15, rsp
+.ifndef MACOS
+    call init_signals               # (zzinit.s: a container can stop it) before anything that takes time
+.endif
     mov eax, 1                      # the level every kernel needs: AVX and F16C, and a
     cpuid                           # system that keeps the ymm registers
     and ecx, (1<<27)|(1<<28)|(1<<29)

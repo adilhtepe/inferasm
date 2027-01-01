@@ -179,6 +179,7 @@ r_nopin:
 .balign 4
 env_start:
     mov r15, sp
+    bl init_signals                 // (zzinit.s: a container can stop it) before anything that takes time
     ldr rbx, [r15]                  // argc
     add r12, r15, rbx, lsl #3       // the environment
     add r12, r12, #16
