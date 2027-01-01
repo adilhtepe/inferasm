@@ -1,13 +1,13 @@
 # Written by deploy/install of inferasm, which shows with `plan` why each option is there.
 # Change it by running the installer again; `deploy/install rollback` goes back.
 [Unit]
-Description=inferasm: Qwen4-35B-A3B inference server in assembly (127.0.0.1:8189, OpenAI chat API)
+Description=inferasm: LLM inference server in assembly (127.0.0.1:8189, OpenAI chat API)
 # A server that ends four times in ten minutes stays down (`systemctl --user reset-failed inferasm`).
 StartLimitIntervalSec=600
 StartLimitBurst=4
 
 [Service]
-ExecStart=/home/claude/.local/lib/inferasm/releases/60907e92db9d1d15/inferasm -s hermes -c 4 -k /arsiv/q4asm-state-claude/kept-heretic-v3-q4.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/inferasm/releases/60907e92db9d1d15/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00001-of-00002.gguf /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00002-of-00002.gguf
+ExecStart=/home/claude/.local/lib/inferasm/releases/873d827b0c04808f/inferasm -s hermes -R 2 -c 4 -k /arsiv/q4asm-state-claude/kept-heretic-v3-q4.bin -K 600 -M /home/claude/.local/lib/q4asm/mtp-qwen4-35b-a3b-tr-code-1218-q8_0.gguf -F /home/claude/.local/lib/inferasm/releases/873d827b0c04808f/draft-ids.txt -L /home/claude/.local/state/q4asm/requests -P serve 8189 /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00001-of-00002.gguf /arsiv/q4asm-archive-claude/heretic-v3-q4/Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-Q4_K_XL-00002-of-00002.gguf
 UMask=0077
 TimeoutStartSec=413
 TimeoutStopSec=600
