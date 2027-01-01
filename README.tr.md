@@ -18,9 +18,10 @@ uydurur; 64 bit ARM için de bir taşıması vardır.
 
 - **Birçok model.** Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı
   ya da uzmansız. Hangilerinin neye karşı sınandığı [Modeller](#modeller) bölümündedir.
-- **Sohbet.** `/v1/chat/completions`: akışlı yanıt, araç çağrıları, şemaya bağlı JSON yanıtlar,
-  istenirse akıl yürütme ve bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır ve
-  her birinin istemini kendisi yazar; bunların dışındaki şablonları çalıştırır.
+- **Sohbet.** `/v1/chat/completions`: akışlı yanıt, şemasına bağlı tutulan araç çağrıları ve JSON
+  yanıtlar, istenirse akıl yürütme, `logprobs` ve bilinen örnekleme ayarları. Sunucu yayımlanmış
+  667 sohbet şablonunu tanır ve her birinin istemini kendisi yazar; bunların dışındaki şablonları
+  çalıştırır.
 - **Kararlar.** Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin
   üretilmeden her seçenek için bir olasılık çıkar.
 - **Embedding'ler**, bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da
@@ -100,7 +101,10 @@ modellerin çoğu çalıştırılmadı.
 Qwen3-Coder, Llama 3.1 ve 3.2, Granite 4, Mistral Nemo, Small 2409 ve 3.2, Ministral 3,
 Magistral ve Devstral'inkiler ile QwQ, MiMo, MiniCPM5 ve Nanbeige'inkilerin de aralarında olduğu
 60 şablon daha. Yorumlanan bir şablonda da, çağrıları sunucunun okuduğu bir biçimde ya da llm-jp
-modelleri gibi bir kanalda ([D160](docs/decisions.md#d160)) yazıyorsa çalışır. Bir gramer çağrıları isteğin araçlarına bağlar
+modelleri gibi bir kanalda ([D160](docs/decisions.md#d160)) yazıyorsa çalışır: o 276 şablonun
+157'sinde. Bir gramer çağrıları isteğin araçlarına, argümanları da aracın JSON şemasına bağlar
+([D162](docs/decisions.md#d162), [D163](docs/decisions.md#d163)); şemasına uyulması sağlanamayan bir
+araçta yalnız adlar ve türler tutulur, sunucu da bunu stderr'e yazar
 ([D129](docs/decisions.md#d129) ile [D133](docs/decisions.md#d133) arası,
 [D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149),
 [D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152), [D154](docs/decisions.md#d154)).
@@ -278,6 +282,12 @@ ile ulaşılıyor; metin bağlamını ya da sunucunun daha önce ürettiğini te
 aşılıyor. Daha az taslağın tuttuğu düz yazı ise 30'da kalıyor. Bu hikâyeyi ölçümleriyle
 [docs/performance.md](docs/performance.md) anlatır.
 
+**Aynı anda birkaç istek.** En çok dört istek aynı geçişleri paylaşır ve her biri tek başına
+alacağı metni alır ([D165](docs/decisions.md#d165)). Ryzen 9 7950X'te 200 token'lık sekiz yanıt art
+arda saniyede 35, ikişer ikişer 46, dörder dörder 57 token hızla geldi; dörtlüde her isteğin hızı
+tek başınayken olanın yarısıdır. Uzun bağlamlarla ölçülmedi. `-R` daha küçük bir sayı seçer, bu da
+bellek kazandırır.
+
 **İstenirse daha az uzman.** Her token, her blokta 256 uzmandan 8'ini kullanır. `-e 6 -E 8` ile
 bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı,
 `-e 4 -E 8` ile %17. Bu, metni değiştirir; onun için istenmedikçe kapalıdır. 210 soruda
@@ -378,6 +388,10 @@ Tek dal vardır, `main`, ve tek derleme. Ne yapacağını, açılırken buldukla
 | Daha az bellek | Baytların onda dokuzunu tutan uzman yığınları eşlenmiş dosyada kalır; o da dar geliyorsa bir geçişin seçtiği uzmanlar önceden okunur |
 | Çekirdekler, donanım iş parçacıkları, bellek düğümleri, yongacıklar | Düşük güçlü olmayan her çekirdeğe bir iş parçacığı, her biri kendi işlemcisinde (sayıyı `-t` belirler) |
 
+Eşlenmiş dosyada kalan ağırlıkları sistem, başka bir program bellek isteyince atabilir; o zaman
+diskten yeniden okunurlar. Başkalarıyla paylaşılan bir makine için `-w` onları bellekte tutar
+([D159](docs/decisions.md#d159)). İstenmedikçe kapalıdır ve ne kazandırdığı ölçülmedi.
+
 Qwen4-35B-A3B'de hangi rutinler seçilirse seçilsin çarpımlar bit bit aynıdır (T-ISA testi; o modelin
 karşılaşmadığı istisnalar ve karşılaştırılmayanlar [docs/usage.md](docs/usage.md#the-machine)
 ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birinin kaydı:
@@ -393,9 +407,10 @@ ve [docs/testing.md](docs/testing.md) sayfalarındadır). Makineler ve her birin
 çarpımlı ARMv8.2): Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. Hesap
 rutinleri elle yazıldı; gerisini `src/` dosyalarından bir program üretir
 ([D117](docs/decisions.md#d117)). İki Neoverse-N1 çekirdeğinde modelsiz
-kontrolleri geçiyor; 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
+testleri geçiyor; yalnız en yenileri, 2027-01-01 tarihli olanlar, orada henüz koşmadı. 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
 Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
+Bu modelle yapılan testlerden T-SPEC'in orada 77 koşusundan 5'i eksik; T-SRV ise modeli bellekte tutabilen bir ARM makinesi istiyor.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler
@@ -408,17 +423,18 @@ için NumPy; tokenizer, 40 bloğun hepsinin ara vektörleri ve logit'ler için l
 make check-nomodel
 ```
 
-model gerektirmeyen 45 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
-rutinleri, tokenizer, ikinci ileri geçiş ve metni, jinja2'ye karşı sohbet şablonları ve araçlar,
-modelin yerinde bir taklitle sunucu, kalabalık makinede iş parçacıkları, kurulum betiği ve
-çekirdeğinin yerine geçen bir programla macOS derlemesi.
+model gerektirmeyen 52 testi koşar: komut satırları, bozuk ve kötü niyetli model dosyaları, hesap
+rutinleri, tokenizer, örnekleyici, JSON okuyucusu ve şemaya bağlı yanıtlar, ikinci ileri geçiş ve
+metni, jinja2'ye karşı sohbet şablonları ve araçlar, modelin yerinde bir taklitle sunucu, kalabalık
+makinede de iş parçacığı havuzu, kurulum betiği ve çekirdeğinin yerine geçen bir programla macOS
+derlemesi.
 
 ```bash
 make check
 ```
 
 önce bunları, sonra modelle yapılanları koşar: bütün rutin seçenekleri, llama.cpp'ye karşı
-tokenizer ve ileri geçiş, tek tek token'lara karşı yığınlar, bir geçişte iki dizi, düz üretime
+tokenizer ve ileri geçiş, tek tek token'lara karşı yığınlar, bir geçişte iki ve dört dizi, düz üretime
 karşı spekülatif üretim, bozuk ve kötü niyetli isteklerle sunucu, ileri geçişin logit'lerine
 karşı kararlar. Modelin ve bir llama.cpp derlemesinin yollarını `local.mk` dosyasında
 ([`local.mk.example`](local.mk.example)) ve bir kez `make refs` çalıştırılmasını ister.
@@ -436,10 +452,13 @@ geçti ([D109](docs/decisions.md#d109)). 2026-12-29'dan beri orada testler model
 sürümünü (61 GB dosya) kullanıyor ve uzmanları dosyada bırakıyor; bu dosyaları yükleyen bütün
 testler geçti, ama tek bir `make check` koşusunda değil ([D121](docs/decisions.md#d121)). Servis
 2026-12-30'dan beri aynı sürümün 4 bitliğiyle çalışıyor ([D145](docs/decisions.md#d145),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). Öteki
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). İkinci
+sunucuda modelle yapılan sekiz test 2027-01-01'de, aynı anda dört isteği ve şemaları içeren
+derlemeyle geçti; llama.cpp'ye karşı olan üçü orada koşmadı
+([kaydı](docs/machines/ryzen7950x.md)). Öteki
 modeller 2026-12-27 ile 2026-12-31 arasında geldi; her birinin neyle karşılaştırıldığı
-[Modeller](#modeller) bölümündedir. [Sonuçlar](#sonuçlar) bölümünde büyük modelin hızları
-2026-12-20'ye kadarki derlemelerindir.
+[Modeller](#modeller) bölümündedir. [Sonuçlar](#sonuçlar) bölümünde büyük modelin ilk sunucudaki
+hızları 2026-12-20'ye kadarki derlemelerindir.
 
 Kullanmadan önce bilinmesi gerekenler:
 

@@ -121,6 +121,11 @@ BOUND, MADE = found("en", r"That allows (\d+)\s+passes a second"), found("en", r
 if (BOUND, MADE) != (found("tr", r"saniyede (\d+) geçişe yeterdi"), found("tr", r"motor (\d+) yapıyor")):
     stop("the two READMEs give other numbers of passes a second")
 
+# How many checks need no model: what `check-nomodel` of the Makefile names.
+CHECKS = str(len(re.search(r"^check-nomodel:(.*)$", read("Makefile"), re.M).group(1).split()))
+if (CHECKS, CHECKS) != (found("en", r"runs the (\d+) checks that need no model"), found("tr", r"model gerektirmeyen (\d+) testi koşar")):
+    stop("the Makefile has %s checks that need no model, and a README gives another number" % CHECKS)
+
 # The other figures and dates of the page, each with the words of its README around it (line
 # breaks of the README count as blanks).
 NEED = {
@@ -141,6 +146,9 @@ NEED = {
            "With `-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a second; with `-e 4 -E 8` it was 17%",
            "Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two or three points",
            "Of 42 short commands two went wrong that all eight experts follow",
+           "Up to four requests share the passes, and each gets the text it gets alone",
+           "eight answers of 200 tokens came at 35 tokens a second one after the other, at 46 with two at a time and at 57 with four; each of the four then has half the speed it has alone",
+           "the arguments to the JSON schema of the tool", "`logprobs`",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
@@ -161,6 +169,9 @@ NEED = {
            "`-e 6 -E 8` ile bunların yalnız en ağır altısı hesaplanır; Ryzen 9 7950X böyle saniyede %12 daha çok token yazdı, `-e 4 -E 8` ile %17",
            "210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz",
            "42 kısa komuttan sekiz uzmanın yerine getirdiği ikisi yanlış oldu",
+           "En çok dört istek aynı geçişleri paylaşır ve her biri tek başına alacağı metni alır",
+           "200 token'lık sekiz yanıt art arda saniyede 35, ikişer ikişer 46, dörder dörder 57 token hızla geldi; dörtlüde her isteğin hızı tek başınayken olanın yarısıdır",
+           "argümanları da aracın JSON şemasına bağlar", "`logprobs`",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
            "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
@@ -220,8 +231,8 @@ T = {
         "terms": [
             ("Many models", "Eleven architectures: Llama, Qwen, Mistral, SmolLM3, Granite and the distillations of DeepSeek-R1, with experts "
                             "and without, up to Qwen4-35B-A3B with 35 billion parameters."),
-            ("Chat", "<code>/v1/chat/completions</code> with streaming, tool calls, JSON answers, reasoning on request and the usual "
-                     "sampling parameters. The server knows 667 published chat templates and runs any other."),
+            ("Chat", "<code>/v1/chat/completions</code> with streaming, tool calls and JSON answers that are held to their schema, "
+                     "reasoning on request, <code>logprobs</code> and the usual sampling parameters. The server knows 667 published chat templates and runs any other."),
             ("Decisions", "A text, a question and its options in; a probability for every option out, from one reading of the prompt "
                           "and without generating text."),
             ("Embeddings", "With a model trained for them, Qwen3-Embedding-0.6B: whole or shortened vectors, of texts or token ids."),
@@ -278,6 +289,9 @@ T = {
         "meter": "%s of the %s passes a second that the memory allows" % (MADE, BOUND),
         "c_p2": "Every token beyond one a pass is a draft that was right. <a href=\"%sdocs/performance.md\">Where the time goes, "
                 "what made it faster and what did not</a>." % BLOB,
+        "c_p4": "Up to four requests share the passes, and each gets the text it gets alone. On the Ryzen 9 7950X eight answers of 200 "
+                "tokens came at 35 tokens a second one after the other, at 46 with two at a time and at 57 with four; each of the four "
+                "then has half the speed it has alone. <a href=\"%sdocs/decisions.md#d165\">How they share a pass</a>." % BLOB,
         "c_p3": "Two options read less for a token: with <code>-e 6 -E 8</code> it computes six of its eight experts in each block, and the "
                 "Ryzen 9 7950X wrote 12%% more tokens a second; with <code>-e 4 -E 8</code> it was 17%%. They change the text and are off "
                 "unless asked for. Of 210 questions no fewer were answered right than with all eight, which does not rule out a loss of two "
@@ -342,12 +356,12 @@ T = {
         "test_p": "Every kernel and every layer was compared with an independent reference before other code was built on it: "
                   "gguf-py for the file format and the dequantizers, NumPy for the products and functions, llama.cpp for the "
                   "tokenizer, for the intermediate vectors of all 40 blocks of Qwen4-35B-A3B and for the logits.",
-        "test_p2": "This runs the checks that need no model. <a href=\"%sdocs/testing.md\">Every test with what it proves</a>." % BLOB,
+        "test_p2": "This runs the %s checks that need no model. <a href=\"%sdocs/testing.md\">Every test with what it proves</a>." % (CHECKS, BLOB),
         "lim_h": "Before you use it",
         "lims": ["One model a process, on the loopback interface, without authentication of its own.",
                  "A file with an architecture the program does not know, or a chat template it cannot read, is refused when it starts.",
-                 "Not implemented: <code>n</code>, images. An answer is held to its JSON schema, but not to <code>pattern</code>, "
-                 "<code>format</code> and a few other words of one.",
+                 "Not implemented: <code>n</code>, images. Answers and tool calls are held to their JSON schema, but not to "
+                 "<code>pattern</code>, <code>format</code> and a few other words of one.",
                  "Above 9 billion parameters only Qwen4-35B-A3B has been run."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">All limits</a>." % BLOB,
         "docs_h": "Read further", "docs_note": "",
@@ -382,8 +396,8 @@ T = {
         "terms": [
             ("Birçok model", "On bir mimari: Llama, Qwen, Mistral, SmolLM3, Granite ve DeepSeek-R1 damıtmaları; uzmanlı ya da uzmansız, 35 "
                              "milyar parametreli Qwen4-35B-A3B'ye kadar."),
-            ("Sohbet", "<code>/v1/chat/completions</code>: akışlı yanıt, araç çağrıları, JSON yanıtlar, istenirse akıl yürütme ve "
-                       "bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır, ötekileri çalıştırır."),
+            ("Sohbet", "<code>/v1/chat/completions</code>: akışlı yanıt, şemasına bağlı tutulan araç çağrıları ve JSON yanıtlar, "
+                       "istenirse akıl yürütme, <code>logprobs</code> ve bilinen örnekleme ayarları. Sunucu yayımlanmış 667 sohbet şablonunu tanır, ötekileri çalıştırır."),
             ("Kararlar", "Bir metin, bir soru ve seçenekleri girer; istem bir kez okunur, metin üretilmeden her seçenek için bir "
                          "olasılık çıkar."),
             ("Embedding'ler", "Bunun için eğitilmiş bir modelle: Qwen3-Embedding-0.6B. Tam ya da kısaltılmış vektörler, metinden ya da "
@@ -442,6 +456,9 @@ T = {
         "meter": "Belleğin izin verdiği saniyede %s geçişten motorun yaptığı: %s" % (BOUND, MADE),
         "c_p2": "Geçiş başına birden fazla olan her token, tutmuş bir taslaktır. <a href=\"%sdocs/performance.md\">Zamanın nereye "
                 "gittiği, neyin hızlandırdığı, neyin hızlandırmadığı</a>." % BLOB,
+        "c_p4": "En çok dört istek aynı geçişleri paylaşır ve her biri tek başına alacağı metni alır. Ryzen 9 7950X'te 200 token'lık "
+                "sekiz yanıt art arda saniyede 35, ikişer ikişer 46, dörder dörder 57 token hızla geldi; dörtlüde her isteğin hızı tek "
+                "başınayken olanın yarısıdır. <a href=\"%sdocs/decisions.md#d165\" hreflang=\"en\">Bir geçişi nasıl paylaşırlar</a>." % BLOB,
         "c_p3": "İki seçenek, token başına daha az okur: <code>-e 6 -E 8</code> ile her blokta sekiz uzmandan altısı hesaplanır; Ryzen 9 "
                 "7950X böyle saniyede %%12 daha çok token yazdı, <code>-e 4 -E 8</code> ile %%17. Bunlar metni değiştirir ve istenmedikçe "
                 "kapalıdır. 210 soruda doğru yanıtlar sekiz uzmanla olduğundan az değildi, ama bu iki üç puanlık bir kaybı dışlamaz. "
@@ -507,11 +524,11 @@ T = {
         "test_p": "Her hesap rutini ve her katman, üzerine başka kod kurulmadan önce bağımsız bir referansla karşılaştırıldı: dosya "
                   "biçimi ve nicemleme çözücüler için gguf-py, çarpımlar ve fonksiyonlar için NumPy; tokenizer, Qwen4-35B-A3B'nin 40 bloğunun "
                   "hepsinin ara vektörleri ve logit'ler için llama.cpp.",
-        "test_p2": "Bu komut model gerektirmeyen testleri koşar. <a href=\"%sdocs/testing.md\">Her test ve neyi kanıtladığı</a>." % BLOB,
+        "test_p2": "Bu komut model gerektirmeyen %s testi koşar. <a href=\"%sdocs/testing.md\">Her test ve neyi kanıtladığı</a>." % (CHECKS, BLOB),
         "lim_h": "Kullanmadan önce",
         "lims": ["Süreç başına bir model; yalnız geri döngü (loopback) arayüzünde ve kendi kimlik doğrulaması olmadan.",
                  "Mimarisi tanınmayan ya da sohbet şablonu okunamayan bir dosya açılışta reddedilir.",
-                 "Olmayanlar: <code>n</code>, görseller. Yanıt, verilen JSON şemasına uymak zorundadır; şemadaki <code>pattern</code>, "
+                 "Olmayanlar: <code>n</code>, görseller. Yanıtlar ve araç çağrıları JSON şemalarına uymak zorundadır; şemadaki <code>pattern</code>, "
                  "<code>format</code> ve birkaç sözcük daha uygulanmaz.",
                  "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı."],
         "lim_more": "<a href=\"%sdocs/usage.md#limits\">Bütün sınırlar</a>." % BLOB,
@@ -678,6 +695,7 @@ def page(t):
 <div><h3>{t['c_h']}</h3><p>{t['c_p']}</p>
 <div class="meter" role="img" aria-label="{html.escape(t['meter'], quote=True)}">{meter}</div>
 <p>{t['c_p2']}</p>
+<p>{t['c_p4']}</p>
 <p>{t['c_p3']}</p></div>
 </div>
 </div>

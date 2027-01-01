@@ -19,9 +19,9 @@ F16C, and a port runs on 64-bit ARM.
 - **Many models.** Llama, Qwen, Mistral, SmolLM3, Granite and the distillations of
   DeepSeek-R1, with experts and without. [Models](#models) says which, and what each was
   checked against.
-- **Chat.** `/v1/chat/completions` with streaming, tool calls, JSON answers held
-  to a schema, reasoning on request and the usual sampling parameters. The server knows 667 published chat templates and
-  writes the prompt of each itself; any other one it runs.
+- **Chat.** `/v1/chat/completions` with streaming, tool calls and JSON answers that are held to
+  their schema, reasoning on request, `logprobs` and the usual sampling parameters. The server
+  knows 667 published chat templates and writes the prompt of each itself; any other one it runs.
 - **Decisions.** A text, a question and its options in; a probability for every option out,
   from one reading of the prompt and without generating text.
 - **Embeddings** with a model trained for them, Qwen3-Embedding-0.6B: whole or shortened
@@ -96,8 +96,10 @@ these models were not run.
 Qwen3-Coder, Llama 3.1 and 3.2, Granite 4, Mistral Nemo, Small 2409 and 3.2, Ministral 3,
 Magistral and Devstral, and 60 others, such as those of QwQ, MiMo, MiniCPM5 and Nanbeige. They
 work with an interpreted template, too, if it writes its calls in a form the server reads, or in a
-channel, as llm-jp's models do ([D160](docs/decisions.md#d160)). A grammar holds the calls to the
-tools of the request
+channel, as llm-jp's models do ([D160](docs/decisions.md#d160)): with 157 of those 276. A grammar
+holds the calls to the tools of the request, and the arguments to the JSON schema of the tool
+([D162](docs/decisions.md#d162), [D163](docs/decisions.md#d163)); a tool whose schema cannot be
+kept to is held to its names and types, and the server says so on stderr
 ([D129](docs/decisions.md#d129) to [D133](docs/decisions.md#d133),
 [D137](docs/decisions.md#d137), [D147](docs/decisions.md#d147), [D149](docs/decisions.md#d149),
 [D151](docs/decisions.md#d151), [D152](docs/decisions.md#d152), [D154](docs/decisions.md#d154)).
@@ -274,6 +276,12 @@ asked for are reached on new code with `-s auto` and passed where text repeats i
 what the server generated before; prose, where fewer drafts are right, runs at 30.
 [docs/performance.md](docs/performance.md) tells that story with its measurements.
 
+**Several requests at a time.** Up to four requests share the passes, and each gets the text it
+gets alone ([D165](docs/decisions.md#d165)). On the Ryzen 9 7950X eight answers of 200 tokens came
+at 35 tokens a second one after the other, at 46 with two at a time and at 57 with four; each of
+the four then has half the speed it has alone. Long contexts were not measured. `-R` sets a lower
+number, which saves memory.
+
 **Fewer experts, on request.** Every token takes 8 of the 256 experts in each block. With
 `-e 6 -E 8` it computes the six heaviest of them, and the Ryzen 9 7950X wrote 12% more tokens a
 second; with `-e 4 -E 8` it was 17%. This changes the text, so it is off unless asked for. Of 210
@@ -374,6 +382,11 @@ There is one branch, `main`, and one build. What it finds when it starts decides
 | Less memory | The expert stacks, nine tenths of the bytes, stay in the mapped file; where even that is tight, the experts a pass has chosen are read ahead |
 | Cores, hardware threads, memory nodes, chiplets | One thread per core that is not a low-power core, each on a cpu of its own (`-t` sets the number) |
 
+Weights that stay in the mapped file can be dropped by the system when another program asks for
+memory, and are then read from the disk again. For a machine shared with others `-w` keeps them in
+memory ([D159](docs/decisions.md#d159)). It is off unless asked for, and what it gives has not been
+measured.
+
 With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA;
 the exceptions, which that model does not meet, and what was not compared are in
 [docs/usage.md](docs/usage.md#the-machine) and
@@ -389,11 +402,13 @@ the exceptions, which that model does not meet, and what was not compared are in
 **AArch64.** `make inferasm-a64` builds the engine for 64-bit ARM processors (ARMv8.2 with the
 dot product), from `a64/`: everything the Linux build does, with the bits of the x86 engine.
 The kernels are written by hand; a program makes the rest from `src/`
-([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a model pass, and
+([D117](docs/decisions.md#d117)). On two Neoverse-N1 cores its checks without a model pass, but for the
+newest, of 2027-01-01, which have not run there yet. There
 Qwen3.5 with 2 and 9 billion weights gives the bytes of the x86 engine: about 10 and 3 tokens a
 second. The smaller one reads a prompt at 29 to 31 ([D134](docs/decisions.md#d134)), about 0.9 of
 the speed of llama.cpp there. Qwen4-35B-A3B, which does not fit into the 12 GB there, gives those
-bytes too, read from the disk at up to half a token a second.
+bytes too, read from the disk at up to half a token a second. Of the checks with it T-SPEC lacks 5
+of its 77 runs there, and T-SRV needs an ARM machine that holds the model in memory.
 Record: [docs/arm64.md](docs/arm64.md).
 
 ## Tests
@@ -407,10 +422,11 @@ the logits.
 make check-nomodel
 ```
 
-runs the 45 checks that need no model: command lines, damaged and hostile model files, kernels,
-tokenizer, the second forward pass and its text, chat templates and tools against jinja2, the
-server with a stub in the place of the model, the threads on a crowded machine, the installer,
-the macOS build through a stand-in for its kernel.
+runs the 52 checks that need no model: command lines, damaged and hostile model files, kernels,
+tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
+its text, chat templates and tools against jinja2, the server with a stub in the place of the
+model, the thread pool, also on a crowded machine, the installer, the macOS build through a
+stand-in for its kernel.
 
 ```bash
 make check
@@ -436,9 +452,13 @@ the third version of the model in 8 bits, 61 GB of files, with the experts left 
 check that loads those has passed, though not in one run of `make check`
 ([D121](docs/decisions.md#d121)). The service has the same version in 4 bits since 2026-12-30
 ([D145](docs/decisions.md#d145),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). The other
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). On the
+second server eight checks with the model passed on 2027-01-01, with four requests at a time and
+the schemas in the build; the three against llama.cpp did not run there
+([the record](docs/machines/ryzen7950x.md)). The other
 models came between 2026-12-27 and 2026-12-31; [Models](#models) says what each was compared
-with. The speeds of the large model under [Results](#results) are of builds up to 2026-12-20.
+with. The speeds of the large model on the first server under [Results](#results) are of builds up
+to 2026-12-20.
 
 What to know before using it:
 
