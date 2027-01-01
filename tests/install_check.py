@@ -600,10 +600,15 @@ class World:
         return p.returncode
 
     def process(self, name=NOW):
-        """The words of the process that runs for a unit, or []."""
+        """The words of the process that runs for a unit, or [].  While a program takes the place of another (env, and
+        every start), the kernel shows a line without a word for a moment: that one is read again."""
         pid = self.service(name).get("pid", 0)
+        words, until = [], time.monotonic() + 10
         try:
-            words = open(f"/proc/{pid}/cmdline").read().split("\0")[:-1] if pid else []
+            while pid and not words and time.monotonic() < until:
+                words = open(f"/proc/{pid}/cmdline").read().split("\0")[:-1]
+                if words[:1] == ["/usr/bin/env"]:
+                    words = []
         except OSError:
             return []
         return words[2:] if words[1:2] == ["-IS"] else words    # (the stand-in for the engine is a script)
