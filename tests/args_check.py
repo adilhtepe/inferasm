@@ -43,6 +43,9 @@ import time
 if len(sys.argv) != 2:
     sys.exit(__doc__)
 BINARY = sys.argv[1]
+NM_BINARY = BINARY                                                        # the file nm reads symbol addresses from
+if _run := re.match(rb'#!/bin/sh\nexec +"([^"]+)"', open(BINARY, "rb").read(4096)):
+    NM_BINARY = os.fsdecode(_run[1])                                      # build/a64/run is a script; nm needs the binary it execs
 FLAGS = ["-l", "-P", "-w", "-G"]                                          # options without a value
 VALUED = [["-t", "2"], ["-b", "2"], ["-s", "0"], ["-q", "6"], ["-e", "4"], ["-E", "8"], ["-R", "2"], ["-k", "f"], ["-K", "9"],
           ["-c", "3"], ["-M", "f"], ["-F", "f"], ["-L", "d"], ["--lora", "f"]]    # in the order of docs/usage.md
@@ -273,7 +276,7 @@ if ARM != (platform.machine() == "aarch64") or not readable():
     print("T-ARGS: what the options store: the memory of the program cannot be read here, not tested")
 else:
     places = {}
-    for line in subprocess.run(["nm", BINARY], capture_output=True, text=True, check=True).stdout.splitlines():
+    for line in subprocess.run(["nm", NM_BINARY], capture_output=True, text=True, check=True).stdout.splitlines():
         words = line.split()
         if len(words) == 3 and words[2] in VARIABLES:
             if words[2] in places:

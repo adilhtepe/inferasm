@@ -940,11 +940,13 @@ lowest priority and 1.2 GB of memory at most, and the service was not restarted.
   the cases in a PID namespace, which the machine does not let a user open.
 - *T-STUB* as a whole failed in each of four runs, by one fault in three of them and five in the other, mostly in other places each time and all counts or limits of time.
   Its groups run side by side, which is too much for a unit held to one processor, as on 2026-12-30. Alone, the two that failed first
-  (`queue_signs`, `gives_way_again`) passed six times of six, and the group of [D190](decisions.md#d190), `silent`, two of two. The other groups are
-  being run one by one; four more had passed when this was written.
-- *With [D191](decisions.md#d191)*, built there the same day: its group `sends_on` and T-EMBED (277) pass.
-- *Not run there:* T-LOCK ends by saying that there is no memory to spare for it under this limit; T-ARGS, T-VERSION, T-JINJA, T-Q8CONVERT and the part of T-ISA
-  that needs no model were not part of this run; nothing was run with the model of 36 GB.
+  (`queue_signs`, `gives_way_again`) passed six times of six, and the group of [D190](decisions.md#d190), `silent`, two of two. Run one at a time
+  afterwards, every group passed, none failed.
+- *With [D191](decisions.md#d191)*, built there the same day: its group `sends_on`, T-EMBED (277), T-VERSION, T-JINJA, T-Q8CONVERT and the part of
+  T-ISA that needs no model pass.
+- *T-ARGS* failed only because the check read the symbols of `build/a64/run` with `nm`, and on the port that file is a shell wrapper, not the binary it
+  runs; read from the binary the wrapper names (as T-INIT is since [D189](decisions.md#d189)), it passes on both builds.
+- *Not run there:* T-LOCK ends by saying that there is no memory to spare for it under this limit; nothing was run with the model of 36 GB.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B
