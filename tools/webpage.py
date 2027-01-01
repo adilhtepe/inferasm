@@ -151,6 +151,7 @@ NEED = {
            "the arguments to the JSON schema of the tool", "`logprobs`",
            "the intermediate vectors of all 40 blocks", "2 x Xeon E5-2697 v2, 128 GB on two nodes", "Ryzen 9 7950X, 64 GB",
            "prompts 1.4 to 1.5 times as fast as with AVX2", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
+           "10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread, and 66.5 in place of 126.5 beside 32 busy loops",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
            "On bir mimariyi", "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı", "yayımlanmış 667 sohbet şablonunu", "Araçlar tanınan şablonların 255'inde çalışır", "Modelin şablonunda varsa",
@@ -174,6 +175,7 @@ NEED = {
            "argümanları da aracın JSON şemasına bağlar", "`logprobs`",
            "40 bloğun hepsinin ara vektörleri", "2 x Xeon E5-2697 v2, iki düğümde 128 GB", "Ryzen 9 7950X, 64 GB",
            "istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı", "Core Ultra 5 225H, 32 GB", "Core i5-8279U, 8 GB",
+           "bağlı bir programın yanında 35,9 yerine 10,9 saniye, 32 meşgul döngünün yanında 126,5 yerine 66,5 saniye sürdü",
            "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
 }
 for lang, words in NEED.items():
@@ -349,6 +351,10 @@ T = {
                   ("A laptop: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "Runs with AVX-VNNI"),
                   ("MacBook Pro 13-inch 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
                    "A static Mach-O program is built on Linux. It has not run on the MacBook yet")],
+        "busy": "On a machine shared with other programs the threads leave the cpus that those crowd. On the Ryzen the same requests to "
+                "Qwen4-35B-A3B then took 10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread, and as long as before "
+                "with nothing beside it. With one memory node this has to be asked for: <code>INFERASM_CPUS=follow</code>. "
+                "<a href=\"%sdocs/machines/ryzen7950x.md#threads-that-leave-their-cpus-2027-01-01\">The measurement</a>." % BLOB,
         "a64": "<code>make inferasm-a64</code> builds the engine for 64-bit ARM processors with the dot product, from "
                "<code>a64/</code>: everything the Linux build does, with the bits of the x86 engine. On two Neoverse-N1 cores "
                "Qwen3.5 with 2 and 9 billion weights writes about 10 and 3 tokens a second; Qwen4-35B-A3B, read from the disk, writes at most half a token. "
@@ -518,6 +524,11 @@ T = {
                   ("Bir dizüstü: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "AVX-VNNI ile çalışıyor"),
                   ("MacBook Pro 13 inç 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
                    "Statik bir Mach-O programı Linux'ta derlenir. MacBook'ta henüz çalıştırılmadı")],
+        "busy": "Başka programlarla paylaşılan bir makinede iş parçacıkları, o programların doldurduğu işlemcilerden ayrılır. Ryzen'de "
+                "Qwen4-35B-A3B'ye giden aynı istekler, bir iş parçacığının işlemcisine bağlı bir programın yanında böylece 35,9 yerine 10,9 "
+                "saniye sürdü; yanında bir şey yokken süre aynı. Tek bellek düğümlü makinede bunu istemek gerekir: "
+                "<code>INFERASM_CPUS=follow</code>. "
+                "<a href=\"%sdocs/machines/ryzen7950x.md#threads-that-leave-their-cpus-2027-01-01\" hreflang=\"en\">Ölçümü</a>." % BLOB,
         "a64": "<code>make inferasm-a64</code>, motoru <code>a64/</code> altından nokta çarpımlı 64 bit ARM işlemciler için derler: "
                "Linux derlemesinin yaptığı her şeyi, x86 motoruyla aynı bitlerle yapar. İki Neoverse-N1 çekirdeğinde "
                "2 ve 9 milyar parametreli Qwen3.5 saniyede yaklaşık 10 ve 3 token yazar; diskten okunan Qwen4-35B-A3B en çok yarım token. "
@@ -730,6 +741,7 @@ def page(t):
 <p>{t['bits']}</p></div>
 </div>
 <div class="scroll" tabindex="0"><table class="table"><thead><tr><th scope="col">{t['mach'][0]}</th><th scope="col">{t['mach'][1]}</th></tr></thead><tbody>{machs}</tbody></table></div>
+<p>{t['busy']}</p>
 <p>{t['a64']}</p>
 </div>
 </section>

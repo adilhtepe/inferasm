@@ -317,7 +317,7 @@ drafter for this model was not tried.
 
 ## How it works
 
-**One program from the socket to the memory bus.** It is 77,300 lines of GNU assembler that
+**One program from the socket to the memory bus.** It is 77,500 lines of GNU assembler that
 talk to Linux through system calls only. `http.s` reads the request, `json.s` parses it,
 `chat.s` renders the chat template and handles tools and sampling, a forward pass computes the
 tokens, `qdot.s` and `blas.s` are the kernels, and `thread.s` is the thread pool.
@@ -387,6 +387,14 @@ memory, and are then read from the disk again. For a machine shared with others 
 memory ([D159](docs/decisions.md#d159)). It is off unless asked for. While nobody else wants the
 memory it changes no speed; what it gives when others do has not been measured.
 
+**Beside other programs.** A thread that waits for its cpu holds up all the others. So the threads
+leave their cpus while other programs crowd them ([D144](docs/decisions.md#d144),
+[D171](docs/decisions.md#d171)): unasked on a machine with two memory nodes, with
+`INFERASM_CPUS=follow` on one that has a single node. On the Ryzen 9 7950X the same requests to
+Qwen4-35B-A3B then took 10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread,
+and 66.5 in place of 126.5 beside 32 busy loops; with nothing beside it they take as long as before.
+The text does not change. On the server with two nodes it has not been measured with that model.
+
 With Qwen4-35B-A3B every choice of kernels computes the same products, bit for bit (test T-ISA;
 the exceptions, which that model does not meet, and what was not compared are in
 [docs/usage.md](docs/usage.md#the-machine) and
@@ -395,7 +403,7 @@ the exceptions, which that model does not meet, and what was not compared are in
 | Machine | State |
 |---|---|
 | [HP ProLiant DL360p Gen8](docs/machines/dl360p.md): 2 x Xeon E5-2697 v2, 128 GB on two nodes | The engine was begun, tuned and measured here, and runs as a service |
-| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55. Since 2026-12-30 the service keeps eight conversations (`-c 8`), with which such a lone short request took 1.3 s in place of 5.1, and drafts with the block of [D85](docs/decisions.md#d85) |
+| [A shared server](docs/machines/ryzen7950x.md): Ryzen 9 7950X, 64 GB | The AVX-512 kernels were written here, and made faster once more ([D111](docs/decisions.md#d111)): prompts 1.4 to 1.5 times as fast as with AVX2. The short JSON answers of its service, which repeat, come in one pass with the prompt ([D112](docs/decisions.md#d112)) and are written at 235 tokens a second in a run of its requests of 2026-12-28 ([D125](docs/decisions.md#d125)); one that comes alone between long answers at 62 ([D141](docs/decisions.md#d141)), a long text at 34 to 55. Since 2026-12-30 the service keeps eight conversations (`-c 8`), with which such a lone short request took 1.3 s in place of 5.1, and drafts with the block of [D85](docs/decisions.md#d85). Since 2027-01-01 it takes four requests at a time, and its threads leave crowded cpus |
 | [A laptop](docs/machines/laptop.md): Core Ultra 5 225H, 32 GB, Arc 130T | Runs with AVX-VNNI; also has `gpu/q4g`, a program of its own for prompt batches on the integrated GPU |
 | [MacBook Pro 13-inch 2019](docs/machines/mbp2019.md): Core i5-8279U, 8 GB, macOS 10.14 | `make inferasm-macos` builds a static Mach-O program on Linux. It has not run on the MacBook yet. [`deploy/mbp2019/`](deploy/mbp2019/README.md) makes an installer for a chat there with a small model on llama.cpp |
 
@@ -426,7 +434,8 @@ runs the 57 checks that need no model: command lines, damaged and hostile model 
 tokenizer, the sampler, the JSON reader and answers held to a schema, the second forward pass and
 its text, chat templates and tools against jinja2, the server with a stub in the place of the
 model, the thread pool, also on a crowded machine, the installer, the macOS build through a
-stand-in for its kernel.
+stand-in for its kernel, which registers each routine changes, and the text of the AArch64 port, which
+needs no ARM machine for that.
 
 ```bash
 make check
@@ -439,8 +448,8 @@ decisions against the logits of the forward pass. It wants the paths of the mode
 llama.cpp build in `local.mk` ([`local.mk.example`](local.mk.example)) and `make refs` once.
 
 Both need Python 3 with NumPy, gguf-py and jinja2, and `llvm-objdump`; `make check` also needs `g++`
-and, the first time, the network for jinja2. `make check-a64` checks the
-AArch64 port and is not part of them. [docs/testing.md](docs/testing.md) lists every test with
+and, the first time, the network for jinja2. `make check-a64` runs the
+AArch64 port on an ARM machine and is not part of them. [docs/testing.md](docs/testing.md) lists every test with
 what it proves.
 
 ## Status and limits
@@ -452,9 +461,11 @@ the third version of the model in 8 bits, 61 GB of files, with the experts left 
 check that loads those has passed, though not in one run of `make check`
 ([D121](docs/decisions.md#d121)). The service has the same version in 4 bits since 2026-12-30
 ([D145](docs/decisions.md#d145),
-[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)). On the
+[docs/machines/dl360p.md](docs/machines/dl360p.md#the-served-model-since-2026-12-30)), and the build it
+runs since 2027-01-01 passed seven checks with that model before it went in. On the
 second server eight checks with the model passed on 2027-01-01, with four requests at a time and
-the schemas in the build; the three against llama.cpp did not run there
+the schemas in the build; the three against llama.cpp did not run there. The build its
+service has now is a later one, with which three of the eight have passed
 ([the record](docs/machines/ryzen7950x.md)). The other
 models came between 2026-12-27 and 2026-12-31; [Models](#models) says what each was compared
 with. The speeds of the large model on the first server under [Results](#results) are of builds up
