@@ -909,10 +909,6 @@ Checks:
 - The terms of the series that lie below single precision cannot be told apart by any
   value; the evidence is that the lines of the two builds read the same
   ([arm64.md](arm64.md#what-has-been-checked)).
-- T-LORA has no recorded checksum: alone on an AArch64 machine a fused multiply-add
-  outside the dot product passes it ([arm64.md](arm64.md#what-has-been-checked)).
-- T-LORA's base matrices are F32; adapters on quantized matrices are in no saved check
-  ([arm64.md](arm64.md#what-has-been-checked)).
 - T-TOKFILE: 16 faults put into the tokenizer are seen by no saved check (13 lookups
   that compare only some bytes of a key, three bounds), and three narrower ones pass
   ([arm64.md](arm64.md#what-has-been-checked), "Not checked").

@@ -7275,3 +7275,16 @@ The server keeps its short answers, of 2 to 16 tokens, and guesses them as draft
 *Not measured*: how often this happens. It takes a client that leaves within a short answer.
 
 *Not run.* With the big model, and on an ARM processor: the port has the same change.
+
+<a id="d178"></a>**D178 - Adapters are checked on quantized matrices, and by a checksum (2027-01-01, on request: go on with the open topics).**
+
+T-LORA multiplied with adapters on matrices of F32 alone. Files that people use have others, and the engine adds the delta in the same place for all of them, so a mistake there would have shown in no check. And its numbers came from NumPy's generator, so the bits of the x86 engine could not be recorded: on an AArch64 machine alone it compared with NumPy within a tolerance.
+
+- *The numbers* come from a count now (splitmix64, a few lines in the check), the same on every machine and with every version of NumPy. What the x86 engine writes for the F32 matrices has a recorded checksum (`A64_LORA_BITS`), which `make check-lora` and `make check-a64` ask for. It is the same with the kernels of AVX, AVX2 and VNNI.
+- *Other types.* A matrix of F16, BF16, Q8_0, Q4_K, Q5_K, Q6_K and IQ4_NL is multiplied without and with an adapter, and the difference is NumPy's delta. These results are not in the checksum: an integer kernel may add up in another order where a build places its rows.
+
+*How it was tried.* `src/lora.s` adds a delta in three places. A fused multiply-add was put into each, one at a time: the comparison with NumPy lets all three pass, and the checksum refuses all three.
+
+*No defect was found.* The tolerance for sums that nearly cancel is relative to the largest value of the result.
+
+*Not run.* On an ARM processor.

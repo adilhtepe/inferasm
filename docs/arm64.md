@@ -377,10 +377,10 @@ Milestone A3 (c), the same day and place:
 - Nine command lines with `--lora` and `--lora-scaled` that are incomplete, not numbers,
   not finite, or one adapter too many: the status of the x86 engine, and for the last
   its message; the others end with the usage text, which is the port's own.
-- On an AArch64 machine T-LORA runs against NumPy only: its matrices come from NumPy's
-  random numbers, so no checksum of the x86 engine's output is recorded for it. There a
-  fused multiply-add outside the dot product would pass it (the review put one into
-  `lora_after`: it fails beside the x86 engine and passes alone).
+- On an AArch64 machine T-LORA ran against NumPy only until 2027-01-01: its matrices came from
+  NumPy's random numbers, so no checksum of the x86 engine's output was recorded, and a fused
+  multiply-add outside the dot product passed there. Its numbers are made without a library now and the
+  checksum is asked for ([D178](decisions.md#d178)); on such a machine it has not run yet.
 
 Milestone A4 (a), the same day and place:
 

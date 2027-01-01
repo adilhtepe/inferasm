@@ -31,8 +31,8 @@ targets keep the promises made about them, which nothing else looks at:
   model is read);
 - the checksums the Makefile records for T-EXP, T-MATH and T-LINEAR are those the given
   program writes, by the commands the Makefile names for renewing them (EXP_BITS=1,
-  MATH_BITS=1, LINEAR_BITS=1). The others, of T-KFILE, T-TOKFILE, T-DENSE and T-LOSSY, are
-  compared by check-kfile, check-tokfile, check-dense and check-lossy themselves.
+  MATH_BITS=1, LINEAR_BITS=1). The others, of T-LORA, T-KFILE, T-TOKFILE, T-DENSE and T-LOSSY,
+  are compared by check-lora, check-kfile, check-tokfile, check-dense and check-lossy themselves.
 
 Only `make -n`, `make -p` and the three checks named run; no model needed. make is run
 in the C locale: what `make -p` says of a target is read here, and it says it in the

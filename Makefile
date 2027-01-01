@@ -137,11 +137,10 @@ build/a64/part/run: build/a64/part/inferasm
 # runs them, with the port in the place of the program; and those with a part of their own in
 # assembly, which tests/objtools.py translates and links with the objects of the port.  On an
 # x86-64 machine the x86 engine is built and run beside the port; on an AArch64 machine it cannot
-# be, and the checksums below stand for its output in T-EXP, T-MATH, T-LINEAR, T-KFILE, T-TOKFILE,
-# T-DENSE and T-LOSSY (of 2026-12-24; T-DENSE's of 2026-12-30; T-MATH's of 2026-12-26, with the angles of
+# be, and the checksums below stand for its output in T-EXP, T-MATH, T-LINEAR, T-LORA, T-KFILE, T-TOKFILE,
+# T-DENSE and T-LOSSY (of 2026-12-24; T-DENSE's of 2026-12-30; T-LORA's of 2027-01-01; T-MATH's of 2026-12-26, with the angles of
 # the positions up to MAX_CTX: it changes with it).
-# T-LORA has no checksum: on an AArch64 machine it compares with NumPy only, and with the
-# x86 engine's bits only where that engine runs.  No model needed.
+# No model needed.
 # The checksums are of what the x86 engine writes: when src/math.s, src/math2.s, src/vec.s,
 # the kernels, the tokenizer or the commands change that, they change too.  Each is renewed
 # by its check, run on the x86 engine without --bits and with a switch that prints the
@@ -150,11 +149,12 @@ build/a64/part/run: build/a64/part/inferasm
 #   A64_EXP_BITS      EXP_BITS=1 python3 tests/exp_check.py ./inferasm           EXPBITS
 #   A64_MATH_BITS     MATH_BITS=1 python3 tests/math_check.py ./inferasm         MATHBITS
 #   A64_LINEAR_BITS   LINEAR_BITS=1 python3 tests/linear_check.py ./inferasm     LINEARBITS
+#   A64_LORA_BITS     LORA_BITS=1 python3 tests/lora_check.py ./inferasm         LORABITS
 #   A64_KFILE_BITS    KFILE_BITS=1 python3 tests/kfile_check.py ./inferasm       KFILEBITS
 #   A64_TOKFILE_BITS  TOKFILE_BITS=1 python3 tests/tokfile_check.py ./inferasm   TOKFILEBITS
 #   A64_DENSE_BITS    DENSE_BITS=1 python3 tests/dense_check.py ./inferasm       DENSEBITS
 #   A64_LOSSY_BITS    LOSSY_BITS=1 python3 tests/lossy_check.py ./inferasm       LOSSYBITS
-# check-kfile, check-tokfile, check-dense and check-lossy hold the x86 engine to the last four; check-make (T-MAKE)
+# check-lora, check-kfile, check-tokfile, check-dense and check-lossy hold the x86 engine to the last five; check-make (T-MAKE)
 # runs the first three commands and asks for the checksums that stand here.
 # What T-HC, T-FEW, T-QSA, T-ISA and T-LOSSY do not run of a64/model.s, the
 # attention without a window, the tables of the embedding, the draft head, has no check here: that takes the model:
@@ -164,6 +164,7 @@ A64_X86 := $(if $(A64NATIVE),,./inferasm)
 A64_EXP_BITS := 2488cfb0f3935d8bc41ad6da88aacb818bf7e6a547ee6ee61c0015a851b34488
 A64_MATH_BITS := 267a784b2bede2ca4773d32545d29d15c5e4b214a057b5ca8db8924645e75506
 A64_LINEAR_BITS := cfc89e20a2d55e5adfbddc859677df56e7fa5f4d95162e62c20ff85b66dc515b
+A64_LORA_BITS := 95973632c090c3d9fb5c5b2be745fea6213a45f296d492d080892336b1274f64
 A64_KFILE_BITS := 11107ed8ddc7601c9c128214da9d832b04477696d6b8eab50ed98e1cab538e82
 A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece0f
 A64_TOKFILE_BITS := 29f61c3934a2d87ff1ba15e93d2e76f0c3ae5295250578eada21f307a274e723
@@ -181,7 +182,7 @@ check-a64: build/a64/run $(if $(A64NATIVE),,inferasm)
 	python3 tests/linear_check.py --bits $(A64_LINEAR_BITS) $(A64_X86) build/a64/run
 	python3 tests/kfile_check.py --bits $(A64_KFILE_BITS) $(A64_X86) build/a64/run
 	python3 tests/pool_check.py build/a64/run
-	python3 tests/lora_check.py $(A64_X86) build/a64/run
+	python3 tests/lora_check.py --bits $(A64_LORA_BITS) $(A64_X86) build/a64/run
 	python3 tests/io_check.py $(A64_X86) build/a64/run
 	python3 tests/tokfile_check.py --bits $(A64_TOKFILE_BITS) $(A64_X86) build/a64/run
 	python3 tests/spm_check.py $(A64_X86) build/a64/run
@@ -456,10 +457,10 @@ check-thread: inferasm
 .PHONY: check-whole
 check-whole: inferasm
 	python3 tests/whole_check.py build
-# T-LORA: synthetic GGUF adapter checked against NumPy.
+# T-LORA: synthetic GGUF adapters on base matrices of eight types, checked against NumPy.
 .PHONY: check-lora
 check-lora: $(Q)
-	python3 tests/lora_check.py $(Q)
+	python3 tests/lora_check.py --bits $(A64_LORA_BITS) $(Q)
 # T-KFILE: the kernels for K rows in the file's form (src/kfile.inc, with every level the
 # processor has) and for Q8_0 rows against NumPy on gguf-py weights, one activation and
 # several; no model needed, gguf-py from GGUF_PY or an installed gguf package.
