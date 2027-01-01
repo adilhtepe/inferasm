@@ -7316,3 +7316,21 @@ T-LORA multiplied with adapters on matrices of F32 alone. Files that people use 
 *Checks.* T-PORT has a small driver for the two faults and fails with each of them put back. Once, and as no check, a script looked up all names in the operands of `a64/`, and the review went through immediates, offsets, the reach of branches and the return address in every file: nothing else was found.
 
 *Not run.* The port itself: this was written without an assembler for AArch64, and what stands behind that line in the build has not been assembled either. Until it has been, the results of ARM runs in these records are those of builds before D161.
+
+<a id="d180"></a>**D180 - The limits of the tokenizer and each byte of its keys are checked; the size of the macOS layer is held by the assembler (2027-01-01, on request: go on with the open topics).**
+
+*Each byte of a key.* The tokenizer finds a token, and a pair to be merged, in a table by a hash and then compares the bytes. A comparison that leaves out one byte shows only where the search for a key that is not there goes past one that differs in that byte alone, and two such keys never have the same slot. [arm64.md](arm64.md#what-has-been-checked) counted 435 tokens in a row for one such byte and left it at that. Some 5,100 slots without a gap, 0.5 % of a table, serve for all of them: T-TOKFILE fills that stretch of both tables, and for each byte of a token of six bytes, and of both parts of a merge, puts one of two such keys there and asks for the other.
+
+*The limits.* The tables hold 524,288 tokens, as many merges and 64 MiB of bytes. Files with exactly so many are read, and with one more of each refused. (A file of 64 MiB for it has holes; on a tmpfs it takes its 64 MiB while it is read, one file at a time.) Six texts more have first bytes F6 and F7 and longer runs of line feeds.
+
+*The end of a table.* A key whose slot is the last one, and taken, goes on at the first. Three tokens and three merges have that slot now: an independent review found that no text asked for such a key, so that the mask that leads back to the front could be left out in all four places.
+
+*No defect was found.* The checksum of the ids is a new one, as the vocabulary and the texts are others.
+
+*How it was tried.* 33 faults were put into `src/tok.s`, one at a time: comparisons that leave out a byte or look at some only, each limit one too low, one too high or left out, and the four masks. All are refused. In a first run four passed: three because the filling keys began alike, so that the faulty search took them for each other and left a gap; one because the bound of the merges refused the file in place of that of the tokens.
+
+*The layer for macOS.* `src/macos.s` lies in the middle of the macOS builds, and a change of size in its upper part moved all code behind it without a word. The assembler fills what it loses now and stops when it gains a byte. The code of both macOS programs is the same to the byte as before: `inferasm-macos` differs in the name of the build alone, `inferasm-macemu` also by two names in its symbol table.
+
+*What is not checked:* a text that fills the 1,048,576 ids of `tokenize`; one that ends inside a sequence or a contraction without a zero byte behind it; that the pool of the bytes is as large as the bound it is compared with (one that is 4,096 bytes smaller passes).
+
+*Not run.* On an ARM processor, and on a Mac.

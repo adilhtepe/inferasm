@@ -47,6 +47,7 @@
 .lcomm os_reg, 8                    # 1: the thread start routine is registered
 
 .text
+os_code:
 .globl os_call
 
 # The Linux system call rax (arguments rdi, rsi, rdx, r10, r8, r9) on macOS.
@@ -474,7 +475,13 @@ os_thread_start:
 # small nothing, writes the length 0 and returns without an error, so the length it
 # writes back is looked at: without 8 bytes the call fails here (ENOSYS), and the engine
 # takes the memory as not known.
-os_end0:                            # (the end of the layer's code before this routine)
+.ifdef DARWIN_EMU                   # the bytes of the layer's code before this routine (why: at the end of the file)
+.equ OS_CODE0, 0x8d3
+.else
+.equ OS_CODE0, 0x873
+.endif
+    .org os_code + OS_CODE0, 0xcc
+os_end0:
 os_sysinfo:
     mov rbx, rdi
     xor eax, eax
@@ -528,7 +535,7 @@ os_shut_x:
 # keeps its place within a page, as with src/main.s (docs/decisions.md, D89).  New code
 # of the layer goes between os_end0 and this line and takes its bytes from the fill; when
 # the fill is used up the assembler stops here, and the 4096 grows by whole pages.  The
-# code above os_end0 must keep its size: a change there moves os_end0, and with it what
-# lies behind the layer, and nothing reports it.
+# code above os_end0 keeps its size, OS_CODE0: what it loses is filled, and when it gains a byte
+# the assembler stops there ("attempt to move .org backwards"); the new code then goes below.
     .org os_end0 + 4096, 0xcc
 .endif

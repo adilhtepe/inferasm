@@ -907,20 +907,14 @@ Checks:
   and tables of [`src/model.s`](../src/model.s). A width that stands only in an instruction
   of the forward pass is seen by no check without the model.
 - No saved check reaches a piece of text of 4 GiB without a break ([D90](decisions.md#d90), [D168](decisions.md#d168)).
-- Nothing reports a change of size in the code of [`src/macos.s`](../src/macos.s) above
-  `os_end0`, which moves what lies behind it in the macOS builds.
 - The terms of the series that lie below single precision cannot be told apart by any
   value; the evidence is that the lines of the two builds read the same
   ([arm64.md](arm64.md#what-has-been-checked)).
-- T-TOKFILE: 16 faults put into the tokenizer are seen by no saved check (13 lookups
-  that compare only some bytes of a key, three bounds), and three narrower ones pass
-  ([arm64.md](arm64.md#what-has-been-checked), "Not checked").
-- The limits of the tokenizer are not checked: a vocabulary of the model's size or of
-  exactly 524,288 tokens and merges, merges past the byte pool, a text that fills the
-  1,048,576 ids ([arm64.md](arm64.md#what-has-been-checked)).
+- No check sees whether the pool of the tokenizer's bytes is as large as its bound ([D180](decisions.md#d180)).
+- No check has a text that fills the 1,048,576 ids of `tokenize` ([arm64.md](arm64.md#what-has-been-checked)).
 - A text that ends inside a sequence or a contraction with no zero byte after it:
   `tokenize` cannot make one ([arm64.md](arm64.md#what-has-been-checked)).
-- The five texts of T-TOKFILE that are no UTF-8 have no independent reference: they are
+- The six texts of T-TOKFILE that are no UTF-8 have no independent reference: they are
   held to the checksum of the x86 engine's own ids
   ([arm64.md](arm64.md#what-has-been-checked)).
 - Six of the faults that fail T-TOKFILE do so by not finishing within its time limit;

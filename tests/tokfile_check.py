@@ -13,7 +13,12 @@ the engine's symbol table; and the merge list, with a line that is no merge and 
 that is listed twice. Tokens and merges are chosen so that they share a slot of the
 engine's hash tables: two that are both in the table, for each way two entries can
 differ, and one that is not there beside one that is, with its length and its first and
-last byte (see `main`).
+last byte (see `main`).  And for each byte of a token of six and of each part of a merge one key
+that is not there and differs in that byte alone from one that is: between the slots of the two
+there is no gap, so the search for the one goes past the other.
+
+The tables of the engine hold 524,288 tokens, as many merges and 64 MiB of their bytes: files with
+exactly so many are read, and with one more of each refused (`limits`).
 
 Every text that is UTF-8 is tokenized by each binary and by `encode` below, which is
 written from the expression of the pre-tokenizer and the definition of byte-level BPE
@@ -43,6 +48,7 @@ Usage: tokfile_check.py [--bits <sha256>] <inferasm> [<inferasm> ...]
 """
 import hashlib
 import heapq
+import itertools
 import os
 import re
 import struct
@@ -234,12 +240,20 @@ def merged_fast(part, ranks):
 WHOLE = "qwen4", "llama-bpe", "tekken", "pixtral", "minicpm5", "falcon3", "llama3", "llama-v3"
 
 
+MERGED = {}                 # by the table of merges: that table, its length when it was first used, piece -> symbols
+
+
 def bpe(piece, tokens, ranks, kind="qwen4", marks=()):
     if piece in tokens and kind in WHOLE and piece not in marks:    # the rule of these: it is not merged
         return [tokens[piece]]
-    syms = merged_fast(piece, ranks)
-    if len(piece) <= SLOW:
-        assert syms == merged(piece, ranks), piece
+    # (the same pieces come with every kind: what they are merged to hangs on the merges alone)
+    known = MERGED.setdefault(id(ranks), (ranks, len(ranks), {}))
+    assert known[0] is ranks and known[1] == len(ranks)
+    if piece not in known[2]:
+        known[2][piece] = merged_fast(piece, ranks)
+        if len(piece) <= SLOW:
+            assert known[2][piece] == merged(piece, ranks), piece
+    syms = known[2][piece]
     out = []
     for sym in syms:
         if sym in tokens:
@@ -322,6 +336,114 @@ def collision(keys, slot):
             return seen[at], key
         seen[at] = key
     raise AssertionError("no two keys share a slot")
+
+
+WIDTH, BASE = 4096, 0x40000     # the slots of such a stretch: so many, from there on
+
+
+def near(h, last=94):
+    """Two characters that take a key with the hash h so far into the stretch."""
+    for a in range(33, 127):
+        g = ((h ^ a) * 1099511628211) % (1 << 64)
+        hits = [b for b in range(33, 127) if BASE <= (((g ^ b) * 1099511628211) & 0xfffff) < BASE + WIDTH]
+        yield from (bytes((a, b)) for b in hits[:last])
+
+
+def gapless(keys, slot, before):
+    """Keys that fill a stretch of a table of the engine without a gap, behind the keys `before` -> these keys, the first and
+    the last slot of the stretch."""
+    near, base, width = list(itertools.islice(keys, WIDTH * 5 // 4)), BASE, WIDTH
+    taken = set()
+    for key in [*before, *near]:                            # as the engine stores them: in the first free slot
+        at = slot(key)
+        while at in taken:
+            at = (at + 1) & 0xfffff
+        taken.add(at)
+    end = base + width - 1
+    assert end in taken
+    first = end
+    while first - 1 in taken:
+        first -= 1
+    while end + 1 in taken:
+        end += 1
+    assert end - first > width // 2
+    return near, first, end
+
+
+def at_end(prefixes, state, alphabet):
+    """Keys that the engine looks for first in the last slot of a table, from their beginnings and the hash of these: with
+    (h ^ c) * prime = 0xfffff in the lower 20 bits only one c is left.  All but the first stored go on at the front of the table."""
+    wanted = (0xfffff * pow(1099511628211, -1, 1 << 20)) & 0xfffff
+    for prefix in prefixes:
+        c = (state(prefix) ^ wanted) & 0xfffff
+        if c < 128 and chr(c) in alphabet:
+            yield prefix + bytes([c])
+
+
+def one_apart(make, slot, first, end, seed, length, alphabet, fits=lambda text: True):
+    """For each byte of a key two keys that differ in it alone, both with a slot in the stretch: the first comes before.
+    The search for it, when it is not in the table, goes past all that lies behind, the second too.  The first fits()."""
+    numbers, out = lcg(seed), []
+    for place in range(length):
+        for _ in range(100000):
+            text = bytearray(ord(alphabet[next(numbers) % len(alphabet)]) for _ in range(length))
+            near = []
+            for c in alphabet.encode():
+                text[place] = c
+                if first <= (at := slot(make(bytes(text)))) <= end:
+                    near.append((at, bytes(text)))
+            if len(near) > 1 and fits(min(near)[1]):
+                out.append((make(min(near)[1]), make(max(near)[1])))
+                break
+        else:
+            raise AssertionError(f"no two keys that differ in byte {place} alone")
+    return out
+
+
+def limits(binaries, tmp):
+    """The tables full to the last token, merge and byte, and one more of each -> what is wrong."""
+    wrong, path, full, pool = [], Path(tmp) / "limits.gguf", 1 << 19, 64 << 20
+    singles = [bytes([b]) for b in range(256)]
+    few, pair = [mapped(t) for t in singles] + [b"qz"], b"q z"
+    used = 256 + len(b"qz")
+    filled = [b"\x05%x" % n for n in range(full)]
+    many = few + filled[:full - len(few) - 1] + [b"zlast"]
+    pairs = [t + b" y" for t in filled[:full - 1]] + [pair]
+    # (tokens, merges, is it read?): a number stands for a string of so many bytes 0, or of as many with a blank before the last
+    for what, tokens, merges, read in (
+            ("524,288 tokens and merges", many, pairs, True), ("a token more", many + [b"more"], [pair], False),
+            ("a merge more", few, [b"\x05 y"] + pairs, False),
+            ("tokens up to the last byte", few + [pool - used], [b""], True), ("a byte more of tokens", few + [pool - used + 1], [], False),
+            # (without a merge, whose bound would refuse the file too; a merge is stored without its blank, and has to fit with it)
+            ("merges up to the last byte", few, [pool - used - 2, pair], True), ("a byte more of merges", few, [pool - used - 1, pair], False)):
+        with open(path, "wb") as f:                         # (what is 0 is not written: the file has holes)
+            f.write(struct.pack("<4sIQQ", b"GGUF", 3, 0, 2))
+            for key, items in ((b"tokenizer.ggml.tokens", tokens), (b"tokenizer.ggml.merges", merges)):
+                f.write(string(key) + struct.pack("<IIQ", 9, 8, len(items)))
+                start = 0
+                for n, item in enumerate(items):
+                    if isinstance(item, int):
+                        f.write(b"".join(map(string, items[start:n])) + struct.pack("<Q", item))
+                        f.seek(item - 2, 1)
+                        f.write(b" \0" if items is merges else b"\0\0")
+                        start = n + 1
+                f.write(b"".join(map(string, items[start:])))
+            f.write(bytes(-f.tell() % 32))
+        known = {b"\n": 10, b"qz": 256, b"q": ord("q"), b"z": ord("z"), b"zlast": len(tokens) - 1}
+        want = [known[b"qz"]] * (pair in merges) or [known[b"q"], known[b"z"]]
+        # (the line feed before it: a piece that is a token is taken whole, and `qzqz` is none)
+        want = [*want, *want, known[b"\n"], *([known[b"zlast"]] if tokens is many else [ord(c) for c in "zlast"])]
+        for binary in binaries:
+            try:
+                run = subprocess.run([binary, "-t", "1", "tokenize", b"qzqz\nzlast", str(path)], capture_output=True, timeout=120)
+            except subprocess.TimeoutExpired:
+                wrong.append(f"{binary}: {what}: no end after 120 s")
+                continue
+            got = [int(v) for v in run.stdout.split()] if run.returncode == 0 else None
+            if (got != want) if read else (run.returncode != 1 or b"larger than the tables" not in run.stderr):
+                wrong.append(f"{binary}: {what}: status {run.returncode}, {got} {run.stderr[-100:]!r}, expected {want if read else 'the message'}")
+    path.unlink()
+    return wrong
 
 
 def string(raw):
@@ -562,7 +684,47 @@ def main():
     must[len(texts) - 2] = (b"oddr",)
     must[len(texts) - 1] = (b"ddq", b"oddr")
     never[len(texts) - 2] = (b"ddr",)
-    raw = singles + made + words + list(twins) + list(longer) + [there, passed_by[0], passed_by[1]] + beside + ODD
+    # A search that leaves out any byte of a key, whichever: keys that differ in that byte alone have slots that lie apart,
+    # so a stretch of the table is filled without a gap, and the search for the one that is not there comes past the other.
+    # The merges: (left, right) of three bytes each, and the same six bytes divided in another place.
+    merge_keys = ((left, two) for n in itertools.count() for left in [b"\x05%x" % n]
+                  for two in near(((fnv(left) ^ 0x1ff) * 1099511628211) % (1 << 64)))
+    # (The engine looks each token up before it stores it: no two of these begin with the same two bytes, or a search that
+    # compares too little would take one for the other, leave it out and make a gap.)
+    token_keys = (start + two for a in range(128, 256) for b in range(128, 256) for start in [bytes((a, b, 33 + b % 94))]
+                  for two in itertools.islice(near(fnv(start), 1), 1))
+
+    used = {t[i:i + 2] for left, right in merges for t in [left + right] for i in range(len(t) - 1)}
+
+    def fits(text):
+        """No two letters beside each other that are so in another key: no merge of one joins letters of another."""
+        twos = [text[i:i + 2] for i in range(len(text) - 1)]
+        if len(set(twos)) < len(twos) or not used.isdisjoint(twos):
+            return False
+        used.update(twos)
+        return True
+
+    capitals, half = "BCDFGHJKLMNPQRSTVW", lambda t: (t[:3], t[3:])
+    stuffing, first, end = gapless(merge_keys, lambda pair: merge_slot(*pair), merges[:-1])
+    apart = one_apart(half, lambda pair: merge_slot(*pair), first, end, 21, 6, capitals, fits)
+    numbers6 = lcg(22)
+    while True:
+        t = bytes(ord(capitals[next(numbers6) % len(capitals)]) for _ in range(6))
+        if first <= (at := merge_slot(*half(t))) <= end:
+            other = [(t[:n], t[n:]) for n in (1, 2, 4, 5) if at <= merge_slot(t[:n], t[n:]) <= end]
+            if other and fits(t):
+                apart.append((half(t), other[0]))
+                break
+    # Three merges and three tokens whose first slot is the last one of the table.
+    random5 = (bytes(ord(capitals[next(numbers6) % len(capitals)]) for _ in range(5)) for _ in itertools.count())
+    wrapped = [half(t) for t in itertools.islice(
+        filter(fits, at_end(random5, lambda t: fnv(t[3:], ((fnv(t[:3]) ^ 0x1ff) * 1099511628211) % (1 << 64)), capitals)), 3)]
+    around = list(itertools.islice(at_end((("".join(c)).encode() for c in itertools.product(abc, repeat=4)), fnv, abc), 3))
+    assert {merge_slot(*pair) for pair in wrapped} | {token_slot(t) for t in around} == {0xfffff}
+    parts = list(dict.fromkeys(part for left, right in [pair for pair, _ in apart] + wrapped for part in (left, right)))
+    building = [step for part in parts for step in ((part[:1], part[1:2]), (part[:2], part[2:]))]
+    merges = merges[:-1] + building + stuffing + [pair for _, pair in apart] + wrapped + merges[-1:]
+    raw = singles + made + words + list(twins) + list(longer) + [there, passed_by[0], passed_by[1]] + beside + ODD + around + [left + right for left, right in wrapped]
     file_tokens = [mapped(t) for t in raw]
     raw += CUT                                      # copied as they are
     file_tokens += CUT
@@ -574,9 +736,22 @@ def main():
     for word in (MARKED[1].encode(), MARKED.encode()):
         raw.append(word)
         file_tokens.append(mapped(word))
+    # The tokens likewise, of six bytes and of eleven; and two more characters that are none (a first byte above F5).
+    stuffing, first, end = gapless(token_keys, token_slot, dict.fromkeys(raw + parts))
+    missing = one_apart(bytes, token_slot, first, end, 23, 6, abc) + one_apart(bytes, token_slot, first, end, 24, 11, abc)
+    for word in parts + stuffing + [key for _, key in missing] + [b"\xf6\x80\x80\x80x", b"\xf7\xbf\xbf\xbfx"]:
+        raw.append(word)
+        file_tokens.append(mapped(word))
     tokens = {}
     for i, t in enumerate(raw):
         tokens.setdefault(t, i)
+    texts += ["\n".join(t.decode() for t in around) + "\n" + "\n".join((left + right).decode() * 2 for left, right in wrapped),
+              "\n".join(key.decode() for key, _ in missing), "\n".join((left + right).decode() for (left, right), _ in apart),
+              "!!" + "\n" * 6, "x;" + "\n" * 8, "!!" + "\r\n" * 6 + "y", b"\xf6\x80\x80\x80x\n\xf7\xbf\xbf\xbfx"]
+    assert not any(key in tokens for key, _ in missing) and not any(pair in merges or pair[0] + pair[1] in tokens for pair, _ in apart)
+    assert all(pair in merges for _, pair in apart) and all(key in tokens for _, key in missing)
+    must[len(texts) - 7] = around + [left + right for left, right in wrapped]
+    runs[len(texts) - 5] = [pair for pair, _ in apart]      # each stays two tokens
     assert absent not in tokens and passed_by[2] not in tokens and lefts[1] not in merges and others[1] not in merges
     entries = list(merges)
     entries.insert(40, None)                        # a line that is no merge: skipped
@@ -641,6 +816,9 @@ def main():
                 elif run.stdout != first:
                     failures += 1
                     print(f"T-TOKFILE: {label}: not the ids of {args[0]}")
+        for line in limits(args, tmp):
+            failures += 1
+            print(f"T-TOKFILE: {line}")
         # The same vocabulary in a file that names another tokenizer.  "qwen2" (the Qwen2 and Qwen3
         # files): a mark is no letter, and a piece that is a token is merged like any other.
         # "deepseek-r1-qwen" (DeepSeek-R1's distillations of Qwen): the same under another name.
@@ -836,7 +1014,7 @@ def main():
     if failures:
         print(f"T-TOKFILE: {failures} failures")
         sys.exit(1)
-    assert referenced == len(texts) - 5            # those that are no UTF-8
+    assert referenced == len(texts) - 6            # those that are no UTF-8
     assert refused == len(MISSED) * len(args)
     print(f"T-TOKFILE: {len(texts)} texts; {referenced} tokenized as the tokenizer in Python does"
           + (f"; all the same in {len(args)} binaries" if len(args) > 1 else "")

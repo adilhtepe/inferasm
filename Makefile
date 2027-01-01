@@ -167,7 +167,7 @@ A64_LINEAR_BITS := cfc89e20a2d55e5adfbddc859677df56e7fa5f4d95162e62c20ff85b66dc5
 A64_LORA_BITS := 95973632c090c3d9fb5c5b2be745fea6213a45f296d492d080892336b1274f64
 A64_KFILE_BITS := 11107ed8ddc7601c9c128214da9d832b04477696d6b8eab50ed98e1cab538e82
 A64_DENSE_BITS := ad24194775a313e53fd6d0d2f468a15589e88e37d2456ebf1135be79b6fece0f
-A64_TOKFILE_BITS := 29f61c3934a2d87ff1ba15e93d2e76f0c3ae5295250578eada21f307a274e723
+A64_TOKFILE_BITS := 2581af9a49f796fb062ebfde9d2efd789b100323e2bef5c0f13d496b67c9dc23
 .PHONY: check-a64 check-list
 A64_LOSSY_BITS := 5d6bb7adc01c98f41b8d204e6e19541ec07713eb39e4f58fa1b7fcf2d7729c2f
 A64_CHECKS := check-args check-embed check-dnchat check-dntool check-logp check-dndecide check-jinja check-jserve check-q8convert check-isa-file

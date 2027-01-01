@@ -588,7 +588,9 @@ Milestone A5, the same day and place (the check as it stands after the reviews b
     the lengths of the two parts compared instead of each. Three are bounds: the limits
     of 524,288 tokens and of as many merges taken one too low, and the bound of the
     byte pool for merges left out. See "Not checked".
-- **Not checked:** T-TOK, the tokenizer against llama.cpp on the vocabulary of the model
+- **Not checked then** (since [D180](decisions.md#d180) T-TOKFILE has the limits, the single bytes of a key and the
+  three narrower faults, but the port has not been run with it since; the texts that fill the ids and that end without a zero byte are still open): T-TOK, the
+  tokenizer against llama.cpp on the vocabulary of the model
   (it needs the model and a llama.cpp tree); a vocabulary of the model's size, or of
   exactly the 524,288 tokens and merges the tables hold (the first review ran that in
   both builds; a limit taken one too low passes every saved check); merges past the
