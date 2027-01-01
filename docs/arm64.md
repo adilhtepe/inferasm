@@ -221,7 +221,7 @@ where it did not run.
 | A4 | (a) Quantizing an activation, the kernel for Q8_0 rows, the kernels for Q4_K, Q5_K and Q6_K rows in the form of the model file, the kernels for several activations, with `sdot`. (b) The private forms that `model_localize` writes (the K blocks with interleaved weights, the rearranged Q8_0 rows, the 6, 5 and 4-bit rows) and their kernels | (a) `act_q8`, `act_q8k`, `kern_q8`, `kern_float_m` and the path of `mv_rows` for several activations of `qdot.s`; the kernels for K rows in the file's form, which the port has in `a64/qdotf.s` (on the branch the port was begun on they were `src/qdotf.s`, 724 lines; on `main` they are `src/kfile.inc`; not line by line, see above). (b) the rest of `qdot.s` (3,275 in all) | (a) T-KFILE, with Q8_0 rows since this milestone: NumPy, a batch against single products, and the bits of the x86 engine. (b) the same on rows the port has localized | **Done**, under emulation: (a) 2026-12-24, (b) 2026-12-28 (K rows keep the form of the file, see above; T-LOSSY for the rows of `-q`) |
 | A5 | The tokenizer; `tokenize` | `tok.s` (875); `unitab.inc` is used as it is in `src/` (data only) | T-TOKFILE, a check on a vocabulary the test writes, against a tokenizer in Python and the ids of the x86 engine; the three tokenizer files of T-GGUF. T-TOK (llama.cpp, the model's vocabulary) needs the model | **Done 2026-12-24**, under emulation; T-TOK 2026-12-28 |
 | A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | **Done 2026-12-28** ([D117](decisions.md#d117)), under emulation |
-| A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | **Done 2026-12-28**, under emulation, with `gen` against the x86 engine and T-AGAIN; T-SPEC [was ended before its end](#what-has-been-checked) |
+| A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | **Done 2026-12-28**, under emulation, with `gen` against the x86 engine and T-AGAIN; T-SPEC [was ended before its end](#what-has-been-checked); on the ARM machine [72 of its 77 runs](#t-spec-on-the-arm-machine), none wrong |
 | A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
 | A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110); and `qwen35` ([D123](decisions.md#d123)) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only), `zzdnmul.s`, `zzdnlin.s` | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, `qwen35` 2026-12-29, under emulation; `embed` and the chat server with A8 |
 
@@ -835,6 +835,18 @@ stopped for 10 hours 52 minutes. The third took nearly twice as long as the seco
 its own, and nothing of a prompt under 256 tokens is taken from the one before it: the checkpoint at 128 tokens that the requests
 with `-s 3` went back to is the one `pf_feed` takes before a last batch with drafts in it.
 
+<a id="t-spec-on-the-arm-machine"></a>**T-SPEC, not at its end yet.** From 2026-12-31 to 2027-01-01 the service was stopped for 11 hours 49 minutes for T-SPEC
+(`-n 24`, `-F`), with the same build. The limit of time that had been set ended it after 72 of its 77 runs:
+
+| Part of T-SPEC | Result | Time |
+|---|---|---|
+| the six shorter prompts, 66 runs | 60 of 60 comparisons passed: with every option the tokens and the state are those of `-s 0`, and drafts were accepted | 3 h 24 min |
+| the prompt of more than 2,051 tokens, 6 of 11 runs | 5 of 5 comparisons passed: `-s 1`, `-s 2`, `-s 3`, `-s 4`, `-s auto` | 7 h 46 min, 71 to 82 minutes a run |
+| that prompt with `-s gain`, and with `-F` and `-s 3`, `-s 4`, `-s auto`, `-s gain` | **not run** | about 6.5 h at that speed |
+
+Its last condition, that `-s gain` drafts differently from every other option on some prompt, is met by the first prompt already. This too is a form
+of the check that keeps the result of every run, so that the five can go on behind the 72.
+
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
 report of the service fell into:
@@ -877,5 +889,5 @@ T-DNTOOL 21,341, all passed, under the same limits. T-STUB failed there by its l
 is too slow for them.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
-fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SPEC and T-SRV with Qwen4-35B-A3B have not
-run to their end on the port; what they need is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
+fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SPEC with Qwen4-35B-A3B lacks
+[five of its 77 runs](#t-spec-on-the-arm-machine) on the port, and T-SRV has not run to its end; what they need is in the plan ([plan.md](plan.md#needs-an-arm-machine)).

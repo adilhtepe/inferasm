@@ -568,9 +568,9 @@ Documents:
 
 Checks:
 
-- T-SPEC with Qwen4-35B-A3B: `-n 24` with `-F` is 77 runs, eleven of them with a prompt of more than 2,051 tokens. About ten hours on the machine
-  at hand, which reads the model from its disk, with its service stopped (an estimate from the speeds in
-  [arm64.md](arm64.md#the-large-model-from-the-disk)); the runs do not depend on each other, so they can be spread over nights.
+- T-SPEC with Qwen4-35B-A3B: the last five of its 77 runs (`-n 24`, `-F`), all with the prompt of more than 2,051 tokens. The other 72 ran on the
+  machine at hand from 2026-12-31 to 2027-01-01, no comparison failed, and their results are kept. About 6.5 hours there, at 71 to 82 minutes
+  a run, with its service stopped ([arm64.md](arm64.md#t-spec-on-the-arm-machine)).
 - T-SRV with that model reads some 70,000 tokens, more than a day at that speed, and its bounds on waits are for a faster machine: it needs an
   ARM machine that holds the model (36 GB) in memory.
 

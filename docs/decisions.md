@@ -5305,6 +5305,8 @@ in the runs of `gen` and by T-AGAIN, not by T-SPEC. *Added 2026-12-30:* the ARM 
 service stopped; T-ISA, `fwd`, `gen` and fourteen requests to a server passed there ([arm64.md](arm64.md#the-large-model-from-the-disk)).
 *Added 2026-12-31:* so did T-TWO, T-DECIDE and T-PART, with the build of ecdf3b1
 ([arm64.md](arm64.md#the-night-to-2026-12-31)). T-SPEC and T-SRV are open ([plan.md](plan.md#needs-an-arm-machine)).
+*Added 2027-01-01:* 72 of the 77 runs of T-SPEC passed there; five with the long prompt are open
+([arm64.md](arm64.md#t-spec-on-the-arm-machine)).
 
 *A model for a small ARM machine.* Llama 3.2 3B Instruct as `Q4_K_M` (2.0 GB) was run on both builds, and, since it had not
 been run before, on the x86-64 build against llama.cpp by the rule of [D110](#d110) (`tests/dense_ref.py`): 39 of 39 texts
