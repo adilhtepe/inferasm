@@ -399,7 +399,8 @@ yüzden iş parçacıkları, başka programlar işlemcilerini doldurduğu sürec
 kendiliğinden, tek düğümlüde `INFERASM_CPUS=follow` ile. İşlemci süresi kotası açılacak iş
 parçacıklarından az olan bir kapta ya da serviste (`docker run --cpus=4`) kotadan fazlası açılmaz; bu, sunucuda her çekirdeğe bir
 tane açmaktan 1,1 ile 3,7 kat hızlıydı ve orada işlemcilerinden kendiliğinden ayrılırlar
-([D187](docs/decisions.md#d187)). Ryzen 9 7950X'te Qwen4-35B-A3B'ye giden aynı
+([D187](docs/decisions.md#d187)). Belleği bütün ağırlıkların kopyasına yetmiyorsa
+(`docker run --memory=16g`) ağırlıkların çoğu, o kadar belleği olan bir makinedeki gibi dosyada kalır ([D188](docs/decisions.md#d188)). Ryzen 9 7950X'te Qwen4-35B-A3B'ye giden aynı
 istekler böylece, bir iş parçacığının işlemcisine bağlı bir programın yanında 35,9 yerine 10,9 saniye,
 32 meşgul döngünün yanında 126,5 yerine 66,5 saniye sürdü; yanında bir şey yokken süre aynı. Metin
 değişmez. İki düğümlü sunucuda o modelle ölçülmedi.
@@ -537,7 +538,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D187 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D188 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

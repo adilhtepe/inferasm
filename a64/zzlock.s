@@ -35,7 +35,7 @@ lk_path:
     .skip 4096-(.-lock_on)          // whole pages, as the other z files
 
 .globl lock_on, lock_weights
-.globl lk_find, lk_name, lk_up      // zzquota.s
+.globl lk_find, lk_name, lk_up, lk_number, lk_max, lk_high // zzquota.s
 
 .text
 lk_ok:

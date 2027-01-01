@@ -19,7 +19,7 @@ them in words.  Asked are
 - random machines, about half of them with a random part of their cpus allowed;
 - every level of the processor with every INFERASM_ISA, and each feature a level needs taken away
   alone;
-- control groups with a quota of time, in files of this check: the group of the program, those
+- control groups with a quota of time or a limit of memory, in files of this check: the group of the program, those
   around it, a container, version 1 alone;
 - where the experts of a model lie and who reads them ahead, at the borders of the rule.
 
@@ -176,7 +176,7 @@ def run(binary, m):
         raise NoEnd(f"{m.args} {m.env}, {len(m.cpus)} cpus, {m.vendor}, {m.level}, allowed {m.allowed}") from None
     lines = dict(re.match(r"(\w+): *(.*)", line).groups() for line in done.stdout.decode().splitlines() if ":" in line)
     return SimpleNamespace(status=done.returncode, error=done.stderr.decode(), **{k: lines.get(k, "") for k in
-                           ("processor", "kernels", "memory", "weights", "nodes", "threads", "cpus", "costs", "back", "bound", "choice", "table", "kept", "added", "arguments", "after", "localize", "quota")})
+                           ("processor", "kernels", "memory", "weights", "nodes", "threads", "cpus", "costs", "back", "bound", "choice", "table", "kept", "added", "arguments", "after", "localize", "quota", "limit")})
 
 
 # ------------------------------------------------------------------ the rules, in Python
@@ -324,6 +324,7 @@ def main():
             levels(binary)
             words(binary)
             quotas(binary, Path(tmp))
+            limits(binary, Path(tmp))
             weights(binary, 2)
             weights(mac, 0)             # (no read-ahead there where the model fits)
         except NoEnd as e:
@@ -334,7 +335,7 @@ def main():
         print(*("T-TOPO: " + f for f in failures[:20]), sep="\n")
         sys.exit(f"T-TOPO: {len(failures)} of {cases} comparisons failed")
     print(f"T-TOPO: {cases} comparisons: {len(NAMED)} machines by name and {RANDOM} random ones: nodes, threads, the order of the cpus and the cpu of every thread, the costs of -s gain; "
-          "systems that do not tell their cpus; every level of the processor with every INFERASM_ISA; the time control groups give; where the weights lie and who reads ahead")
+          "systems that do not tell their cpus; every level of the processor with every INFERASM_ISA; the time and the memory control groups give; where the weights lie and who reads ahead")
 
 
 def machine_like(m, **more):
@@ -467,15 +468,7 @@ def quotas(binary, tmp):
                 least = min(least or 1 << 60, -(-time // period)) if time else least
         cases_.append((f"random groups {i}", xeon, f"0::{path or '/'}\n", files, least if least < 24 else 0))
     for i, (name, m, mine, files, least) in enumerate(cases_):
-        groups = tmp / "groups"
-        if groups.exists():
-            shutil.rmtree(groups)
-        for path, line in files.items():
-            (groups / path.lstrip("/")).mkdir(parents=True, exist_ok=True)
-            (groups / path.lstrip("/") / "cpu.max").write_text(line + "\n" if line else "")
-        (tmp / "group").unlink(missing_ok=True)
-        if mine is not None:
-            (tmp / "group").write_text(mine)
+        groups(tmp, mine, {(path, "cpu.max"): line for path, line in files.items()})
         plain = 16 if m is blind else found(m)[1]
         got = run(binary, machine_like(m, pins=least or plain))
         case(f"quota, {name}", (got.status, got.error, got.threads, got.quota), (0, "", str(least or plain), f"{least} of {plain}: what the control group has time for" if least else ""))
@@ -486,7 +479,56 @@ def quotas(binary, tmp):
         case(f"quota, {name}: -t", got.arguments.split()[2:], ["-t", str(least or plain), "x"])
         got = run(binary, machine_like(m, args=("-t", "5", "x")))
         case(f"quota, {name}: -t given", got.arguments.split()[2:], ["-t", "5", "x"])
-    (tmp / "group").unlink()
+    groups(tmp, None, {})
+
+
+def groups(tmp, mine, files):
+    """the control groups of the machine: what the program's own are, and their files (a group and a name: a line)"""
+    if (tmp / "groups").exists():
+        shutil.rmtree(tmp / "groups")
+    for (path, name), line in files.items():
+        (tmp / "groups" / path.lstrip("/")).mkdir(parents=True, exist_ok=True)
+        (tmp / "groups" / path.lstrip("/") / name).write_text(line + "\n" if line else "")
+    (tmp / "group").unlink(missing_ok=True)
+    if mine is not None:
+        (tmp / "group").write_text(mine)
+
+
+def limits(binary, tmp):
+    """the memory a control group may have: the least of both limits of the group of the program and of those around it"""
+    rng = random.Random(SEED)
+    top, high, swap, now = "memory.max", "memory.high", "memory.swap.max", "memory.current"
+    ram = 64 * GIB
+    xeon = machine(XEON, level="avx", ram=ram)
+    blind, units = machine(XEON, level="avx", ram=ram, sysinfo=-38), machine(XEON, level="avx", ram=ram, unit=4096)
+    cases_ = [("a service", xeon, "0::/a/b\n", {("/a/b", top): 16 * GIB}, 16 * GIB), ("a container", xeon, "0::/\n", {("", top): 16 * GIB}, 16 * GIB), ("memory.high alone", xeon, "0::/a\n", {("/a", top): "max", ("/a", high): 9 * GIB}, 9 * GIB),
+              ("memory.high below the other", xeon, "0::/a\n", {("/a", top): 12 * GIB, ("/a", high): 9 * GIB}, 9 * GIB), ("memory.high above the other", xeon, "0::/a\n", {("/a", top): 7 * GIB, ("/a", high): 9 * GIB}, 7 * GIB),
+              ("the group around it", xeon, "0::/a/b\n", {("/a", top): 5 * GIB, ("/a/b", top): "max"}, 5 * GIB), ("the smaller one around", xeon, "0::/a/b/c\n", {("/a", high): 5 * GIB, ("/a/b/c", top): 6 * GIB}, 5 * GIB),
+              ("the smaller one within", xeon, "0::/a/b/c\n", {("/a", high): 7 * GIB, ("/a/b/c", top): 6 * GIB}, 6 * GIB), ("no limit", xeon, "0::/a\n", {("/a", top): "max", ("/a", high): "max"}, None),
+              ("no such files", xeon, "0::/a\n", {}, None), ("an empty file", xeon, "0::/a\n", {("/a", top): ""}, None), ("as much as there is", xeon, "0::/a\n", {("/a", top): ram}, None), ("one byte less", xeon, "0::/a\n", {("/a", top): ram - 1}, ram - 1),
+              ("one more", xeon, "0::/a\n", {("/a", top): ram + 1}, None), ("more than there is", xeon, "0::/a\n", {("/a", top): 1 << 62}, None), ("one byte", xeon, "0::/a\n", {("/a", top): 1}, 1), ("other files of the group", xeon, "0::/a\n", {("/a", swap): GIB, ("/a", now): GIB}, None),
+              ("another group's", xeon, "0::/a\n", {("/b", top): GIB, ("/a/b", top): GIB}, None), ("version 1 alone", xeon, "9:memory:/a\n", {("/a", top): GIB}, None), ("no groups", xeon, None, {("/a", top): GIB}, None),
+              ("memory in units", units, "0::/a\n", {("/a", top): 8 * GIB}, 8 * GIB), ("a system that does not tell its memory", blind, "0::/a\n", {("/a", top): 8 * GIB}, None)]
+    for i in range(40):
+        path = "".join("/" + rng.choice("abc") * rng.randint(1, 9) for _ in range(rng.randint(0, 6)))
+        ends = [path[:k] for k in [0] + [k for k in range(1, len(path) + 1) if path[k:k + 1] in ("", "/")]]
+        files = {(e, name): rng.choice(("max", rng.randint(1, 2 * ram))) for e in ends for name in (top, high) if rng.random() < 0.6}
+        least = min((v for v in files.values() if v != "max"), default=ram)
+        cases_.append((f"random groups {i}", xeon, f"0::{path or '/'}\n", files, least if least < ram else None))
+    for name, m, mine, files, least in cases_:
+        groups(tmp, mine, {k: str(v) for k, v in files.items()})
+        got = run(binary, m)
+        case(f"limit, {name}", (got.status, got.error, got.memory, got.limit), (0, "", "not known" if m is blind else f"{(least or ram) >> 20} MiB", f"{least >> 20} of {ram >> 20} MiB: what the control group may have" if least else ""))
+        case(f"limit, {name}: the threads stay", got.threads, str(found(xeon)[1]))
+    groups(tmp, "0::/a/b\n", {("/a", top): str(5 * GIB), ("/a/b", "cpu.max"): "400000 100000"})
+    got = run(binary, machine_like(xeon, pins=4))
+    case("limit, and a quota", (got.limit, got.quota, got.threads), (f"{5 << 10} of {ram >> 20} MiB: what the control group may have", "4 of 24: what the control group has time for", "4"))
+    tensors = [(8, 2048, 512, 1, 1, 0), (8, 2048, 512, 256, 1, 0)]       # the copy: the border is that of the limit, not of the machine
+    whole = (512 + 512 * 256) * 2048 // 32 * 34
+    for d in (-1, 0, 1):
+        groups(tmp, "0::/a\n", {("/a", top): str(whole + whole // 2 + d)})
+        case(f"limit, {d:+d} bytes beside 1.5 times the copy", run(binary, machine_like(xeon, tensors=tensors, pins=1)).choice.split()[2], str(int(d >= 0)))
+    groups(tmp, None, {})
 
 
 def weights(binary, fits):

@@ -733,6 +733,11 @@ def choices(m):
     scaled = ctypes.c_uint64(h(first, 5, 9) * 1000003).value ^ 0x3f000000       # 0.5 as f32
     expect("identity with an adapter", m.identity([(10 ** 10, 1_700_000_001), (777, 1_700_000_002)], [(5, 9, 0.5)]) == scaled)
 
+    said = ENV.format(ram=4096)
+    expect("env: the memory", m.parse_env(said).ram == 4 * GIB, said)
+    said = said.replace(" MiB\n", " MiB\nlimit:     4096 of 131072 MiB: what the control group may have\n", 1)
+    expect("env: the memory of the machine, where the installer itself may have less", m.parse_env(said).ram == 128 * GIB, said)
+
     class O:
         context, conversations, tables, no_keep, experts_in_file = 110000, None, "auto", False, False
         reserve, disk, requests = 4 * GIB, 10 ** 12, None
@@ -852,6 +857,32 @@ def plans():
         w.memory(128, 120)
         w.run("plan")
         expect("plan: the limit of the control group", "the control group allows 50.0 GiB" in w.out and "-P" not in w.words(), w.out)
+        # The engine copies by what the group may have (D188): 1.5 times 22.375 GiB are 33.56.
+        for kind, allowed, copied in (("max", 34, True), ("max", 33, False), ("high", 34, True), ("high", 33, False), ("high", 24, False)):
+            w.put("sys/fs/cgroup/user.slice/memory.max", str(50 * GIB) if kind == "high" else str(allowed * GIB))
+            w.put("sys/fs/cgroup/user.slice/memory.high", str(allowed * GIB) if kind == "high" else "max")
+            status = w.run("plan")
+            expect(f"plan: memory.{kind} of {allowed} GiB: whether every matrix is copied", status == 0 and f"the control group allows {allowed}.0 GiB" in w.out
+                   and ("every matrix, 22.4 GiB" in w.out) == copied and ("the experts stay in the mapped file" in w.out) != copied, (status, w.out))
+        # A limit that binds nothing leaves the eighth of the machine free, not an eighth of the limit.
+        for name in ("max", "high"):
+            w.put(f"sys/fs/cgroup/user.slice/memory.{name}", "max")
+        w.memory(128, 89)
+        w.run("plan")
+        free = w.words()
+        w.put("sys/fs/cgroup/user.slice/memory.max", str(96 * GIB))
+        w.run("plan")
+        expect("plan: a limit above what is there changes nothing", w.words() == free and "the control group" not in w.out, (free, w.words(), w.out))
+        w.put("sys/fs/cgroup/user.slice/memory.max", "max")
+        w.memory(128, 120)
+        for text, allowed in (("MemoryMax=24G", 24), ("MemoryHigh = 24576M", 24), ("MemoryMax=25%", 32), ("MemoryMax=24G\nMemoryHigh=20G", 20), ("MemoryMax=24G\nMemoryMax=40G", 40), ("MemoryMax=24G\nMemoryMax=infinity", None),
+                              ("MemoryMax=24G\nMemoryMax=", None), ("MemoryMax=\nMemoryHigh=20G", 20), ("MemoryMax=25769803776", 24), ("#MemoryMax=24G", None), ("MemorySwapMax=0", None)):
+            w.put("60-limit.conf", f"[Service]\n{text}\n")
+            w.put("dropins", w.d + "/60-limit.conf")
+            w.run("plan")
+            expect(f"plan: a file beside the unit with {text!r}", ("every matrix, 22.4 GiB" in w.out) == (allowed is None or allowed >= 34)
+                   and (f"the control group allows {allowed}.0 GiB" in w.out if allowed else "the control group allows" not in w.out), w.out)
+        w.put("dropins", "")
 
     with World() as w:                          # what else is told, on a small model
         extra = [("blk.0.hc_attn_down.weight", 30, [256, 8]), ("blk.0.hc_odd.weight", 30, [100, 8]),

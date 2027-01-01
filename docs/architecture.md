@@ -91,8 +91,8 @@ the macOS build, `macos.s` are not in the picture; they have sections of their o
    interleaved (see [hardware.md](hardware.md), [D68](decisions.md#d68)); K blocks get
    the weights of every two sub-blocks interleaved ([D70](decisions.md#d70)). The two lookup tables
    (token embeddings and the n-gram table) stay in the mapped file, or with `-P` are
-   copied too ([D54](decisions.md#d54)). Where the memory is less than 1.5 times the
-   copy, or the processor has AVX2 and one memory node (a copy would then change neither
+   copied too ([D54](decisions.md#d54)). Where the memory, or what the control
+   group may have of it ([D188](decisions.md#d188)), is less than 1.5 times the copy, or the processor has AVX2 and one memory node (a copy would then change neither
    the form nor the place of the experts), the expert stacks (20.4 GiB) stay in the
    mapped file as well and 2.3 GiB are copied. With AVX2 the weights keep the order of the file: Q8_0 rows become their
    scales and then their values, K blocks are not changed, and the kernels are those of
@@ -635,7 +635,7 @@ tokens and goes from matrix to matrix with all of them, as in `model.s`.
   private memory, each half of the rows on the node that multiplies with it, in the private forms of the
   kernels. Where `model.s` would leave its expert stacks in the file (little memory, or a processor on
   which a copy changes nothing), these matrices stay there too, but for Q8_0 where the processor has a form of its own for
-  it. `INFERASM_MEM` decides it as for the language model. "Little memory" is less than 1.5 times the copy
+  it. `INFERASM_MEM` decides it as for the language model. "Little memory" is less than 1.5 times the copy, in the machine or for the control group,
   and, beside it, the rows that are written anew on the way (Q5_0, Q5_1, and Q8_0 with a row that is no multiple of 256).
 - *Q5_0 and Q5_1* become Q8_0 rows without loss: `q - 16` is a signed byte, the scale stays. Q5_1 is
   `x = d q + m`; what a signed byte does not hold is `m + 16 d` for every block, and that times the sum
@@ -909,7 +909,7 @@ counts them.
 copied, the lookup tables with `-P`, the experts' page cache when they stay in the file, two
 running and the kept conversations at a stated length (110,000 tokens unless `--context`
 says otherwise), and a reserve of 4 GiB. It repeats the engine's rule for copying (memory of
-1.5 times the weights, and the `avx` kernels or two memory nodes); a change of that rule
+1.5 times the weights, in the machine and by the limits of the control groups, those in files beside the unit among them, and the `avx` kernels or two memory nodes); a change of that rule
 must be made there too. Of two tensors of one name both are counted, as both are copied.
 
 ## Errors

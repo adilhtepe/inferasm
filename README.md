@@ -393,7 +393,8 @@ leave their cpus while other programs crowd them ([D144](docs/decisions.md#d144)
 `INFERASM_CPUS=follow` on one that has a single node. In a container or service with the
 time of fewer cpus than it would take threads (`docker run --cpus=4`) there are no more threads than
 that, on the server 1.1 to 3.7 times as fast as with one for every core, and they leave their cpus
-unasked ([D187](docs/decisions.md#d187)). On the Ryzen 9 7950X the same requests to
+unasked ([D187](docs/decisions.md#d187)). Where it may have too little memory for a
+copy of all weights (`docker run --memory=16g`), most of them stay in the file, as on a machine with that much ([D188](docs/decisions.md#d188)). On the Ryzen 9 7950X the same requests to
 Qwen4-35B-A3B then took 10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread,
 and 66.5 in place of 126.5 beside 32 busy loops; with nothing beside it they take as long as before.
 The text does not change. On the server with two nodes it has not been measured with that model.
@@ -535,7 +536,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D187) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D188) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |

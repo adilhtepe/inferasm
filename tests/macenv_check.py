@@ -2,7 +2,9 @@
 """T-MACENV: the macOS build finds the memory of the machine.
 
 `inferasm env` prints what the program found when it started. The Linux build asks `sysinfo`
-for the memory. In the macOS build that call goes to the layer (`os_sysinfo` in
+for the memory. Where the control group of this check may have less, it goes by that and says
+both in a line `limit:` (T-TOPO asks for that); the memory of the machine is the second number
+there. In the macOS build that call goes to the layer (`os_sysinfo` in
 src/macos.s), which asks the system for `hw.memsize` (the `sysctl` system call); in
 `inferasm-macemu` tests/darwin_emu.s, the stand-in for the macOS kernel, answers that with
 8 GiB, the memory of the MacBook the build is for, so that the program chooses under the
@@ -40,9 +42,13 @@ for binary, wanted in zip(sys.argv[1:], expected):
         continue
     lines.append(memory[0])
     found = re.fullmatch(r"memory:\s+(\d+) MiB", memory[0])
+    limit = [m for m in (re.match(r"limit:\s+(\d+) of (\d+) MiB", line) for line in report) if m]
+    if found and limit:
+        found = re.fullmatch(r"(\d+)", limit[0].group(2)) if limit[0].group(1) == found.group(1) else None
+        lines[-1] = limit[0].group()
     if not found or int(found.group(1)) != wanted:
         failures += 1
-        print(f"T-MACENV: {binary} env: {memory[0]!r}, expected {wanted} MiB")
+        print(f"T-MACENV: {binary} env: {memory[0]!r}{', ' + repr(lines[-1]) if limit else ''}, expected {wanted} MiB")
 if failures:
     print(f"T-MACENV: {failures} failures")
     sys.exit(1)

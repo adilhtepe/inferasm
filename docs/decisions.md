@@ -7469,3 +7469,27 @@ Linux counts the time a group is held back as waiting, so threads that are held 
 *Left out.* Version 1 of the control groups, as with `-w`: there `-t` has to be given. A quota that changes while the program runs: it is read at the start. macOS has none.
 
 *Verified.* T-TOPO with 30 arrangements of groups that are files of the check (a service, a limit further out, a container whose group is the root it sees, a part of a cpu, version 1 beside version 2 and alone) and 60 random ones; T-ROAM with a quota on one node; T-LOCK, which reads the memory limits by the same walk, as before. Each instruction of the new routine and of the walk was taken out and each condition turned, 115 changes; 100 were seen at first, 109 with the six arrangements added for what was missed. The other six change no result with what the kernel writes: the end of the text looked for twice, the root read once more, a flag that is clear already, a number replaced by an equal one. Two more were first taken for such and were not: without them a text that ends with no line feed is read beyond its end, and the review saw the program end by a signal. The AArch64 port has the same code from the same source, without the threads that leave their cpus; it is not run there yet.
+
+<a id="d188"></a>**D188 - No more memory than the control group may have (2027-01-01, on request: go on with the open topics).**
+
+What [D187](#d187) is for the time, for the memory. In a container with `docker run --memory=16g`, or a service with `MemoryMax=16G`, `sysinfo` still tells the memory of the machine. By that number the program decides whether it copies every matrix into private memory ([D87](#d87)). On a large machine with two memory nodes or AVX alone it did, and was ended by the system while it copied: past `memory.max` no call fails, and where there is no swap, or the group may have none of it, the program is ended by a signal and says nothing. With swap the copy goes there and is read from there (`docker run --memory` allows as much swap again), and past `memory.high` the system slows the program down and takes its pages. With the matrices in the mapped file the same program runs under the same limit, because the system can take those pages back.
+
+*Seen* on two Xeon E5-2697 v2, without swap, before and after:
+
+| Model, and what the group may have | before | now |
+|---|---|---|
+| Qwen2.5 1.5B as Q4_K_M, 700 MB | ended by signal 9 | 0.7 s for 24 tokens |
+| Llama 3.2 1B as F16, 1,500 MB | ended by signal 9 | 1.8 s |
+| Qwen3 4B as Q4_K_M, 1,500 MB | ended by signal 9 | 2.0 s, the first run 42 s |
+
+All three files are larger than the limit. Those of the first two were in memory from runs before, on another group's account; the last was not at its first run, and what does not fit under the limit is then read from the disk again and again. It runs, it is not fast.
+
+*What was built* (`env_limit` in `src/zzquota.s`). The memory the program goes by is at most the least `memory.max` or `memory.high` of its control group and of those around it. All rules behind it are as they were: 1.5 times the copy or more, and every matrix is copied; less than the copy and 4 GiB, and the chosen experts of Qwen4 are read ahead. `inferasm env` shows the limit in a line of its own where there is one. `INFERASM_MEM=copy` copies as before, whatever the limit.
+
+*What it costs.* A group that may have between 1 and 1.5 times the copy got the copy before and reads from the file now, as a machine of that size does. Measured there, 200, 200 and 100 tokens: 3.68 and 3.98 s, 9.16 and 9.01, 4.74 and 4.81. On a machine with one memory node and AVX2 or more, which copies the experts in neither case, a limit below the copy and 4 GiB means that the experts of every pass are asked for and not only looked at ([D111](#d111)), as on a machine of that size: some milliseconds a token by the review's reckoning, not measured with the model.
+
+*The installer* (`deploy/install`) repeats the rule and went by the memory of the machine alone: with 24 GiB allowed on a machine of 128 it refused, for a copy the engine does not make, and with 28 it promised one. It goes by the limit now, and reads `memory.high` too, and `MemoryMax` and `MemoryHigh` in files beside the unit. The review found it.
+
+*Left out.* What other programs in the group take, as the memory other programs of a machine take was never looked at; and version 1 of the control groups. No service of this project has a limit that changes what it does: that of the Ryzen, 32 GiB, is above the copy and 4 GiB, and its processor reads the experts from the file anyway.
+
+*Verified.* T-TOPO with 22 arrangements of groups and 40 random ones, a limit together with a quota, and the border of the copy one byte to each side. Each instruction of the new routine taken out and each condition turned: 49 of 50 changes are seen, and the last changes nothing (without its `ret` a routine runs into one that returns at once). T-INSTALL with limits of both kinds on each side of the border; T-ARGS and T-MACENV pass under a limit. The table above with real models, by hand; the served model was not run under a limit.

@@ -1,8 +1,10 @@
 # AArch64.  Written by tools/a64/port.py from src/zzquota.s: a change belongs there, or
 # in tools/a64/hand/ (docs/arm64.md).  The registers have the names of a64/defs.inc.
 #
-# No more threads than the control group has time for (D187).
+# No more threads than the control group has time for (D187), and no more memory than it may have
+# (D188).
 #
+# The time.
 # A container (docker run --cpus=4) or a service (CPUQuota=400%) may be given the time of some
 # cpus and see all of them.  The system then deals the time out in periods, 100 ms as a rule: 24
 # threads use up that of four cpus in a sixth of the period and stand still for the rest of it, and
@@ -15,7 +17,15 @@
 # A program with a quota is seldom alone on the machine, and the next container has its threads on
 # the same first cpus: zzroam.s then lets the threads leave their cpus on a machine of any kind.
 #
-# Only version 2 of the control groups is read (cpu.max), as zzlock.s does for the memory.
+#
+# The memory.  In a container (docker run --memory=16g) or a service (MemoryMax=16G) the system still
+# tells the memory of the machine.  Going by that, the program copied every matrix into private
+# memory, and past memory.max, without swap, the system ends a program without a word; no call fails
+# before.  So
+# env_ram is at most the least memory.max or memory.high of the group and of those around it.  The
+# matrices that are read from the mapped file count there too, but those the system can take back.
+#
+# Only version 2 of the control groups is read, as in zzlock.s.
 .include "defs.inc"
 
 .section zvars,"aw",@nobits
@@ -25,6 +35,8 @@ quota_cpus:
     .skip 8                         // the cpus' time that the group has, rounded up; 0: no limit, or not below
 quota_was:
     .skip 8                         // the threads without it
+limit_was:
+    .skip 8                         // the memory of the machine, where the group may have less; else 0
     .skip 4096-(.-quota_cpus)       // whole pages, as the other z files
 
 .section zcode,"ax",@progbits
@@ -37,8 +49,12 @@ qt_2:
     .asciz " of "
 qt_3:
     .asciz ": what the control group has time for"
+qt_4:
+    .asciz "\nlimit:     "
+qt_5:
+    .asciz " MiB: what the control group may have"
 
-.globl env_quota, quota_report
+.globl env_quota, quota_report, env_limit, limit_report
 
 # From env_topo (zenv.s), its last step: r14 = threads -> r14 = no more than there is time for.
 # Clobbers the caller-saved registers, r12 and r13.
@@ -101,5 +117,69 @@ quota_report:
     ldr rax, [t0, :lo12:quota_was]
     bl out_u64
     LA rsi, qt_3
+    POP x30
+    b out_cstr
+
+# From env_start (zenv.s), when env_ram is known: no more than every group allows.
+# Clobbers the caller-saved registers.
+env_limit:
+    PUSH x30
+    PUSH rbx
+    PUSH r12
+    PUSH r13
+    adrp t0, env_ram
+    ldr rbx, [t0, :lo12:env_ram]
+    bl lk_find
+    b.lo 2f
+1:  LA rsi, lk_max
+    bl 4f
+    LA rsi, lk_high
+    bl 4f
+    bl lk_up
+    b.hs 1b
+2:  adrp t1, env_ram
+    ldr t0, [t1, :lo12:env_ram]
+    cmp rbx, t0
+    b.eq 3f
+    LA t0, env_ram
+    swpal rbx, rbx, [t0]
+    adrp t0, limit_was
+    str rbx, [t0, :lo12:limit_was]
+3:  POP r13
+    POP r12
+    POP rbx
+    POP x30
+    ret
+4:  PUSH x30
+    bl lk_number                    // ("max", or no such file: 0, and that less 1 is no limit)
+    sub rax, rax, #1
+    cmp rax, rbx
+    b.hs 5f
+    add rbx, rax, #1
+5:  POP x30
+    ret
+
+# From env_report (zenv.s), behind the memory: a line of its own, if the group may have less.
+# Clobbers the caller-saved registers.
+limit_report:
+    PUSH x30
+    adrp t1, limit_was
+    ldr t0, [t1, :lo12:limit_was]
+    cbnz t0, 1f
+    POP x30
+    ret
+1:  LA rsi, qt_4
+    bl out_cstr
+    adrp t0, env_ram
+    ldr rax, [t0, :lo12:env_ram]
+    lsr rax, rax, #20
+    bl out_u64
+    LA rsi, qt_2
+    bl out_cstr
+    adrp t0, limit_was
+    ldr rax, [t0, :lo12:limit_was]
+    lsr rax, rax, #20
+    bl out_u64
+    LA rsi, qt_5
     POP x30
     b out_cstr

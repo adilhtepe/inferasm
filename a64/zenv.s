@@ -13,8 +13,8 @@
 # the file and on K blocks as the file holds them (as on the two branches).
 # AVX-512 with VNNI (Zen 4 has it without AVX-VNNI): zk_zen4.s, on the same
 # K blocks and on Q8_0 rows with the values of eight blocks in turn.
-# weights   The private copy holds every matrix when memory is 1.5 times its size or
-# more and the copy has a use (the private K forms of the AVX kernels; a place
+# weights   The private copy holds every matrix when memory, or what the control group may
+# have of it (zzquota.s), is 1.5 times its size or more and the copy has a use (the private K forms of the AVX kernels; a place
 # on the memory node that reads it).  Otherwise the expert stacks, nine tenths
 # of the bytes, stay in the mapped file; an AVX machine then reads them with
 # the AVX kernels of kfile.inc.  Where the model does not fit into memory, the
@@ -261,6 +261,7 @@ env_start:
     mul rax, rax, t0
     adrp t0, env_ram
     str rax, [t0, :lo12:env_ram]
+    bl env_limit                    // (zzquota.s: no more than the control group may have)
 8:  add sp, sp, #128
     bl env_topo
     adrp t0, env_threads            // in decimal, for the option
@@ -620,6 +621,7 @@ env_report:
     bl out_u64
     LA rsi, r_mib
     bl out_cstr
+    bl limit_report
 2:  LA rsi, r_wauto
     adrp t0, env_fmem
     ldr rax, [t0, :lo12:env_fmem]

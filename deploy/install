@@ -267,11 +267,13 @@ def kept_header(ident):
     return b"q4kept01" + struct.pack("<6Q", 1, old, 16, STATE, 11 * (2 * old * 1024 + old // 4 * 512), ident)
 
 
-def choose_memory(ram, available, w, options, levels, has_c, has_r):
-    """Copy or file, -P, the requests at a time and the number of kept conversations.  -> the choice, with its
+def choose_memory(ram, available, w, options, levels, has_c, has_r, allowed=None):
+    """Copy or file, -P, the requests at a time and the number of kept conversations.  ram = the memory of the
+    machine, allowed = what the control groups let the service have, if they say.  -> the choice, with its
     reasons, warnings and the reason to refuse, if there is one."""
     c = SimpleNamespace(warnings=[], refuse=None)
-    fits = ram * 2 >= w.all * 3                 # the engine's rule (env_policy, src/zenv.s)
+    # The engine's rule (env_policy, src/zenv.s), by what it may have of the memory (env_limit, src/zzquota.s).
+    fits = min(ram, ram if allowed is None else allowed) * 2 >= w.all * 3
     c.copied = fits and (levels.kernels == "avx" or levels.nodes == 2) and not options.experts_in_file
     private = w.all if c.copied else w.all - w.experts
     n, file = options.context, not options.no_keep
@@ -342,7 +344,8 @@ def choose_memory(ram, available, w, options, levels, has_c, has_r):
 
 def parse_env(text):
     fields = dict(re.findall(r"^(\w+):\s*(.*?)\s*$", text, re.M))
-    ram = re.fullmatch(r"(\d+) MiB", fields.get("memory", ""))
+    ram = (re.match(r"\d+ of (\d+) MiB", fields.get("limit", ""))      # (the memory of the machine, where this
+           or re.fullmatch(r"(\d+) MiB", fields.get("memory", "")))     # program may have less of it: D188)
     cpus = fields.get("cpus", "")
     if not {"processor", "kernels", "memory", "nodes", "threads", "cpus"} <= set(fields):
         return None
@@ -758,13 +761,23 @@ def unit_memory(u):
     return int(m.group(1)) * 1024 if m else 0
 
 
-def group_limit():
-    """The lowest memory limit of the control groups a user service lies in, or None."""
+def own_limits(texts, ram):
+    """The memory limits that files beside the unit give it, read in their order as systemd reads them: a later
+    line of the same name counts, K, M, G and T are powers of 1,024, a percentage is one of the machine's memory."""
+    found = {}
+    for key, value in re.findall(r"^[ \t]*(MemoryMax|MemoryHigh)[ \t]*=[ \t]*(.*?)[ \t]*$", "\n".join(texts), re.M):
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMGT%]?)", value)         # ("infinity" and an empty line: none)
+        found[key] = m and int(float(m.group(1)) * (ram / 100 if m.group(2) == "%" else 1024 ** " KMGT".index(m.group(2) or " ")))
+    return [n for n in found.values() if n is not None]
+
+
+def group_limit(own=()):
+    """The lowest memory limit of a user service, or None: of the control groups it lies in, and its own."""
     uid = os.getuid()
-    path, limits = f"{SYS}/fs/cgroup", []
+    path, limits = f"{SYS}/fs/cgroup", list(own)
     for part in ("user.slice", f"user-{uid}.slice", f"user@{uid}.service", "app.slice"):
         path += "/" + part
-        limits.append(number(read(path + "/memory.max")))
+        limits += [number(read(f"{path}/memory.{kind}")) for kind in ("max", "high")]
     return min((n for n in limits if n is not None), default=None)
 
 
@@ -929,7 +942,7 @@ def make_plan(o):
     m = meminfo()
     ram, own = m.get("MemTotal", 0), unit_memory(u)
     available = m.get("MemAvailable", 0) + own
-    limit = group_limit()
+    limit = group_limit(own_limits([read(path) for path in named.dropins], ram))     # (the unit itself sets none)
     capped = limit is not None and limit < available
     if capped:
         available = limit
@@ -1009,7 +1022,7 @@ def make_plan(o):
         p.refusals.append("--conversations: this binary has no option -c, it keeps up to 4")
     if o.requests and not has_r and o.requests != 2:
         p.refusals.append("--requests: this binary has no option -R, it computes two at a time")
-    c = p.memory = choose_memory(ram, available, w, o, env, has_c, has_r)
+    c = p.memory = choose_memory(ram, available, w, o, env, has_c, has_r, limit)
     if c.refuse:
         (p.warnings if o.force_memory else p.refusals).append(c.refuse)
     p.warnings += c.warnings

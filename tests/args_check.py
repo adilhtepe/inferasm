@@ -18,7 +18,7 @@ fewer: it is compared with the two lists below, which are written from that page
 (the page itself is not read).
 Lines that are complete must run their command (`test-exp`: exit status 0 and the size
 of its output), with the options in the order of docs/usage.md and in others; `env`
-prints its eight lines (nine under a quota of the control group), and `version` the build that the last of them names.  What an option does is not checked here, but for `-t` and `-b`
+prints its eight lines (and one each for a limit of the control group on memory and time), and `version` the build that the last of them names.  What an option does is not checked here, but for `-t` and `-b`
 behind other options, whose limits still hold there.
 What an option stores is read from the program itself while it waits for a file (a FIFO that
 nobody writes to): its variable has the value, and the variables of the others what they have
@@ -316,13 +316,16 @@ else:
                 failures += 1
                 print(f"T-ARGS: inferasm {' '.join(full)}: stores something else (found, expected): {wrong}")
 
-# env: the eight lines, a ninth where the control group has a quota (D187), and a count of threads that -t takes; the last is the build, which
+# env: the eight lines, one more each where the control group has a quota (D187) or may have less
+# memory (D188), and a count of threads that -t takes; the last is the build, which
 # `version` names too (T-VERSION asks whether it is the right one).
 got = run(["env"])
 total += 1
 labels = [line.split(b":")[0] for line in got.stdout.splitlines()]
-if labels[6:7] == [b"quota"]:
-    del labels[6]
+for behind, more in (b"memory", b"limit"), (b"threads", b"quota"):
+    at = labels.index(behind) + 1 if behind in labels else len(labels)
+    if labels[at:at + 1] == [more]:
+        del labels[at]
 threads = re.search(rb"^threads: +(\d+)$", got.stdout, re.M)
 if (got.returncode != 0 or got.stderr
         or labels != [b"processor", b"kernels", b"memory", b"weights", b"nodes", b"threads", b"cpus", b"build"]
