@@ -854,6 +854,9 @@ give 1.8 to 2.4% in every pair ([D193](../decisions.md#d193)).
 *Installed in the service* at 02:30:18 the same night, as the owner had decided for a build that changes no text and passes its checks. The start script is the one of before, so its weights are no longer locked in memory: the trial of `-w` in the service, which had begun at 10:24 on 2027-01-01 and was to last until
 2027-01-04, ended with it. It was healthy at 02:30:49, two requests were answered, and the kernel gave 2,434 MB in large pages. The program and the script of before are kept beside the measurements. What the new build gives in the service's own use is not measured.
 
+*The trial of `-w` in the service*, from 10:24 on 2027-01-01 to 00:19, a sample every 30 s, 1,666 of them: no request reached the service, so it says nothing of what `-w` gives in busy hours. On the quiet machine 23,651 MiB were locked at the start and 13.8 to 15.3 GiB
+could be had (14.4 in the middle). Nothing was written to the swap, which held 47 GiB of other times, and 1.2 GiB came back from it; no sample shows a program waiting for memory, and the service was not started again.
+
 ## Checks
 
 On 2027-01-02, with the service stopped, the build of [D192](../decisions.md#d192) and [D193](../decisions.md#d193) with `BATCH=256` (`3b528f4efc18a262`) and the trained draft block: T-BATCH, T-AGAIN (16), T-TWO (5), T-DECIDE (35), T-ISA, T-SPEC (95) and T-SRV (128, with `CHECK_SLOW=5`) pass,
