@@ -154,6 +154,7 @@ NEED = {
            "10.9 seconds in place of 35.9 beside a program bound to the cpu of one thread, and 66.5 in place of 126.5 beside 32 busy loops",
            "With the time of four cpus (`docker run --cpus=4`) it starts four threads", "1.1 to 3.7 times as fast as a thread for every core",
            "most of them stay in the file", "not with Docker itself",
+           "for a machine whose memory holds its processor back: on the Ryzen 9 7950X prompts of Qwen4-35B-A3B were read 12% faster",
            "with the bits of the x86 engine", "read from the disk at up to half a token a second", "from 2026-12-07 on", "copyright 2026 Adil Hüsrev Tepe"],
     "tr": ["2013'ten kalma iki soketli bir Xeon sunucu", "2026-12-07'de aynı model dosyasıyla art arda yapılan ölçümde llama.cpp'den 1,4 ile 2 kat hızlı",
            "On bir mimariyi", "9 milyar parametrenin üstünde yalnız Qwen4-35B-A3B çalıştırıldı", "yayımlanmış 667 sohbet şablonunu", "Araçlar tanınan şablonların 255'inde çalışır", "Modelin şablonunda varsa",
@@ -180,6 +181,7 @@ NEED = {
            "bağlı bir programın yanında 35,9 yerine 10,9 saniye, 32 meşgul döngünün yanında 126,5 yerine 66,5 saniye sürdü",
            "Dört işlemcilik süre verilmişse (`docker run --cpus=4`) dört iş parçacığı açar", "her çekirdeğe bir iş parçacığı açmaktan 1,1 ile 3,7 kat hızlıydı",
            "ağırlıkların çoğu dosyada kalır", "Docker'ın kendisiyle değil",
+           "belleği işlemcisine yetişemeyen makineler içindir: Ryzen 9 7950X, Qwen4-35B-A3B'nin istemlerini böyle %12 daha hızlı okudu",
            "x86 motoruyla aynı bitlerle", "diskten okunarak saniyede en çok yarım token yazıyor", "2026-12-07'den itibaren", "telif hakkı 2026 Adil Hüsrev Tepe"],
 }
 for lang, words in NEED.items():
@@ -338,7 +340,8 @@ T = {
              "docs/architecture.md#speculative-decoding", "How drafts are made and checked"),
         ],
         "mach_h": "One build, and the machine decides",
-        "mach_p": "There is one branch and one build. What the program finds when it starts decides what it does.",
+        "mach_p": "There is one branch. What the program finds when it starts decides what it does. Only the size of a prompt's batches is "
+                  "chosen when it is built: <code>make BATCH=256</code>, for a machine whose memory holds its processor back.",
         "env_cap": "On a laptop with a Core Ultra 5 225H:",
         "find": ("What it finds", "What it takes"),
         "finds": [("AVX", "The kernels the engine was written with, on private forms of the weights"),
@@ -350,7 +353,7 @@ T = {
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, 128 GB on two nodes", "docs/machines/dl360p.md",
                    "The engine was begun, tuned and measured here, and runs as a service"),
                   ("A shared server: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
-                   "The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2, and 12% faster again with batches of 256. Runs as a service; a draft block "
+                   "The AVX-512 kernels were written here: prompts 1.4 to 1.5 times as fast as with AVX2, and those of Qwen4-35B-A3B 12% faster again in batches of 256. Runs as a service; a draft block "
                    "trained for Turkish and code made fourteen Turkish requests 9% faster"),
                   ("A laptop: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "Runs with AVX-VNNI"),
                   ("MacBook Pro 13-inch 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",
@@ -515,7 +518,8 @@ T = {
              "docs/architecture.md#speculative-decoding", "Taslaklar nasıl üretilir ve sınanır"),
         ],
         "mach_h": "Tek derleme, kararı makine verir",
-        "mach_p": "Tek dal ve tek derleme vardır. Ne yapacağını, programın açılırken buldukları belirler.",
+        "mach_p": "Tek dal vardır. Programın ne yapacağını, açılırken buldukları belirler. Derlerken yalnız istem yığınlarının boyu seçilir: "
+                  "<code>make BATCH=256</code>, belleği işlemcisine yetişemeyen makineler içindir.",
         "env_cap": "Core Ultra 5 225H'li bir dizüstünde:",
         "find": ("Ne bulursa", "Ne seçer"),
         "finds": [("AVX", "Motorun ilk yazıldığı rutinler, ağırlıkların özel düzenleri üzerinde"),
@@ -527,7 +531,7 @@ T = {
         "machs": [("HP ProLiant DL360p Gen8: 2 x Xeon E5-2697 v2, iki düğümde 128 GB", "docs/machines/dl360p.md",
                    "Motor burada yazılmaya başlandı, ayarlandı ve ölçüldü; servis olarak çalışıyor"),
                   ("Paylaşılan bir sunucu: Ryzen 9 7950X, 64 GB", "docs/machines/ryzen7950x.md",
-                   "AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat, 256'lık yığınlarla %12 daha hızlı. Servis olarak çalışıyor; Türkçe ve kod "
+                   "AVX-512 rutinleri burada yazıldı: istemler AVX2'ye göre 1,4 ile 1,5 kat hızlı; 256'lık yığınlarla Qwen4-35B-A3B'ninkiler %12 daha hızlı. Servis olarak çalışıyor; Türkçe ve kod "
                    "için eğitilmiş bir taslak bloğu on dört Türkçe isteği %9 hızlandırdı"),
                   ("Bir dizüstü: Core Ultra 5 225H, 32 GB", "docs/machines/laptop.md", "AVX-VNNI ile çalışıyor"),
                   ("MacBook Pro 13 inç 2019: Core i5-8279U, 8 GB", "docs/machines/mbp2019.md",

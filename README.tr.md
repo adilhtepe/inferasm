@@ -8,7 +8,7 @@
 # inferasm
 
 **Açık dil modelleri için, baştan sona x86-64 assembly ile yazılmış bir sunucu: kütüphane yok,
-libc yok, 1053 KB'lık tek bir statik program.**
+libc yok, 1059 KB'lık tek bir statik program.**
 
 inferasm, dil modellerini, karar modellerini ve embedding modellerini GGUF dosyalarından okur,
 yalnız işlemcide çalıştırır ve OpenAI uyumlu bir API ile sunar. On bir mimariyi tanır: 0,6
@@ -386,7 +386,13 @@ Tek dal vardır, `main`, ve tek derleme. Ne yapacağını, açılırken buldukla
 | VNNI'li AVX-512 | 512 bitlik rutinler (`src/zk_zen4.s`, [D101](docs/decisions.md#d101)) |
 | Ağırlıkların en az 1,5 katı bellek ve buna bir ihtiyaç | Her matrisin özel bir kopyası; her yarısı, onu okuyan bellek düğümünde |
 | Daha az bellek | Baytların onda dokuzunu tutan uzman yığınları eşlenmiş dosyada kalır; o da dar geliyorsa bir geçişin seçtiği uzmanlar önceden okunur |
+| AVX-512 ve tek bellek düğümü | Kopyalanan ağırlıklar, sistemde bulunduğu kadarıyla 2 MB'lık sayfalarda ([D193](docs/decisions.md#d193)) |
 | Çekirdekler, donanım iş parçacıkları, bellek düğümleri, yongacıklar | Düşük güçlü olmayan her çekirdeğe bir iş parçacığı, her biri kendi işlemcisinde (sayıyı `-t` belirler) |
+
+**Derlerken yapılan tek bir seçim var.** `make BATCH=256`, istemleri 128 yerine 256 token'lık yığınlarla
+okuyan bir program verir ([D192](docs/decisions.md#d192)). Bu, belleği işlemcisine yetişemeyen makineler
+içindir: Ryzen 9 7950X, Qwen4-35B-A3B'nin istemlerini böyle %12 daha hızlı okudu. Sınırın işlemci olduğu
+ilk sunucuda büyük yığınlar %1-2 kazandırmıştı. Metin değişmez; yaklaşık 300 MB daha çok bellek ister.
 
 Eşlenmiş dosyada kalan ağırlıkları sistem, başka bir program bellek isteyince atabilir; o zaman
 diskten yeniden okunurlar. Başkalarıyla paylaşılan bir makine için `-w` onları bellekte tutar
@@ -527,7 +533,7 @@ kod içindeki kendi yolu ise ölçüldüğü gibi kaldı.
 
 | Yol | Ne var |
 |---|---|
-| `src/` | Motor: 70 assembly dosyası ve içerdikleri |
+| `src/` | Motor: 71 assembly dosyası ve içerdikleri |
 | `a64/` | AArch64 taşıması; dosyalar, izledikleri `src/` dosyalarının adını taşır |
 | `gpu/` | `q4g`, tümleşik ekran kartı için ayrı bir program (`make q4g`); `gpu/first/` önceki bir tasarımın kaydıdır |
 | `tests/` | Testler, llama.cpp için referans aracı, hız ölçümleri |
@@ -552,7 +558,7 @@ Hangi kaynak dosyanın neden sorumlu olduğu
 | [docs/machines/](docs/machines/) | Motorun yazıldığı ya da çalıştığı makineler, her birine bir kayıt |
 | [docs/arm64.md](docs/arm64.md) | AArch64 taşıması: plan, kurallar, kilometre taşları, nelerin sınandığı |
 | [SPEC.md](SPEC.md) | Qwen4-35B-A3B'nin kesin ileri geçişi, bölüm bölüm |
-| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D191 arası) |
+| [docs/decisions.md](docs/decisions.md) | Her karar, gerekçesi ve ölçümüyle (D1 ile D193 arası) |
 | [docs/plan.md](docs/plan.md) | Kilometre taşları, ölçülen sonuçlar, açık işler |
 | [docs/standards.md](docs/standards.md) | Kodun altı mühendislik kuralı |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | Kod üzerinde çalışmak için harita: kod haritası, test kimlikleri, ortam, iş akışı |

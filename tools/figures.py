@@ -68,9 +68,9 @@ TR = {
     "plus one shared expert with its own gate": "ayrıca kendi kapısı olan bir ortak uzman",
     "adds the result to every stream": "sonucu her akıma ekler",
     "After block 39: one more mixer and the output layer (248,320 rows of 2048) give the logits.":
-        "39. bloktan sonra: bir harmanlayıcı daha ve çıkış katmanı (2048'lik 248.320 satır) logit'leri verir.",
+        "40. bloktan sonra: bir harmanlayıcı daha ve çıkış katmanı (2048'lik 248.320 satır) logit'leri verir.",
     "Block 40 is the draft head: from the same residual it proposes the token after the next one.":
-        "40. blok taslak başlığıdır: aynı artık akımdan, bir sonrakinden sonra gelecek token'ı önerir.",
+        "41. blok taslak başlığıdır: aynı artık akımdan, bir sonrakinden sonra gelecek token'ı önerir.",
     # numa
     "How a matrix is placed and read on the two sockets": "Bir matrisin iki sokete yerleşimi ve okunuşu",
     "Every matrix is split between the two sockets, and every thread has its share":
@@ -94,7 +94,7 @@ TR = {
     "Pass 1": "1. geçiş", "Pass 2": "2. geçiş",
     "token 7": "token 7", "token 8": "token 8", "token 9": "token 9", "token 10": "token 10", "token 11": "token 11",
     "draft 9": "taslak 9", "draft 10": "taslak 10",
-    "40 blocks + output layer": "40 blok + çıkış katmanı", "draft head (block 40)": "taslak başlığı (40. blok)",
+    "40 blocks + output layer": "40 blok + çıkış katmanı", "draft head (block 40)": "taslak başlığı (41. blok)",
     "guesses, cheap": "tahmin, ucuz",
     "the same pass, for 3 positions": "aynı geçiş, 3 konum için", "every weight is read once": "her ağırlık bir kez okunur",
     "= draft 9: accepted": "= taslak 9: kabul", "= draft 10: accepted": "= taslak 10: kabul",

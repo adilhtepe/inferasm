@@ -8,7 +8,7 @@
 # inferasm
 
 **A server for open language models, written entirely in x86-64 assembly: no libraries, no
-libc, one static binary of 1053 KB.**
+libc, one static binary of 1059 KB.**
 
 inferasm runs language models, decision models and embedding models from GGUF files on the
 processor alone, and serves them through an OpenAI-compatible API. It reads eleven
@@ -380,7 +380,14 @@ There is one branch, `main`, and one build. What it finds when it starts decides
 | AVX-512 with VNNI | Kernels of 512 bits (`src/zk_zen4.s`, [D101](docs/decisions.md#d101)) |
 | Memory of 1.5 times the weights or more, and a use for it | A private copy of every matrix, each half on the memory node that reads it |
 | Less memory | The expert stacks, nine tenths of the bytes, stay in the mapped file; where even that is tight, the experts a pass has chosen are read ahead |
+| AVX-512 and a single memory node | The copied weights in pages of 2 MB, as far as the system has such pages ([D193](docs/decisions.md#d193)) |
 | Cores, hardware threads, memory nodes, chiplets | One thread per core that is not a low-power core, each on a cpu of its own (`-t` sets the number) |
+
+**One choice is made when it is built.** `make BATCH=256` gives a program that reads prompts in batches
+of 256 tokens in place of 128 ([D192](docs/decisions.md#d192)). That is for a machine whose memory holds
+its processor back: on the Ryzen 9 7950X prompts of Qwen4-35B-A3B were read 12% faster. On the first
+server, where the processor is the limit, larger batches gave 1 to 2%. The text does not change, and it
+takes some 300 MB more memory.
 
 Weights that stay in the mapped file can be dropped by the system when another program asks for
 memory, and are then read from the disk again. For a machine shared with others `-w` keeps them in
@@ -528,7 +535,7 @@ model's own path through the code stayed as it was measured.
 
 | Path | What is there |
 |---|---|
-| `src/` | The engine: 70 assembly files and what they include |
+| `src/` | The engine: 71 assembly files and what they include |
 | `a64/` | The AArch64 port, its files named as those of `src/` they follow |
 | `gpu/` | `q4g`, a program of its own for an integrated GPU (`make q4g`); `gpu/first/` is the record of an earlier design |
 | `tests/` | The checks, the reference tool for llama.cpp, the benchmarks |
@@ -552,7 +559,7 @@ The [code map](docs/agent-engineering.md#code-map) says what every source file o
 | [docs/machines/](docs/machines/) | The machines the engine was built for or has run on, one record each |
 | [docs/arm64.md](docs/arm64.md) | The AArch64 port: plan, conventions, milestones, what is checked |
 | [SPEC.md](SPEC.md) | The exact forward pass of Qwen4-35B-A3B, section by section |
-| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D191) |
+| [docs/decisions.md](docs/decisions.md) | Every decision with its reason and its measurement (D1 to D193) |
 | [docs/plan.md](docs/plan.md) | Milestones, measured results, open items |
 | [docs/standards.md](docs/standards.md) | The six engineering rules of the code |
 | [docs/agent-engineering.md](docs/agent-engineering.md) | The map for work on the code: code map, test identities, environment, workflow |
