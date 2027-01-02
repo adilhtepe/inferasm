@@ -231,7 +231,7 @@ where it did not run.
 | A5 | The tokenizer; `tokenize` | `tok.s` (875); `unitab.inc` is used as it is in `src/` (data only) | T-TOKFILE, a check on a vocabulary the test writes, against a tokenizer in Python and the ids of the x86 engine; the three tokenizer files of T-GGUF. T-TOK (llama.cpp, the model's vocabulary) needs the model | **Done 2026-12-24**, under emulation; T-TOK 2026-12-28 |
 | A6 | The forward pass | `model.s` (6,080) | T-FWD1, T-FWD5, T-FWD5F, T-FWD5B, T-BATCH; the 127 files of T-GGUF that are read with `fwd` (2 for shapes, 125 for the metadata: `model_init` then needs `hp_check` of `src/zhparam.s`) | **Done 2026-12-28** ([D117](decisions.md#d117)), under emulation |
 | A7 | Generation, drafts, two requests at a time | `gen.s` (3,183), `fiber.s` (241) | T-SPEC | **Done 2026-12-28**, under emulation, with `gen` against the x86 engine and T-AGAIN; T-SPEC [was ended before its end](#what-has-been-checked); on the ARM machine it [passed, 2027-01-01](#t-spec-on-the-arm-machine) |
-| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); the part of T-SRV that other models have [ran on the ARM machine, 2027-01-01](#t-srv-with-other-models); with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
+| A8 | JSON, chat, the server | `json.s` (855), `chat.s` (3,449), `http.s` (819), `main.s` (1,658; its entry is in A1) | T-CHAT, T-SRV, T-AGAIN | **Done 2026-12-28**, under emulation, but for T-SRV with the model, which [was ended before its end](#what-has-been-checked); the part of T-SRV that other models have [ran on the ARM machine, 2027-01-01](#t-srv-with-other-models), and what only the server of the large model has [passed there with short texts](#t-srv-short-texts) the same day; with decisions, embeddings and the chat server for the models of A9 (T-DECIDE, T-EMBED, T-DNCHAT, and T-DNDECIDE since [D120](decisions.md#d120)) |
 | A9 | Models of the architectures `llama`, `qwen2` and `qwen3` ([Other models](architecture.md#other-models), [D106](decisions.md#d106)): `fwd`; `gen` since [D110](decisions.md#d110); and `qwen35` ([D123](decisions.md#d123)) | `zzdense.s` (added with this milestone; `dense.inc` is used as it is, data only), `zzdnmul.s`, `zzdnlin.s` | T-DENSE and T-DNGEN against NumPy, and the bits of the x86 engine | **Done 2026-12-27**, `gen` 2026-12-28, `qwen35` 2026-12-29, under emulation; `embed` and the chat server with A8 |
 
 Not decided by a measurement, for want of an ARM machine with more than two cores: the chunks of the
@@ -891,17 +891,18 @@ of 0548d42 (`8436991c0d352d54`), `-c 3`.
 |---|---|---|
 | `keep`: a conversation comes back from the file of `-k` after SIGKILL and after SIGTERM | passed | **passed**, 17 minutes; 384 of 410 tokens from the file |
 | `cache`: a request goes back four turns; the end of a request changes twice | passed | **passed**, 3 h 39 min; 2,674 of 2,700 tokens from the cache; 5,120 and 5,255 of 5,982 |
-| `four`: four requests written at the same time, with the texts they give alone | passed | running when this was written |
-| `pin`: a third conversation goes back to where the second parted from the first | passed, 1,209 of 1,244 tokens from the cache | not yet run |
+| `four`: four requests written at the same time, with the texts they give alone | passed | **passed**, 52 minutes; all four written at once from the 534th second to the 1,692nd |
+| `pin`: a third conversation goes back to where the second parted from the first | passed | **passed**, 1 h 47 min; 1,209 of 1,244 tokens from the cache |
 
-In `keep` and `cache` every answer and every token count on ARM is that of x86-64. On x86-64 the model had room in memory, and the four parts took 5 minutes together.
+In `keep`, `cache` and `pin` every answer and every token count on ARM is that of x86-64, and the four texts of `four` are the same byte for byte. On x86-64 the model had room in memory, and the four parts took 5 minutes together.
 
 `pin` was first a case of `cache` and failed there, on ARM and, asked the same way, on x86-64: 256 tokens from the cache where more than 512 were expected.
 The cause was the test. The server pins the place where two conversations part only when they share at least 1,024 tokens (`PIN_MIN` in `chat.s`), and the shortened texts
 shared 723. The part now has a longer shared text and checks first that it is long enough. The two cases that stay in
 `cache` passed on ARM before that change; on x86-64 they give the same counts before and after it.
 
-So **two of the five remain unchecked on ARM**: four requests at the same time, and the pinned checkpoint.
+So **all five pass on ARM**, 6 h 35 min together, and nothing of T-SRV is left that was not asked there in some form. What was not done there is T-SRV as it
+stands, with this model and its long texts: some 70,000 tokens, and bounds on waits that this machine cannot meet with the model on its disk.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no
@@ -970,4 +971,5 @@ lowest priority and 1.2 GB of memory at most, and the service was not restarted.
 
 **Not checked:** a missing `ldar` or `stlr` shows rarely, and two cores give it few occasions: that T-POOL and these runs pass makes such a
 fault unlikely, it does not exclude it. Pages of 16 or 64 KB were not met. T-SRV with Qwen4-35B-A3B
-has not run to its end on the port: [what only its server has](#t-srv-short-texts) is open for four requests at the same time and the pinned checkpoint, and what that needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).
+and its own long texts has not run to its end on the port. Its cases have passed there in two parts, [with smaller models](#t-srv-with-other-models), but for the
+wrong answers of those models, and [with short texts](#t-srv-short-texts); what the whole needs is in the plan ([plan.md](plan.md#needs-an-arm-machine)).

@@ -433,9 +433,9 @@ testleri, 2027-01-01 tarihli en yenileriyle birlikte geçiyor; bellek kilitleyen
 bulamadı, sunucu testinin grupları da yan yana değil, teker teker geçiyor. 2 ve 9 milyar parametreli Qwen3.5 orada x86 motoruyla aynı baytları veriyor: saniyede yaklaşık 10 ve 3 token. Küçük olanı
 istemi saniyede 29-31 token okuyor ([D134](docs/decisions.md#d134)); bu, oradaki llama.cpp hızının yaklaşık 0,9 katı.
 Oradaki 12 GB belleğe sığmayan Qwen4-35B-A3B de aynı baytları veriyor; diskten okunarak saniyede en çok yarım token yazıyor.
-Bu modelle yapılan testlerden ARM'da yalnız T-SRV geçmedi: modeli bellekte tutabilen bir ARM makinesi istiyor.
-İki küçük modelle sunucuya T-SRV'nin onlarda bulunan bütün bölümü soruldu: 119 testin 116'sı ve 117'si geçiyor, geri kalanlarda x86 motoru da aynı yanlış yanıtı veriyor.
-Yalnız büyük modelin sunucusunda olanlardan, yeniden başlatmadan sonra da süren konuşmalar orada kısa metinlerle geçti.
+Bu modelle yapılan testlerden yalnız T-SRV orada bütün olarak çalıştırılmadı: uzun metinleri, modeli bellekte tutabilen bir ARM makinesi istiyor.
+Testleri iki parça halinde soruldu. İki küçük modelle 119 testin 116'sı ve 117'si geçiyor, geri kalanlarda x86 motoru da aynı yanlış yanıtı veriyor.
+Yalnız büyük modelin sunucusunda olan beş test ise kısa metinlerle geçiyor ve x86 motorunun yanıtlarını veriyor; aynı anda dört istek ve yeniden başlatmadan sonra da süren konuşmalar bunların arasında.
 Kaydı: [docs/arm64.md](docs/arm64.md).
 
 ## Testler
