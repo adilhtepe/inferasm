@@ -502,6 +502,12 @@ Measurements:
 - A text with a `minLength` in a call in XML ([D163](decisions.md#d163)): when the model wants to end it
   sooner it may write something like the end as text and go on. Seen once with the language model;
   nothing tried against it.
+- 50 tokens a second for code through the service ([D194](decisions.md#d194)): short tasks are at 46.75 and
+  47.25 on a quiet machine, the service's own requests of 2027-01-01, until it was stopped, at
+  26.31. Open: where the time of those goes, the long context or the load beside them; a count
+  of what one draft more would have drafted (every draft was accepted in 416 of 551 rounds);
+  the dense Q8_0 products with eight positions, which run at 42 GB/s where one position has
+  76; a fourth pair of rounds between the base and the service's build.
 - What `tests/bench_live.py` was written for: the server's requests at a time under
   arrivals, with and without a long prompt beside a generation
   ([D88](decisions.md#d88)).

@@ -7608,3 +7608,55 @@ The prompts take the same time with both. On a machine with one more program at 
 *Left out.* Joining the pages later (`MADV_COLLAPSE`), which could not find memory either when it was short ([the record](machines/ryzen7950x.md#the-eighth-time-2026-12-30-d141)). A copy of the experts too (`INFERASM_MEM=copy`), which would put all weights into such pages: the one run was ended after a minute, before it had a result, by the rule that gives the machine back to its other programs, and it is not for this server anyway, where it takes 22 GB more from them for good. A laptop with AVX2 and one node was not measured, so nothing changes there.
 
 *Verified.* T-PAGE (new): 96 combinations of kernels, cpus, nodes and sizes, by the kernel's own account of each area; a changed length of the area or of what is advised fails it. The checks named under [D192](#d192) ran with both changes together. In the service, 2,434 MB of its memory lay in such pages after it was started.
+
+<a id="d194"></a>**D194 - 50 tokens a second for code on the first server: measured, not reached, and three ways to it not built (measured 2027-01-01, recorded 2027-01-02, on request: 50 to 55 tokens a second for one stream of code from the agent framework).**
+
+The request named three directions: a second branch of drafts or a shorter chain, kernels for the experts that the positions of a pass share, and a measurement of the service as the framework uses it. Each was bounded by a count or a measurement before anything was built, as [D45](#d45) was. No rule that can be built gives the 0.7% a change needs, so the engine is as it was; the figures further down that are above it belong to rules that know what none can know and to a bound that takes arithmetic as free. For the times the service was stopped for 69 minutes, on the owner's word; the counts of the probes say nothing about time.
+
+*Where the service stands.* A server with the options of the service (`-s hermes -R 2 -c 4`, the draft block of [D85](#d85), its list, `-P`; without `-k`, `-K` and `-L`), a new one for each round, one request at a time, temperature 0, no reasoning, nothing else of this program running. Six tasks of 384 tokens and twelve code tasks of up to 512, six rounds in the order base, service, service, base, base, service: the base is commit `2ec8897`, the other the build the service runs (`fab3e984c8b338ee`, made again from commit `182715d` to the same bytes). 108 requests; the 18 texts are the same in every round and with both builds.
+
+| Build | Tasks | Tokens | Tokens a second | ms a token | The three rounds |
+|---|---|---|---|---|---|
+| base | six of 384 | 6,912 | 44.97 | 22.24 | 44.08, 45.47, 45.39 |
+| base | twelve of code | 17,781 | 47.48 | 21.06 | 46.68, 47.97, 47.80 |
+| base | all | 24,693 | **46.75** | 21.39 | 45.92, 47.25, 47.10 |
+| service | six of 384 | 6,912 | 45.44 | 22.01 | 45.58, 45.46, 45.27 |
+| service | twelve of code | 17,781 | 47.99 | 20.84 | 47.98, 47.94, 48.05 |
+| service | all | 24,693 | **47.25** | 21.17 | 47.28, 47.22, 47.24 |
+
+50 tokens a second are 20.00 ms a token: 1.39 ms (6.5%) less than the base takes and 1.17 ms (5.5%) less than the service's build; 55 need 3.21 and 2.99 ms less. Of the drafts 84% were accepted in the six tasks (1,684 of 1,996) and 86% in the code (4,538 of 5,274). By task the medians go from 40.9 to 54.8 tokens a second, and one of 18 is at 50 or more. Between the builds no difference is shown: the base takes 1.06% more time a token over the three pairs (95%: 0.65 to 1.50), and 0.12% (-0.16 to 0.42) without the first pair, whose base round was the first server after the files were loaded. Two of the code answers were cut at 512 tokens before the name their check looks for.
+
+One round each, so without a spread: four prompts about a heap, 51.2 tokens a second with the service's build and 51.5 with the base; contexts of 1,963, 2,442 and 9,061 tokens, 40.8, 44.2 and 43.7 to 44.0 over both.
+
+This is not what the framework gets. The service's own log of the same day until it was stopped, requests that ran alone: 312 of them, 211,981 tokens, **26.31 tokens a second** (38.01 ms a token), 79% of the drafts accepted; 34.71 below 2,000 tokens of context (35 requests), 28.52 from 8,000 to 32,000 (13), 24.15 from 32,000 to 70,000 (105) and 25.28 above that (159). The load average was 26 to 33 from other work, and texts and settings were whatever the clients sent. So the short tasks are 6% from the target on a quiet machine, and the requests that are really made are at half of it. How much of that the long context takes and how much the other work on the machine was not taken apart: the requests below 2,000 tokens of context were at 34.71 under that load, and the three groups above 8,000 tokens are at 28.52, 24.15 and 25.28, and do not fall as the context grows.
+
+*A position more in a pass* costs what [D102](#d102) counts with, 26 million cycles beside 124 for a pass, and not the third of a pass of [D45](#d45). `fwd -b N` on the same 48 tokens with the base build, its weights copied, 2.7 GHz taken for the clock:
+
+| Positions | Runs | Million cycles a pass | A position more | of it the products of the experts and the output head | the dense Q8_0 products | Q4_K read, GB/s | Q5_K | dense Q8_0 |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 2 | 135.3 | | | | 79.6 | 77.8 | 75.6 |
+| 2 | 2 | 156.9 | 21.6 (8.0 ms) | 11.9 | 3.7 | 79.6 | 79.6 | 71.7 |
+| 3 | 2 | 176.9 | 20.0 (7.4 ms) | 11.3 | 5.0 | 81.0 | 80.5 | 66.9 |
+| 4 | 2 | 204.5 | 27.6 (10.2 ms) | 13.0 | 2.8 | 77.7 | 78.3 | 64.5 |
+| 8 | 3 | 309.6 | 26.3 (9.7 ms) | 11.7 | 10.2 | 71.7 | 73.4 | 42.3 |
+
+The row of 8 gives the mean of the positions from the fifth on. A position is 15 to 20% of a pass and not a third, because positions share experts: counted in 720 passes of five tasks of 400 tokens, 24.9% of the experts two positions choose are the same, 35.0% of three, 39.5% of four and 49.0% of eight, so a position more reads about 245 to 320 MiB of experts where one alone reads 637.5. The time that count predicted for the experts, 4.2 to 5.5 ms, was then measured as 4.2 to 4.8, with the output head's further activation in it, which the prediction left out. The draft block's own cost is not in `fwd`.
+
+*The second branch, again* ([D45](#d45)). The count of D45 on the base of 2027-01-01: 651 rounds, 551 with drafts; the first draft was wrong in 51 of them and the second candidate right in 28. Slower (-) or faster (+) than the engine as it is, summed over the counted rounds with the costs the rule of `-s gain` counts with and with those of the table above; neither column is a time that was taken:
+
+| The second candidate is verified | Costs of `-s gain` | Costs of the table above |
+|---|---|---|
+| in every round with drafts | -12.41% | -8.72% |
+| by the best rule on its probability | -0.03% | 0.00% |
+| only where it is right, which no rule knows | +0.83% | +0.96% |
+| beside the first, in rounds whose first draft is flat | +0.02% | +0.15% |
+
+Not built, as before: what can be known when the round begins gives nothing.
+
+*Ending a chain at its first wrong draft.* The positions behind the first wrong draft of a round are 2.31% of all cycles (3.52% in the code tasks; 1.87% with the costs of the table above), and that is what a rule that knew them would save; one that drafted nothing wrong at all would save 4.94%. With what is known at that moment a threshold chosen on the same rounds gives 0.15%, one chosen without the task it is judged on 0.08% (0.10 and 0.05 with the costs of the table), and the code tasks lose 0.08 to 0.16%. Drafts hold deep into a chain: 91% of the first and 76% of the eighth are accepted, so there is little to cut. Not built.
+
+*A kernel for experts that several positions read.* The experts' products run at 78 to 81 GB/s up to three positions, where the bus gives 91.5, and no slower with three than with one: what they lack is the start and the end of a product ([D46](#d46)), not arithmetic. From four positions on they slow down, the Q4_K ones by 4% at four and 11% at eight against three. Blocks of experts read by four positions or more are 5.19% of the blocks and 16.3% of the choices, and 72.6% of the passes have three positions or fewer. If the arithmetic of those blocks cost nothing beyond the bus, the experts' products would take 2.2% less time, 0.8 to 1.5% in tokens a second. That is an estimate and a bound, not a gain to expect: it takes the arithmetic as free and counts the Q5_K and Q6_K layers with the cycles of Q4_K. Not built.
+
+*Open, and not measured.* In 416 of the 551 rounds every draft was accepted, so one draft more may gain where a shorter chain cannot; the probe does not record the token a longer chain would have drafted, and a count with it comes before anything else. Such a chain meets the dense Q8_0 products, which fall from 75.6 to 42.3 GB/s at eight positions while the experts' Q4_K products fall by a tenth and the Q5_K ones by 6%. And the service's own requests are much further from the target than the short tasks, by the long context or by the load beside them.
+
+*Limits.* Two runs for each number of positions, three for eight, 0.2 to 2.6% apart, so the step from one row to the next may be off by 3 million cycles, the one from three to four positions too; four of fifteen runs were left out, because another trial or a program that held the files in memory ran beside them. `fwd` reads the tokens of a prompt, which shared 29.8% of their experts at three positions and 52.9% at eight, where the drafts of the count share 35.0 and 49.0. That a request of the log ran alone is read from the counter of shared passes. The fourth pair that would settle the first round between the builds was not run. Not measured: several requests at a time, the framework's own client end to end, the counters of the memory controllers (`perf_event_paranoid` is 4). No check with the model ran on the two builds, and none of this project's checks ran for this record, since nothing in the program changed. The probe of the drafts, the counter of the experts and the program that sends and times the requests are not in `main`; with their symbols off the first two leave 69 of 70 objects as the base has them, the other differing in the identity of the build alone. The records of the runs are on the server, not in the repository. The service has answered since 21:59:52 UTC of 2027-01-01 with the same binary and its four kept conversations.
