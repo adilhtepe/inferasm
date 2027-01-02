@@ -902,7 +902,9 @@ shared 723. The part now has a longer shared text and checks first that it is lo
 `cache` passed on ARM before that change; on x86-64 they give the same counts before and after it.
 
 So **all five pass on ARM**, 6 h 35 min together, and nothing of T-SRV is left that was not asked there in some form. What was not done there is T-SRV as it
-stands, with this model and its long texts: some 70,000 tokens, and bounds on waits that this machine cannot meet with the model on its disk.
+stands, with this model and its long texts: some 70,000 tokens to read and more than
+7,000 to write. At the speeds of these parts (a prompt at 0.6 tokens a second, answers at 0.1 to 0.5) that is an estimated two days with the service stopped. Its bounds
+on waits can be lengthened with `CHECK_SLOW`; whether every case then passes is not known.
 
 <a id="the-kernels-of-the-k-rows"></a>**The kernels of the K rows** ([D134](decisions.md#d134)), 2026-12-30, the same machine, now beside the
 service with a language model, the weights left in the file (`INFERASM_MEM=file`), five rounds of one after the other; the three that no

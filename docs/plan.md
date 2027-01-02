@@ -574,8 +574,8 @@ Documents:
 
 Checks:
 
-- T-SRV with Qwen4-35B-A3B reads some 70,000 tokens, more than a day on the machine at hand, and its bounds on waits are for a faster machine: it needs an
-  ARM machine that holds the model (36 GB) in memory. What the server of the other models has of it was asked there on 2027-01-01 with Qwen3.5-2B and -9B
+- T-SRV with Qwen4-35B-A3B reads some 70,000 tokens, an estimated two days on the machine at hand, with the model on its disk, its service stopped and the
+  bounds on waits lengthened (`CHECK_SLOW`); an ARM machine that holds the model (36 GB) in memory would take hours. What the server of the other models has of it was asked there on 2027-01-01 with Qwen3.5-2B and -9B
   (`--other`), and nothing failed by the port ([arm64.md](arm64.md#t-srv-with-other-models)). What only the server of the large model has
   was asked with shorter texts while the machine at hand read the model from its disk (`tests/serve_large_check.py`, [arm64.md](arm64.md#t-srv-short-texts)):
   all five cases passed on 2027-01-01. Open is only T-SRV as it stands, with the long texts.
